@@ -59,6 +59,7 @@ try {
 
 # パラメータ設定
 $jobTerminationStates = @('Completed', 'Failed', 'Stopped')
+$script:forceStopRequested = $false
 $msgTypesColorMap = @{
 	Output      = 'DarkSlateGray'
 	Error       = 'Crimson'
@@ -154,6 +155,38 @@ function Out-ExecutionLog {
 	$rtfRange.ApplyPropertyValue([System.Windows.Documents.TextElement]::ForegroundProperty, $msgTypesColorMap[$type] )
 	$outText.ScrollToEnd()
 	Remove-Variable -Name message, type, rtfRange -ErrorAction SilentlyContinue
+}
+
+#----------------------------------------------------------------------
+# ジョブが起動した子プロセスの強制終了
+#----------------------------------------------------------------------
+function Stop-JobChildProcess {
+	<#
+		.SYNOPSIS
+			GUIのプロセスから起動されたyoutube-dl・ffmpeg・ffprobe・pwshをプロセスツリーごと強制終了します。
+
+		.DESCRIPTION
+			バックグラウンドジョブが起動した子プロセス(youtube-dl、ffmpeg、タイムアウト監視ジョブのpwshなど)は、
+			ジョブを停止しても終了せず、終了を待っているジョブの停止も妨げるため、ジョブの停止とあわせて終了させます。
+			ユーザーが開いたエディタやブラウザなどを巻き込まないよう、対象は上記の実行ファイルに限ります。
+
+		.OUTPUTS
+			System.Void
+
+		.EXAMPLE
+			Stop-JobChildProcess
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'GUIの強制停止ボタンからのみ呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	$targetNames = @($script:ytdlPath, $script:ffmpegPath, $script:ffprobePath).ForEach({ [System.IO.Path]::GetFileNameWithoutExtension($_) }) + @('pwsh')
+	# * Get-CimInstanceやtaskkillは数秒かかりGUIが固まるため、Get-ProcessのParentとProcess.Killで処理する
+	$childProcesses = @(Get-Process -Name $targetNames -ErrorAction SilentlyContinue).Where({ $_.Parent.Id -eq $PID })
+	foreach ($childProcess in $childProcesses) {
+		try { $childProcess.Kill($true) }	# 孫プロセス(youtube-dlが起動したffmpegなど)もまとめて終了
+		catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	}
+	Remove-Variable -Name targetNames, childProcesses, childProcess -ErrorAction SilentlyContinue
 }
 
 #endregion 関数定義
@@ -269,11 +302,14 @@ $btnClearLog.Add_Click({
 		Invoke-GarbageCollection
 	})
 $btnKillAll.Add_Click({
-		Get-Job | Remove-Job -Force
-		foreach ($btn in $btns) { $btn.IsEnabled = $true }
-		$btnExit.IsEnabled = $true; $btnKillAll.IsEnabled = $false
+		# Remove-Job -Forceはジョブが子プロセスの終了を待っている間GUIごと固まるため、停止は非同期で要求する
+		# 停止したジョブはループ処理で削除し、ボタンを再有効化する
+		$btnKillAll.IsEnabled = $false
+		$script:forceStopRequested = $true
 		$lblStatus.Content = $script:msg.ProcessForceStopped
-		Invoke-GarbageCollection
+		foreach ($job in @(Get-Job)) { $job.StopJobAsync() }
+		# 子プロセスはジョブを止めても残るため、プロセスツリーごと終了する(終了を待っているジョブもこれで止まる)
+		Stop-JobChildProcess
 	})
 $btnWiki.Add_Click({ Start-Process ‘https://github.com/dongaba/TVerRec/wiki’ })
 $btnSetting.Add_Click({
@@ -326,7 +362,8 @@ while ($mainWindow.IsVisible) {
 			if ($job.State -in $jobTerminationStates) {
 				Remove-Job $job
 				$btns.ForEach({ $_.IsEnabled = $true }); $btnExit.IsEnabled = $true; $btnKillAll.IsEnabled = $false
-				$lblStatus.Content = $script:msg.ProcessCompleted
+				$lblStatus.Content = if ($script:forceStopRequested) { $script:msg.ProcessForceStopped } else { $script:msg.ProcessCompleted }
+				$script:forceStopRequested = $false
 				Invoke-GarbageCollection
 			}
 		}
@@ -344,7 +381,7 @@ while ($mainWindow.IsVisible) {
 # Windowが閉じられたら乗っているゴミジョブを削除して終了
 Get-Job | Receive-Job -Wait -AutoRemoveJob -Force
 
-Remove-Variable -Name jobTerminationStates, msgTypesColorMap -ErrorAction SilentlyContinue
+Remove-Variable -Name jobTerminationStates, forceStopRequested, msgTypesColorMap -ErrorAction SilentlyContinue
 Remove-Variable -Name jobMsgs, msgTypes, msgError, msgWarning, msgVerbose, msgDebug, msgInformation -ErrorAction SilentlyContinue
 Remove-Variable -Name mainXaml, mainWindow -ErrorAction SilentlyContinue
 Remove-Variable -Name LogoImage, lblVersion, outText -ErrorAction SilentlyContinue
