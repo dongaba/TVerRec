@@ -167,9 +167,98 @@ function Add-LatestHistoryCache {
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $false)][AllowNull()][PSCustomObject]$Record)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if (!(Test-Path Variable:Script:histCache) -or ($null -eq $script:histCache) -or ($null -eq $Record)) { return }
-	$script:histCache = @(@($script:histCache).Where({ $_ -and ($_.videoPage -ne $Record.videoPage) })) + @($Record)
-	$script:histIdSet = $null	# ダウンロード済みIDのキャッシュは次回に作り直す
+	if (!(Test-LatestHistoryCacheActive) -or ($null -eq $Record)) { return }
+	# * 配列への追加は全件のコピーになるため、初回にListへ変換する
+	if ($script:histCache -isnot [System.Collections.Generic.List[Object]]) { $script:histCache = [System.Collections.Generic.List[Object]]::new([Object[]]@($script:histCache)) }
+	$index = Get-HistoryCacheIndex
+	$old = $null
+	if ($index.ByPage.TryGetValue([String]$Record.videoPage, [Ref]$old)) { $script:histCache.Remove($old) | Out-Null }
+	$script:histCache.Add($Record)
+	$index.ByPage[[String]$Record.videoPage] = $Record
+	if ($Record.PSObject.Properties['videoPath'] -and $Record.videoPath) { $index.Paths.Add([String]$Record.videoPath) | Out-Null }
+	# ダウンロード済みIDの集合は全件を作り直さず差分だけ更新する(字幕の再確認の対象は「ダウンロード済み」に含めない)
+	if ((Test-Path Variable:Script:histIdSet) -and ($null -ne $script:histIdSet)) {
+		$episodeID = ([String]$Record.videoPage).Replace('https://tver.jp/episodes/', '')
+		if ((Test-SubtitleTrackingEnabled) -and $Record.PSObject.Properties['subtitle'] -and ($Record.subtitle -eq '0')) { $script:histIdSet.Remove($episodeID) | Out-Null }
+		else { $script:histIdSet.Add($episodeID) | Out-Null }
+	}
+}
+
+#----------------------------------------------------------------------
+# ダウンロード履歴のキャッシュが有効かの判定
+#----------------------------------------------------------------------
+function Test-LatestHistoryCacheActive {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴のキャッシュ(`$script:histCache`)が設定されているかを返します。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param ()
+	return [Boolean]((Test-Path Variable:Script:histCache) -and ($null -ne $script:histCache))
+}
+
+#----------------------------------------------------------------------
+# ダウンロード履歴のキャッシュの索引を取得
+#----------------------------------------------------------------------
+function Get-HistoryCacheIndex {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴のキャッシュを、ビデオページと保存パスで高速に検索するための索引を返します。
+
+		.DESCRIPTION
+			番組ごとにキャッシュの全件を走査しないよう、キャッシュから索引を作って使い回します。
+			キャッシュの実体が差し替わった場合(読み直しなど)は、自動的に作り直します。
+
+		.OUTPUTS
+			[Hashtable]
+			Source(索引の元のキャッシュ)、ByPage(videoPage→レコード)、Paths(videoPathの集合)を持つハッシュテーブル。
+	#>
+	[OutputType([Hashtable])]
+	Param ()
+	if ((Test-Path Variable:Script:histIndex) -and ($null -ne $script:histIndex) -and [Object]::ReferenceEquals($script:histIndex.Source, $script:histCache)) { return $script:histIndex }
+	$byPage = [System.Collections.Generic.Dictionary[String, Object]]::new([System.StringComparer]::OrdinalIgnoreCase)
+	$paths = [System.Collections.Generic.HashSet[String]]::new([System.StringComparer]::OrdinalIgnoreCase)
+	foreach ($record in $script:histCache) {
+		if (!$record) { continue }
+		if ($record.PSObject.Properties['videoPage'] -and $record.videoPage) { $byPage.TryAdd([String]$record.videoPage, $record) | Out-Null }
+		if ($record.PSObject.Properties['videoPath'] -and $record.videoPath) { $paths.Add([String]$record.videoPath) | Out-Null }
+	}
+	$script:histIndex = @{ Source = $script:histCache ; ByPage = $byPage ; Paths = $paths }
+	return $script:histIndex
+}
+
+#----------------------------------------------------------------------
+# ダウンロード履歴から、指定したビデオページのレコードを取得
+#----------------------------------------------------------------------
+function Get-LatestHistoryRecord {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴から、指定したビデオページのレコードを取得します。
+
+		.DESCRIPTION
+			キャッシュが有効な場合は索引で検索します。無効な場合は履歴を読み込んで検索します。
+			見つからない場合は`$null`を返します。
+
+		.PARAMETER VideoPage
+			エピソードページのURLを指定します。
+
+		.OUTPUTS
+			[PSCustomObject]
+	#>
+	[OutputType([PSCustomObject])]
+	Param ([Parameter(Mandatory = $true)][String]$VideoPage)
+	if (Test-LatestHistoryCacheActive) {
+		Sync-LatestHistoryCache
+		$record = $null
+		if ((Get-HistoryCacheIndex).ByPage.TryGetValue($VideoPage, [Ref]$record)) { return $record }
+		return $null
+	}
+	$found = @(@(Get-LatestHistoryCached).Where({ $_ -and ($_.videoPage -eq $VideoPage) }, 'First'))
+	if ($found.Count -ne 0) { return $found[0] }
+	return $null
 }
 
 #----------------------------------------------------------------------

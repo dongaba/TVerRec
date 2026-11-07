@@ -107,6 +107,8 @@ function Register-JobCleanup {
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$script:jobList = @()
+	# * ループ処理などで繰り返し呼ばれても購読が増え続けないよう、登録済みの購読を解除してから登録する
+	Get-EventSubscriber -SourceIdentifier 'PowerShell.Exiting' -ErrorAction SilentlyContinue | Unregister-Event -Force -ErrorAction SilentlyContinue
 	Register-EngineEvent PowerShell.Exiting -Action {
 		Get-Job | Stop-Job -ErrorAction SilentlyContinue
 		Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue

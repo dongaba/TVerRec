@@ -1100,7 +1100,7 @@ Describe '一括ダウンロード用のキャッシュ' {
 			Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_x' })
 			Test-Path Variable:Script:histCache | Should -BeFalse
 		}
-		It '同じvideoPageのレコードは置き換え、なければ追加し、ダウンロード済みIDのキャッシュを破棄する' {
+		It '同じvideoPageのレコードは置き換え、なければ追加し、ダウンロード済みIDの集合は差分で更新する' {
 			$script:histCache = @(
 				[PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; subtitle = '0' },
 				[PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_b' ; subtitle = '1' }
@@ -1111,7 +1111,7 @@ Describe '一括ダウンロード用のキャッシュ' {
 			@($script:histCache).Count | Should -Be 3
 			@($script:histCache).Where({ $_.videoPage -eq 'https://tver.jp/episodes/ep_a' }).Count | Should -Be 1
 			@($script:histCache).Where({ $_.videoPage -eq 'https://tver.jp/episodes/ep_a' })[0].subtitle | Should -Be '1'
-			$script:histIdSet | Should -BeNullOrEmpty
+			$script:histIdSet.Contains('ep_a') | Should -BeTrue
 		}
 		It 'レコードがnullなら何もしない' {
 			$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; subtitle = '0' })
@@ -4174,5 +4174,29 @@ Describe 'Start-VideoDownloadProcess' {
 		$script:ytdlRandomIp = $true ; $script:proxyUrl = 'http://proxy.example:8080'
 		$out = @(Start-VideoDownloadProcess -VideoInfo $script:sdpVideoInfo 6>$null)
 		$out | Should -Contain $script:msg.NotifyYtdlOptions1
+	}
+}
+
+#----------------------------------------------------------------------
+# 履歴キャッシュの索引
+#----------------------------------------------------------------------
+Describe '履歴キャッシュの索引' {
+	AfterEach { Remove-Variable -Name histCache, histIndex, histIdSet, histCacheStamp -Scope Script -ErrorAction SilentlyContinue }
+	It 'Get-LatestHistoryRecord: キャッシュの索引からレコードを取得し、なければnullを返す' {
+		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a/a.mp4' ; subtitle = '0' })
+		(Get-LatestHistoryRecord -VideoPage 'https://tver.jp/episodes/ep_a').subtitle | Should -Be '0'
+		Get-LatestHistoryRecord -VideoPage 'https://tver.jp/episodes/ep_none' | Should -BeNullOrEmpty
+	}
+	It 'Add-LatestHistoryCache: 追加した番組が索引から引け、置き換え後は1件のまま' {
+		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a/a.mp4' ; subtitle = '0' })
+		Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a/a2.mp4' ; subtitle = '1' })
+		Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_b' ; videoPath = 'b/b.mp4' ; subtitle = '1' })
+		@($script:histCache).Count | Should -Be 2
+		(Get-LatestHistoryRecord -VideoPage 'https://tver.jp/episodes/ep_a').subtitle | Should -Be '1'
+		(Get-HistoryCacheIndex).Paths.Contains('b/b.mp4') | Should -BeTrue
+	}
+	It 'Add-LatestHistoryCache: キャッシュ未設定なら何もしない' {
+		Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_x' })
+		Test-LatestHistoryCacheActive | Should -BeFalse
 	}
 }

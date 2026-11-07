@@ -150,10 +150,11 @@ function Resolve-SubtitleRecheck {
 	$subtitleStatus = $null
 	$subtitleRecheck = $false
 	$stop = $false
-	$HistFileData.Value = @(Get-LatestHistoryCached)
-	$subtitleHists = @($HistFileData.Value.Where({ $_ -and $_.PSObject.Properties['subtitle'] }))
-	$sameEpisodeHists = @($subtitleHists.Where({ $_.videoPage -eq $VideoInfo.episodePageURL }))
-	if (($sameEpisodeHists.Count -ne 0) -and ($sameEpisodeHists[0].subtitle -eq '0')) {
+	# * キャッシュが有効なときは索引で検索し、番組ごとの履歴の全件走査と配列のコピーを避ける
+	if (Test-LatestHistoryCacheActive) { $HistFileData.Value = $null }
+	else { $HistFileData.Value = @(Get-LatestHistoryCached) }
+	$sameEpisodeHist = Get-LatestHistoryRecord -VideoPage $VideoInfo.episodePageURL
+	if ($sameEpisodeHist -and $sameEpisodeHist.PSObject.Properties['subtitle'] -and ($sameEpisodeHist.subtitle -eq '0')) {
 		# 字幕なしで保存済みの番組	→字幕が追加されたか確認する
 		foreach ($ignoreTitle in @(Get-IgnoreListCached)) {
 			if ($ignoreTitle -and (Test-IgnoreMatch -Pattern $ignoreTitle -Target @($VideoInfo.fileName, $VideoInfo.seriesName) -Mode Wildcard)) { $stop = $true ; break }
@@ -204,7 +205,13 @@ function Resolve-DownloadDecision {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$newVideo = $null
 	$skipDownload = $false
-	if ($VideoInfo.fileRelPath) { $histMatch = @($HistFileData.Where({ $_.videoPath -eq $VideoInfo.fileRelPath })) }
+	if ($VideoInfo.fileRelPath) {
+		# * 履歴が渡されていない(キャッシュ有効)ときは索引で判定し、履歴の全件走査を避ける
+		if ($null -eq $HistFileData) {
+			Sync-LatestHistoryCache
+			$histMatch = @(if ((Get-HistoryCacheIndex).Paths.Contains([String]$VideoInfo.fileRelPath)) { $true })
+		} else { $histMatch = @($HistFileData.Where({ $_.videoPath -eq $VideoInfo.fileRelPath })) }
+	}
 	else {
 		Write-Warning ($script:msg.FileNameRetrievalFailed)
 		$Result.Value = [PSCustomObject]@{ Stop = $true ; NewVideo = $null ; SkipDownload = $false }
@@ -431,7 +438,7 @@ function Invoke-VideoDownload {
 						ダウンロード対象外リストに存在しない	→ダウンロード
 		#>
 		#ダウンロード履歴ファイルのデータを読み込み(字幕の判定で読み込み済みの場合は再利用)
-		if ($null -eq $histFileData) { $histFileData = @(Get-LatestHistoryCached) }
+		if (($null -eq $histFileData) -and !(Test-LatestHistoryCacheActive)) { $histFileData = @(Get-LatestHistoryCached) }
 		$decision = $null
 		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision)
 		if ($decision.Stop) { return }

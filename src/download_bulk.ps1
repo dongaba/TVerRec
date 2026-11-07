@@ -245,7 +245,7 @@ try {
 	throw
 } finally {
 	# キャッシュの破棄
-	Remove-Variable -Name histCache, histCacheStamp, histIdSet, ignoreCache, searchCache -Scope Script -ErrorAction SilentlyContinue
+	Remove-Variable -Name histCache, histIndex, histCacheStamp, histIdSet, ignoreCache, searchCache -Scope Script -ErrorAction SilentlyContinue
 
 	# 変数のクリーンアップ
 	Remove-Variable -Name args, keywords, keywordTotal, keywordNum, toastShowParams,
