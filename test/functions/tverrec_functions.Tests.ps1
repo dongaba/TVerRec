@@ -4214,3 +4214,24 @@ Describe '履歴キャッシュの索引' {
 		Test-LatestHistoryCacheActive | Should -BeFalse
 	}
 }
+
+Describe 'Get-VideoCountMessage' {
+	BeforeAll {
+		$script:msg = Get-Content (Join-Path $PSScriptRoot '../../resources/lang/messages.json') -Raw | ConvertFrom-Json | Select-Object -ExpandProperty ja -ErrorAction SilentlyContinue
+		if (!$script:msg) { $script:msg = [PSCustomObject]@{ VideoCountWhenZero = 'Z{0}/{1}' ; VideoCountNonZero = 'N{0}/{1}' ; VideoCountWithRecheck = 'R{0}/{1}/{2}' } }
+	}
+	AfterEach { Remove-Variable -Name histCache, histIndex, histIdSet, histCacheStamp -Scope Script -ErrorAction SilentlyContinue }
+	It '字幕の再確認の対象があれば新規と分けて表示する' {
+		Mock Test-SubtitleTrackingEnabled { $true }
+		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a' ; subtitle = '0' })
+		$script:msg = [PSCustomObject]@{ VideoCountWhenZero = 'Z{0}/{1}' ; VideoCountNonZero = 'N{0}/{1}' ; VideoCountWithRecheck = 'R{0}/{1}/{2}' }
+		Get-VideoCountMessage -EpisodeIDs @('ep_a', 'ep_b') -ProcessedCount 5 | Should -Be 'R1/1/5'
+	}
+	It '再確認の対象がなければ従来の表示' {
+		Mock Test-SubtitleTrackingEnabled { $true }
+		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a' ; subtitle = '1' })
+		$script:msg = [PSCustomObject]@{ VideoCountWhenZero = 'Z{0}/{1}' ; VideoCountNonZero = 'N{0}/{1}' ; VideoCountWithRecheck = 'R{0}/{1}/{2}' }
+		Get-VideoCountMessage -EpisodeIDs @('ep_a') -ProcessedCount 2 | Should -Be 'N1/2'
+		Get-VideoCountMessage -EpisodeIDs @() -ProcessedCount 2 | Should -Be 'Z0/2'
+	}
+}

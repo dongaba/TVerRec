@@ -246,4 +246,46 @@ function Select-UnregisteredEpisodeID {
 	}
 	return @($videoLinks.ToArray(), $processedCount)
 }
+
+#----------------------------------------------------------------------
+# 検索結果の件数表示用メッセージを作成(新規と字幕の再確認を分けて表示)
+#----------------------------------------------------------------------
+function Get-VideoCountMessage {
+	<#
+		.SYNOPSIS
+			ダウンロード対象の件数メッセージを返します。
+
+		.DESCRIPTION
+			ダウンロード対象のうち、履歴に字幕なし(subtitle=0)で記録されている番組(字幕の再確認の対象)を数え、
+			未ダウンロードの番組と分けて表示します。字幕の再確認の対象がない場合は、従来どおりの表示です。
+
+		.PARAMETER EpisodeIDs
+			ダウンロード対象のエピソードIDを指定します。
+
+		.PARAMETER ProcessedCount
+			処理済の件数を指定します。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$EpisodeIDs,
+		[Parameter(Mandatory = $true)][Int]$ProcessedCount
+	)
+	$total = $EpisodeIDs.Count
+	$recheckCount = 0
+	# * 索引で検索できるキャッシュ有効時のみ数える(無効時は履歴の全件読み込みが番組ごとに走るため)
+	if (($total -ne 0) -and (Test-SubtitleTrackingEnabled) -and (Test-LatestHistoryCacheActive)) {
+		foreach ($episodeID in $EpisodeIDs) {
+			$record = Get-LatestHistoryRecord -VideoPage ('https://tver.jp/episodes/{0}' -f $episodeID)
+			if ($record -and $record.PSObject.Properties['subtitle'] -and ($record.subtitle -eq '0')) { $recheckCount++ }
+		}
+	}
+	if ($recheckCount -eq 0) {
+		if ($total -eq 0) { return ($script:msg.VideoCountWhenZero -f $total, $ProcessedCount) }
+		return ($script:msg.VideoCountNonZero -f $total, $ProcessedCount)
+	}
+	return ($script:msg.VideoCountWithRecheck -f ($total - $recheckCount), $recheckCount, $ProcessedCount)
+}
 #endregion ダウンロード対象判定処理

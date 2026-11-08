@@ -156,8 +156,7 @@ try {
 		} else { $episodeIDs = @() ; $processedCount = 0 }
 
 		$videoCount = $episodeIDs.Count
-		if ($videoCount -eq 0) { Write-Output ($script:msg.VideoCountWhenZero -f $videoCount, $processedCount) }
-		else { Write-Output ($script:msg.VideoCountNonZero -f $videoCount, $processedCount) }
+		Write-Output (Get-VideoCountMessage -EpisodeIDs $episodeIDs -ProcessedCount $processedCount)
 	}
 
 	#======================================================================
