@@ -451,6 +451,20 @@ Describe 'Move-VideoFileToDestination' {
 			Get-Content -LiteralPath $script:dstFile -Raw | Should -Be 'old'
 			Get-Content -LiteralPath $script:srcFile -Raw | Should -Be 'new'
 		}
+		It 'Overwrite + DeleteSubtitleLess: 移動先に字幕があり移動元になければ移動元を削除する' {
+			$script:subtitleMap = @{ $script:dstFile = $true ; $script:srcFile = $false }
+			$r = Move-VideoFileToDestination -Path $script:srcFile -DestinationDir $script:dstDir -ConflictAction 'Overwrite' -DeleteSubtitleLess
+			$r.Result | Should -Be 'SubtitleDiscarded'
+			$r.Destination | Should -BeNullOrEmpty
+			Get-Content -LiteralPath $script:dstFile -Raw | Should -Be 'old'
+			Test-Path -LiteralPath $script:srcFile | Should -BeFalse
+		}
+		It 'Overwrite + DeleteSubtitleLess: 移動元に字幕があれば削除せず上書きする' {
+			$script:subtitleMap = @{ $script:dstFile = $false ; $script:srcFile = $true }
+			$r = Move-VideoFileToDestination -Path $script:srcFile -DestinationDir $script:dstDir -ConflictAction 'Overwrite' -DeleteSubtitleLess
+			$r.Result | Should -Be 'Overwritten'
+			Get-Content -LiteralPath $script:dstFile -Raw | Should -Be 'new'
+		}
 		It 'Overwrite: 移動先と移動元の両方に字幕があれば上書きする' {
 			$script:subtitleMap = @{ $script:dstFile = $true ; $script:srcFile = $true }
 			(Move-VideoFileToDestination -Path $script:srcFile -DestinationDir $script:dstDir -ConflictAction 'Overwrite').Result | Should -Be 'Overwritten'

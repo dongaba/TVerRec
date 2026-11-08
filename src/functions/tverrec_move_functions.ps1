@@ -68,6 +68,7 @@ function Move-VideoFileToDestination {
 			移動先に同名のファイルが既に存在する場合は、ConflictActionに従って動作します。
 			- Overwrite: 上書きします(既定。従来の動作)
 			            ただし、移動先のファイルに字幕があり、移動元のファイルに字幕がない場合は、字幕が失われるため上書きしません(Result=SubtitleKept)
+			            このとき DeleteSubtitleLess を指定すると、移動元のファイルを削除します(Result=SubtitleDiscarded)
 			- Skip     : 移動せず、移動元にファイルを残します
 			- Rename   : 「ファイル名 (1).mp4」のように、重複しない名前を付けて移動します
 			上記以外の値はOverwriteとして扱います。
@@ -83,7 +84,7 @@ function Move-VideoFileToDestination {
 
 		.OUTPUTS
 			[PSCustomObject]
-			Result(Moved/Overwritten/Skipped/Renamed/SubtitleKept)とDestination(移動後のパス。SkippedとSubtitleKeptの場合は$null)を持つオブジェクト。
+			Result(Moved/Overwritten/Skipped/Renamed/SubtitleKept/SubtitleDiscarded)とDestination(移動後のパス。Skipped/SubtitleKept/SubtitleDiscardedの場合は$null)を持つオブジェクト。
 
 		.EXAMPLE
 			Move-VideoFileToDestination -Path '/download/番組/第1話.mp4' -DestinationDir '/save/番組' -ConflictAction 'Skip'
@@ -93,7 +94,8 @@ function Move-VideoFileToDestination {
 	Param (
 		[Parameter(Mandatory = $true)][String]$Path,
 		[Parameter(Mandatory = $true)][String]$DestinationDir,
-		[Parameter(Mandatory = $false)][String]$ConflictAction = 'Overwrite'
+		[Parameter(Mandatory = $false)][String]$ConflictAction = 'Overwrite',
+		[Parameter(Mandatory = $false)][Switch]$DeleteSubtitleLess
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$fileName = Split-Path -Leaf $Path
@@ -113,6 +115,11 @@ function Move-VideoFileToDestination {
 		} else {
 			# 上書きの場合、移動先に字幕があり、移動元に字幕がなければ、字幕が失われるため上書きしない
 			if (((Test-VideoFileHasSubtitle -VideoPath $destPath) -eq $true) -and ((Test-VideoFileHasSubtitle -VideoPath $Path) -eq $false)) {
+				# 削除指定の場合は、移動先に字幕付きのファイルがあるため、字幕なしの移動元のファイルを削除する
+				if ($DeleteSubtitleLess) {
+					Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+					return [PSCustomObject]@{ Result = 'SubtitleDiscarded' ; Destination = $null }
+				}
 				return [PSCustomObject]@{ Result = 'SubtitleKept' ; Destination = $null }
 			}
 			$result = 'Overwritten'

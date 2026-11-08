@@ -414,6 +414,14 @@ $script:deleteUnrenamedFile = $true
 #　「Rename」の場合は「ファイル名 (1).mp4」のように別名を付けて移動します。
 $script:moveConflictAction = 'Overwrite'
 
+# 移動先に字幕付きのファイルがあり、移動元に字幕がないファイルの削除
+#　移動先に同名で字幕付きのファイルがあり、移動元のファイルに字幕がない場合に、移動元のファイルを削除するかを設定します。
+#　「$true」の場合は移動元のファイルを削除します。(移動先の字幕付きファイルは残ります)
+#　「$false」の場合は削除せず、ダウンロードディレクトリにファイルを残します。(次回のファイル移動処理でも警告が表示されます)
+#　　字幕なしで保存済みの番組に字幕が追加された場合に再ダウンロードして移動先へ移動したいときは、
+#　　上記の`$script:redownloadWhenSubtitleAdded`も有効にしてください。
+$script:deleteSubtitleLessOnMove = $false
+
 # youtube-dlのHTTPヘッダ
 #　youtube-dlがHTTPアクセスをする際に追加のHTTPヘッダを指定することができます。
 $script:ytdlHttpHeader = 'Accept-Language:ja-JP'

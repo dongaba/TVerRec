@@ -220,9 +220,10 @@ if ($moveDirs) {
 				Write-Output ('　{0}\* -> {1}' -f $moveFromPath, $moveToPath)
 				foreach ($moveFile in @(Get-ChildItem -LiteralPath $moveFromPath -File)) {
 					try {
-						$moveResult = Move-VideoFileToDestination -Path $moveFile.FullName -DestinationDir $moveToPath -ConflictAction $script:moveConflictAction
+						$moveResult = Move-VideoFileToDestination -Path $moveFile.FullName -DestinationDir $moveToPath -ConflictAction $script:moveConflictAction -DeleteSubtitleLess:([Boolean]$script:deleteSubtitleLessOnMove)
 						if ($moveResult.Result -eq 'Skipped') { Write-Warning ($script:msg.MoveFileSkipped -f $moveFile.Name) }
 						elseif ($moveResult.Result -eq 'SubtitleKept') { Write-Warning ($script:msg.MoveFileSubtitleKept -f $moveFile.Name) }
+						elseif ($moveResult.Result -eq 'SubtitleDiscarded') { Write-Output ($script:msg.MoveFileSubtitleDiscarded -f $moveFile.Name) }
 						elseif ($moveResult.Result -eq 'Renamed') { Write-Output ($script:msg.MoveFileRenamed -f $moveFile.Name, (Split-Path -Leaf $moveResult.Destination)) }
 					} catch { Write-Warning ($script:msg.MoveFileFailed -f $moveFile.FullName) }
 				}
