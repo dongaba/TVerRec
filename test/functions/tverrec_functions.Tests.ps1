@@ -2821,6 +2821,17 @@ Describe 'Update-MissingVideoHistory' {
 		Should -Invoke Wait-FileLock -Times 1 -Exactly
 		Should -Invoke Unlock-File -Times 1 -Exactly
 	}
+	It 'ファイル名・ディレクトリ名がNFDで保存されていて、履歴のパスがNFCでも、存在するものとして返し、履歴を更新しないこと' {
+		$dirNfd = '孤独のグルメ'.Normalize([System.Text.NormalizationForm]::FormD)
+		$fileNfd = 'ガイド.mp4'.Normalize([System.Text.NormalizationForm]::FormD)
+		New-Item -ItemType Directory -Path (Join-Path $script:downloadBaseDir $dirNfd) | Out-Null
+		Set-Content -LiteralPath (Join-Path $script:downloadBaseDir $dirNfd $fileNfd) -Value 'video' -NoNewline
+		$hist = [PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/epNFD00001' ; videoPath = ('{0}/{1}' -f '孤独のグルメ'.Normalize([System.Text.NormalizationForm]::FormC), 'ガイド.mp4'.Normalize([System.Text.NormalizationForm]::FormC)) ; downloadDate = '2026-01-01 00:00:00' ; videoValidated = '0' }
+		$result = @(Update-MissingVideoHistory -VideoHists @($hist))
+		$result.Count | Should -Be 1
+		@(& $script:umGetExported).Count | Should -Be 0
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
 	It 'ファイルが存在しない番組ごとに、「ファイルが見つかりません」の警告を出すこと' {
 		$hists = @((& $script:umMake 'missing1'), (& $script:umMake 'missing2'), (& $script:umMake 'exists1'))
 		Update-MissingVideoHistory -VideoHists $hists | Out-Null
@@ -2866,6 +2877,61 @@ Describe 'Update-MissingVideoHistory' {
 		Mock Export-Csv { throw 'disk full' }
 		{ Update-MissingVideoHistory -VideoHists @((& $script:umMake 'missing1')) } | Should -Throw -ExpectedMessage ($script:msg.UpdateFailed -f $script:msg.HistFile)
 		Should -Invoke Unlock-File -Times 1 -Exactly
+	}
+}
+
+#----------------------------------------------------------------------
+# 保存先ディレクトリの実在する名前への解決
+#----------------------------------------------------------------------
+Describe 'Resolve-ExistingPath' {
+	BeforeEach {
+		$script:rdRoot = Join-Path $TestDrive ('rd{0}' -f [Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $script:rdRoot -Force | Out-Null
+		$script:rdName = 'ハヤブサ消防団'
+		$script:rdNfc = $script:rdName.Normalize([System.Text.NormalizationForm]::FormC)
+		$script:rdNfd = $script:rdName.Normalize([System.Text.NormalizationForm]::FormD)
+	}
+	It 'そのままのパスが存在すれば、そのパスを返すこと' {
+		New-Item -ItemType Directory -Path (Join-Path $script:rdRoot $script:rdNfc) | Out-Null
+		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc)
+		Resolve-ExistingPath -Path $path | Should -BeExactly $path
+	}
+	It '合成形式(NFC)で指定され、分解形式(NFD)のディレクトリだけが存在するときは、実在するNFDのパスを返すこと' {
+		New-Item -ItemType Directory -Path (Join-Path $script:rdRoot $script:rdNfd) | Out-Null
+		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc)
+		# * ファイルシステムが正規化を行う環境(macOS/APFSなど)では、NFCのままでも存在する扱いになるため、その場合は変わらないことを確認する
+		$expected = if (Test-Path -LiteralPath $path -PathType Container) { $path } else { ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfd) }
+		Resolve-ExistingPath -Path $path | Should -BeExactly $expected
+	}
+	It '分解形式(NFD)で指定され、合成形式(NFC)のディレクトリだけが存在するときは、実在するNFCのパスを返すこと' {
+		New-Item -ItemType Directory -Path (Join-Path $script:rdRoot $script:rdNfc) | Out-Null
+		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfd)
+		$expected = if (Test-Path -LiteralPath $path -PathType Container) { $path } else { ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc) }
+		Resolve-ExistingPath -Path $path | Should -BeExactly $expected
+	}
+	It '同じ名前のディレクトリがなければ、指定のパスをそのまま返すこと' {
+		New-Item -ItemType Directory -Path (Join-Path $script:rdRoot '別の番組') | Out-Null
+		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc)
+		Resolve-ExistingPath -Path $path | Should -BeExactly $path
+	}
+	It '親ディレクトリが存在しなければ、指定のパスをそのまま返すこと' {
+		$path = ('{0}/no-parent/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc)
+		Resolve-ExistingPath -Path $path | Should -BeExactly $path
+	}
+	It '同じ名前のファイルも、実在する名前のパスに解決すること' {
+		Set-Content -LiteralPath (Join-Path $script:rdRoot $script:rdNfd) -Value 'x' -NoNewline
+		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\\', '/'), $script:rdNfc)
+		$expected = if (Test-Path -LiteralPath $path) { $path } else { ('{0}/{1}' -f $script:rdRoot.Replace('\\', '/'), $script:rdNfd) }
+		Resolve-ExistingPath -Path $path | Should -BeExactly $expected
+	}
+	It '階層のすべてがNFDで存在するときも、ファイルまで実在する名前のパスに解決すること' {
+		$dirNfd = Join-Path $script:rdRoot $script:rdNfd
+		New-Item -ItemType Directory -Path $dirNfd | Out-Null
+		$fileNfd = 'ガイドの番組.mp4'.Normalize([System.Text.NormalizationForm]::FormD)
+		Set-Content -LiteralPath (Join-Path $dirNfd $fileNfd) -Value 'x' -NoNewline
+		$path = ('{0}/{1}/{2}' -f $script:rdRoot.Replace('\\', '/'), $script:rdNfc, 'ガイドの番組.mp4'.Normalize([System.Text.NormalizationForm]::FormC))
+		$resolved = Resolve-ExistingPath -Path $path
+		Test-Path -LiteralPath $resolved -PathType Leaf | Should -BeTrue
 	}
 }
 

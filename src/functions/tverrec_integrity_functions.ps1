@@ -318,7 +318,7 @@ function Invoke-IntegrityCheck {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$ffmpegProcessExitCode = 0
 	$errorCount = 0
-	$videoFilePath = Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath
+	$videoFilePath = Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath)
 	try { New-Item -Path $script:ffmpegErrorLogPath -ItemType File -Force -ErrorAction Stop | Out-Null }
 	catch { Write-Warning ($script:msg.FfmpegErrFileInitializeFailed) ; return }
 
@@ -442,7 +442,8 @@ function Update-MissingVideoHistory {
 	$existingHists = [System.Collections.Generic.List[Object]]::new()
 	$missingHists = [System.Collections.Generic.List[Object]]::new()
 	foreach ($hist in $VideoHists) {
-		if (Test-Path -LiteralPath (Join-Path $baseDir $hist.videoPath) -PathType Leaf) { $existingHists.Add($hist) }
+		# macOSのSMB共有で、ファイル名が分解形式(NFD)で保存されている場合も、存在するものとして扱う
+		if (Test-Path -LiteralPath (Resolve-ExistingPath -Path (Join-Path $baseDir $hist.videoPath)) -PathType Leaf) { $existingHists.Add($hist) }
 		else { $missingHists.Add($hist) }
 	}
 	if ($missingHists.Count -ne 0) {

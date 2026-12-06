@@ -190,6 +190,46 @@ function Start-YtdlProcess {
 }
 
 #----------------------------------------------------------------------
+# 実在する名前のパスへの解決
+#----------------------------------------------------------------------
+function Resolve-ExistingPath {
+	<#
+		.SYNOPSIS
+			指定したパスが、Unicodeの正規化形式違いの名前で存在するとき、実在する名前のパスを返します。
+
+		.DESCRIPTION
+			macOSのSMB共有では、濁点・半濁点を含むファイル名・ディレクトリ名が分解形式(NFD)で保存されることがあります。
+			その場合、合成形式(NFC)のパスでは存在確認やファイルを開く処理に失敗します。
+			指定のパスがそのまま存在すればそのパスを返します。存在しなければ、パスの各階層について、
+			同じ親ディレクトリから正規化後に同じ名前のものを探して、その実際のパスを返します。
+			見つからなければ、指定のパスをそのまま返します。
+
+		.PARAMETER Path
+			ファイルまたはディレクトリのパスを指定します。区切り文字は「/」を想定しています。
+
+		.OUTPUTS
+			[String]
+			実在するパス。見つからなければ指定のパス。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	if (Test-Path -LiteralPath $Path) { return $Path }
+	$parent = Split-Path -Path $Path -Parent
+	if (!$parent) { return $Path }
+	$resolvedParent = Resolve-ExistingPath -Path $parent
+	if (!(Test-Path -LiteralPath $resolvedParent -PathType Container)) { return $Path }
+	$leafNfc = (Split-Path -Path $Path -Leaf).Normalize([System.Text.NormalizationForm]::FormC)
+	try {
+		foreach ($entry in [System.IO.Directory]::EnumerateFileSystemEntries($resolvedParent)) {
+			$name = [System.IO.Path]::GetFileName($entry)
+			if ($name.Normalize([System.Text.NormalizationForm]::FormC) -ceq $leafNfc) { return ('{0}/{1}' -f $resolvedParent.TrimEnd('/', '\'), $name) }
+		}
+	} catch { Write-Verbose $_.Exception.Message }
+	return $Path
+}
+
+#----------------------------------------------------------------------
 # youtube-dlプロセスの起動
 #----------------------------------------------------------------------
 function Invoke-Ytdl {
@@ -224,13 +264,17 @@ function Invoke-Ytdl {
 	Invoke-StatisticsCheck -Operation 'download'
 	if ($IsWindows) { foreach ($dir in @($script:downloadWorkDir, $script:downloadBaseDir)) { if ($dir[-1] -eq ':') { $dir += '\\' } } }
 	$tmpDir = ('temp:{0}' -f $script:downloadWorkDir)
-	$saveDir = ('home:{0}' -f $videoInfo.fileDir)
+	# macOSのSMB共有で、ディレクトリが分解形式(NFD)で存在する場合に、実在する名前を使う(使わないとyt-dlpがディレクトリ作成に失敗する)
+	$fileDir = Resolve-ExistingPath -Path $videoInfo.fileDir
+	# 既存の同名ファイルも、分解形式(NFD)で保存されていれば実在する名前で削除する(削除できないと、リネームが「すでに存在します」で失敗する)
+	$filePath = Resolve-ExistingPath -Path $videoInfo.filePath
+	$saveDir = ('home:{0}' -f $fileDir)
 
 	$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs $script:ytdlBaseArgs -SaveDir $saveDir -TempDir $tmpDir)
 	if ($script:videoContainerFormat -eq 'mp4') { $ytdlArgs += Get-YtdlMp4Argument }
 
-	$pwshRemoveIfExists = 'Remove-Item -LiteralPath ''{0}'' -Force -ErrorAction SilentlyContinue' -f $videoInfo.filePath.Replace("'", "''")
-	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $videoInfo.fileDir.Replace("'", "''"), $videoInfo.episodeID, $script:videoContainerFormat)
+	$pwshRemoveIfExists = 'Remove-Item -LiteralPath ''{0}'' -Force -ErrorAction SilentlyContinue' -f $filePath.Replace("'", "''")
+	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir.Replace("'", "''"), $videoInfo.episodeID, $script:videoContainerFormat)
 	# リネーム失敗を握りつぶさず、エラー内容をyoutube-dlの標準エラー出力(ログ)に残す。$記号はシェルに展開されるため使わない
 	$pwshRenameFile = 'Rename-Item -LiteralPath ''{0}'' -NewName ''{1}'' -Force -ErrorAction Continue' -f $ytdlTempOutFile, $videoInfo.fileName.Replace("'", "''")
 	$ytdlExecArg = 'pwsh -Command \"{0} ; {1}\"' -f $pwshRemoveIfExists, $pwshRenameFile

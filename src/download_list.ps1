@@ -121,6 +121,8 @@ try {
 	#----------------------------------------------------------------------
 	# 個々の番組ダウンロードここから
 	$videoNum = 0
+	# 配信終了が近いものから順にダウンロード(終了日時はまとめて並列取得し、ダウンロード時にも再利用する)
+	$episodeIDs = @(Sort-EpisodeIDByEndAt -EpisodeIDs @($episodeIDs) -FetchUnknown)
 	foreach ($episodeID in $episodeIDs) {
 		$videoNum++
 		# ディレクトリの存在確認
@@ -164,6 +166,7 @@ try {
 	Write-Output ('')
 	Write-Output ($script:msg.WaitingDownloadCompletion)
 	Wait-DownloadCompletion
+	Clear-VideoInfoPrefetch
 
 	# リネームに失敗したファイルを削除
 	Write-Output ('')

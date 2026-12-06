@@ -725,6 +725,48 @@ Describe 'Get-VideoInfo(新世代API)' {
 #----------------------------------------------------------------------
 # 新世代APIの番組情報の並列先読み(リスト作成用)
 #----------------------------------------------------------------------
+Describe 'Sort-EpisodeIDByEndAt' {
+	AfterEach { Remove-Variable -Name videoInfoPrefetch -Scope Script -ErrorAction SilentlyContinue }
+	It '終了日時が近い順に並べ、不明(0・未登録)は末尾に収集順で並べること' {
+		$map = @{ epA = 300 ; epB = 0 ; epC = 100 ; epE = 200 }
+		(Sort-EpisodeIDByEndAt -EpisodeIDs @('epA', 'epB', 'epC', 'epD', 'epE') -EndAtMap $map) -join ',' | Should -BeExactly 'epC,epE,epA,epB,epD'
+	}
+	It '終了日時が同じものは元の順序を保つこと' {
+		$map = @{ epA = 100 ; epB = 100 ; epC = 50 }
+		(Sort-EpisodeIDByEndAt -EpisodeIDs @('epA', 'epB', 'epC') -EndAtMap $map) -join ',' | Should -BeExactly 'epC,epA,epB'
+	}
+	It '空・1件でも例外にならず、そのまま返すこと' {
+		@(Sort-EpisodeIDByEndAt -EpisodeIDs @()).Count | Should -Be 0
+		@(Sort-EpisodeIDByEndAt -EpisodeIDs @('epA')) | Should -BeExactly 'epA'
+	}
+	It 'FetchUnknownなしでは先読みを呼ばないこと' {
+		Mock Request-VideoInfoBatch {}
+		Sort-EpisodeIDByEndAt -EpisodeIDs @('epA', 'epB') | Out-Null
+		Should -Invoke Request-VideoInfoBatch -Times 0 -Exactly
+	}
+	It 'FetchUnknown指定では先読みした応答のend_at(view_status優先、無ければend_at)で並べること' {
+		Mock Request-VideoInfoBatch {
+			$script:videoInfoPrefetch = @{
+				epA = ('{"episode":{"view_status":{"end_at":300}}}' | ConvertFrom-Json)
+				epB = ('{"episode":{"end_at":"2030-01-01T00:00:00+09:00"}}' | ConvertFrom-Json)
+				epC = ('{"episode":{"view_status":{"end_at":100}}}' | ConvertFrom-Json)
+			}
+		}
+		# epBのend_atは2030年(= 約1.89e9秒)なのでepA,epCより後ろになる。epD(取得失敗)は末尾
+		(Sort-EpisodeIDByEndAt -EpisodeIDs @('epA', 'epB', 'epC', 'epD') -FetchUnknown) -join ',' | Should -BeExactly 'epC,epA,epB,epD'
+	}
+	It '先読みが例外になっても並べ替えを続けること' {
+		Mock Request-VideoInfoBatch { throw 'network' }
+		(Sort-EpisodeIDByEndAt -EpisodeIDs @('epA', 'epB') -FetchUnknown) -join ',' | Should -BeExactly 'epA,epB'
+	}
+	It '20件を超える場合は分割して先読みすること' {
+		Mock Request-VideoInfoBatch {}
+		$ids = 1..45 | ForEach-Object { 'ep{0}' -f $_ }
+		Sort-EpisodeIDByEndAt -EpisodeIDs $ids -FetchUnknown | Out-Null
+		Should -Invoke Request-VideoInfoBatch -Times 3 -Exactly
+	}
+}
+
 Describe 'Request-VideoInfoBatch / Clear-VideoInfoPrefetch' {
 	BeforeAll {
 		# * HttpClientはMockできないため、通信せずに応答を返すHttpMessageHandlerを差し込む

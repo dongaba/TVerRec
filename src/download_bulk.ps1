@@ -170,7 +170,11 @@ try {
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.DownloadingVideo)
 
-	foreach ($episodeID in $uniqueEpisodeIDs) {
+	# 全キーワードを通して、配信終了が近いものから順にダウンロード(終了日時が不明なものは最後、同条件なら収集順)
+	$endAtMap = if (Get-Variable -Name videoEndAtMap -Scope Script -ErrorAction SilentlyContinue) { $script:videoEndAtMap } else { @{} }
+	$sortedEpisodeIDs = @(Sort-EpisodeIDByEndAt -EpisodeIDs @($uniqueEpisodeIDs) -EndAtMap $endAtMap -FetchUnknown)
+
+	foreach ($episodeID in $sortedEpisodeIDs) {
 		$videoNum++
 		$keyword = $videoKeywordMap[$episodeID]
 
@@ -217,6 +221,7 @@ try {
 	Write-Output ('')
 	Write-Output ($script:msg.WaitingDownloadCompletion)
 	Wait-DownloadCompletion
+	Clear-VideoInfoPrefetch
 
 	# リネームに失敗したファイルを削除
 	Write-Output ('')

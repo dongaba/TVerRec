@@ -100,6 +100,12 @@ function Get-VideoLinksFromKeyword {
 			}
 		}
 	}
+	# 全キーワード横断で配信終了順に並べ替えられるよう、EndAt(0は不明)を記録しておく
+	if (!(Get-Variable -Name videoEndAtMap -Scope Script -ErrorAction SilentlyContinue) -or ($null -eq $script:videoEndAtMap)) { $script:videoEndAtMap = @{} }
+	foreach ($entry in $linkCollection.episodeLinks.GetEnumerator()) {
+		$endAt = if ($null -eq $entry.Value) { 0 } else { [Int64]$entry.Value }
+		if ($endAt -gt 0 -or !$script:videoEndAtMap.ContainsKey($entry.Name)) { $script:videoEndAtMap[$entry.Name] = $endAt }
+	}
 	if ($linkCollection.episodeLinks.Count -eq 0) { return }
 	else { return ($linkCollection.episodeLinks.GetEnumerator() | Sort-Object Value).Name }
 }

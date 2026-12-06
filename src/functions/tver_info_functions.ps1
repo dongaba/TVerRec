@@ -185,6 +185,71 @@ function Clear-VideoInfoPrefetch {
 }
 
 #----------------------------------------------------------------------
+# エピソードIDを配信終了日時の昇順(終了が近い順)に並べ替え
+#----------------------------------------------------------------------
+function Sort-EpisodeIDByEndAt {
+	<#
+		.SYNOPSIS
+			エピソードIDを、配信終了が近い順に並べ替えます。
+
+		.DESCRIPTION
+			配信終了日時(UNIX秒)が分かっているものを昇順に並べ、不明なものは末尾に収集順のまま並べます。
+			終了日時はEndAtMapから取得します。FetchUnknownを指定すると、EndAtMapにないものは
+			Request-VideoInfoBatchで並列に先読みして取得します(先読み結果はGet-VideoInfoが再利用するため、
+			ダウンロード時の通信は増えません。取得に失敗したものは不明として扱います)。
+
+		.PARAMETER EpisodeIDs
+			並べ替え対象のエピソードIDの配列を指定します。
+
+		.PARAMETER EndAtMap
+			エピソードIDをキー、配信終了日時(UNIX秒、0は不明)を値とするハッシュテーブルを指定します。
+
+		.PARAMETER FetchUnknown
+			終了日時が不明なものを番組情報APIから取得する場合に指定します。
+
+		.OUTPUTS
+			[String[]] 並べ替えたエピソードIDの配列
+	#>
+	[OutputType([String[]])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$EpisodeIDs,
+		[Parameter(Mandatory = $false)][Hashtable]$EndAtMap = @{},
+		[Parameter(Mandatory = $false)][Switch]$FetchUnknown
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	if ($EpisodeIDs.Count -le 1) { return @($EpisodeIDs) }
+	$endAts = @{}
+	$unknownIDs = [System.Collections.Generic.List[String]]::new()
+	foreach ($episodeID in $EpisodeIDs) {
+		$endAt = if ($EndAtMap.ContainsKey($episodeID) -and ($null -ne $EndAtMap[$episodeID])) { [Int64]$EndAtMap[$episodeID] } else { 0 }
+		if ($endAt -gt 0) { $endAts[$episodeID] = $endAt } else { $unknownIDs.Add($episodeID) }
+	}
+	if ($FetchUnknown -and ($unknownIDs.Count -gt 0)) {
+		$chunkSize = 20
+		for ($i = 0 ; $i -lt $unknownIDs.Count ; $i += $chunkSize) {
+			$chunk = @($unknownIDs.GetRange($i, [Math]::Min($chunkSize, $unknownIDs.Count - $i)))
+			try { Request-VideoInfoBatch -episodeIDs $chunk } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+		}
+		if ((Test-Path Variable:Script:videoInfoPrefetch) -and ($null -ne $script:videoInfoPrefetch)) {
+			foreach ($episodeID in $unknownIDs) {
+				if (!$script:videoInfoPrefetch.ContainsKey($episodeID)) { continue }
+				try {
+					$episode = Get-JsonProperty $script:videoInfoPrefetch[$episodeID] @('episode')
+					$endAt = Get-JsonProperty $episode @('view_status', 'end_at')
+					if ($null -eq $endAt) { $endAt = [DateTimeOffset]::Parse([String](Get-JsonProperty $episode @('end_at'))).ToUnixTimeSeconds() }
+					if ([Int64]$endAt -gt 0) { $endAts[$episodeID] = [Int64]$endAt }
+				} catch { Write-Debug ('{0} - {1} - {2}' -f $MyInvocation.MyCommand.Name, $episodeID, $_.Exception.Message) }
+			}
+		}
+	}
+	$order = 0
+	$sorted = @($EpisodeIDs | ForEach-Object {
+			[PSCustomObject]@{ ID = $_ ; Key = $(if ($endAts.ContainsKey($_)) { $endAts[$_] } else { [Int64]::MaxValue }) ; Order = $order++ }
+		} | Sort-Object Key, Order | ForEach-Object { $_.ID })
+	return $sorted
+}
+
+#----------------------------------------------------------------------
 # 旧APIを叩いて番組情報取得
 #----------------------------------------------------------------------
 function Get-VideoInfoLegacy {
