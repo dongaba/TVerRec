@@ -1374,8 +1374,13 @@ Describe 'ダウンロード履歴の書き込み' {
 		}
 		It '追記に失敗したときは警告を出し、例外にせず、ロックも解放すること' {
 			Mock Export-Csv { throw 'disk full' }
+			$script:capturedWarnings = [System.Collections.Generic.List[String]]::new()
+			Mock Write-Warning { $script:capturedWarnings.Add([String]$Message) }
 			{ Set-HistorySubtitleStatus -VideoHist $script:wHist -Status '1' } | Should -Not -Throw
-			Should -Invoke Write-Warning -Times 1 -Exactly
+			# 警告は「履歴を更新できない」と、その原因(例外メッセージ)の2つ
+			$script:capturedWarnings.Count | Should -Be 2
+			$script:capturedWarnings[0] | Should -Be $script:msg.HistUpdateFailed
+			$script:capturedWarnings[1].Trim() | Should -Not -BeNullOrEmpty
 			Should -Invoke Unlock-File -Times 1 -Exactly
 		}
 	}

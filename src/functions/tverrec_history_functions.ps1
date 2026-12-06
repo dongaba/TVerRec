@@ -480,7 +480,7 @@ function Set-HistorySubtitleStatus {
 	$record.downloadDate = Get-TimeStamp
 	Wait-FileLock $script:histLockFilePath
 	try { $record | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
-	catch { Write-Warning ($script:msg.HistUpdateFailed) }
+	catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
 	finally { Unlock-File $script:histLockFilePath | Out-Null }
 }
 

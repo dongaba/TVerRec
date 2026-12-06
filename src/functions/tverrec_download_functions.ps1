@@ -295,7 +295,7 @@ function Save-VideoHistory {
 		Write-Debug ($script:msg.HistWritten)
 		Add-LatestHistoryCache $NewVideo
 		$Result.Value = $true
-	} catch { Write-Warning ($script:msg.HistUpdateFailed) }
+	} catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
 	finally { Unlock-File $script:histLockFilePath | Out-Null }
 }
 

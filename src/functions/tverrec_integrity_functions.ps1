@@ -337,7 +337,7 @@ function Invoke-IntegrityCheck {
 					$targetHist.videoValidated = '2'
 					Wait-FileLock $script:histLockFilePath
 					try { $targetHist | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
-					catch { Write-Warning ($script:msg.HistUpdateFailed) ; return }
+					catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) ; return }
 					finally { Unlock-File $script:histLockFilePath | Out-Null }
 					break
 				}
@@ -386,7 +386,7 @@ function Invoke-IntegrityCheck {
 			$targetHist.videoValidated = if ($isDeleted) { '3' } else { '0' }
 			Wait-FileLock $script:histLockFilePath
 			try { $targetHist | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
-			catch { Write-Warning ($script:msg.HistUpdateFailed) }
+			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
 			finally { Unlock-File $script:histLockFilePath | Out-Null }
 		} else {
 			# 終了コードが0のときはダウンロード履歴にチェック済フラグを立てる
@@ -395,7 +395,7 @@ function Invoke-IntegrityCheck {
 			$targetHist.videoValidated = '1'
 			Wait-FileLock $script:histLockFilePath
 			try { $targetHist | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
-			catch { Write-Warning ($script:msg.HistUpdateFailed) }
+			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
 			finally { Unlock-File $script:histLockFilePath | Out-Null }
 		}
 	} else {
