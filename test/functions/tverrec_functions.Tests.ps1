@@ -26,6 +26,8 @@ BeforeAll {
 		) | Set-Content -LiteralPath $script:userSettingPath
 	}
 	. $script:userSettingPath
+	# * 利用者のuser_setting.ps1の値に左右されないよう、テストに影響する設定を固定する(ランダムIPが有効だと、未設定のjpIPを参照して失敗するため)
+	$script:ytdlRandomIp = $false
 	. $targetFile
 	Write-Host ('　テスト対象の読み込みを行いました')
 	$script:downloadBaseDir = Join-Path $TestDrive 'download'
