@@ -99,7 +99,9 @@ function Move-VideoFileToDestination {
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$fileName = Split-Path -Leaf $Path
-	$destPath = Join-Path $DestinationDir $fileName
+	# 移動先に同名の番組があるかを、名前の正規化形式(NFC/NFD)の違いを吸収して確認するため、実在する名前のパスに解決する
+	$DestinationDir = Resolve-ExistingPath -Path $DestinationDir
+	$destPath = Resolve-ExistingPath -Path (Join-Path $DestinationDir $fileName)
 	$result = 'Moved'
 	if (Test-Path -LiteralPath $destPath) {
 		if ($ConflictAction -eq 'Skip') { return [PSCustomObject]@{ Result = 'Skipped' ; Destination = $null } }
@@ -108,7 +110,7 @@ function Move-VideoFileToDestination {
 			$extension = [System.IO.Path]::GetExtension($fileName)
 			$num = 1
 			do {
-				$destPath = Join-Path $DestinationDir ('{0} ({1}){2}' -f $baseName, $num, $extension)
+				$destPath = Resolve-ExistingPath -Path (Join-Path $DestinationDir ('{0} ({1}){2}' -f $baseName, $num, $extension))
 				$num++
 			} while (Test-Path -LiteralPath $destPath)
 			$result = 'Renamed'

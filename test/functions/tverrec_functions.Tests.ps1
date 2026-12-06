@@ -389,6 +389,24 @@ Describe 'Move-VideoFileToDestination' {
 		$script:ffprobePath = Join-Path $TestDrive 'ffprobe-not-exist'
 	}
 
+	It '移動先に、分解形式(NFD)の同名ファイルがあるときも、同名として扱うこと(Skip)' {
+		$nfdName = '番組 ガイド.mp4'.Normalize([System.Text.NormalizationForm]::FormD)
+		$nfcName = '番組 ガイド.mp4'.Normalize([System.Text.NormalizationForm]::FormC)
+		Set-Content -LiteralPath (Join-Path $script:dstDir $nfdName) -Value 'old' -NoNewline
+		$src = Join-Path $script:srcDir $nfcName
+		Set-Content -LiteralPath $src -Value 'new' -NoNewline
+		$result = Move-VideoFileToDestination -Path $src -DestinationDir $script:dstDir -ConflictAction 'Skip'
+		$result.Result | Should -BeExactly 'Skipped'
+		Test-Path -LiteralPath $src | Should -BeTrue
+	}
+	It '移動先のフォルダがNFDで存在するときは、そのフォルダに移動すること' {
+		$nfdDir = Join-Path $TestDrive ('保存先ガ'.Normalize([System.Text.NormalizationForm]::FormD))
+		New-Item -ItemType Directory -Path $nfdDir | Out-Null
+		$nfcDir = Join-Path $TestDrive '保存先ガ'.Normalize([System.Text.NormalizationForm]::FormC)
+		$result = Move-VideoFileToDestination -Path $script:srcFile -DestinationDir $nfcDir
+		$result.Result | Should -BeExactly 'Moved'
+		@(Get-ChildItem -LiteralPath $nfdDir -File).Count | Should -Be 1
+	}
 	It '同名ファイルがなければ、どの設定でも移動する' {
 		foreach ($action in @('Overwrite', 'Skip', 'Rename')) {
 			Set-Content -LiteralPath $script:srcFile -Value 'new' -NoNewline
@@ -2737,7 +2755,8 @@ Describe 'Invoke-IntegrityCheck' {
 		Mock Remove-Item { Write-Error 'locked' } -ParameterFilter { $LiteralPath -like '*ep.mp4' }
 		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*ep.mp4*' }
-		(& $script:icGetExported) | Should -Be @('2', '3')
+		# 削除できなかったときは「3:チェック失敗」にせず「0:未チェック」に戻し、次回再チェックされるようにする
+		(& $script:icGetExported) | Should -Be @('2', '0')
 		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
 	}
 	It '履歴に該当のレコードがなく、番組のファイルを削除できなければ、警告を出すこと' {
@@ -2883,6 +2902,22 @@ Describe 'Update-MissingVideoHistory' {
 #----------------------------------------------------------------------
 # 保存先ディレクトリの実在する名前への解決
 #----------------------------------------------------------------------
+Describe 'Remove-VideoFileSafely' {
+	BeforeEach { $script:rmDir = Join-Path ([System.IO.Path]::GetTempPath()) ('rmtest_{0}' -f [Guid]::NewGuid().ToString('N')) ; New-Item -ItemType Directory -Path $script:rmDir | Out-Null }
+	AfterEach { if (Test-Path -LiteralPath $script:rmDir) { [System.IO.Directory]::Delete($script:rmDir, $true) } }
+	It '存在するファイルを削除して$trueを返すこと' {
+		$f = Join-Path $script:rmDir 'a.mp4' ; Set-Content -LiteralPath $f -Value 'x'
+		Remove-VideoFileSafely -Path $f | Should -BeTrue
+		Test-Path -LiteralPath $f | Should -BeFalse
+	}
+	It '削除できないときは原因を含む警告を出して$falseを返すこと' {
+		Mock Remove-Item { throw 'locked by test' }
+		$f = Join-Path $script:rmDir 'b.mp4' ; Set-Content -LiteralPath $f -Value 'x'
+		Remove-VideoFileSafely -Path $f -WarningVariable w -WarningAction SilentlyContinue | Should -BeFalse
+		(@($w) -join "`n") | Should -BeLike '*locked by test*'
+	}
+}
+
 Describe 'Resolve-ExistingPath' {
 	BeforeEach {
 		$script:rdRoot = Join-Path $TestDrive ('rd{0}' -f [Guid]::NewGuid().ToString('N'))
@@ -2899,20 +2934,23 @@ Describe 'Resolve-ExistingPath' {
 	It '合成形式(NFC)で指定され、分解形式(NFD)のディレクトリだけが存在するときは、実在するNFDのパスを返すこと' {
 		New-Item -ItemType Directory -Path (Join-Path $script:rdRoot $script:rdNfd) | Out-Null
 		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc)
-		# * ファイルシステムが正規化を行う環境(macOS/APFSなど)では、NFCのままでも存在する扱いになるため、その場合は変わらないことを確認する
-		$expected = if (Test-Path -LiteralPath $path -PathType Container) { $path } else { ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfd) }
-		Resolve-ExistingPath -Path $path | Should -BeExactly $expected
+		# * 存在確認が通る環境でも、一覧に出てくる実在の名前(NFD)のパスを返す
+		Resolve-ExistingPath -Path $path | Should -BeExactly ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfd)
 	}
 	It '分解形式(NFD)で指定され、合成形式(NFC)のディレクトリだけが存在するときは、実在するNFCのパスを返すこと' {
 		New-Item -ItemType Directory -Path (Join-Path $script:rdRoot $script:rdNfc) | Out-Null
 		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfd)
-		$expected = if (Test-Path -LiteralPath $path -PathType Container) { $path } else { ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc) }
-		Resolve-ExistingPath -Path $path | Should -BeExactly $expected
+		Resolve-ExistingPath -Path $path | Should -BeExactly ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc)
 	}
 	It '同じ名前のディレクトリがなければ、指定のパスをそのまま返すこと' {
 		New-Item -ItemType Directory -Path (Join-Path $script:rdRoot '別の番組') | Out-Null
 		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc)
 		Resolve-ExistingPath -Path $path | Should -BeExactly $path
+	}
+	It '同じ名前のファイルがなくても、親ディレクトリが実在する名前(NFD)なら、それを使ったパスを返すこと' {
+		New-Item -ItemType Directory -Path (Join-Path $script:rdRoot $script:rdNfd) | Out-Null
+		$path = ('{0}/{1}/new.mp4' -f $script:rdRoot.Replace('\\', '/'), $script:rdNfc)
+		Resolve-ExistingPath -Path $path | Should -BeExactly ('{0}/{1}/new.mp4' -f $script:rdRoot.Replace('\\', '/'), $script:rdNfd)
 	}
 	It '親ディレクトリが存在しなければ、指定のパスをそのまま返すこと' {
 		$path = ('{0}/no-parent/{1}' -f $script:rdRoot.Replace('\', '/'), $script:rdNfc)
@@ -2921,8 +2959,7 @@ Describe 'Resolve-ExistingPath' {
 	It '同じ名前のファイルも、実在する名前のパスに解決すること' {
 		Set-Content -LiteralPath (Join-Path $script:rdRoot $script:rdNfd) -Value 'x' -NoNewline
 		$path = ('{0}/{1}' -f $script:rdRoot.Replace('\\', '/'), $script:rdNfc)
-		$expected = if (Test-Path -LiteralPath $path) { $path } else { ('{0}/{1}' -f $script:rdRoot.Replace('\\', '/'), $script:rdNfd) }
-		Resolve-ExistingPath -Path $path | Should -BeExactly $expected
+		Resolve-ExistingPath -Path $path | Should -BeExactly ('{0}/{1}' -f $script:rdRoot.Replace('\\', '/'), $script:rdNfd)
 	}
 	It '階層のすべてがNFDで存在するときも、ファイルまで実在する名前のパスに解決すること' {
 		$dirNfd = Join-Path $script:rdRoot $script:rdNfd
@@ -4058,6 +4095,20 @@ Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 		$base = $videoInfo.fileName -replace '\.mp4$', ''
 		$base | Should -BeLike '*……'
 		[Text.Encoding]::UTF8.GetByteCount($base.Substring(0, $base.Length - 2)) | Should -BeLessOrEqual 30
+	}
+	It '濁点付きの文字は、分解(NFD)した形のバイト数で数えて切り詰めること(macOSで255バイトを超えて開けなくなるのを防ぐ)' {
+		$script:fileNameLengthMax = 255
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'S' ; seasonName = '' ; episodeName = ('ゲ' * 120) ; broadcastDate = '2025/04/18' ; episodeNum = 1 }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		$videoInfo.fileName | Should -BeLike '*…….mp4'
+		[Text.Encoding]::UTF8.GetByteCount($videoInfo.fileName.Normalize([Text.NormalizationForm]::FormD)) | Should -BeLessOrEqual 255
+	}
+	It 'シリーズのフォルダ名も、NFDのバイト数で255バイトに収まること' {
+		$script:fileNameLengthMax = 255
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = ('ボ' * 120) ; seasonName = '' ; episodeName = 'Episode' ; broadcastDate = '2025/04/18' ; episodeNum = 1 }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		$dirName = ($videoInfo.fileDir -split '/')[-1]
+		[Text.Encoding]::UTF8.GetByteCount($dirName.Normalize([Text.NormalizationForm]::FormD)) | Should -BeLessOrEqual 255
 	}
 	It 'シリーズのフォルダ名が長すぎるときも、切り詰めて「……」を付けること' {
 		$script:fileNameLengthMax = 60

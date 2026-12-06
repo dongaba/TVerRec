@@ -378,16 +378,16 @@ function Invoke-IntegrityCheck {
 		# 終了コードが0以外 または エラーが一定以上
 		if ( ($ffmpegProcessExitCode -ne 0) -or ($errorCount -gt 30)) {
 			Write-Warning ($script:msg.ValidationNG) ; Write-Verbose ($script:msg.ErrorCount -f $ffmpegProcessExitCode, $errorCount)
-			# 「3:チェック失敗」に変更したレコードを追記。(downloadDateは現在日時)
+			# ファイルを削除
+			$isDeleted = Remove-VideoFileSafely -Path $videoFilePath
+			# 削除できたら「3:チェック失敗」、削除できなかったら「0:未チェック」に戻したレコードを追記。(downloadDateは現在日時)
+			# * 削除できなかったファイルを「3」にすると、次回以降チェックされず、壊れたファイルが残り続けるため
 			$targetHist.downloadDate = Get-TimeStamp
-			$targetHist.videoValidated = '3'
+			$targetHist.videoValidated = if ($isDeleted) { '3' } else { '0' }
 			Wait-FileLock $script:histLockFilePath
 			try { $targetHist | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
 			catch { Write-Warning ($script:msg.HistUpdateFailed) }
 			finally { Unlock-File $script:histLockFilePath | Out-Null }
-			# ファイルを削除
-			try { Remove-Item -LiteralPath $videoFilePath -Force -ErrorAction Stop | Out-Null }
-			catch { Write-Warning ($script:msg.DeleteVideoFailed -f $videoFilePath) }
 		} else {
 			# 終了コードが0のときはダウンロード履歴にチェック済フラグを立てる
 			Write-Output ($script:msg.ValidationOK)
@@ -401,11 +401,35 @@ function Invoke-IntegrityCheck {
 	} else {
 		Write-Warning ($script:msg.HistRecordNotFound)
 		# 該当のレコードがない場合は履歴が削除済み。念の為ファイルも消しておく
-		try { Remove-Item -LiteralPath $videoFilePath -Force -ErrorAction Stop | Out-Null }
-		catch { Write-Warning ($script:msg.DeleteVideoFailed -f $videoFilePath) }
+		Remove-VideoFileSafely -Path $videoFilePath
 	}
 	Remove-Variable -Name videoFilePath, ffmpegProcessExitCode, errorCount, targetHist, checkStatus, latestHists -ErrorAction SilentlyContinue
 }
+#----------------------------------------------------------------------
+# 番組ファイルの削除(失敗時は原因を警告に含める)
+#----------------------------------------------------------------------
+function Remove-VideoFileSafely {
+	<#
+		.SYNOPSIS
+			番組ファイルを削除します。失敗した場合は、警告に原因(例外メッセージ)も表示します。
+
+		.PARAMETER Path
+			削除するファイルのパスを指定します(Resolve-ExistingPathで解決済みのパスを渡してください)。
+
+		.OUTPUTS
+			[Boolean] 削除できた(またはすでに存在しない)場合は$true、できなかった場合は$false
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '番組ファイルを削除する内部関数のため')]
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	try { Remove-Item -LiteralPath $Path -Force -ErrorAction Stop | Out-Null ; return $true }
+	catch {
+		Write-Warning ($script:msg.DeleteVideoFailed -f $Path)
+		Write-Warning ('　{0}' -f $_.Exception.Message)
+	}
+	return $false
+}
+
 #----------------------------------------------------------------------
 # ファイルが存在しない番組の履歴更新
 #----------------------------------------------------------------------

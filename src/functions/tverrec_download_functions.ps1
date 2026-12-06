@@ -224,14 +224,14 @@ function Resolve-DownloadDecision {
 		# 履歴ファイルまたは実ファイルに存在する	→エピソードIDが変更になったのでダウンロードする
 		# 履歴ファイルにも実ファイルにも存在しない	→新規の番組なのでダウンロードする
 		$checkIgnoreAndDownload = $true
-		if (($histMatch.Count -ne 0) -or (Test-Path $VideoInfo.filePath)) { $downloadMessage = $script:msg.DownloadEpisodeIdChanged }
+		if (($histMatch.Count -ne 0) -or (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath))) { $downloadMessage = $script:msg.DownloadEpisodeIdChanged }
 		else { $downloadMessage = $script:msg.DownloadEpisodeAdded }
 	} elseif ($histMatch.Count -ne 0) {
 		# 履歴ファイルに存在する	→スキップして次のファイルに
 		Write-Warning ($script:msg.DownloadHistExists)
 		$VideoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '1' ; $VideoInfo.fileName = '-- SKIPPED --'
 		$newVideo = Format-HistoryRecord $VideoInfo ; $skipDownload = $true
-	} elseif (Test-Path $VideoInfo.filePath) {
+	} elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath)) {
 		# 履歴ファイルに存在しないが、実ファイルが存在する	→検証だけする
 		Write-Warning ($script:msg.DownloadFileExists)
 		$VideoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '0' ; $VideoInfo.fileName = '-- SKIPPED --'
@@ -322,7 +322,7 @@ function Start-VideoDownloadProcess {
 	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# 番組ディレクトリがなければ作成
-	if ($script:sortVideoBySeries -and !(Test-Path $VideoInfo.fileDir -PathType Container)) {
+	if ($script:sortVideoBySeries -and !(Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.fileDir) -PathType Container)) {
 		try { New-Item -ItemType Directory -Path $VideoInfo.fileDir -Force -ErrorAction Stop | Out-Null }
 		catch { Write-Warning ($script:msg.CreateEpisodeDirFailed) ; return }
 	}
@@ -463,6 +463,30 @@ function Invoke-VideoDownload {
 }
 
 #----------------------------------------------------------------------
+# ファイル名・フォルダ名のバイト数(濁点などを分解したNFD形式で数える)
+#----------------------------------------------------------------------
+function Get-FileNameByteCount {
+	<#
+		.SYNOPSIS
+			ファイル名・フォルダ名のUTF-8バイト数を、濁点などを分解した形(NFD)で数えて返します。
+
+		.DESCRIPTION
+			macOSのSMB接続では、濁点・半濁点付きの文字(「ガ」など)が基底文字+結合文字(3バイト+3バイト)に
+			分解された名前で扱われ、名前が255バイトを超えるとファイルを開けなくなります。
+			そのため、Windowsなど合成済み(NFC)の文字列で数えるよりも多くなる分を含めて数えます。
+
+		.PARAMETER Name
+			バイト数を数える文字列を指定します。
+
+		.OUTPUTS
+			[Int] UTF-8でのバイト数
+	#>
+	[OutputType([Int])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name)
+	return [System.Text.Encoding]::UTF8.GetByteCount($Name.Normalize([System.Text.NormalizationForm]::FormD))
+}
+
+#----------------------------------------------------------------------
 # 保存ファイル名を設定
 #----------------------------------------------------------------------
 function Format-VideoFileInfo {
@@ -509,9 +533,10 @@ function Format-VideoFileInfo {
 	# ファイル名にできない文字列を除去
 	$videoName = ((Get-FileNameWoInvalidChar (Remove-SpecialCharacter $videoName)) -replace '\s+', ' ').Trim()
 	# SMBで255バイトまでしかファイル名を持てないらしいので、超えないようにファイル名をトリミング。安全目の上限値としており、限界値は攻めていない
+	# * macOSでは濁点などが分解(NFD)されて増えるため、NFDでのバイト数で数える
 	$fileNameLimit = $script:fileNameLengthMax - 30
-	if ([System.Text.Encoding]::UTF8.GetByteCount($videoName) -gt $fileNameLimit) {
-		while ([System.Text.Encoding]::UTF8.GetByteCount($videoName) -gt $fileNameLimit) { $videoName = $videoName.Substring(0, $videoName.Length - 1) }
+	if ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) {
+		while ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) { $videoName = $videoName.Substring(0, $videoName.Length - 1) }
 		$videoName = ('{0}……' -f $videoName)
 	}
 	$videoName = ('{0}.{1}' -f $videoName, $script:videoContainerFormat)
@@ -524,8 +549,8 @@ function Format-VideoFileInfo {
 		$seriesDirName = Get-FileNameWoInvalidChar (Remove-SpecialCharacter ('{0} {1}' -f $videoInfo.seriesName, $videoInfo.seasonName ).Trim(' ', '.'))
 		# フォルダ名もSMBの255バイト制限があるため、長い場合はトリミング(末尾の空白・ピリオドはWindowsで使えないので除去)
 		$dirNameLimit = $script:fileNameLengthMax - 30
-		if ([System.Text.Encoding]::UTF8.GetByteCount($seriesDirName) -gt $dirNameLimit) {
-			while ([System.Text.Encoding]::UTF8.GetByteCount($seriesDirName) -gt $dirNameLimit) { $seriesDirName = $seriesDirName.Substring(0, $seriesDirName.Length - 1) }
+		if ((Get-FileNameByteCount $seriesDirName) -gt $dirNameLimit) {
+			while ((Get-FileNameByteCount $seriesDirName) -gt $dirNameLimit) { $seriesDirName = $seriesDirName.Substring(0, $seriesDirName.Length - 1) }
 			$seriesDirName = ('{0}……' -f $seriesDirName.Trim(' ', '.'))
 		}
 		$videoFileDir += $seriesDirName
@@ -690,7 +715,7 @@ function Remove-UnMovedTempFile {
 	Param ()
 	begin {
 		Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-		$targetFiles = (Get-ChildItem -Path $script:downloadWorkDir -File).Where({ $_.Name -match '^ep[a-z0-9]{8}\..*(\.)*(mp4|ts)$' })
+		$targetFiles = (Get-ChildItem -LiteralPath $script:downloadWorkDir -File).Where({ $_.Name -match '^ep[a-z0-9]{8}\..*(\.)*(mp4|ts)$' })
 	}
 	process {
 		foreach ($file in $targetFiles) {

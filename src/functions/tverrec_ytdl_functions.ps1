@@ -195,38 +195,50 @@ function Start-YtdlProcess {
 function Resolve-ExistingPath {
 	<#
 		.SYNOPSIS
-			指定したパスが、Unicodeの正規化形式違いの名前で存在するとき、実在する名前のパスを返します。
+			指定したパスを、ファイルシステム上に実在する名前(Unicodeの正規化形式を含む)のパスに解決して返します。
 
 		.DESCRIPTION
-			macOSのSMB共有では、濁点・半濁点を含むファイル名・ディレクトリ名が分解形式(NFD)で保存されることがあります。
-			その場合、合成形式(NFC)のパスでは存在確認やファイルを開く処理に失敗します。
-			指定のパスがそのまま存在すればそのパスを返します。存在しなければ、パスの各階層について、
-			同じ親ディレクトリから正規化後に同じ名前のものを探して、その実際のパスを返します。
-			見つからなければ、指定のパスをそのまま返します。
+			同じSMB共有をMac・Linux・Windowsから使うと、Macが作成した濁点・半濁点を含む名前は分解形式(NFD)で保存され、
+			WindowsやLinuxが作成した名前は合成形式(NFC)のままになります(どちらのOSも名前を正規化しません)。
+			このとき、合成形式(NFC)のパスは、存在確認(stat)が通る場合でも、ファイルを開く・削除するなどの処理に失敗することがあります。
+			そのため、パスの各階層について、親ディレクトリの一覧から正規化後に同じ名前のものを探し、
+			一覧に実際に出てくる名前を使ったパスを返します(一覧と完全に一致する名前があれば、それを優先します)。
+			次の場合は、指定のパスをそのまま返します。
+			- パスがASCII文字だけの場合(正規化の違いによる問題が起きないため)
+			- 親ディレクトリが存在しない場合
+			同じ名前が見つからない場合は、親ディレクトリだけを実在する名前に解決したパスを返します。
 
 		.PARAMETER Path
 			ファイルまたはディレクトリのパスを指定します。区切り文字は「/」を想定しています。
 
 		.OUTPUTS
 			[String]
-			実在するパス。見つからなければ指定のパス。
+			実在する名前のパス。見つからなければ指定のパス。
 	#>
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][String]$Path)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if (Test-Path -LiteralPath $Path) { return $Path }
+	if ($Path -cmatch '^[\x00-\x7F]*$') { return $Path }
 	$parent = Split-Path -Path $Path -Parent
 	if (!$parent) { return $Path }
 	$resolvedParent = Resolve-ExistingPath -Path $parent
 	if (!(Test-Path -LiteralPath $resolvedParent -PathType Container)) { return $Path }
-	$leafNfc = (Split-Path -Path $Path -Leaf).Normalize([System.Text.NormalizationForm]::FormC)
+	$leaf = Split-Path -Path $Path -Leaf
+	$leafNfc = $leaf.Normalize([System.Text.NormalizationForm]::FormC)
+	$matchedName = $null
 	try {
 		foreach ($entry in [System.IO.Directory]::EnumerateFileSystemEntries($resolvedParent)) {
 			$name = [System.IO.Path]::GetFileName($entry)
-			if ($name.Normalize([System.Text.NormalizationForm]::FormC) -ceq $leafNfc) { return ('{0}/{1}' -f $resolvedParent.TrimEnd('/', '\'), $name) }
+			if ($name -ceq $leaf) { $matchedName = $name ; break }
+			if (($null -eq $matchedName) -and ($name.Normalize([System.Text.NormalizationForm]::FormC) -ceq $leafNfc)) { $matchedName = $name }
 		}
 	} catch { Write-Verbose $_.Exception.Message }
-	return $Path
+	if ($null -eq $matchedName) {
+		# 同じ名前がなくても、親ディレクトリが実在する名前に解決できていれば、それを使ったパスを返す(これから作成・移動する先のため)
+		if ($resolvedParent -ceq $parent) { return $Path }
+		return ('{0}/{1}' -f $resolvedParent.TrimEnd('/', '\'), $leaf)
+	}
+	return ('{0}/{1}' -f $resolvedParent.TrimEnd('/', '\'), $matchedName)
 }
 
 #----------------------------------------------------------------------
