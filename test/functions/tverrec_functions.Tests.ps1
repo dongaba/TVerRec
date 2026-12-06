@@ -1374,13 +1374,14 @@ Describe 'ダウンロード履歴の書き込み' {
 		}
 		It '追記に失敗したときは警告を出し、例外にせず、ロックも解放すること' {
 			Mock Export-Csv { throw 'disk full' }
+			Mock Start-Sleep {}
 			$script:capturedWarnings = [System.Collections.Generic.List[String]]::new()
 			Mock Write-Warning { $script:capturedWarnings.Add([String]$Message) }
 			{ Set-HistorySubtitleStatus -VideoHist $script:wHist -Status '1' } | Should -Not -Throw
-			# 警告は「履歴を更新できない」と、その原因(例外メッセージ)の2つ
-			$script:capturedWarnings.Count | Should -Be 2
-			$script:capturedWarnings[0] | Should -Be $script:msg.HistUpdateFailed
-			$script:capturedWarnings[1].Trim() | Should -Not -BeNullOrEmpty
+			# 警告は、再試行の4回分(試行回数の上限5回の手前まで)に続けて、「履歴を更新できない」と、その原因(例外メッセージ)の2つ
+			$script:capturedWarnings.Count | Should -Be 6
+			$script:capturedWarnings[4] | Should -Be $script:msg.HistUpdateFailed
+			$script:capturedWarnings[5].Trim() | Should -Not -BeNullOrEmpty
 			Should -Invoke Unlock-File -Times 1 -Exactly
 		}
 	}
@@ -2734,6 +2735,7 @@ Describe 'Invoke-IntegrityCheck' {
 	}
 	It 'チェック中(2)の記録に失敗したときは、警告を出してチェックせず、ロックを解放すること' {
 		Mock Export-Csv { throw 'disk full' }
+		Mock Start-Sleep {}
 		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.HistUpdateFailed }
 		Should -Invoke Invoke-FFmpegProcess -Times 0 -Exactly
@@ -2899,6 +2901,7 @@ Describe 'Update-MissingVideoHistory' {
 	}
 	It '履歴への追記に失敗したときは、例外を出し、ロックを解放すること' {
 		Mock Export-Csv { throw 'disk full' }
+		Mock Start-Sleep {}
 		{ Update-MissingVideoHistory -VideoHists @((& $script:umMake 'missing1')) } | Should -Throw -ExpectedMessage ($script:msg.UpdateFailed -f $script:msg.HistFile)
 		Should -Invoke Unlock-File -Times 1 -Exactly
 	}
@@ -3246,6 +3249,7 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 		}
 		It '履歴の書き込みに失敗したときは、警告を出し、ダウンロードせず、ロックを解放すること' {
 			Mock Export-Csv { throw 'disk full' }
+			Mock Start-Sleep {}
 			Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.HistUpdateFailed }
 			$script:ytdlCalls | Should -Be 0
@@ -4360,6 +4364,7 @@ Describe 'Save-VideoHistory' {
 	}
 	It '追記に失敗したら、警告を出して失敗を返し、ロックは解除すること' {
 		Mock Export-Csv { throw 'boom' }
+		Mock Start-Sleep {}
 		$ok = $true
 		Save-VideoHistory -NewVideo ([PSCustomObject]@{ videoName = 'a.mp4' }) -Result ([Ref]$ok)
 		$ok | Should -BeFalse

@@ -242,7 +242,7 @@ while ($videoNotValidatedNum -ne 0) {
 				$_
 			})
 		Wait-FileLock $script:histLockFilePath
-		try { $newRecords | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
+		try { $newRecords | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
 		catch { throw ($script:msg.UpdateFailed -f $script:msg.HistFile) }
 		finally { Unlock-File $script:histLockFilePath | Out-Null }
 		# videoPageごとに最新のdownloadDateを持つレコードを取得

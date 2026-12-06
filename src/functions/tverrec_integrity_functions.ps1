@@ -336,7 +336,7 @@ function Invoke-IntegrityCheck {
 					$targetHist.downloadDate = Get-TimeStamp
 					$targetHist.videoValidated = '2'
 					Wait-FileLock $script:histLockFilePath
-					try { $targetHist | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
+					try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
 					catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) ; return }
 					finally { Unlock-File $script:histLockFilePath | Out-Null }
 					break
@@ -385,7 +385,7 @@ function Invoke-IntegrityCheck {
 			$targetHist.downloadDate = Get-TimeStamp
 			$targetHist.videoValidated = if ($isDeleted) { '3' } else { '0' }
 			Wait-FileLock $script:histLockFilePath
-			try { $targetHist | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
+			try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
 			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
 			finally { Unlock-File $script:histLockFilePath | Out-Null }
 		} else {
@@ -394,7 +394,7 @@ function Invoke-IntegrityCheck {
 			$targetHist.downloadDate = Get-TimeStamp
 			$targetHist.videoValidated = '1'
 			Wait-FileLock $script:histLockFilePath
-			try { $targetHist | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
+			try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
 			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
 			finally { Unlock-File $script:histLockFilePath | Out-Null }
 		}
@@ -479,7 +479,7 @@ function Update-MissingVideoHistory {
 			$hist.downloadDate = Get-TimeStamp
 		}
 		Wait-FileLock $script:histLockFilePath
-		try { $missingHists | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append }
+		try { $missingHists | Add-CsvRecordWithRetry -Path $script:histFilePath }
 		catch { throw ($script:msg.UpdateFailed -f $script:msg.HistFile) }
 		finally { Unlock-File $script:histLockFilePath | Out-Null }
 	}

@@ -621,6 +621,49 @@ Describe 'ファイルロックの取得待ち' {
 #----------------------------------------------------------------------
 # ファイルのアンロック
 #----------------------------------------------------------------------
+Describe 'CSVへの追記(再試行付き)' {
+	BeforeEach {
+		$script:csvPath = Join-Path ([System.IO.Path]::GetTempPath()) ('csvretry_{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+		$script:capturedWarnings = [System.Collections.Generic.List[String]]::new()
+		Mock Write-Warning { $script:capturedWarnings.Add([String]$Message) }
+		Mock Start-Sleep {}
+	}
+	AfterEach { [System.IO.File]::Delete($script:csvPath) }
+	It '1回で書き込めたときは再試行も警告もしないこと' {
+		[PSCustomObject]@{ a = '1' ; b = 'x' } | Add-CsvRecordWithRetry -Path $script:csvPath
+		@(Import-Csv -LiteralPath $script:csvPath).Count | Should -Be 1
+		$script:capturedWarnings.Count | Should -Be 0
+		Should -Invoke Start-Sleep -Times 0 -Exactly
+	}
+	It '複数レコードを追記し、既存のファイルへ追記すること' {
+		[PSCustomObject]@{ a = '1' ; b = 'x' } | Add-CsvRecordWithRetry -Path $script:csvPath
+		@([PSCustomObject]@{ a = '2' ; b = 'y' }, [PSCustomObject]@{ a = '3' ; b = 'z' }) | Add-CsvRecordWithRetry -Path $script:csvPath
+		@(Import-Csv -LiteralPath $script:csvPath).a | Should -Be @('1', '2', '3')
+	}
+	It '他のプロセスが使用中でも、解放されれば再試行で書き込めること(行は二重にならない)' {
+		# 追記先を排他で開いておき、待機(Start-Sleep)のタイミングで解放する
+		[System.IO.File]::WriteAllText($script:csvPath, ('"a","b"' + "`n" + '"0","w"' + "`n"))
+		$script:lockStream = [System.IO.File]::Open($script:csvPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+		Mock Start-Sleep { if ($null -ne $script:lockStream) { $script:lockStream.Dispose() ; $script:lockStream = $null } }
+		try {
+			[PSCustomObject]@{ a = '1' ; b = 'x' } | Add-CsvRecordWithRetry -Path $script:csvPath
+		} finally { if ($null -ne $script:lockStream) { $script:lockStream.Dispose() } }
+		@(Import-Csv -LiteralPath $script:csvPath).a | Should -Be @('0', '1')
+		$script:capturedWarnings.Count | Should -Be 1
+		Should -Invoke Start-Sleep -Times 1 -Exactly
+	}
+	It '上限まで失敗したときは最後の例外をスローすること' {
+		[System.IO.File]::WriteAllText($script:csvPath, ('"a"' + "`n" + '"0"' + "`n"))
+		$lockStream = [System.IO.File]::Open($script:csvPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+		try {
+			{ [PSCustomObject]@{ a = '1' } | Add-CsvRecordWithRetry -Path $script:csvPath -MaxAttempts 3 } | Should -Throw '*another process*'
+		} finally { $lockStream.Dispose() }
+		Should -Invoke Start-Sleep -Times 2 -Exactly
+		$script:capturedWarnings.Count | Should -Be 2
+		@(Import-Csv -LiteralPath $script:csvPath).Count | Should -Be 1
+	}
+}
+
 Describe 'ファイルのアンロック' {
 	BeforeAll {
 		$script:fileInfo = @{}

@@ -208,6 +208,58 @@ function Expand-Zip {
 }
 #endregion ファイル操作
 
+#region CSV追記
+#----------------------------------------------------------------------
+# CSVへの追記(他プロセスによる一時的な保持に備えた再試行付き)
+#----------------------------------------------------------------------
+function Add-CsvRecordWithRetry {
+	<#
+		.SYNOPSIS
+			CSVファイルへレコードを追記する。書き込めなかった場合は間隔をあけて再試行する。
+
+		.PARAMETER InputObject
+			追記するレコード。
+
+		.PARAMETER Path
+			追記先のCSVファイルのパス。
+
+		.PARAMETER MaxAttempts
+			試行回数の上限(既定: 5)。
+
+		.PARAMETER RetryDelaySeconds
+			再試行までの待機秒数(既定: 2)。
+
+		.NOTES
+			- 共有フォルダ上のファイルは、他ホストのバックアップやインデックス作成などに一時的に開かれ、
+			  「別のプロセスが使用中」で追記に失敗することがある。その取りこぼしを避けるための再試行。
+			- ファイルを開けない時点で失敗するため、再試行で同じ行が二重に書かれることは通常ない。
+			- 上限まで失敗した場合は最後の例外をそのままスローする。呼び出し元で try/catch すること。
+	#>
+	[CmdletBinding()]
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true, ValueFromPipeline = $true)][AllowNull()]$InputObject,
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Int32]$MaxAttempts = 5,
+		[Int32]$RetryDelaySeconds = 2
+	)
+	begin { $records = [System.Collections.Generic.List[Object]]::new() }
+	process { foreach ($item in @($InputObject)) { if ($null -ne $item) { $records.Add($item) } } }
+	end {
+		for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+			try {
+				$records | Export-Csv -LiteralPath $Path -Encoding UTF8 -Append -ErrorAction Stop
+				return
+			} catch {
+				if ($attempt -ge $MaxAttempts) { throw }
+				Write-Warning ($script:msg.CsvAppendRetry -f $attempt, $MaxAttempts, $_.Exception.Message)
+				Start-Sleep -Seconds $RetryDelaySeconds
+			}
+		}
+	}
+}
+#endregion CSV追記
+
 #region ファイルロック
 #----------------------------------------------------------------------
 # ファイルのロック

@@ -289,7 +289,7 @@ function Save-VideoHistory {
 	try {
 		# キャッシュ作成後に他から追記されていなければ、自分の追記後の状態を記録する(自分の追記だけでキャッシュを読み直さないため)
 		$stampBefore = Get-HistoryFileStamp
-		$NewVideo | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append
+		$NewVideo | Add-CsvRecordWithRetry -Path $script:histFilePath
 		if ((Test-Path Variable:Script:histCacheStamp) -and ($stampBefore -eq $script:histCacheStamp)) { $script:histCacheStamp = Get-HistoryFileStamp }
 		Start-Sleep -Seconds 1
 		Write-Debug ($script:msg.HistWritten)
