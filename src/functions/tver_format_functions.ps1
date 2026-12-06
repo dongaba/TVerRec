@@ -96,6 +96,65 @@ function Get-BroadcasterName {
 }
 
 #----------------------------------------------------------------------
+# 放送局IDと放送局名の対応をbroadcaster.confに追記
+#----------------------------------------------------------------------
+function Add-BroadcasterMapping {
+	<#
+		.SYNOPSIS
+			対応表(broadcaster.conf)にない放送局IDと放送局名の組を、対応表に追記します。
+
+		.DESCRIPTION
+			旧APIで放送局名が取得できた場合に、次回以降は旧APIを使わず済むよう、対応表へ自動で追記します。
+			放送局IDの昇順になる位置に挿入し、読み込み済みの対応表($script:broadcasterMap)にも反映します。
+			次の場合は何もせず$falseを返します(例外は発生させません)。
+			- 放送局IDが英数字・ハイフン・アンダースコア以外を含む、または空の場合
+			- 放送局名が空、または放送局IDと同じ場合(取得できていないとみなす)
+			- すでに対応表に登録されている場合
+			- 対応表を書き込めない場合
+
+		.PARAMETER broadcasterID
+			放送局ID(例: ftb)。
+
+		.PARAMETER broadcasterName
+			放送局名(旧APIのBroadcasterNameと同じ値)。
+
+		.OUTPUTS
+			[Boolean] 追記した場合は$true
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '対応表ファイルへ追記する内部関数のため')]
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$broadcasterID,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$broadcasterName
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$id = $broadcasterID.Trim()
+	$name = ($broadcasterName -replace '[\t\r\n]+', ' ').Trim()
+	if (($id -cnotmatch '^[A-Za-z0-9_-]+$') -or ($name -eq '') -or ($name -ceq $id)) { return $false }
+	try {
+		$confPath = Join-Path $script:broadcasterDir 'broadcaster.conf'
+		$lines = [System.Collections.Generic.List[String]]::new()
+		foreach ($line in (Get-Content -LiteralPath $confPath -Encoding UTF8 -ErrorAction Stop)) { $lines.Add($line) }
+		# 他のプロセスがすでに追記していないか、書き込み直前の内容で確認
+		$insertIndex = $lines.Count
+		for ($i = 0 ; $i -lt $lines.Count ; $i++) {
+			if (($lines[$i].Trim() -eq '') -or $lines[$i].TrimStart().StartsWith('#')) { continue }
+			$lineID = $lines[$i].Split("`t")[0].Trim()
+			if ($lineID -ceq $id) { return $false }
+			if (($insertIndex -eq $lines.Count) -and ([String]::CompareOrdinal($lineID, $id) -gt 0)) { $insertIndex = $i }
+		}
+		$lines.Insert($insertIndex, ('{0}{1}{2}' -f $id, "`t", $name))
+		[System.IO.File]::WriteAllText($confPath, (($lines -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
+		if ($null -ne $script:broadcasterMap) { $script:broadcasterMap[$id] = $name }
+		Write-Information ($script:msg.BroadcasterMappingAdded -f $id, $name) -InformationAction Continue
+		return $true
+	} catch {
+		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
+		return $false
+	}
+}
+
+#----------------------------------------------------------------------
 # 番組情報のシーズン名・エピソード番号・放送日を整形
 #----------------------------------------------------------------------
 function Format-VideoInfoText {

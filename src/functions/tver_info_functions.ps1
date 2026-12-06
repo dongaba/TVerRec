@@ -74,7 +74,11 @@ function Get-VideoInfo {
 				Write-Warning ($script:msg.UnknownBroadcasterID -f $broadcasterID)
 			}
 			$legacyInfo = Get-VideoInfoLegacy -episodeID $episodeID
-			if ($null -ne $legacyInfo) { return $legacyInfo }
+			if ($null -ne $legacyInfo) {
+				# 旧APIで放送局名が取得できたので、次回以降は旧APIを使わずに済むよう対応表に自動で追記する
+				Add-BroadcasterMapping -broadcasterID $broadcasterID -broadcasterName ([String]$legacyInfo.mediaName) | Out-Null
+				return $legacyInfo
+			}
 			# * 旧APIでも取得できない場合は、他の放送局と混ざらないよう放送局IDをそのまま使用する
 			Write-Warning ($script:msg.UnknownBroadcasterIDFallback -f $broadcasterID)
 			$mediaName = $broadcasterID

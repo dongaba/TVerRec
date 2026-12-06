@@ -633,6 +633,59 @@ Describe 'Format-VideoInfoText' {
 }
 
 #----------------------------------------------------------------------
+# 放送局IDと放送局名の対応を対応表に追記
+#----------------------------------------------------------------------
+Describe 'Add-BroadcasterMapping' {
+	BeforeEach {
+		$script:origBroadcasterDir = $script:broadcasterDir
+		$script:origBroadcasterMap = $script:broadcasterMap
+		$script:broadcasterDir = Join-Path ([System.IO.Path]::GetTempPath()) ('bc_{0}' -f [Guid]::NewGuid().ToString('N'))
+		[System.IO.Directory]::CreateDirectory($script:broadcasterDir) | Out-Null
+		$script:confPath = Join-Path $script:broadcasterDir 'broadcaster.conf'
+		[System.IO.File]::WriteAllText($script:confPath, "# コメント`n`naab`t秋田朝日放送`nftv`t福島テレビ`nytv`t読売テレビ`n", [System.Text.UTF8Encoding]::new($false))
+		$script:broadcasterMap = $null
+	}
+	AfterEach {
+		[System.IO.Directory]::Delete($script:broadcasterDir, $true)
+		$script:broadcasterDir = $script:origBroadcasterDir
+		$script:broadcasterMap = $script:origBroadcasterMap
+	}
+	It 'IDの昇順になる位置に追記し、読み込み済みの対応表にも反映すること' {
+		Get-BroadcasterName -broadcasterID 'aab' | Out-Null
+		Add-BroadcasterMapping -broadcasterID 'ftb' -broadcasterName '福井テレビ' 6>$null | Should -BeTrue
+		(Get-Content -LiteralPath $script:confPath -Encoding UTF8) -join '|' | Should -BeExactly '# コメント||aab	秋田朝日放送|ftb	福井テレビ|ftv	福島テレビ|ytv	読売テレビ'
+		Get-BroadcasterName -broadcasterID 'ftb' | Should -BeExactly '福井テレビ'
+	}
+	It '最大のIDは末尾に追記し、BOMや改行コードを壊さないこと' {
+		Add-BroadcasterMapping -broadcasterID 'zzz' -broadcasterName 'テスト局' 6>$null | Should -BeTrue
+		$bytes = [System.IO.File]::ReadAllBytes($script:confPath)
+		($bytes[0..2] -join ',') | Should -Not -Be '239,187,191'
+		[System.IO.File]::ReadAllText($script:confPath) | Should -BeExactly "# コメント`n`naab`t秋田朝日放送`nftv`t福島テレビ`nytv`t読売テレビ`nzzz`tテスト局`n"
+	}
+	It 'すでに登録済みのIDは追記しないこと' {
+		Add-BroadcasterMapping -broadcasterID 'ftv' -broadcasterName '別名' 6>$null | Should -BeFalse
+		[System.IO.File]::ReadAllText($script:confPath) | Should -Not -Match '別名'
+	}
+	It '不正なID・空の名前・IDと同じ名前は追記しないこと' {
+		Add-BroadcasterMapping -broadcasterID '' -broadcasterName 'A' | Should -BeFalse
+		Add-BroadcasterMapping -broadcasterID 'a b' -broadcasterName 'A' | Should -BeFalse
+		Add-BroadcasterMapping -broadcasterID "x`ty" -broadcasterName 'A' | Should -BeFalse
+		Add-BroadcasterMapping -broadcasterID 'abc' -broadcasterName '  ' | Should -BeFalse
+		Add-BroadcasterMapping -broadcasterID 'abc' -broadcasterName 'abc' | Should -BeFalse
+		[System.IO.File]::ReadAllText($script:confPath) | Should -Not -Match 'abc'
+	}
+	It '放送局名の改行・タブは空白に置き換えること' {
+		Add-BroadcasterMapping -broadcasterID 'new1' -broadcasterName "A`tB`r`nC" 6>$null | Should -BeTrue
+		(Get-Content -LiteralPath $script:confPath -Encoding UTF8) | Should -Contain "new1`tA B C"
+	}
+	It '対応表を読み込めなくても例外にならず$falseを返すこと' {
+		Remove-Item -LiteralPath $script:confPath -Force
+		{ Add-BroadcasterMapping -broadcasterID 'new1' -broadcasterName 'A' } | Should -Not -Throw
+		Add-BroadcasterMapping -broadcasterID 'new1' -broadcasterName 'A' | Should -BeFalse
+	}
+}
+
+#----------------------------------------------------------------------
 # 番組情報取得(新世代API)
 #----------------------------------------------------------------------
 Describe 'Get-VideoInfo(新世代API)' {
@@ -673,7 +726,7 @@ Describe 'Get-VideoInfo(新世代API)' {
 				} else { [PSCustomObject]@{ Description = 'd' ; No = '1' } }
 			}
 		}
-		BeforeEach { $script:unknownBroadcasterID = @{} }
+		BeforeEach { $script:unknownBroadcasterID = @{} ; Mock Add-BroadcasterMapping { $true } }
 		It '新世代APIの1回の呼び出しで番組情報が取得でき、旧APIは呼ばれないこと' {
 			Mock Invoke-RestMethod { New-ContentsApiResponse }
 			$info = Get-VideoInfo -episodeID 'ep1'
@@ -704,6 +757,17 @@ Describe 'Get-VideoInfo(新世代API)' {
 			$info1.mediaName | Should -BeExactly '旧API放送局名'
 			$info2.mediaName | Should -BeExactly '旧API放送局名'
 			Should -Invoke Write-Warning -Times 1 -Exactly
+		}
+		It '旧APIで放送局名が取得できたときは、対応表への追記を試みること' {
+			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { New-ContentsApiResponse -broadcasterID 'newstation' } else { New-LegacyApiResponse -uri $Uri } }
+			Mock Write-Warning {}
+			Get-VideoInfo -episodeID 'ep1' | Out-Null
+			Should -Invoke Add-BroadcasterMapping -Times 1 -Exactly -ParameterFilter { $broadcasterID -eq 'newstation' -and $broadcasterName -eq '旧API放送局名' }
+		}
+		It '旧APIでも取得できないときは、対応表への追記をしないこと' {
+			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { New-ContentsApiResponse -broadcasterID 'newstation' } else { throw 'legacy API failed' } }
+			Get-VideoInfo -episodeID 'ep1' 3>$null | Out-Null
+			Should -Invoke Add-BroadcasterMapping -Times 0 -Exactly
 		}
 		It '対応表になく旧APIでも取得できないときは放送局IDがそのまま使われること' {
 			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { New-ContentsApiResponse -broadcasterID 'newstation' } else { throw 'legacy API failed' } }
