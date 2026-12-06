@@ -151,30 +151,7 @@ while ($videoNotValidatedNum -ne 0) {
 	$videoHists = $latestHists.Where({ $_.videoPath -ne '-- IGNORED --' }).Where({ $_.videoValidated -eq '0' })
 
 	# ファイルが存在しない番組はffprobe/ffmpegで検証せず、まとめて「3:チェック失敗」にする
-	if ($videoHists.Count -ne 0) {
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw ($script:msg.DownloadDirNotAccessible) }
-		$baseDir = Convert-Path $script:downloadBaseDir
-		$existingHists = [System.Collections.Generic.List[Object]]::new()
-		$missingHists = [System.Collections.Generic.List[Object]]::new()
-		foreach ($hist in $videoHists) {
-			if (Test-Path -LiteralPath (Join-Path $baseDir $hist.videoPath) -PathType Leaf) { $existingHists.Add($hist) }
-			else { $missingHists.Add($hist) }
-		}
-		if ($missingHists.Count -ne 0) {
-			# 途中で保存先が切断された場合に、全件を失敗扱いにしないよう再確認
-			if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw ($script:msg.DownloadDirNotAccessible) }
-			foreach ($hist in $missingHists) {
-				Write-Warning ('{0} - {1}' -f $script:msg.ValidationFileNotFound, $hist.videoPath)
-				$hist.videoValidated = '3'
-				$hist.downloadDate = Get-TimeStamp
-			}
-			Wait-FileLock $script:histLockFilePath
-			try { $missingHists | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append }
-			catch { throw ($script:msg.UpdateFailed -f $script:msg.HistFile) }
-			finally { Unlock-File $script:histLockFilePath | Out-Null }
-		}
-		$videoHists = $existingHists
-	}
+	$videoHists = @(Update-MissingVideoHistory -VideoHists @($videoHists))
 
 	if (($null -eq $videoHists) -or ($videoHists.Count -eq 0)) {
 		# チェックする番組なし

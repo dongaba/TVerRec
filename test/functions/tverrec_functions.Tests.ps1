@@ -2773,6 +2773,102 @@ Describe 'Invoke-IntegrityCheck' {
 	}
 }
 
+#----------------------------------------------------------------------
+# ファイルが存在しない番組の履歴更新
+#----------------------------------------------------------------------
+Describe 'Update-MissingVideoHistory' {
+	BeforeAll {
+		$script:umNames = @('downloadBaseDir', 'histFilePath', 'histLockFilePath')
+		$script:umSaved = @{}
+		foreach ($n in $script:umNames) {
+			$script:umSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
+		}
+	}
+	AfterAll {
+		foreach ($n in $script:umSaved.Keys) {
+			if ($script:umSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			else { Set-Variable -Name $n -Scope Script -Value $script:umSaved[$n] }
+		}
+	}
+	BeforeEach {
+		$dir = Join-Path $TestDrive ('um{0}' -f [Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path (Join-Path $dir 'sub') -Force | Out-Null
+		$script:downloadBaseDir = $dir
+		$script:histFilePath = Join-Path $dir 'history.csv'
+		$script:histLockFilePath = Join-Path $dir 'history.lock'
+		Set-Content -LiteralPath (Join-Path $dir 'sub/exists1.mp4') -Value 'video' -NoNewline
+		Set-Content -LiteralPath (Join-Path $dir 'sub/exists2.mp4') -Value 'video' -NoNewline
+		$script:umMake = { param($name) [PSCustomObject]@{ videoPage = ('https://tver.jp/episodes/{0}' -f $name) ; videoPath = ('sub/{0}.mp4' -f $name) ; downloadDate = '2026-01-01 00:00:00' ; videoValidated = '0' } }
+		$script:umGetExported = { if (Test-Path -LiteralPath $script:histFilePath) { @(Import-Csv -LiteralPath $script:histFilePath) } else { @() } }
+		Mock Wait-FileLock {}
+		Mock Unlock-File {}
+		Mock Write-Warning {}
+	}
+	It 'ファイルが存在する番組だけを返し、存在しない番組は返さないこと' {
+		$hists = @((& $script:umMake 'exists1'), (& $script:umMake 'missing1'), (& $script:umMake 'exists2'))
+		$result = @(Update-MissingVideoHistory -VideoHists $hists)
+		$result.Count | Should -Be 2
+		$result.videoPath | Should -Be @('sub/exists1.mp4', 'sub/exists2.mp4')
+	}
+	It 'ファイルが存在しない番組は、チェック失敗(3)として、まとめて1回で履歴に追記すること' {
+		$hists = @((& $script:umMake 'missing1'), (& $script:umMake 'exists1'), (& $script:umMake 'missing2'))
+		Update-MissingVideoHistory -VideoHists $hists | Out-Null
+		$exported = @(& $script:umGetExported)
+		$exported.Count | Should -Be 2
+		$exported.videoPath | Should -Be @('sub/missing1.mp4', 'sub/missing2.mp4')
+		$exported.videoValidated | Should -Be @('3', '3')
+		$exported[0].downloadDate | Should -Not -Be '2026-01-01 00:00:00'
+		Should -Invoke Wait-FileLock -Times 1 -Exactly
+		Should -Invoke Unlock-File -Times 1 -Exactly
+	}
+	It 'ファイルが存在しない番組ごとに、「ファイルが見つかりません」の警告を出すこと' {
+		$hists = @((& $script:umMake 'missing1'), (& $script:umMake 'missing2'), (& $script:umMake 'exists1'))
+		Update-MissingVideoHistory -VideoHists $hists | Out-Null
+		Should -Invoke Write-Warning -Times 2 -Exactly -ParameterFilter { $Message -like ('{0}*' -f $script:msg.ValidationFileNotFound) }
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*sub/missing1.mp4' }
+		Should -Invoke Write-Warning -Times 0 -Exactly -ParameterFilter { $Message -eq $script:msg.ValidationNG }
+	}
+	It 'すべてのファイルが存在するときは、履歴を更新せず、ロックも取らないこと' {
+		$hists = @((& $script:umMake 'exists1'), (& $script:umMake 'exists2'))
+		$result = @(Update-MissingVideoHistory -VideoHists $hists)
+		$result.Count | Should -Be 2
+		@(& $script:umGetExported).Count | Should -Be 0
+		Should -Invoke Wait-FileLock -Times 0 -Exactly
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It 'すべてのファイルが存在しないときは、空を返し、全件を履歴に追記すること' {
+		$hists = @((& $script:umMake 'missing1'), (& $script:umMake 'missing2'))
+		$result = @(Update-MissingVideoHistory -VideoHists $hists)
+		$result.Count | Should -Be 0
+		@(& $script:umGetExported).Count | Should -Be 2
+	}
+	It '空の一覧を渡したときは、空を返し、何もしないこと' {
+		$result = @(Update-MissingVideoHistory -VideoHists @())
+		$result.Count | Should -Be 0
+		@(& $script:umGetExported).Count | Should -Be 0
+		Should -Invoke Wait-FileLock -Times 0 -Exactly
+	}
+	It '保存先フォルダにアクセスできないときは、例外を出し、全件を失敗扱いにしないこと' {
+		$script:downloadBaseDir = Join-Path $TestDrive 'um-not-exist'
+		{ Update-MissingVideoHistory -VideoHists @((& $script:umMake 'exists1')) } | Should -Throw -ExpectedMessage $script:msg.DownloadDirNotAccessible
+		@(& $script:umGetExported).Count | Should -Be 0
+	}
+	It 'ファイルの確認後に保存先へアクセスできなくなったときは、例外を出し、履歴を更新しないこと' {
+		$script:umCalls = 0
+		Mock Test-Path {
+			if ($PathType -eq 'Container') { $script:umCalls++ ; return ($script:umCalls -le 1) }
+			return $false
+		}
+		{ Update-MissingVideoHistory -VideoHists @((& $script:umMake 'missing1')) } | Should -Throw -ExpectedMessage $script:msg.DownloadDirNotAccessible
+		Should -Invoke Wait-FileLock -Times 0 -Exactly
+	}
+	It '履歴への追記に失敗したときは、例外を出し、ロックを解放すること' {
+		Mock Export-Csv { throw 'disk full' }
+		{ Update-MissingVideoHistory -VideoHists @((& $script:umMake 'missing1')) } | Should -Throw -ExpectedMessage ($script:msg.UpdateFailed -f $script:msg.HistFile)
+		Should -Invoke Unlock-File -Times 1 -Exactly
+	}
+}
+
 Describe 'Read-IgnoreList' {
 	BeforeAll {
 		$script:ril = @{}
