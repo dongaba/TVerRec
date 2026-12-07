@@ -73,6 +73,8 @@
 
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression.FileSystem | Out-Null
+# 単体で実行したときのために、ffmpegの配置先を決める関数(Get-FfmpegBinDir・Initialize-FfmpegBinDir)を読み込む
+if (!(Get-Command -Name 'Initialize-FfmpegBinDir' -CommandType Function -ErrorAction Ignore)) { . (Join-Path $PSScriptRoot 'common_system_functions.ps1') }
 
 #----------------------------------------------------------------------
 # Zipファイルを解凍
@@ -140,9 +142,12 @@ function Update-FfmpegWindows {
 	Param ([Parameter(Mandatory = $true)][String]$FfmpegPath)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!$PSCmdlet.ShouldProcess($FfmpegPath, 'Update ffmpeg')) { return }
+	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業もここで行う
+	$binDir = Split-Path -Parent $FfmpegPath
+	if (!(Test-Path -LiteralPath $binDir -PathType Container)) { New-Item -ItemType Directory -Path $binDir -Force | Out-Null }
 	# 残っているかもしれない中間ファイルを削除
-	Remove-Item -Path ('{0}/ffmpeg-*-gpl*' -f $script:binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-	Remove-Item -LiteralPath (Join-Path $script:binDir 'ffmpeg.zip') -Force -ErrorAction SilentlyContinue | Out-Null
+	Remove-Item -Path ('{0}/ffmpeg-*-gpl*' -f $binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
+	Remove-Item -LiteralPath (Join-Path $binDir 'ffmpeg.zip') -Force -ErrorAction SilentlyContinue | Out-Null
 	# ffmpegのバージョン取得(想定外の形式のバージョン表記でも未設定にならないよう、先に空で初期化)
 	$currentVersion = ''
 	try {
@@ -181,24 +186,24 @@ function Update-FfmpegWindows {
 		$downloadURL = $matches[0]
 		# ダウンロード
 		Write-Output ($script:msg.ToolDownload -f 'ffmpeg', $arch)
-		try { Invoke-WebRequest -Uri $downloadURL -OutFile (Join-Path $script:binDir 'ffmpeg.zip') -TimeoutSec $script:timeoutSec }
+		try { Invoke-WebRequest -Uri $downloadURL -OutFile (Join-Path $binDir 'ffmpeg.zip') -TimeoutSec $script:timeoutSec }
 		catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
 		# 展開
 		Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
-		try { Expand-Zip -Path (Join-Path $script:binDir 'ffmpeg.zip') -Destination $script:binDir }
+		try { Expand-Zip -Path (Join-Path $binDir 'ffmpeg.zip') -Destination $binDir }
 		catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
 		# 配置
 		Write-Output ($script:msg.ToolDeploy -f 'ffmpeg')
 		# * ワイルドカードが何にも一致しない場合、Move-Itemはエラーにならないため、先に対象があることを確認する
 		try {
-			$deployFiles = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin/ff*.exe' -f $script:binDir) -ErrorAction Stop)
+			$deployFiles = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin/ff*.exe' -f $binDir) -ErrorAction Stop)
 			if ($deployFiles.Count -eq 0) { throw 'ffmpeg to deploy was not found.' }
-			Move-Item -LiteralPath $deployFiles.FullName -Destination $script:binDir -Force -ErrorAction Stop | Out-Null
+			Move-Item -LiteralPath $deployFiles.FullName -Destination $binDir -Force -ErrorAction Stop | Out-Null
 		} catch { Write-Warning ($script:msg.ToolDeployFailed -f 'ffmpeg') ; return }
 		# ゴミ掃除
 		Write-Output $script:msg.ToolRemoveWorkingFiles
-		Remove-Item -Path ('{0}/ffmpeg-*-gpl' -f $script:binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-		Remove-Item -LiteralPath (Join-Path $script:binDir 'ffmpeg.zip') -Force -ErrorAction SilentlyContinue | Out-Null
+		Remove-Item -Path ('{0}/ffmpeg-*-gpl' -f $binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
+		Remove-Item -LiteralPath (Join-Path $binDir 'ffmpeg.zip') -Force -ErrorAction SilentlyContinue | Out-Null
 		# バージョンチェック
 		try {
 			$ffmpegFileVersion = (& $ffmpegPath -version)
@@ -232,9 +237,12 @@ function Update-FfmpegLinux {
 	Param ([Parameter(Mandatory = $true)][String]$FfmpegPath)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!$PSCmdlet.ShouldProcess($FfmpegPath, 'Update ffmpeg')) { return }
+	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業もここで行う
+	$binDir = Split-Path -Parent $FfmpegPath
+	if (!(Test-Path -LiteralPath $binDir -PathType Container)) { New-Item -ItemType Directory -Path $binDir -Force | Out-Null }
 	# 残っているかもしれない中間ファイルを削除
-	Remove-Item -Path ('{0}/ffmpeg-*-gpl*' -f $script:binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-	Remove-Item -LiteralPath (Join-Path $script:binDir 'ffmpeg.tar.xz') -Force -ErrorAction SilentlyContinue | Out-Null
+	Remove-Item -Path ('{0}/ffmpeg-*-gpl*' -f $binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
+	Remove-Item -LiteralPath (Join-Path $binDir 'ffmpeg.tar.xz') -Force -ErrorAction SilentlyContinue | Out-Null
 	# ffmpegのバージョン取得(想定外の形式のバージョン表記でも未設定にならないよう、先に空で初期化)
 	$currentVersion = ''
 	try {
@@ -279,24 +287,24 @@ function Update-FfmpegLinux {
 		$downloadURL = $matches[0]
 		# ダウンロード
 		Write-Output ($script:msg.ToolDownload -f 'ffmpeg', $arch )
-		try { Invoke-WebRequest -Uri $downloadURL -OutFile (Join-Path $script:binDir 'ffmpeg.tar.xz') -TimeoutSec $script:timeoutSec }
+		try { Invoke-WebRequest -Uri $downloadURL -OutFile (Join-Path $binDir 'ffmpeg.tar.xz') -TimeoutSec $script:timeoutSec }
 		catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
 		# 展開
 		Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
-		try { & tar Jxf (Join-Path $script:binDir 'ffmpeg.tar.xz') -C $script:binDir }
+		try { & tar Jxf (Join-Path $binDir 'ffmpeg.tar.xz') -C $binDir }
 		catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
 		# 配置
 		Write-Output ($script:msg.ToolDeploy -f 'ffmpeg')
 		# * ワイルドカードが何にも一致しない場合、Move-Itemはエラーにならないため、先に対象があることを確認する
 		try {
-			$deployFiles = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin/ff*' -f $script:binDir) -ErrorAction Stop)
+			$deployFiles = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin/ff*' -f $binDir) -ErrorAction Stop)
 			if ($deployFiles.Count -eq 0) { throw 'ffmpeg to deploy was not found.' }
-			Move-Item -LiteralPath $deployFiles.FullName -Destination $script:binDir -Force -ErrorAction Stop | Out-Null
+			Move-Item -LiteralPath $deployFiles.FullName -Destination $binDir -Force -ErrorAction Stop | Out-Null
 		} catch { Write-Warning ($script:msg.ToolDeployFailed -f 'ffmpeg') ; return }
 		# ゴミ掃除
 		Write-Output $script:msg.ToolRemoveWorkingFiles
-		Remove-Item -Path ('{0}/ffmpeg-*-gpl' -f $script:binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-		Remove-Item -LiteralPath (Join-Path $script:binDir 'ffmpeg.tar.xz') -Force -ErrorAction SilentlyContinue | Out-Null
+		Remove-Item -Path ('{0}/ffmpeg-*-gpl' -f $binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
+		Remove-Item -LiteralPath (Join-Path $binDir 'ffmpeg.tar.xz') -Force -ErrorAction SilentlyContinue | Out-Null
 		# 実行権限の付与
 		& chmod a+x $ffmpegPath
 		& chmod a+x ($ffmpegPath).Replace('ffmpeg', 'ffprobe')
@@ -333,9 +341,12 @@ function Update-FfmpegMac {
 	Param ([Parameter(Mandatory = $true)][String]$FfmpegPath)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!$PSCmdlet.ShouldProcess($FfmpegPath, 'Update ffmpeg')) { return }
+	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業もここで行う
+	$binDir = Split-Path -Parent $FfmpegPath
+	if (!(Test-Path -LiteralPath $binDir -PathType Container)) { New-Item -ItemType Directory -Path $binDir -Force | Out-Null }
 	# 残っているかもしれない中間ファイルを削除
 	$downloadFiles = @('ffmpeg.zip', 'ffprobe.zip', 'ffplay.zip')
-	foreach ($file in $downloadFiles) { Remove-Item -LiteralPath (Join-Path $script:binDir $file) -Force -ErrorAction SilentlyContinue | Out-Null }
+	foreach ($file in $downloadFiles) { Remove-Item -LiteralPath (Join-Path $binDir $file) -Force -ErrorAction SilentlyContinue | Out-Null }
 	# ffmpegのバージョン取得
 	try {
 		if (Test-Path $ffmpegPath -PathType Leaf) {
@@ -378,20 +389,20 @@ function Update-FfmpegMac {
 						-and $_.outerHTML -match $file `
 						-and $_.href -notmatch '.sha256'
 				}) | Select-Object -First 1
-			Invoke-WebRequest -Uri ('{0}{1}' -f $uriBase, $downloadLink.href) -OutFile (Join-Path $script:binDir $file) -TimeoutSec $script:timeoutSec
+			Invoke-WebRequest -Uri ('{0}{1}' -f $uriBase, $downloadLink.href) -OutFile (Join-Path $binDir $file) -TimeoutSec $script:timeoutSec
 		}
 	} catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
 	# 展開
 	Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
 	try {
 		foreach ($file in $downloadFiles) {
-			Remove-Item -LiteralPath (Join-Path $script:binDir $file.Replace('.zip', '')) -Force -ErrorAction SilentlyContinue | Out-Null
-			Expand-Zip -Path (Join-Path $script:binDir $file) -Destination $script:binDir
+			Remove-Item -LiteralPath (Join-Path $binDir $file.Replace('.zip', '')) -Force -ErrorAction SilentlyContinue | Out-Null
+			Expand-Zip -Path (Join-Path $binDir $file) -Destination $binDir
 		}
 	} catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
 	# ゴミ掃除
 	Write-Output $script:msg.ToolRemoveWorkingFiles
-	foreach ($file in $downloadFiles) { Remove-Item -LiteralPath (Join-Path $script:binDir $file) -Force -ErrorAction SilentlyContinue | Out-Null }
+	foreach ($file in $downloadFiles) { Remove-Item -LiteralPath (Join-Path $binDir $file) -Force -ErrorAction SilentlyContinue | Out-Null }
 	# 実行権限の付与
 		(& chmod a+x $ffmpegPath)
 		(& chmod a+x ($ffmpegPath).Replace('ffmpeg', 'ffprobe'))
@@ -436,10 +447,13 @@ function Update-Ffmpeg {
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# ffmpeg移動先相対Path
-	if ($IsWindows) { $ffmpegPath = Join-Path $script:binDir './ffmpeg.exe' }
-	else { $ffmpegPath = Join-Path $script:binDir 'ffmpeg' }
+	# * macOSとLinuxは同じ名前の実行ファイルを使うため、OS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)に置く
+	if ($IsWindows) { $ffmpegPath = Join-Path (Get-FfmpegBinDir) './ffmpeg.exe' }
+	else { $ffmpegPath = Join-Path (Get-FfmpegBinDir) 'ffmpeg' }
 	# -WhatIf指定時は、ダウンロード・展開・配置・中間ファイルの削除をすべて行わない
 	if (!$PSCmdlet.ShouldProcess($ffmpegPath, 'Update ffmpeg')) { return }
+	# 旧配置(bin直下)のffmpegがこの環境で動く場合は、先に引き継いでから更新の要否を判定する
+	Initialize-FfmpegBinDir
 
 	switch ($true) {
 		$IsWindows { Update-FfmpegWindows -FfmpegPath $ffmpegPath ; break }

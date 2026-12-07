@@ -19,6 +19,9 @@
 /bin/*.exe
 /bin/ff*
 /bin/yt-dlp
+/bin/macos-*/
+/bin/linux-*/
+/bin/unknown-*/
 
 
 #アップデート作業ディレクトリ

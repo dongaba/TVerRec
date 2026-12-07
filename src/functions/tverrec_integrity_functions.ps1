@@ -74,6 +74,7 @@ function Invoke-FFmpegProcess {
 		.OUTPUTS
 			[Int]
 			プロセスの終了コードを返します。
+			プロセスを起動できなかった場合は$nullを返します(終了コード0以外と区別するため、呼び出し元で$nullを確認すること)。
 
 		.EXAMPLE
 			Invoke-FFmpegProcess -filePath 'ffmpeg' -ffmpegArgs '-i input.mp4 output.mp4' -execName 'ffmpeg'
@@ -360,6 +361,24 @@ function Invoke-IntegrityCheck {
 		$ffmpegArgs = ('-hide_banner -v error -xerror {0} -i "{1}" -f null - ' -f $decodeOption, $videoFilePath)
 		Write-Debug ($script:msg.ExecCommand -f 'ffmpeg', $script:ffmpegPath, $ffmpegArgs)
 		$ffmpegProcessExitCode = Invoke-FFmpegProcess -filePath $script:ffmpegPath -ffmpegArgs $ffmpegArgs -execName 'ffmpeg'
+	}
+	# ffprobe/ffmpegを起動できなかった場合(更新中で存在しない、別OS・別アーキテクチャ用のバイナリ、実行権限がないなど)は、
+	# 番組ファイルの良否を判定できていないため、NG扱いにして削除してはいけない。
+	# ステータスを「0:未チェック」に戻し、検証処理全体を中断する(呼び出し元でFullyQualifiedErrorIdを判定する)
+	if ($null -eq $ffmpegProcessExitCode) {
+		Remove-Item -LiteralPath $script:ffmpegErrorLogPath -Force -ErrorAction SilentlyContinue
+		$latestHists = Get-LatestHistory
+		$targetHist = $latestHists.Where({ $_.videoPage -eq $videoHist.videoPage }) | Select-Object -First 1
+		if ($targetHist -and ($targetHist.videoValidated -eq '2')) {
+			$targetHist.downloadDate = Get-TimeStamp
+			$targetHist.videoValidated = '0'
+			Wait-FileLock $script:histLockFilePath
+			try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
+			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
+			finally { Unlock-File $script:histLockFilePath | Out-Null }
+		}
+		$toolPath = if ($script:simplifiedValidation) { $script:ffprobePath } else { $script:ffmpegPath }
+		Write-Error -Message ($script:msg.ValidationToolUnavailable -f $toolPath) -ErrorId 'TVerRecValidationToolUnavailable' -Category ResourceUnavailable -ErrorAction Stop
 	}
 	# ffmpegが正常終了しても、大量エラーが出ることがあるのでエラーをカウント
 	try {

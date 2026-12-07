@@ -140,6 +140,7 @@ if (Test-Path $script:histFilePath -PathType Leaf) {
 	$videoNotValidatedNum = ($latestHists.Where({ ($_.videoPath -ne '-- IGNORED --') -and ($_.videoValidated -eq '0') })).Count
 } else { $videoNotValidatedNum = 0 }
 
+$validationAborted = $false
 while ($videoNotValidatedNum -ne 0) {
 	#======================================================================
 	# ダウンロード履歴から番組チェックが終わっていないものを読み込み
@@ -215,7 +216,16 @@ while ($videoNotValidatedNum -ne 0) {
 			if ((Test-SubtitleTrackingEnabled) -and $videoHist.PSObject.Properties['subtitle'] -and ($videoHist.subtitle -eq '1') -and ($videoHist.videoPath -like '*.mp4')) {
 				if ((Test-VideoFileHasSubtitle -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath))) -eq $false) { Set-HistorySubtitleStatus -VideoHist $videoHist -Status '0' }
 			}
-			Invoke-IntegrityCheck -VideoHist $videoHist -DecodeOption $decodeOption
+			try { Invoke-IntegrityCheck -VideoHist $videoHist -DecodeOption $decodeOption }
+			catch {
+				# ffprobe/ffmpegを起動できない場合は、残りの番組も検証できないため中断する(番組ファイルは削除しない)
+				if ($_.FullyQualifiedErrorId -like 'TVerRecValidationToolUnavailable*') {
+					Write-Warning $_.Exception.Message
+					$validationAborted = $true
+					break
+				}
+				throw
+			}
 			Suspend-Process
 			Start-Sleep -Seconds 1
 		}
@@ -250,6 +260,8 @@ while ($videoNotValidatedNum -ne 0) {
 		# videoValidatedが「0:未チェック」のものをカウント
 		$videoNotValidatedNum = ($latestHists.Where({ ($_.videoPath -ne '-- IGNORED --') -and ($_.videoValidated -eq '0') -and ($_.videoValidated -ne '3') })).Count
 	} else { $videoNotValidatedNum = 0 }
+	# ffprobe/ffmpegを起動できずに中断した場合は、未チェックの番組が残っていても繰り返さない(次回の実行で再検証する)
+	if ($validationAborted) { break }
 }
 
 # ダウンロード履歴の重複削除
