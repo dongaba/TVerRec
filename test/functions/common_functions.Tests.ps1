@@ -818,7 +818,7 @@ Describe 'Get-FfmpegBinDir' {
 	It 'Windowsでは、binディレクトリをそのまま返すこと' -Skip:(-not $IsWindows) {
 		Get-FfmpegBinDir -BaseDir 'C:\TVerRec\bin' | Should -Be 'C:\TVerRec\bin'
 	}
-	It 'macOS・Linuxでは、bin/<OS>-<プロセスのアーキテクチャ>を返すこと' -Skip:$IsWindows {
+	It 'macOS・Linuxでは、binの下のOS名-プロセスのアーキテクチャ名のディレクトリを返すこと' -Skip:$IsWindows {
 		$os = if ($IsMacOS) { 'macos' } else { 'linux' }
 		$arch = ([String][System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture).ToLowerInvariant()
 		Get-FfmpegBinDir -BaseDir '/tverrec/bin' | Should -Be (Join-Path '/tverrec/bin' ('{0}-{1}' -f $os, $arch))
