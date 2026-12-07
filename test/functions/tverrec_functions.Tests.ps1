@@ -2668,6 +2668,23 @@ Describe 'Invoke-IntegrityCheck' {
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.ValidationNG }
 		Test-Path -LiteralPath $script:icVideo | Should -BeFalse
 	}
+	It 'ffprobe/ffmpegを起動できなければ(終了コードが$null)、ファイルを削除せず、未チェック(0)に戻して、検証の中断を知らせる例外にすること' {
+		$script:icExit = $null
+		$err = $null
+		try { Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null } catch { $err = $_ }
+		$err | Should -Not -BeNullOrEmpty
+		$err.FullyQualifiedErrorId | Should -BeLike 'TVerRecValidationToolUnavailable*'
+		$err.Exception.Message | Should -Be ($script:msg.ValidationToolUnavailable -f 'ffmpeg-x')
+		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
+		Should -Invoke Write-Warning -Times 0 -Exactly -ParameterFilter { $Message -eq $script:msg.ValidationNG }
+		(& $script:icGetExported) | Should -Be @('2', '0')
+	}
+	It 'ffprobeでの簡易検査でも、起動できなければファイルを削除しないこと' {
+		$script:simplifiedValidation = $true
+		$script:icExit = $null
+		{ Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null } | Should -Throw -ExpectedMessage ($script:msg.ValidationToolUnavailable -f 'ffprobe-x')
+		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
+	}
 	It 'エラーが30行までなら正常とし、31行以上ならチェック失敗とすること' {
 		$script:icErrLines = 30
 		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
