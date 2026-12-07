@@ -808,6 +808,83 @@ Describe 'Get-GuiRefreshInterval' {
 
 # endregion GUI更新間隔
 
+# region ffmpegの配置先
+
+#----------------------------------------------------------------------
+# ffmpegの配置先ディレクトリ
+# * macOSとLinuxは同じ名前の実行ファイルを使うため、共有ディレクトリで取り合わないよう、OS・アーキテクチャごとに分ける
+#----------------------------------------------------------------------
+Describe 'Get-FfmpegBinDir' {
+	It 'Windowsでは、binディレクトリをそのまま返すこと' -Skip:(-not $IsWindows) {
+		Get-FfmpegBinDir -BaseDir 'C:\TVerRec\bin' | Should -Be 'C:\TVerRec\bin'
+	}
+	It 'macOS・Linuxでは、bin/<OS>-<プロセスのアーキテクチャ>を返すこと' -Skip:$IsWindows {
+		$os = if ($IsMacOS) { 'macos' } else { 'linux' }
+		$arch = ([String][System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture).ToLowerInvariant()
+		Get-FfmpegBinDir -BaseDir '/tverrec/bin' | Should -Be (Join-Path '/tverrec/bin' ('{0}-{1}' -f $os, $arch))
+	}
+	It '省略時は$script:binDirを基準にすること' {
+		$saved = if (Test-Path 'Variable:Script:binDir') { $script:binDir } else { $null }
+		try {
+			$script:binDir = Join-Path $TestDrive 'bin'
+			Get-FfmpegBinDir | Should -Be (Get-FfmpegBinDir -BaseDir (Join-Path $TestDrive 'bin'))
+		} finally { if ($null -eq $saved) { Remove-Variable -Name binDir -Scope Script -ErrorAction SilentlyContinue } else { $script:binDir = $saved } }
+	}
+}
+
+Describe 'Initialize-FfmpegBinDir' -Skip:$IsWindows {
+	BeforeAll {
+		# 偽物のffmpeg: バージョンを表示するだけのシェルスクリプト
+		function script:New-FakeFfmpeg {
+			Param ([String]$Path, [String]$Text)
+			New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
+			Set-Content -LiteralPath $Path -Value ("#!/bin/sh`necho `"{0}`"" -f $Text) -NoNewline
+			& chmod a+x $Path
+		}
+	}
+	BeforeEach {
+		$script:ifBin = Join-Path $TestDrive ('bin{0}' -f [Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $script:ifBin -Force | Out-Null
+		$script:ifDir = Get-FfmpegBinDir -BaseDir $script:ifBin
+		Mock Write-Warning {}
+	}
+	It '配置先のディレクトリがなければ作成すること' {
+		Initialize-FfmpegBinDir -BaseDir $script:ifBin | Out-Null
+		Test-Path -LiteralPath $script:ifDir -PathType Container | Should -BeTrue
+	}
+	It '旧配置(bin直下)のffmpegがこの環境で起動できれば、ffmpeg・ffprobe・ffplayを配置先にコピーし、旧配置は残すこと' {
+		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') { New-FakeFfmpeg -Path (Join-Path $script:ifBin $n) -Text "$n version 7.1" }
+		$out = @(Initialize-FfmpegBinDir -BaseDir $script:ifBin)
+		$out | Should -Contain ($script:msg.FfmpegLegacyMigrated -f $script:ifDir)
+		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') {
+			(& (Join-Path $script:ifDir $n)) | Should -Be "$n version 7.1"
+			Test-Path -LiteralPath (Join-Path $script:ifBin $n) | Should -BeTrue
+		}
+		@(Get-ChildItem -LiteralPath $script:ifDir -Filter '*.tmp').Count | Should -Be 0
+	}
+	It '旧配置のffmpegが起動できなければ(別OS・別アーキテクチャ用など)、コピーしないこと' {
+		New-Item -ItemType Directory -Path $script:ifBin -Force | Out-Null
+		Set-Content -LiteralPath (Join-Path $script:ifBin 'ffmpeg') -Value "#!/nonexistent/interpreter`n" -NoNewline
+		& chmod a+x (Join-Path $script:ifBin 'ffmpeg')
+		New-FakeFfmpeg -Path (Join-Path $script:ifBin 'ffprobe') -Text 'ffprobe version 7.1'
+		Initialize-FfmpegBinDir -BaseDir $script:ifBin | Out-Null
+		Test-Path -LiteralPath (Join-Path $script:ifDir 'ffmpeg') | Should -BeFalse
+		Test-Path -LiteralPath (Join-Path $script:ifDir 'ffprobe') | Should -BeFalse
+	}
+	It '配置先にすでにffmpegがあれば、旧配置のもので上書きしないこと' {
+		New-FakeFfmpeg -Path (Join-Path $script:ifBin 'ffmpeg') -Text 'ffmpeg version old'
+		New-FakeFfmpeg -Path (Join-Path $script:ifDir 'ffmpeg') -Text 'ffmpeg version new'
+		Initialize-FfmpegBinDir -BaseDir $script:ifBin | Out-Null
+		(& (Join-Path $script:ifDir 'ffmpeg')) | Should -Be 'ffmpeg version new'
+	}
+	It '旧配置にffmpegがなければ、何もコピーしないこと' {
+		Initialize-FfmpegBinDir -BaseDir $script:ifBin | Out-Null
+		@(Get-ChildItem -LiteralPath $script:ifDir).Count | Should -Be 0
+	}
+}
+
+# endregion ffmpegの配置先
+
 # region ディスク空き容量
 
 #----------------------------------------------------------------------

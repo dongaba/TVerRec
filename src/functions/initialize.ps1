@@ -195,12 +195,15 @@ if ($IsWindows) { $script:ytdlPath = Join-Path $script:binDir 'yt-dlp.exe' }
 else { $script:ytdlPath = Join-Path $script:binDir 'yt-dlp' }
 
 # ffmpegのパス
-if ($IsWindows) { $script:ffmpegPath = Join-Path $script:binDir 'ffmpeg.exe' }
-else { $script:ffmpegPath = Join-Path $script:binDir 'ffmpeg' }
+# * macOSとLinuxは同じ名前の実行ファイルを使うため、OS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)を使う
+Initialize-FfmpegBinDir
+$script:ffmpegBinDir = Get-FfmpegBinDir
+if ($IsWindows) { $script:ffmpegPath = Join-Path $script:ffmpegBinDir 'ffmpeg.exe' }
+else { $script:ffmpegPath = Join-Path $script:ffmpegBinDir 'ffmpeg' }
 
 # ffprobeのパス
-if ($IsWindows) { $script:ffprobePath = Join-Path $script:binDir 'ffprobe.exe' }
-else { $script:ffprobePath = Join-Path $script:binDir 'ffprobe' }
+if ($IsWindows) { $script:ffprobePath = Join-Path $script:ffmpegBinDir 'ffprobe.exe' }
+else { $script:ffprobePath = Join-Path $script:ffmpegBinDir 'ffprobe' }
 
 # 進捗表示
 if ($script:detailedProgress) { $InformationPreference = 'Continue' }

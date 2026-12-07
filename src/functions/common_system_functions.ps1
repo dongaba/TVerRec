@@ -206,3 +206,100 @@ function Get-GuiRefreshInterval {
 	return $interval
 }
 #endregion GUI更新間隔
+
+#region ffmpegの配置先
+#----------------------------------------------------------------------
+# ffmpegの配置先ディレクトリの取得
+#----------------------------------------------------------------------
+function Get-FfmpegBinDir {
+	<#
+		.SYNOPSIS
+			ffmpeg・ffprobeを配置するディレクトリのパスを返します。
+
+		.DESCRIPTION
+			TVerRecのディレクトリを複数のOSから共有すると、macOSとLinuxはどちらも「ffmpeg」「ffprobe」という同じ名前の実行ファイルを使うため、
+			互いのバイナリを上書きし合い、もう一方のOSで起動できなくなります。
+			これを避けるため、Windows以外では「bin/<OS>-<アーキテクチャ>」(例: bin/macos-arm64、bin/linux-x64)をffmpegの配置先にします。
+			Windowsは実行ファイル名(.exe)が他のOSと重ならないため、従来どおりbinディレクトリを使います。
+			アーキテクチャは、実行中のPowerShellのプロセスのアーキテクチャ(Rosetta 2で動かしている場合はx64)を使います。
+
+		.PARAMETER BaseDir
+			binディレクトリのパスを指定します。省略時は$script:binDirを使います。
+
+		.OUTPUTS
+			[String]
+			ffmpegの配置先ディレクトリのパス。
+
+		.EXAMPLE
+			Get-FfmpegBinDir
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
+	if ($IsWindows) { return $BaseDir }
+	$os = if ($IsMacOS) { 'macos' } elseif ($IsLinux) { 'linux' } else { 'unknown' }
+	$arch = ([String][System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture).ToLowerInvariant()
+	return (Join-Path $BaseDir ('{0}-{1}' -f $os, $arch))
+}
+
+#----------------------------------------------------------------------
+# ffmpegの配置先ディレクトリの準備(旧配置からの引き継ぎ)
+#----------------------------------------------------------------------
+function Initialize-FfmpegBinDir {
+	<#
+		.SYNOPSIS
+			ffmpegの配置先ディレクトリを作成し、旧配置(bin直下)のffmpegがこの環境で動く場合は引き継ぎます。
+
+		.DESCRIPTION
+			Get-FfmpegBinDirが返すディレクトリがなければ作成します。
+			配置先にffmpegがなく、bin直下に旧配置のffmpegがある場合は、そのffmpegをこの環境で起動できるか(-versionが成功するか)を確認し、
+			起動できたときだけ、ffmpeg・ffprobe・ffplayを配置先にコピーします。
+			起動できない(別のOSやアーキテクチャ用の)ffmpegは引き継がず、ffmpegの更新処理でこの環境用のものをダウンロードさせます。
+			コピーは一時ファイルに書いてから名前を変えるため、途中で失敗しても壊れたファイルは残りません。
+			旧配置のファイルは、他のOSがまだ使っている可能性があるため削除しません。
+
+		.PARAMETER BaseDir
+			binディレクトリのパスを指定します。省略時は$script:binDirを使います。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。配置先のパスはGet-FfmpegBinDirで取得してください。
+
+		.EXAMPLE
+			Initialize-FfmpegBinDir
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$ffmpegBinDir = Get-FfmpegBinDir -BaseDir $BaseDir
+	if ($IsWindows) { return }
+	try {
+		if (!(Test-Path -LiteralPath $ffmpegBinDir -PathType Container)) { New-Item -ItemType Directory -Path $ffmpegBinDir -Force -ErrorAction Stop | Out-Null }
+	} catch {
+		Write-Warning ($script:msg.FfmpegBinDirInitFailed -f $ffmpegBinDir, $_.Exception.Message)
+		return
+	}
+	$legacyFfmpeg = Join-Path $BaseDir 'ffmpeg'
+	if ((Test-Path -LiteralPath (Join-Path $ffmpegBinDir 'ffmpeg') -PathType Leaf) -or !(Test-Path -LiteralPath $legacyFfmpeg -PathType Leaf)) { return }
+	# 旧配置のffmpegが、このOS・アーキテクチャで起動できるか確認
+	$runnable = $false
+	try {
+		& $legacyFfmpeg -version *> $null
+		$runnable = ($LASTEXITCODE -eq 0)
+	} catch { $runnable = $false }
+	if (!$runnable) { return }
+	try {
+		foreach ($name in @('ffmpeg', 'ffprobe', 'ffplay')) {
+			$source = Join-Path $BaseDir $name
+			if (!(Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+			$destination = Join-Path $ffmpegBinDir $name
+			$tempPath = ('{0}.{1}.tmp' -f $destination, [Guid]::NewGuid().ToString('N'))
+			try {
+				Copy-Item -LiteralPath $source -Destination $tempPath -Force -ErrorAction Stop
+				& chmod a+x $tempPath
+				Move-Item -LiteralPath $tempPath -Destination $destination -Force -ErrorAction Stop
+			} finally { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue }
+		}
+		Write-Output ($script:msg.FfmpegLegacyMigrated -f $ffmpegBinDir)
+	} catch { Write-Warning ($script:msg.FfmpegBinDirInitFailed -f $ffmpegBinDir, $_.Exception.Message) }
+}
+#endregion ffmpegの配置先

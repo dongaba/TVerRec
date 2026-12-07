@@ -68,8 +68,10 @@ Describe '子プロセス用の初期化スクリプト' {
 	It '実行ファイルのパスがOSごとの名前になること' {
 		$ext = if ($IsWindows) { '.exe' } else { '' }
 		$script:ytdlPath | Should -Be (Join-Path $script:binDir ('yt-dlp{0}' -f $ext))
-		$script:ffmpegPath | Should -Be (Join-Path $script:binDir ('ffmpeg{0}' -f $ext))
-		$script:ffprobePath | Should -Be (Join-Path $script:binDir ('ffprobe{0}' -f $ext))
+		# * macOS・Linuxでは、ffmpeg・ffprobeはOS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)を使う
+		$script:ffmpegBinDir | Should -Be (Get-FfmpegBinDir -BaseDir $script:binDir)
+		$script:ffmpegPath | Should -Be (Join-Path $script:ffmpegBinDir ('ffmpeg{0}' -f $ext))
+		$script:ffprobePath | Should -Be (Join-Path $script:ffmpegBinDir ('ffprobe{0}' -f $ext))
 	}
 
 	It '共通HTTPヘッダーに日本のIPが設定されること' {

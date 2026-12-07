@@ -83,7 +83,9 @@ Describe 'Update-Ffmpeg' {
 		$script:binDir = Join-Path $TestDrive ('bin{0}' -f [Guid]::NewGuid().ToString('N'))
 		New-Item -ItemType Directory -Path $script:binDir -Force | Out-Null
 		$script:timeoutSec = 5
-		$script:ffLocal = Join-Path $script:binDir $(if ($IsWindows) { 'ffmpeg.exe' } else { 'ffmpeg' })
+		# * macOS・Linuxでは、ffmpegはOS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)に置く。Windowsはbin直下
+		$script:ffDir = Get-FfmpegBinDir -BaseDir $script:binDir
+		$script:ffLocal = Join-Path $script:ffDir $(if ($IsWindows) { 'ffmpeg.exe' } else { 'ffmpeg' })
 		$script:ffDownloads = [System.Collections.Generic.List[String]]::new()
 		Mock Write-Warning {}
 		Mock Invoke-RestMethod { $script:ffWikiLatest }
@@ -127,11 +129,11 @@ Describe 'Update-Ffmpeg' {
 			$expectedCpu = if ((& uname -m).ToLower() -in 'aarch64', 'armv8') { 'arm64' } else { '64' }
 			$script:ffDownloads[0] | Should -Be ('https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-2025-01-02-12-34/ffmpeg-N-118000-gabcdef-linux{0}-gpl.tar.xz' -f $expectedCpu)
 			foreach ($f in 'ffmpeg', 'ffprobe') {
-				& test -x (Join-Path $script:binDir $f)
+				& test -x (Join-Path $script:ffDir $f)
 				$LASTEXITCODE | Should -Be 0
 			}
 			((& $script:ffLocal -version) -join "`n") | Should -Match 'N-118000'
-			@(Get-ChildItem -LiteralPath $script:binDir | Where-Object { $_.Name -like 'ffmpeg-*' -or $_.Name -like '*.tar.xz' }).Count | Should -Be 0
+			@(Get-ChildItem -LiteralPath $script:ffDir | Where-Object { $_.Name -like 'ffmpeg-*' -or $_.Name -like '*.tar.xz' }).Count | Should -Be 0
 		}
 		It 'ローカルのffmpegのバージョン表記が想定外の形式でも、例外にならずバージョン不明として更新すること' {
 			# * ディストリビューション版などは「ffmpeg version 6.1.1-3ubuntu5」のような表記で、-(数字)の形式に合わない
@@ -142,15 +144,15 @@ Describe 'Update-Ffmpeg' {
 		}
 		It 'ローカルになければ、バージョン空として最新版を取得すること' {
 			(Update-Ffmpeg) -join "`n" | Should -Match ([regex]::Escape(($script:msg.ToolUpdated -f 'ffmpeg', '118000')))
-			Test-Path -LiteralPath (Join-Path $script:binDir 'ffprobe') | Should -BeTrue
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffprobe') | Should -BeTrue
 		}
 		It '前回の作業ファイルが残っていても、最初に削除すること' {
-			New-Item -ItemType Directory -Path (Join-Path $script:binDir 'ffmpeg-old-gpl/bin') -Force | Out-Null
-			Set-Content -LiteralPath (Join-Path $script:binDir 'ffmpeg.tar.xz') -Value 'stale'
+			New-Item -ItemType Directory -Path (Join-Path $script:ffDir 'ffmpeg-old-gpl/bin') -Force | Out-Null
+			Set-Content -LiteralPath (Join-Path $script:ffDir 'ffmpeg.tar.xz') -Value 'stale'
 			Mock Invoke-RestMethod { throw 'network down' }
 			Update-Ffmpeg | Out-Null
-			Test-Path -LiteralPath (Join-Path $script:binDir 'ffmpeg-old-gpl') | Should -BeFalse
-			Test-Path -LiteralPath (Join-Path $script:binDir 'ffmpeg.tar.xz') | Should -BeFalse
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffmpeg-old-gpl') | Should -BeFalse
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffmpeg.tar.xz') | Should -BeFalse
 		}
 		It 'ダウンロードに失敗したら、警告して終了し、元のffmpegを変更しないこと' {
 			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version N-100000-gold Copyright (c) test'
@@ -247,11 +249,11 @@ Describe 'Update-Ffmpeg' {
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolOutdated -f 'ffmpeg') }
 			$out | Should -Match ([regex]::Escape(($script:msg.ToolUpdated -f 'ffmpeg', '7.1')))
 			foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') {
-				Test-Path -LiteralPath (Join-Path $script:binDir $n) | Should -BeTrue
-				Test-Path -LiteralPath (Join-Path $script:binDir "$n.zip") | Should -BeFalse
+				Test-Path -LiteralPath (Join-Path $script:ffDir $n) | Should -BeTrue
+				Test-Path -LiteralPath (Join-Path $script:ffDir "$n.zip") | Should -BeFalse
 			}
 			foreach ($n in 'ffmpeg', 'ffprobe') {
-				& test -x (Join-Path $script:binDir $n)
+				& test -x (Join-Path $script:ffDir $n)
 				$LASTEXITCODE | Should -Be 0
 			}
 			# sha256のリンクは取得しないこと
@@ -334,9 +336,9 @@ Describe 'Update-Ffmpeg' {
 			Update-Ffmpeg | Out-Null
 			$script:ffDownloads.Count | Should -Be 1
 			$script:ffDownloads[0] | Should -Match 'ffmpeg-N-118000-gabcdef-win(64|arm64|32)-gpl\.zip$'
-			Test-Path -LiteralPath (Join-Path $script:binDir 'ffmpeg.exe') | Should -BeTrue
-			Test-Path -LiteralPath (Join-Path $script:binDir 'ffprobe.exe') | Should -BeTrue
-			@(Get-ChildItem -LiteralPath $script:binDir | Where-Object { $_.Name -like 'ffmpeg-*' -or $_.Name -eq 'ffmpeg.zip' }).Count | Should -Be 0
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffmpeg.exe') | Should -BeTrue
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffprobe.exe') | Should -BeTrue
+			@(Get-ChildItem -LiteralPath $script:ffDir | Where-Object { $_.Name -like 'ffmpeg-*' -or $_.Name -eq 'ffmpeg.zip' }).Count | Should -Be 0
 		}
 		It '配置したffmpeg.exeを起動できなければ、バージョン確認の失敗を警告すること' {
 			# * 偽物のexeは実行できないため、更新後のバージョン確認に失敗する
@@ -375,6 +377,8 @@ Describe 'update_ffmpeg.ps1をスクリプトとして実行したとき' {
 		$script:sbRoot = Join-Path $TestDrive ('sb{0}' -f [Guid]::NewGuid().ToString('N'))
 		New-Item -ItemType Directory -Path (Join-Path $script:sbRoot 'src/functions'), (Join-Path $script:sbRoot 'resources/lang'), (Join-Path $script:sbRoot 'conf'), (Join-Path $script:sbRoot 'bin') -Force | Out-Null
 		Copy-Item -LiteralPath $targetFile -Destination (Join-Path $script:sbRoot 'src/functions/update_ffmpeg.ps1')
+		# * 単体で実行したときは、ffmpegの配置先を決める関数をcommon_system_functions.ps1から読み込む
+		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1') -Destination (Join-Path $script:sbRoot 'src/functions/common_system_functions.ps1')
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Destination (Join-Path $script:sbRoot 'resources/lang/messages.json')
 		Set-Content -LiteralPath (Join-Path $script:sbRoot 'conf/system_setting.ps1') -Value "`$script:preferredLanguage = ''`n" -NoNewline
 		$script:sbBin = (Join-Path $script:sbRoot 'bin').Replace("'", "''")
