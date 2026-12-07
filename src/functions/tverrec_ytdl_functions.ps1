@@ -209,21 +209,31 @@ function Resolve-ExistingPath {
 			同じ名前が見つからない場合は、親ディレクトリだけを実在する名前に解決したパスを返します。
 
 		.PARAMETER Path
-			ファイルまたはディレクトリのパスを指定します。区切り文字は「/」を想定しています。
+			ファイルまたはディレクトリのパスを指定します。
+			区切り文字は「/」です。Windowsでは「\」も使えます。
 
 		.OUTPUTS
 			[String]
 			実在する名前のパス。見つからなければ指定のパス。
+			区切り文字は、指定のパスで使われているものをそのまま使います(Windowsで「\」と「/」が混ざらないようにするため)。
 	#>
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][String]$Path)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if ($Path -cmatch '^[\x00-\x7F]*$') { return $Path }
-	$parent = Split-Path -Path $Path -Parent
-	if (!$parent) { return $Path }
+	# * Split-Pathは、Windowsでは区切り文字を「\」に変えてしまい、「/」で指定したパスと「\」が混ざるため使わない
+	# * macOS・Linuxでは「\」はファイル名に使える文字のため、区切り文字として扱わない
+	$separators = if ($IsWindows) { [Char[]]@('/', '\') } else { [Char[]]@('/') }
+	$trimmedPath = $Path.TrimEnd($separators)
+	$sepIndex = $trimmedPath.LastIndexOfAny($separators)
+	if (($trimmedPath.Length -eq 0) -or ($sepIndex -lt 0)) { return $Path }
+	$separator = $trimmedPath[$sepIndex]
+	$leaf = $trimmedPath.Substring($sepIndex + 1)
+	$parent = $trimmedPath.Substring(0, $sepIndex)
+	# * ルート(「/」や「C:\」)が親の場合は、区切り文字も含めて親とする(「C:」だけではカレントディレクトリを指すため)
+	if (($parent.Length -eq 0) -or $parent.EndsWith(':')) { $parent = $trimmedPath.Substring(0, $sepIndex + 1) }
 	$resolvedParent = Resolve-ExistingPath -Path $parent
 	if (!(Test-Path -LiteralPath $resolvedParent -PathType Container)) { return $Path }
-	$leaf = Split-Path -Path $Path -Leaf
 	$leafNfc = $leaf.Normalize([System.Text.NormalizationForm]::FormC)
 	$matchedName = $null
 	try {
@@ -236,9 +246,9 @@ function Resolve-ExistingPath {
 	if ($null -eq $matchedName) {
 		# 同じ名前がなくても、親ディレクトリが実在する名前に解決できていれば、それを使ったパスを返す(これから作成・移動する先のため)
 		if ($resolvedParent -ceq $parent) { return $Path }
-		return ('{0}/{1}' -f $resolvedParent.TrimEnd('/', '\'), $leaf)
+		return ('{0}{1}{2}' -f $resolvedParent.TrimEnd($separators), $separator, $leaf)
 	}
-	return ('{0}/{1}' -f $resolvedParent.TrimEnd('/', '\'), $matchedName)
+	return ('{0}{1}{2}' -f $resolvedParent.TrimEnd($separators), $separator, $matchedName)
 }
 
 #----------------------------------------------------------------------
