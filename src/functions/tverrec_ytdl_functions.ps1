@@ -63,8 +63,6 @@ function Get-YtdlCommonArgument {
 }
 
 #----------------------------------------------------------------------
-# youtube-dlのmp4用(マージ・埋め込み)引数の生成
-#----------------------------------------------------------------------
 # youtube-dlに渡すディレクトリパスの整形
 #----------------------------------------------------------------------
 function Format-YtdlDirPath {
@@ -96,6 +94,8 @@ function Format-YtdlDirPath {
 
 #----------------------------------------------------------------------
 function Get-YtdlMp4Argument {
+#----------------------------------------------------------------------
+# youtube-dlのmp4用(マージ・埋め込み)引数の生成
 	<#
 		.SYNOPSIS
 			mp4出力時のマージ形式と、サムネイル・字幕・メタデータ埋め込みの引数を生成します。
@@ -141,8 +141,11 @@ function Register-JobCleanup {
 	# * ループ処理などで繰り返し呼ばれても購読が増え続けないよう、登録済みの購読を解除してから登録する
 	Get-EventSubscriber -SourceIdentifier 'PowerShell.Exiting' -ErrorAction SilentlyContinue | Unregister-Event -Force -ErrorAction SilentlyContinue
 	Register-EngineEvent PowerShell.Exiting -Action {
-		Get-Job | Stop-Job -ErrorAction SilentlyContinue
-		Get-Job | Remove-Job -Force -ErrorAction SilentlyContinue
+		# * Get-Jobにはこのイベント購読自身のジョブ(PSEventJob)も含まれる。
+		# * それをRemove-Jobで破棄すると、終了処理で購読を解除する際に破棄済みのジョブを操作してPSObjectDisposedExceptionでプロセスが異常終了するため除外する
+		$jobs = @(Get-Job | Where-Object { $_ -isnot [System.Management.Automation.PSEventJob] })
+		$jobs | Stop-Job -ErrorAction SilentlyContinue
+		$jobs | Remove-Job -Force -ErrorAction SilentlyContinue
 	} | Out-Null
 }
 
