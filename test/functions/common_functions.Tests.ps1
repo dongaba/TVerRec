@@ -916,7 +916,9 @@ Describe 'Initialize-FfmpegBinDir' -Skip:$IsWindows {
 	It '旧配置のファイルを削除できなければ、警告せず、削除したとも表示しないこと' {
 		foreach ($n in 'ffmpeg', 'ffprobe') { New-FakeFfmpeg -Path (Join-Path $script:ifBin $n) -Text "$n version 7.1" }
 		# * 対象外の削除(入れ替えに使った一時ファイルなど)は、本来のRemove-Itemで行う
-		Mock Remove-Item { Microsoft.PowerShell.Management\Remove-Item @PesterBoundParameters }
+		# * Pester 5では、モジュール名付きの呼び出し(Microsoft.PowerShell.Management\Remove-Item)もMockに戻ってきて無限に呼び出すため、コマンドレットそのものを取得して呼ぶ
+		$realRemoveItem = Get-Command -Name Remove-Item -CommandType Cmdlet
+		Mock Remove-Item { & $realRemoveItem @PesterBoundParameters }
 		Mock Remove-Item { throw 'in use' } -ParameterFilter { $LiteralPath -eq (Join-Path $script:ifBin 'ffprobe') }
 		$out = @(Initialize-FfmpegBinDir -BaseDir $script:ifBin)
 		$out | Should -Not -Contain ($script:msg.FfmpegLegacyRemoved -f $script:ifBin)
@@ -1076,7 +1078,9 @@ Describe 'Initialize-YtdlBinDir' -Skip:$IsWindows {
 	It '旧配置を削除できなくても、警告せず、削除したとも表示しないこと' {
 		New-FakeYtdlBin -Path $script:iyLegacy -Version '2025.01.01'
 		# * 対象外の削除(入れ替えに使った一時ファイルなど)は、本来のRemove-Itemで行う
-		Mock Remove-Item { Microsoft.PowerShell.Management\Remove-Item @PesterBoundParameters }
+		# * Pester 5では、モジュール名付きの呼び出し(Microsoft.PowerShell.Management\Remove-Item)もMockに戻ってきて無限に呼び出すため、コマンドレットそのものを取得して呼ぶ
+		$realRemoveItem = Get-Command -Name Remove-Item -CommandType Cmdlet
+		Mock Remove-Item { & $realRemoveItem @PesterBoundParameters }
 		Mock Remove-Item { throw 'in use' } -ParameterFilter { $LiteralPath -eq $script:iyLegacy }
 		$out = @(Initialize-YtdlBinDir -BaseDir $script:iyBin)
 		$out | Should -Not -Contain ($script:msg.YtdlLegacyRemoved -f $script:iyBin)

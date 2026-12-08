@@ -96,7 +96,7 @@ Describe 'Update-Ffmpeg' {
 		$script:binDir = Join-Path $TestDrive ('bin{0}' -f [Guid]::NewGuid().ToString('N'))
 		New-Item -ItemType Directory -Path $script:binDir -Force | Out-Null
 		$script:timeoutSec = 5
-		# * macOS・Linuxでは、ffmpegはOS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)に置く。Windowsはbin直下
+		# * Windowsも含め、ffmpegはOS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)に置く
 		$script:ffDir = Get-FfmpegBinDir -BaseDir $script:binDir
 		$script:ffLocal = Join-Path $script:ffDir $(if ($IsWindows) { 'ffmpeg.exe' } else { 'ffmpeg' })
 		$script:ffDownloads = [System.Collections.Generic.List[String]]::new()
@@ -447,7 +447,8 @@ Describe 'Update-Ffmpeg' {
 		}
 		It 'アーキテクチャに合ったzipを取得し、ffmpeg.exeとffprobe.exeを配置して、作業ファイルを片付けること' {
 			# * 偽物のexeは実行できないため、作業ディレクトリのffmpegの確認だけを成功させる
-			Mock Get-FfmpegBinaryVersion { '118000' } -ParameterFilter { $Path.StartsWith([IO.Path]::GetTempPath()) }
+			# * TestDriveもOSの一時ディレクトリの下にあるため、一時ディレクトリかどうかではなく、更新用の作業ディレクトリ(tverrec-ffmpeg-<guid>)の下のものだけに当てる
+			Mock Get-FfmpegBinaryVersion { '118000' } -ParameterFilter { $Path -match 'tverrec-ffmpeg-[0-9a-f]{32}' }
 			Update-Ffmpeg | Out-Null
 			$script:ffDownloads.Count | Should -Be 1
 			$script:ffDownloads[0] | Should -Match 'ffmpeg-N-118000-gabcdef-win(64|arm64|32)-gpl\.zip$'
@@ -465,6 +466,7 @@ Describe 'Update-Ffmpeg' {
 			Assert-FfWorkDirRemoved
 		}
 		It 'ローカルのffmpeg.exeを実行できなくても、例外にならずバージョン不明として更新すること' {
+			New-Item -ItemType Directory -Path $script:ffDir -Force | Out-Null
 			Set-Content -LiteralPath $script:ffLocal -Value 'not an exe' -NoNewline
 			{ Update-Ffmpeg | Out-Null } | Should -Not -Throw
 			Should -Invoke Invoke-WebRequest -Times 1 -Exactly
