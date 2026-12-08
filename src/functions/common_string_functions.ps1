@@ -232,7 +232,8 @@ function Get-NarrowChar {
 		'ﾍﾟ' = 'ペ'
 		'ﾎﾟ' = 'ポ'
 	}
-	foreach ($replacement in $replacements.GetEnumerator()) {
+	# * 「ｶﾞ」のような2文字のキーを、「ｶ」より先に置換する。ハッシュテーブルの列挙順は実行ごとに変わり、1文字が先だと「カﾞ」のように濁点だけが残るため、キーの長さの降順で置換する
+	foreach ($replacement in @($replacements.GetEnumerator() | Sort-Object -Property { $_.Name.Length } -Descending)) {
 		$text = $text.Replace($replacement.Name, $replacement.Value)
 	}
 	return $text
