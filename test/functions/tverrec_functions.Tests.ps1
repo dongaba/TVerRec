@@ -606,6 +606,82 @@ Describe 'サムネイル埋め込み設定(embedThumbnail)' {
 	}
 }
 
+Describe 'yt-dlpのプラグインのディレクトリの指定' {
+	BeforeAll {
+		$script:pluginSavedKind = if (Test-Path Variable:Script:preferredYoutubedl) { $script:preferredYoutubedl } else { $null }
+		# * Get-YtdlCommonArgumentは--ffmpeg-locationにffmpegのパスを使う
+		$script:pluginSavedFfmpegPath = if (Test-Path Variable:Script:ffmpegPath) { $script:ffmpegPath } else { $null }
+		$script:ffmpegPath = 'ffmpeg'
+		$script:pluginDir = Join-Path $script:binDir 'yt-dlp-plugins'
+		# * 受け取った引数を1行ずつファイルに書き出してから、字幕なし(NA)を返す偽物のyt-dlpで、字幕判定に渡された引数を取り出す
+		function script:Get-SubtitleCheckArgument {
+			$argsFile = Join-Path $TestDrive ('ytdl-args{0}.txt' -f [Guid]::NewGuid().ToString('N'))
+			$fakeYtdl = Join-Path $TestDrive ('yt-dlp-args{0}' -f [Guid]::NewGuid().ToString('N'))
+			Set-Content -LiteralPath $fakeYtdl -Value ("#!/bin/sh`nfor a in `"`$@`"; do echo `"`$a`" >> '{0}'; done`necho NA`n" -f $argsFile) -NoNewline
+			& chmod a+x $fakeYtdl
+			$saved = if (Test-Path Variable:Script:ytdlPath) { $script:ytdlPath } else { $null }
+			try {
+				$script:ytdlPath = $fakeYtdl
+				Get-VideoSubtitleStatus -EpisodePageURL 'https://tver.jp/episodes/epx' | Should -Be '0'
+			} finally { if ($null -eq $saved) { Remove-Variable -Name ytdlPath -Scope Script -ErrorAction SilentlyContinue } else { $script:ytdlPath = $saved } }
+			return @(Get-Content -LiteralPath $argsFile)
+		}
+	}
+	AfterAll {
+		if ($null -eq $script:pluginSavedKind) { Remove-Variable -Name preferredYoutubedl -Scope Script -ErrorAction SilentlyContinue }
+		else { $script:preferredYoutubedl = $script:pluginSavedKind }
+		if ($null -eq $script:pluginSavedFfmpegPath) { Remove-Variable -Name ffmpegPath -Scope Script -ErrorAction SilentlyContinue }
+		else { $script:ffmpegPath = $script:pluginSavedFfmpegPath }
+	}
+
+	It 'Get-YtdlCommonArgument: <Kind>では、既定の探索先と、bin直下のyt-dlp-pluginsの2つを--plugin-dirsで渡すこと' -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
+		$script:preferredYoutubedl = $Kind
+		$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs '' -SaveDir 'home:/save' -TempDir 'temp:/work')
+		$ytdlArgs | Should -Contain '--plugin-dirs default'
+		$ytdlArgs | Should -Contain ('--plugin-dirs "{0}"' -f $script:pluginDir)
+		@($ytdlArgs | Where-Object { $_ -like '--plugin-dirs*' }).Count | Should -Be 2
+	}
+	It 'Get-YtdlCommonArgument: ytdl-patchedでは、--plugin-dirsを渡さないこと' {
+		$script:preferredYoutubedl = 'ytdl-patched'
+		$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs '' -SaveDir 'home:/save' -TempDir 'temp:/work')
+		@($ytdlArgs | Where-Object { $_ -like '*--plugin-dirs*' }).Count | Should -Be 0
+		@($ytdlArgs | Where-Object { $null -eq $_ }).Count | Should -Be 0
+	}
+	It 'Get-VideoSubtitleStatus: <Kind>では、字幕の有無を調べるときも、2つの--plugin-dirsを渡すこと' -Skip:$IsWindows -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
+		$script:preferredYoutubedl = $Kind
+		$passed = Get-SubtitleCheckArgument
+		$index = [Array]::IndexOf($passed, $script:pluginDir)
+		$index | Should -BeGreaterThan 0
+		$passed[$index - 1] | Should -Be '--plugin-dirs'
+		(($passed -join "`n") -match "--plugin-dirs`ndefault") | Should -BeTrue
+	}
+	It 'Get-VideoSubtitleStatus: ytdl-patchedでは、--plugin-dirsを渡さず、空の引数も渡さないこと' -Skip:$IsWindows {
+		$script:preferredYoutubedl = 'ytdl-patched'
+		$passed = Get-SubtitleCheckArgument
+		$passed | Should -Not -Contain '--plugin-dirs'
+		$passed | Should -Not -Contain ''
+		$passed[-1] | Should -Be 'https://tver.jp/episodes/epx'
+	}
+}
+
+Describe 'Format-YtdlDirPath' {
+	It 'Windowsでは、ドライブ名だけのパス(C:)の末尾に\\を付けること' -Skip:(-not $IsWindows) {
+		Format-YtdlDirPath -Path 'C:' | Should -BeExactly 'C:\\'
+	}
+	It 'Windows以外では、C:をそのまま返すこと' -Skip:$IsWindows {
+		Format-YtdlDirPath -Path 'C:' | Should -BeExactly 'C:'
+	}
+	It 'ドライブ名だけではないパス「<Path>」は、そのまま返すこと' -ForEach @(
+		@{ Path = '/mnt/video' }
+		@{ Path = 'C:\video' }
+	) {
+		Format-YtdlDirPath -Path $Path | Should -BeExactly $Path
+	}
+	It '空文字は、空文字のまま返すこと' {
+		Format-YtdlDirPath -Path '' | Should -BeExactly ''
+	}
+}
+
 Describe 'Test-WorkDirOverlap' {
 	BeforeAll {
 		$script:root = Join-Path ([IO.Path]::GetTempPath()) 'TVerRecOverlapTest'

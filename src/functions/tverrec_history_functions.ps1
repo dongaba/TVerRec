@@ -336,6 +336,8 @@ function Get-VideoSubtitleStatus {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if ($IsSubtitle -is [Boolean]) { return $(if ($IsSubtitle) { '1' } else { '0' }) }
 	$ytdlArgs = @('--skip-download', '--no-warnings', '--socket-timeout', '30', '--print', '%(subtitles)j')
+	# * yt-dlpはOS・アーキテクチャごとの配置先に置くため、bin直下の共通のプラグインを明示して読み込ませる(yt-dlp・yt-dlp-nightlyのときだけ)
+	$ytdlArgs += @(Get-YtdlPluginArgument)
 	if ($script:proxyUrl) { $ytdlArgs += @('--geo-verification-proxy', $script:proxyUrl) }
 	if (($script:ytdlRandomIp) -and (!$script:proxyUrl)) { $ytdlArgs += @('--xff', ('{0}/32' -f $script:jpIP)) }
 	$ytdlArgs += $EpisodePageURL

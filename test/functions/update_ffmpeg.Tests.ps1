@@ -31,6 +31,19 @@ BeforeAll {
 		Set-Content -LiteralPath $Path -Value "#!/nonexistent/interpreter`n" -NoNewline
 		& chmod a+x $Path
 	}
+	# 作業ディレクトリは、OSの一時ディレクトリの下(tverrec-ffmpeg-<ランダムな文字列>)であること
+	$script:ffWorkDirPattern = ('^{0}tverrec-ffmpeg-[0-9a-f]{{32}}$' -f [regex]::Escape([IO.Path]::GetTempPath()))
+	# 配置先に、入れ替えの途中の.tmpや、ダウンロード・展開の作業ファイルが残っていないこと
+	function script:Assert-FfDirClean {
+		@(Get-ChildItem -LiteralPath $script:ffDir -Force | Where-Object { $_.Name -like '*.tmp' -or $_.Name -like 'ffmpeg-*' -or $_.Name -like '*.zip' -or $_.Name -like '*.tar.xz' }).Count | Should -Be 0
+	}
+	# ダウンロード先(作業ディレクトリ)が、OSの一時ディレクトリの下にあり、終了後に削除されていること
+	function script:Assert-FfWorkDirRemoved {
+		$script:ffWorkFile | Should -Not -BeNullOrEmpty
+		$workDir = Split-Path -Parent $script:ffWorkFile
+		$workDir | Should -Match $script:ffWorkDirPattern
+		Test-Path -LiteralPath $workDir | Should -BeFalse
+	}
 	# GitHub(Windows/Linux)の最新ビルド一覧ページの代わり。URLは実際と同じく1行に1つ
 	$script:ffWikiLatest = @'
 https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-2025-01-02-12-34/ffmpeg-N-118000-gabcdef-linux64-gpl.tar.xz
@@ -87,8 +100,38 @@ Describe 'Update-Ffmpeg' {
 		$script:ffDir = Get-FfmpegBinDir -BaseDir $script:binDir
 		$script:ffLocal = Join-Path $script:ffDir $(if ($IsWindows) { 'ffmpeg.exe' } else { 'ffmpeg' })
 		$script:ffDownloads = [System.Collections.Generic.List[String]]::new()
+		$script:ffWorkFile = $null
 		Mock Write-Warning {}
 		Mock Invoke-RestMethod { $script:ffWikiLatest }
+	}
+
+	Context '共通' {
+		It '配置先に残った入れ替えの途中ファイルは、1日以上前のものだけを削除し、他のマシンの作業ファイルには触らないこと' {
+			Mock Invoke-RestMethod { throw 'network down' }
+			Mock Invoke-WebRequest { throw 'network down' }
+			New-Item -ItemType Directory -Path $script:ffDir -Force | Out-Null
+			$stale = Join-Path $script:ffDir 'ffmpeg.0123456789abcdef0123456789abcdef.tmp'
+			$fresh = Join-Path $script:ffDir 'ffprobe.fedcba9876543210fedcba9876543210.tmp'
+			$ytTmp = Join-Path $script:ffDir 'yt-dlp.00000000000000000000000000000000.tmp'
+			foreach ($f in $stale, $fresh, $ytTmp) { Set-Content -LiteralPath $f -Value 'x' -NoNewline }
+			(Get-Item -LiteralPath $stale).LastWriteTime = (Get-Date).AddDays(-2)
+			(Get-Item -LiteralPath $ytTmp).LastWriteTime = (Get-Date).AddDays(-2)
+			# * 以前の方式の作業ファイルは、他のマシンが更新中かもしれないため消さない
+			New-Item -ItemType Directory -Path (Join-Path $script:ffDir 'ffmpeg-old-gpl/bin') -Force | Out-Null
+			Update-Ffmpeg | Out-Null
+			Test-Path -LiteralPath $stale | Should -BeFalse
+			Test-Path -LiteralPath $fresh | Should -BeTrue
+			Test-Path -LiteralPath $ytTmp | Should -BeTrue
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffmpeg-old-gpl') | Should -BeTrue
+		}
+		It 'OSの一時ディレクトリに作業ディレクトリを作れなければ、ダウンロードの失敗を警告し、元のffmpegを変更しないこと' -Skip:$IsWindows {
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version 1.0-old Copyright (c) test'
+			$before = [IO.File]::ReadAllText($script:ffLocal)
+			Mock New-ToolWorkDir { throw 'no space left on device' }
+			Update-Ffmpeg | Out-Null
+			Should -Invoke Write-Warning -ParameterFilter { $Message -eq ($script:msg.ToolDownloadFailed -f 'ffmpeg') } -Times 1 -Exactly
+			[IO.File]::ReadAllText($script:ffLocal) | Should -Be $before
+		}
 	}
 
 	Context 'Linux' -Skip:(-not $IsLinux) {
@@ -102,7 +145,7 @@ Describe 'Update-Ffmpeg' {
 			& tar cJf $script:ffArchive -C $script:ffStage $dirName
 		}
 		BeforeEach {
-			Mock Invoke-WebRequest { $script:ffDownloads.Add($Uri) ; Copy-Item -LiteralPath $script:ffArchive -Destination $OutFile }
+			Mock Invoke-WebRequest { $script:ffDownloads.Add($Uri) ; $script:ffWorkFile = $OutFile ; Copy-Item -LiteralPath $script:ffArchive -Destination $OutFile }
 		}
 		It '最新バージョンを取得できなければ、警告して終了し、ダウンロードしないこと' {
 			Mock Invoke-RestMethod { throw 'network down' }
@@ -133,7 +176,8 @@ Describe 'Update-Ffmpeg' {
 				$LASTEXITCODE | Should -Be 0
 			}
 			((& $script:ffLocal -version) -join "`n") | Should -Match 'N-118000'
-			@(Get-ChildItem -LiteralPath $script:ffDir | Where-Object { $_.Name -like 'ffmpeg-*' -or $_.Name -like '*.tar.xz' }).Count | Should -Be 0
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
 		}
 		It 'ローカルのffmpegのバージョン表記が想定外の形式でも、例外にならずバージョン不明として更新すること' {
 			# * ディストリビューション版などは「ffmpeg version 6.1.1-3ubuntu5」のような表記で、-(数字)の形式に合わない
@@ -145,14 +189,6 @@ Describe 'Update-Ffmpeg' {
 		It 'ローカルになければ、バージョン空として最新版を取得すること' {
 			(Update-Ffmpeg) -join "`n" | Should -Match ([regex]::Escape(($script:msg.ToolUpdated -f 'ffmpeg', '118000')))
 			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffprobe') | Should -BeTrue
-		}
-		It '前回の作業ファイルが残っていても、最初に削除すること' {
-			New-Item -ItemType Directory -Path (Join-Path $script:ffDir 'ffmpeg-old-gpl/bin') -Force | Out-Null
-			Set-Content -LiteralPath (Join-Path $script:ffDir 'ffmpeg.tar.xz') -Value 'stale'
-			Mock Invoke-RestMethod { throw 'network down' }
-			Update-Ffmpeg | Out-Null
-			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffmpeg-old-gpl') | Should -BeFalse
-			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffmpeg.tar.xz') | Should -BeFalse
 		}
 		It 'ダウンロードに失敗したら、警告して終了し、元のffmpegを変更しないこと' {
 			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version N-100000-gold Copyright (c) test'
@@ -178,11 +214,14 @@ Describe 'Update-Ffmpeg' {
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolArchitectureNotIdentified2 -f 'mips', 'ffmpeg') }
 			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
 		}
-		It '展開に失敗したら、警告して終了すること' {
+		It '展開に失敗したら、警告して終了し、元のffmpegを変更しないこと' {
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version N-100000-gold Copyright (c) test'
 			Mock tar { throw 'tar failed' }
 			Update-Ffmpeg | Out-Null
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolExtractFailed -f 'ffmpeg') }
-			Test-Path -LiteralPath $script:ffLocal | Should -BeFalse
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'N-100000'
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
 		}
 		It '配布物にffmpegが含まれていなければ、配置の失敗を警告して終了すること' {
 			$emptyStage = Join-Path $TestDrive ('nobin{0}' -f [Guid]::NewGuid().ToString('N'))
@@ -202,9 +241,38 @@ Describe 'Update-Ffmpeg' {
 			foreach ($n in 'ffmpeg', 'ffprobe') { New-BrokenFfTool -Path (Join-Path $badDir $n) }
 			$script:ffBadArchive = Join-Path $TestDrive ('bad{0}.tar.xz' -f [Guid]::NewGuid().ToString('N'))
 			& tar cJf $script:ffBadArchive -C $badStage 'ffmpeg-N-118000-gabcdef-linux64-gpl'
-			Mock Invoke-WebRequest { Copy-Item -LiteralPath $script:ffBadArchive -Destination $OutFile }
+			Mock Invoke-WebRequest { $script:ffWorkFile = $OutFile ; Copy-Item -LiteralPath $script:ffBadArchive -Destination $OutFile }
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version N-100000-gold Copyright (c) test'
 			Update-Ffmpeg | Out-Null
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.ToolVersionCheckFailed }
+			# * 確認に失敗したものは配置しない
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'N-100000'
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffprobe') | Should -BeFalse
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
+		}
+		It '配置先との入れ替えに失敗したら、配置の失敗を警告し、元のffmpegを変更しないこと' {
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version N-100000-gold Copyright (c) test'
+			Mock Move-Item { throw 'in use' }
+			Update-Ffmpeg | Out-Null
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolDeployFailed -f 'ffmpeg') }
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'N-100000'
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
+		}
+		It '入れ替えの直前に、他のマシンがすでに最新にしていれば、入れ替えないこと' {
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version N-100000-gold Copyright (c) test'
+			# * ダウンロード中に、他のマシンが配置先を最新にした状況
+			Mock Invoke-WebRequest {
+				$script:ffWorkFile = $OutFile
+				Copy-Item -LiteralPath $script:ffArchive -Destination $OutFile
+				New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version N-118000-gother Copyright (c) other machine'
+			}
+			$out = (Update-Ffmpeg) -join "`n"
+			$out | Should -Match ([regex]::Escape(($script:msg.ToolUpToDate -f 'ffmpeg')))
+			$out | Should -Not -Match ([regex]::Escape(($script:msg.ToolUpdated -f 'ffmpeg', '118000')))
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'other machine'
+			Assert-FfWorkDirRemoved
 		}
 	}
 
@@ -225,7 +293,7 @@ Describe 'Update-Ffmpeg' {
 			$arch = $script:ffMacArch
 			Mock Invoke-WebRequest {
 				$script:ffDownloads.Add($Uri)
-				if ($OutFile) { Copy-Item -LiteralPath $script:ffMacZips[([IO.Path]::GetFileNameWithoutExtension($OutFile))] -Destination $OutFile }
+				if ($OutFile) { $script:ffWorkFile = $OutFile ; Copy-Item -LiteralPath $script:ffMacZips[([IO.Path]::GetFileNameWithoutExtension($OutFile))] -Destination $OutFile }
 				elseif ($Uri -match '/history/') {
 					[PSCustomObject]@{ links = @([PSCustomObject]@{ href = ('/info/release/macos/{0}/release/{0}/1700000000_7.1' -f $script:ffMacArch) }, [PSCustomObject]@{ href = ('/info/release/macos/{0}/release/{0}/1600000000_7.0' -f $script:ffMacArch) }) }
 				} else {
@@ -258,6 +326,9 @@ Describe 'Update-Ffmpeg' {
 			}
 			# sha256のリンクは取得しないこと
 			@($script:ffDownloads | Where-Object { $_ -match 'sha256' }).Count | Should -Be 0
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'version 7.1'
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
 		}
 		It '最新ビルドの確認に失敗したら、警告して終了すること' {
 			Mock Invoke-WebRequest { throw 'network down' }
@@ -282,9 +353,10 @@ Describe 'Update-Ffmpeg' {
 			{ Update-Ffmpeg | Out-Null } | Should -Not -Throw
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolOutdated -f 'ffmpeg') }
 		}
-		It '展開に失敗したら、警告して終了すること' {
+		It '展開に失敗したら、警告して終了し、元のffmpegを変更しないこと' {
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version 6.0 Copyright (c) test'
 			Mock Invoke-WebRequest {
-				if ($OutFile) { Set-Content -LiteralPath $OutFile -Value 'not a zip' -NoNewline }
+				if ($OutFile) { $script:ffWorkFile = $OutFile ; Set-Content -LiteralPath $OutFile -Value 'not a zip' -NoNewline }
 				elseif ($Uri -match '/history/') { [PSCustomObject]@{ links = @([PSCustomObject]@{ href = ('/info/release/macos/{0}/release/{0}/1700000000_7.1' -f $script:ffMacArch) }, [PSCustomObject]@{ href = ('/info/release/macos/{0}/release/{0}/1600000000_7.0' -f $script:ffMacArch) }) } }
 				else {
 					$links = foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') { [PSCustomObject]@{ href = ('/download/macos/{0}/1700000000_7.1/{1}.zip' -f $script:ffMacArch, $n) ; outerHTML = ('<a href="x">{0}.zip</a>' -f $n) } }
@@ -293,8 +365,12 @@ Describe 'Update-Ffmpeg' {
 			}
 			Update-Ffmpeg | Out-Null
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolExtractFailed -f 'ffmpeg') }
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'version 6.0'
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
 		}
-		It '配置したffmpegを起動できなければ、バージョン確認の失敗を警告すること' {
+		It '展開したffmpegを起動できなければ、バージョン確認の失敗を警告し、元のffmpegを変更しないこと' {
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version 6.0 Copyright (c) test'
 			$badDir = Join-Path $TestDrive ('macbad{0}' -f [Guid]::NewGuid().ToString('N'))
 			New-Item -ItemType Directory -Path $badDir -Force | Out-Null
 			New-BrokenFfTool -Path (Join-Path $badDir 'ffmpeg')
@@ -304,6 +380,43 @@ Describe 'Update-Ffmpeg' {
 			$script:ffMacZips['ffmpeg'] = $script:ffMacBadZip
 			try { Update-Ffmpeg | Out-Null } finally { $script:ffMacZips['ffmpeg'] = $orig }
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.ToolVersionCheckFailed }
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'version 6.0'
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffprobe') | Should -BeFalse
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
+		}
+		It '配置先との入れ替えに失敗したら、配置の失敗を警告し、元のffmpegを変更しないこと' {
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version 6.0 Copyright (c) test'
+			Mock Move-Item { throw 'in use' }
+			Update-Ffmpeg | Out-Null
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolDeployFailed -f 'ffmpeg') }
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'version 6.0'
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
+		}
+		It '入れ替えの直前に、他のマシンがすでに最新にしていれば、入れ替えないこと' {
+			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version 6.0 Copyright (c) test'
+			$script:ffOtherUpdated = $false
+			Mock Invoke-WebRequest {
+				$script:ffDownloads.Add($Uri)
+				if ($OutFile) {
+					$script:ffWorkFile = $OutFile
+					Copy-Item -LiteralPath $script:ffMacZips[([IO.Path]::GetFileNameWithoutExtension($OutFile))] -Destination $OutFile
+					# * ダウンロード中に、他のマシンが配置先を最新にした状況
+					if (!$script:ffOtherUpdated) { New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version 7.1 other machine' ; $script:ffOtherUpdated = $true }
+				} elseif ($Uri -match '/history/') {
+					[PSCustomObject]@{ links = @([PSCustomObject]@{ href = ('/info/release/macos/{0}/release/{0}/1700000000_7.1' -f $script:ffMacArch) }, [PSCustomObject]@{ href = ('/info/release/macos/{0}/release/{0}/1600000000_7.0' -f $script:ffMacArch) }) }
+				} else {
+					$links = foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') { [PSCustomObject]@{ href = ('/download/macos/{0}/1700000000_7.1/{1}.zip' -f $script:ffMacArch, $n) ; outerHTML = ('<a href="x">{0}.zip</a>' -f $n) } }
+					[PSCustomObject]@{ links = @($links) }
+				}
+			}
+			$out = (Update-Ffmpeg) -join "`n"
+			$out | Should -Match ([regex]::Escape(($script:msg.ToolUpToDate -f 'ffmpeg')))
+			$out | Should -Not -Match ([regex]::Escape(($script:msg.ToolUpdated -f 'ffmpeg', '7.1')))
+			((& $script:ffLocal -version) -join "`n") | Should -Match 'other machine'
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffprobe') | Should -BeFalse
+			Assert-FfWorkDirRemoved
 		}
 	}
 
@@ -319,7 +432,7 @@ Describe 'Update-Ffmpeg' {
 			[IO.Compression.ZipFile]::CreateFromDirectory($script:ffStage, $script:ffArchive)
 		}
 		BeforeEach {
-			Mock Invoke-WebRequest { $script:ffDownloads.Add($Uri) ; Copy-Item -LiteralPath $script:ffArchive -Destination $OutFile }
+			Mock Invoke-WebRequest { $script:ffDownloads.Add($Uri) ; $script:ffWorkFile = $OutFile ; Copy-Item -LiteralPath $script:ffArchive -Destination $OutFile }
 		}
 		It '最新バージョンを取得できなければ、警告して終了し、ダウンロードしないこと' {
 			Mock Invoke-RestMethod { throw 'network down' }
@@ -333,17 +446,23 @@ Describe 'Update-Ffmpeg' {
 			Should -Invoke Write-Warning -ParameterFilter { $Message -eq ($script:msg.ToolDownloadFailed -f 'ffmpeg') } -Times 1 -Exactly
 		}
 		It 'アーキテクチャに合ったzipを取得し、ffmpeg.exeとffprobe.exeを配置して、作業ファイルを片付けること' {
+			# * 偽物のexeは実行できないため、作業ディレクトリのffmpegの確認だけを成功させる
+			Mock Get-FfmpegBinaryVersion { '118000' } -ParameterFilter { $Path.StartsWith([IO.Path]::GetTempPath()) }
 			Update-Ffmpeg | Out-Null
 			$script:ffDownloads.Count | Should -Be 1
 			$script:ffDownloads[0] | Should -Match 'ffmpeg-N-118000-gabcdef-win(64|arm64|32)-gpl\.zip$'
 			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffmpeg.exe') | Should -BeTrue
 			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffprobe.exe') | Should -BeTrue
-			@(Get-ChildItem -LiteralPath $script:ffDir | Where-Object { $_.Name -like 'ffmpeg-*' -or $_.Name -eq 'ffmpeg.zip' }).Count | Should -Be 0
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
 		}
-		It '配置したffmpeg.exeを起動できなければ、バージョン確認の失敗を警告すること' {
-			# * 偽物のexeは実行できないため、更新後のバージョン確認に失敗する
+		It '展開したffmpeg.exeを起動できなければ、バージョン確認の失敗を警告し、配置しないこと' {
+			# * 偽物のexeは実行できないため、配置前の確認に失敗する
 			Update-Ffmpeg | Out-Null
 			Should -Invoke Write-Warning -ParameterFilter { $Message -eq $script:msg.ToolVersionCheckFailed } -Times 1 -Exactly
+			Test-Path -LiteralPath (Join-Path $script:ffDir 'ffmpeg.exe') | Should -BeFalse
+			Assert-FfDirClean
+			Assert-FfWorkDirRemoved
 		}
 		It 'ローカルのffmpeg.exeを実行できなくても、例外にならずバージョン不明として更新すること' {
 			Set-Content -LiteralPath $script:ffLocal -Value 'not an exe' -NoNewline

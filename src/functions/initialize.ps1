@@ -191,12 +191,14 @@ $script:ytdlStdOutLogPath = Join-Path $script:logDir ('ytdl_out_{0}.log' -f $PID
 $script:ytdlStdErrLogPath = Join-Path $script:logDir ('ytdl_err_{0}.log' -f $PID)
 
 # youtube-dlのパス
-if ($IsWindows) { $script:ytdlPath = Join-Path $script:binDir 'yt-dlp.exe' }
-else { $script:ytdlPath = Join-Path $script:binDir 'yt-dlp' }
+# * ffmpegと同じく、OS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)を使う(旧配置からの引き継ぎは、ffmpegの後でInitialize-YtdlBinDirが行う)
+if ($IsWindows) { $script:ytdlPath = Join-Path (Get-YtdlBinDir) 'yt-dlp.exe' }
+else { $script:ytdlPath = Join-Path (Get-YtdlBinDir) 'yt-dlp' }
 
 # ffmpegのパス
 # * macOSとLinuxは同じ名前の実行ファイルを使うため、OS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)を使う
 Initialize-FfmpegBinDir
+Initialize-YtdlBinDir
 $script:ffmpegBinDir = Get-FfmpegBinDir
 if ($IsWindows) { $script:ffmpegPath = Join-Path $script:ffmpegBinDir 'ffmpeg.exe' }
 else { $script:ffmpegPath = Join-Path $script:ffmpegBinDir 'ffmpeg' }

@@ -69,6 +69,8 @@
 
 Set-StrictMode -Version Latest
 Add-Type -AssemblyName System.IO.Compression.FileSystem | Out-Null
+# 単体で実行したときのために、yt-dlpの配置先を決める関数(Get-YtdlBinDir・Initialize-YtdlBinDir)を読み込む
+if (!(Get-Command -Name 'Initialize-YtdlBinDir' -CommandType Function -ErrorAction Ignore)) { . (Join-Path $PSScriptRoot 'common_system_functions.ps1') }
 
 #----------------------------------------------------------------------
 # Zipファイルを解凍
@@ -122,7 +124,7 @@ function Update-Ytdl {
 
 		.DESCRIPTION
 			$script:preferredYoutubedlで指定されたyt-dlp/ytdl-patched/yt-dlp-nightlyの最新リリースをGitHubで確認し、
-			ローカルのバージョンと異なる場合はダウンロードして、binディレクトリに配置します。
+			ローカルのバージョンと異なる場合はダウンロードして、OS・アーキテクチャごとの配置先(Get-YtdlBinDir)に配置します。
 
 		.OUTPUTS
 			[Void]
@@ -135,7 +137,7 @@ function Update-Ytdl {
 			この関数は以下の処理を行います：
 			1. 指定されたyoutube-dlの種類からGitHubのリポジトリを特定
 			2. ローカルと最新のバージョンを取得して比較
-			3. 異なる場合は、ダウンロードして配置し、実行権限を付与(Windows以外)
+			3. 異なる場合は、OSの一時ディレクトリにダウンロードし、起動できることを確認してから、配置先のyt-dlpと入れ替える(Windows以外は実行権限を付与)
 			4. 配置後のバージョンを確認して表示
 			いずれかの手順に失敗した場合は、警告を表示して処理を中断します。
 	#>
@@ -144,10 +146,17 @@ function Update-Ytdl {
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# youtube-dl移動先相対Path
-	if ($IsWindows) { $ytdlPath = Join-Path $script:binDir 'yt-dlp.exe' }
-	else { $ytdlPath = Join-Path $script:binDir 'yt-dlp' }
+	# * ffmpegと同じく、OS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)に置く
+	$ytdlBinDir = Get-YtdlBinDir
+	if ($IsWindows) { $ytdlPath = Join-Path $ytdlBinDir 'yt-dlp.exe' }
+	else { $ytdlPath = Join-Path $ytdlBinDir 'yt-dlp' }
 	# -WhatIf指定時は、ダウンロード・配置をすべて行わない
 	if (!$PSCmdlet.ShouldProcess($ytdlPath, 'Update yt-dlp')) { return }
+	# 旧配置(bin直下)のyt-dlpがこの環境で動く場合は、先に引き継いでから更新の要否を判定する
+	Initialize-YtdlBinDir
+	if (!(Test-Path -LiteralPath $ytdlBinDir -PathType Container)) { New-Item -ItemType Directory -Path $ytdlBinDir -Force | Out-Null }
+	# 入れ替えの途中で残った一時ファイルのうち、1日以上前のものだけを削除(他のマシンの入れ替え中のファイルは消さない)
+	Remove-StaleToolTempFile -Path $ytdlBinDir -Filter 'yt-dlp*.tmp'
 
 	# githubの設定
 	$lookupTable = @{
@@ -185,14 +194,35 @@ function Update-Ytdl {
 		if (!$IsWindows) { $fileBeforeRename = $downloadFileName ; $fileAfterRename = 'yt-dlp' }
 		else { $fileBeforeRename = ('{0}.exe' -f $downloadFileName) ; $fileAfterRename = 'yt-dlp.exe' }
 		Write-Output ($script:msg.ToolDownload -f $script:preferredYoutubedl, [String]([System.Runtime.InteropServices.RuntimeInformation]::OSDescription).split()[0..1])
+		$ytdlFileLocation = Join-Path $ytdlBinDir $fileAfterRename
+		# * ダウンロードと確認は、共有フォルダではなく、OSの一時ディレクトリの作業ディレクトリで行う(途中で失敗しても、配置先のyt-dlpは変わらない)
+		try { $ytdlWorkDir = New-ToolWorkDir -Prefix 'tverrec-ytdl' }
+		catch { Write-Warning ($script:msg.ToolDownloadFailed -f $script:preferredYoutubedl) ; return }
 		try {
-			#ダウンロード
-			$tag = (Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec)[0].Tag_Name
-			$downloadURL = ('https://github.com/{0}/releases/download/{1}/{2}' -f $repo, $tag, $fileBeforeRename)
-			$ytdlFileLocation = Join-Path $script:binDir $fileAfterRename
-			Invoke-WebRequest -Uri $downloadURL -Out $ytdlFileLocation -TimeoutSec $script:timeoutSec
-		} catch { Write-Warning ($script:msg.ToolDownloadFailed -f $script:preferredYoutubedl) ; return }
-		if (!$IsWindows) { (& chmod a+x $ytdlFileLocation) }
+			$ytdlTempFile = Join-Path $ytdlWorkDir $fileAfterRename
+			try {
+				#ダウンロード
+				$tag = (Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec)[0].Tag_Name
+				$downloadURL = ('https://github.com/{0}/releases/download/{1}/{2}' -f $repo, $tag, $fileBeforeRename)
+				Invoke-WebRequest -Uri $downloadURL -Out $ytdlTempFile -TimeoutSec $script:timeoutSec
+				# 空のファイルや、ファイルができていない場合は失敗とする
+				if (!(Test-Path -LiteralPath $ytdlTempFile -PathType Leaf) -or ((Get-Item -LiteralPath $ytdlTempFile).Length -eq 0)) { throw 'empty download' }
+			} catch { Write-Warning ($script:msg.ToolDownloadFailed -f $script:preferredYoutubedl) ; return }
+			# ダウンロードしたyt-dlpが起動できる(--versionが成功し、空でない出力が取れる)ことを、配置先と入れ替える前に確認する
+			if (!$IsWindows) { (& chmod a+x $ytdlTempFile) }
+			$newVersion = ''
+			try {
+				$newVersion = (@(& $ytdlTempFile --version 2>$null) -join '').Trim()
+				if ($LASTEXITCODE -ne 0) { $newVersion = '' }
+			} catch { $newVersion = '' }
+			if (!$newVersion) { Write-Warning $script:msg.ToolVersionCheckFailed ; return }
+			# 配置先と同じディレクトリに一時ファイルとしてコピーしてから、名前の変更で入れ替える
+			try { Install-ToolFile -Source $ytdlTempFile -Destination $ytdlFileLocation }
+			catch { Write-Warning ($script:msg.ToolDeployFailed -f $script:preferredYoutubedl) ; return }
+		} finally {
+			# 作業ディレクトリは、成功・失敗にかかわらず削除する
+			Remove-Item -LiteralPath $ytdlWorkDir -Recurse -Force -ErrorAction SilentlyContinue | Out-Null
+		}
 
 		# バージョンチェック
 		try {
@@ -202,7 +232,7 @@ function Update-Ytdl {
 
 	}
 
-	Remove-Variable -Name lookupTable, releases, ytdlPath, currentVersion, latestVersion, file, fileAfterRename, fileBeforeRename, tag, downloadURL, ytdlFileLocation -ErrorAction SilentlyContinue
+	Remove-Variable -Name lookupTable, releases, ytdlPath, currentVersion, latestVersion, file, fileAfterRename, fileBeforeRename, tag, downloadURL, ytdlFileLocation, ytdlTempFile, ytdlBinDir, ytdlWorkDir, newVersion -ErrorAction SilentlyContinue
 }
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

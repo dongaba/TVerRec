@@ -236,6 +236,23 @@ Describe '英数のみ全角→半角(カタカナは全角)' {
 		Param ($Target, $Expected)
 		Get-NarrowChar $Target | Should -Be $Expected
 	}
+	It '濁点・半濁点付きの半角カタカナ「<Target>」は、1文字ずつではなくまとめて「<Expected>」に置換されること' -TestCases @(
+		@{ Target = 'ｳﾞ' ; Expected = 'ヴ' }
+		@{ Target = 'ｶﾞ' ; Expected = 'ガ' } ; @{ Target = 'ｷﾞ' ; Expected = 'ギ' } ; @{ Target = 'ｸﾞ' ; Expected = 'グ' } ; @{ Target = 'ｹﾞ' ; Expected = 'ゲ' } ; @{ Target = 'ｺﾞ' ; Expected = 'ゴ' }
+		@{ Target = 'ｻﾞ' ; Expected = 'ザ' } ; @{ Target = 'ｼﾞ' ; Expected = 'ジ' } ; @{ Target = 'ｽﾞ' ; Expected = 'ズ' } ; @{ Target = 'ｾﾞ' ; Expected = 'ゼ' } ; @{ Target = 'ｿﾞ' ; Expected = 'ゾ' }
+		@{ Target = 'ﾀﾞ' ; Expected = 'ダ' } ; @{ Target = 'ﾁﾞ' ; Expected = 'ヂ' } ; @{ Target = 'ﾂﾞ' ; Expected = 'ヅ' } ; @{ Target = 'ﾃﾞ' ; Expected = 'デ' } ; @{ Target = 'ﾄﾞ' ; Expected = 'ド' }
+		@{ Target = 'ﾊﾞ' ; Expected = 'バ' } ; @{ Target = 'ﾋﾞ' ; Expected = 'ビ' } ; @{ Target = 'ﾌﾞ' ; Expected = 'ブ' } ; @{ Target = 'ﾍﾞ' ; Expected = 'ベ' } ; @{ Target = 'ﾎﾞ' ; Expected = 'ボ' }
+		@{ Target = 'ﾊﾟ' ; Expected = 'パ' } ; @{ Target = 'ﾋﾟ' ; Expected = 'ピ' } ; @{ Target = 'ﾌﾟ' ; Expected = 'プ' } ; @{ Target = 'ﾍﾟ' ; Expected = 'ペ' } ; @{ Target = 'ﾎﾟ' ; Expected = 'ポ' }
+		@{ Target = 'ｶﾞｶｶﾞ' ; Expected = 'ガカガ' }
+		@{ Target = 'ﾊﾊﾞﾊﾟ' ; Expected = 'ハバパ' }
+	) {
+		Param ($Target, $Expected)
+		Get-NarrowChar $Target | Should -BeExactly $Expected
+	}
+	It '濁点・半濁点付きの半角カタカナは、何度実行しても同じ結果になること' {
+		# * ハッシュテーブルの列挙順に左右されないことを確かめるため、繰り返し実行する
+		foreach ($i in 1..20) { Get-NarrowChar 'ｶﾞｷﾞｸﾞｹﾞｺﾞｳﾞﾊﾟﾋﾟﾌﾟﾍﾟﾎﾟ' | Should -BeExactly 'ガギグゲゴヴパピプペポ' }
+	}
 }
 
 #----------------------------------------------------------------------
@@ -815,13 +832,18 @@ Describe 'Get-GuiRefreshInterval' {
 # * macOSとLinuxは同じ名前の実行ファイルを使うため、共有ディレクトリで取り合わないよう、OS・アーキテクチャごとに分ける
 #----------------------------------------------------------------------
 Describe 'Get-FfmpegBinDir' {
-	It 'Windowsでは、binディレクトリをそのまま返すこと' -Skip:(-not $IsWindows) {
-		Get-FfmpegBinDir -BaseDir 'C:\TVerRec\bin' | Should -Be 'C:\TVerRec\bin'
+	It 'Windowsでは、binの下のwindows-プロセスのアーキテクチャ名のディレクトリを返すこと' -Skip:(-not $IsWindows) {
+		$arch = ([String][System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture).ToLowerInvariant()
+		Get-FfmpegBinDir -BaseDir 'C:\TVerRec\bin' | Should -Be (Join-Path 'C:\TVerRec\bin' ('windows-{0}' -f $arch))
 	}
 	It 'macOS・Linuxでは、binの下のOS名-プロセスのアーキテクチャ名のディレクトリを返すこと' -Skip:$IsWindows {
 		$os = if ($IsMacOS) { 'macos' } else { 'linux' }
 		$arch = ([String][System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture).ToLowerInvariant()
 		Get-FfmpegBinDir -BaseDir '/tverrec/bin' | Should -Be (Join-Path '/tverrec/bin' ('{0}-{1}' -f $os, $arch))
+	}
+	It 'どのOSでも、binディレクトリそのものではなく、その下のディレクトリを返すこと' {
+		$base = Join-Path $TestDrive 'bin'
+		Split-Path -Parent (Get-FfmpegBinDir -BaseDir $base) | Should -Be $base
 	}
 	It '省略時は$script:binDirを基準にすること' {
 		$saved = if (Test-Path 'Variable:Script:binDir') { $script:binDir } else { $null }
@@ -852,15 +874,64 @@ Describe 'Initialize-FfmpegBinDir' -Skip:$IsWindows {
 		Initialize-FfmpegBinDir -BaseDir $script:ifBin | Out-Null
 		Test-Path -LiteralPath $script:ifDir -PathType Container | Should -BeTrue
 	}
-	It '旧配置(bin直下)のffmpegがこの環境で起動できれば、ffmpeg・ffprobe・ffplayを配置先にコピーし、旧配置は残すこと' {
+	It '旧配置(bin直下)のffmpegがこの環境で起動できれば、ffmpeg・ffprobe・ffplayを配置先に引き継ぎ、旧配置を削除すること' {
 		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') { New-FakeFfmpeg -Path (Join-Path $script:ifBin $n) -Text "$n version 7.1" }
 		$out = @(Initialize-FfmpegBinDir -BaseDir $script:ifBin)
 		$out | Should -Contain ($script:msg.FfmpegLegacyMigrated -f $script:ifDir)
+		$out | Should -Contain ($script:msg.FfmpegLegacyRemoved -f $script:ifBin)
 		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') {
 			(& (Join-Path $script:ifDir $n)) | Should -Be "$n version 7.1"
-			Test-Path -LiteralPath (Join-Path $script:ifBin $n) | Should -BeTrue
+			Test-Path -LiteralPath (Join-Path $script:ifBin $n) | Should -BeFalse
 		}
 		@(Get-ChildItem -LiteralPath $script:ifDir -Filter '*.tmp').Count | Should -Be 0
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '引き継ぎ済み(配置先にffmpeg・ffprobe・ffplayがある)で旧配置が残っていれば、旧配置を削除し、配置先のものは変えないこと' {
+		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') {
+			New-FakeFfmpeg -Path (Join-Path $script:ifBin $n) -Text "$n version old"
+			New-FakeFfmpeg -Path (Join-Path $script:ifDir $n) -Text "$n version new"
+		}
+		$out = @(Initialize-FfmpegBinDir -BaseDir $script:ifBin)
+		$out | Should -Not -Contain ($script:msg.FfmpegLegacyMigrated -f $script:ifDir)
+		$out | Should -Contain ($script:msg.FfmpegLegacyRemoved -f $script:ifBin)
+		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') {
+			Test-Path -LiteralPath (Join-Path $script:ifBin $n) | Should -BeFalse
+			(& (Join-Path $script:ifDir $n)) | Should -Be "$n version new"
+		}
+	}
+	It '旧配置を削除しても、bin直下のyt-dlpは残すこと' {
+		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') { New-FakeFfmpeg -Path (Join-Path $script:ifBin $n) -Text "$n version 7.1" }
+		New-FakeFfmpeg -Path (Join-Path $script:ifBin 'yt-dlp') -Text '2025.02.03'
+		Initialize-FfmpegBinDir -BaseDir $script:ifBin | Out-Null
+		@(Get-ChildItem -LiteralPath $script:ifBin -File).Name | Should -Be @('yt-dlp')
+		(& (Join-Path $script:ifBin 'yt-dlp')) | Should -Be '2025.02.03'
+	}
+	It '旧配置にffplayがなくても、警告せずにffmpeg・ffprobeを引き継いで、旧配置を削除すること' {
+		foreach ($n in 'ffmpeg', 'ffprobe') { New-FakeFfmpeg -Path (Join-Path $script:ifBin $n) -Text "$n version 7.1" }
+		$out = @(Initialize-FfmpegBinDir -BaseDir $script:ifBin)
+		$out | Should -Contain ($script:msg.FfmpegLegacyRemoved -f $script:ifBin)
+		@(Get-ChildItem -LiteralPath $script:ifBin -File).Count | Should -Be 0
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '旧配置のファイルを削除できなければ、警告せず、削除したとも表示しないこと' {
+		foreach ($n in 'ffmpeg', 'ffprobe') { New-FakeFfmpeg -Path (Join-Path $script:ifBin $n) -Text "$n version 7.1" }
+		# * 対象外の削除(入れ替えに使った一時ファイルなど)は、本来のRemove-Itemで行う
+		Mock Remove-Item { Microsoft.PowerShell.Management\Remove-Item @PesterBoundParameters }
+		Mock Remove-Item { throw 'in use' } -ParameterFilter { $LiteralPath -eq (Join-Path $script:ifBin 'ffprobe') }
+		$out = @(Initialize-FfmpegBinDir -BaseDir $script:ifBin)
+		$out | Should -Not -Contain ($script:msg.FfmpegLegacyRemoved -f $script:ifBin)
+		Should -Invoke Write-Warning -Times 0 -Exactly
+		Test-Path -LiteralPath (Join-Path $script:ifBin 'ffmpeg') | Should -BeFalse
+		Test-Path -LiteralPath (Join-Path $script:ifBin 'ffprobe') | Should -BeTrue
+	}
+	It '配置先のffmpegが起動できなければ、旧配置を削除しないこと' {
+		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') { New-FakeFfmpeg -Path (Join-Path $script:ifBin $n) -Text "$n version old" }
+		New-Item -ItemType Directory -Path $script:ifDir -Force | Out-Null
+		Set-Content -LiteralPath (Join-Path $script:ifDir 'ffmpeg') -Value "#!/nonexistent/interpreter`n" -NoNewline
+		& chmod a+x (Join-Path $script:ifDir 'ffmpeg')
+		$out = @(Initialize-FfmpegBinDir -BaseDir $script:ifBin)
+		$out | Should -Not -Contain ($script:msg.FfmpegLegacyRemoved -f $script:ifBin)
+		foreach ($n in 'ffmpeg', 'ffprobe', 'ffplay') { Test-Path -LiteralPath (Join-Path $script:ifBin $n) | Should -BeTrue }
 	}
 	It '旧配置のffmpegが起動できなければ(別OS・別アーキテクチャ用など)、コピーしないこと' {
 		New-Item -ItemType Directory -Path $script:ifBin -Force | Out-Null
@@ -870,6 +941,8 @@ Describe 'Initialize-FfmpegBinDir' -Skip:$IsWindows {
 		Initialize-FfmpegBinDir -BaseDir $script:ifBin | Out-Null
 		Test-Path -LiteralPath (Join-Path $script:ifDir 'ffmpeg') | Should -BeFalse
 		Test-Path -LiteralPath (Join-Path $script:ifDir 'ffprobe') | Should -BeFalse
+		Test-Path -LiteralPath (Join-Path $script:ifBin 'ffmpeg') | Should -BeTrue
+		Test-Path -LiteralPath (Join-Path $script:ifBin 'ffprobe') | Should -BeTrue
 	}
 	It '配置先にすでにffmpegがあれば、旧配置のもので上書きしないこと' {
 		New-FakeFfmpeg -Path (Join-Path $script:ifBin 'ffmpeg') -Text 'ffmpeg version old'
@@ -880,6 +953,139 @@ Describe 'Initialize-FfmpegBinDir' -Skip:$IsWindows {
 	It '旧配置にffmpegがなければ、何もコピーしないこと' {
 		Initialize-FfmpegBinDir -BaseDir $script:ifBin | Out-Null
 		@(Get-ChildItem -LiteralPath $script:ifDir).Count | Should -Be 0
+	}
+}
+
+Describe 'Get-YtdlBinDir / Get-YtdlPluginDir' {
+	It 'yt-dlpの配置先は、ffmpegと同じbinの下のOS名-アーキテクチャ名のディレクトリであること' {
+		$base = Join-Path $TestDrive 'bin'
+		Get-YtdlBinDir -BaseDir $base | Should -Be (Get-FfmpegBinDir -BaseDir $base)
+		Split-Path -Parent (Get-YtdlBinDir -BaseDir $base) | Should -Be $base
+	}
+	It '省略時は$script:binDirを基準にすること' {
+		$saved = if (Test-Path 'Variable:Script:binDir') { $script:binDir } else { $null }
+		try {
+			$script:binDir = Join-Path $TestDrive 'bin'
+			Get-YtdlBinDir | Should -Be (Get-YtdlBinDir -BaseDir (Join-Path $TestDrive 'bin'))
+			Get-YtdlPluginDir | Should -Be (Join-Path (Join-Path $TestDrive 'bin') 'yt-dlp-plugins')
+		} finally { if ($null -eq $saved) { Remove-Variable -Name binDir -Scope Script -ErrorAction SilentlyContinue } else { $script:binDir = $saved } }
+	}
+	It 'プラグインのディレクトリは、配置先ではなくbin直下のyt-dlp-pluginsであること' {
+		$base = Join-Path $TestDrive 'bin'
+		Get-YtdlPluginDir -BaseDir $base | Should -Be (Join-Path $base 'yt-dlp-plugins')
+	}
+}
+
+Describe 'Get-YtdlPluginArgument' {
+	BeforeAll {
+		$script:gpSaved = @{}
+		foreach ($n in 'binDir', 'preferredYoutubedl') { $script:gpSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' } }
+		$script:binDir = Join-Path $TestDrive 'bin'
+		$script:gpPluginDir = Join-Path $script:binDir 'yt-dlp-plugins'
+	}
+	AfterAll {
+		foreach ($n in $script:gpSaved.Keys) {
+			if ($script:gpSaved[$n] -is [String] -and $script:gpSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			else { Set-Variable -Name $n -Scope Script -Value $script:gpSaved[$n] }
+		}
+	}
+	It '<Kind>では、既定の探索先とbin直下のyt-dlp-pluginsを、--plugin-dirsで渡す引数を返すこと' -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
+		$script:preferredYoutubedl = $Kind
+		@(Get-YtdlPluginArgument) | Should -Be @('--plugin-dirs', 'default', '--plugin-dirs', $script:gpPluginDir)
+		@(Get-YtdlPluginArgument -AsCommandLine) | Should -Be @('--plugin-dirs default', ('--plugin-dirs "{0}"' -f $script:gpPluginDir))
+	}
+	It '<Kind>では、何も返さないこと' -ForEach @(@{ Kind = 'ytdl-patched' }, @{ Kind = '' }) {
+		$script:preferredYoutubedl = $Kind
+		@(Get-YtdlPluginArgument).Count | Should -Be 0
+		@(Get-YtdlPluginArgument -AsCommandLine).Count | Should -Be 0
+	}
+}
+
+Describe 'Initialize-YtdlBinDir' -Skip:$IsWindows {
+	BeforeAll {
+		# 偽物のyt-dlp: バージョンを表示するだけのシェルスクリプト
+		function script:New-FakeYtdlBin {
+			Param ([String]$Path, [String]$Version)
+			New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
+			Set-Content -LiteralPath $Path -Value ("#!/bin/sh`necho `"{0}`"" -f $Version) -NoNewline
+			& chmod a+x $Path
+		}
+		# 実行権限はあるが起動できないファイル(存在しないインタプリタを指すshebang)
+		function script:New-BrokenYtdlBin {
+			Param ([String]$Path)
+			New-Item -ItemType Directory -Path (Split-Path $Path -Parent) -Force | Out-Null
+			Set-Content -LiteralPath $Path -Value "#!/nonexistent/interpreter`n" -NoNewline
+			& chmod a+x $Path
+		}
+	}
+	BeforeEach {
+		$script:iyBin = Join-Path $TestDrive ('bin{0}' -f [Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $script:iyBin -Force | Out-Null
+		$script:iyDir = Get-YtdlBinDir -BaseDir $script:iyBin
+		$script:iyLegacy = Join-Path $script:iyBin 'yt-dlp'
+		$script:iyNew = Join-Path $script:iyDir 'yt-dlp'
+		Mock Write-Warning {}
+	}
+	It '配置先のディレクトリがなければ作成すること' {
+		Initialize-YtdlBinDir -BaseDir $script:iyBin | Out-Null
+		Test-Path -LiteralPath $script:iyDir -PathType Container | Should -BeTrue
+	}
+	It '旧配置(bin直下)のyt-dlpがこの環境で起動できれば、配置先に引き継ぎ、旧配置を削除すること' {
+		New-FakeYtdlBin -Path $script:iyLegacy -Version '2025.01.01'
+		$out = @(Initialize-YtdlBinDir -BaseDir $script:iyBin)
+		$out | Should -Contain ($script:msg.YtdlLegacyMigrated -f $script:iyDir)
+		$out | Should -Contain ($script:msg.YtdlLegacyRemoved -f $script:iyBin)
+		(& $script:iyNew --version) | Should -Be '2025.01.01'
+		Test-Path -LiteralPath $script:iyLegacy | Should -BeFalse
+		@(Get-ChildItem -LiteralPath $script:iyDir -Filter '*.tmp').Count | Should -Be 0
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '引き継ぎ済みで旧配置が残っていれば、旧配置を削除し、配置先のものは変えないこと' {
+		New-FakeYtdlBin -Path $script:iyLegacy -Version 'old'
+		New-FakeYtdlBin -Path $script:iyNew -Version 'new'
+		$out = @(Initialize-YtdlBinDir -BaseDir $script:iyBin)
+		$out | Should -Not -Contain ($script:msg.YtdlLegacyMigrated -f $script:iyDir)
+		$out | Should -Contain ($script:msg.YtdlLegacyRemoved -f $script:iyBin)
+		Test-Path -LiteralPath $script:iyLegacy | Should -BeFalse
+		(& $script:iyNew --version) | Should -Be 'new'
+	}
+	It '旧配置を削除しても、bin直下のプラグインのディレクトリは残すこと' {
+		New-FakeYtdlBin -Path $script:iyLegacy -Version '2025.01.01'
+		$plugin = Join-Path (Get-YtdlPluginDir -BaseDir $script:iyBin) 'tver/yt_dlp_plugins/extractor/tver.py'
+		New-Item -ItemType Directory -Path (Split-Path $plugin -Parent) -Force | Out-Null
+		Set-Content -LiteralPath $plugin -Value '# plugin' -NoNewline
+		Initialize-YtdlBinDir -BaseDir $script:iyBin | Out-Null
+		Test-Path -LiteralPath $plugin -PathType Leaf | Should -BeTrue
+	}
+	It '旧配置のyt-dlpが起動できなければ(別OS・別アーキテクチャ用など)、引き継がず、旧配置も残すこと' {
+		New-BrokenYtdlBin -Path $script:iyLegacy
+		$out = @(Initialize-YtdlBinDir -BaseDir $script:iyBin)
+		$out.Count | Should -Be 0
+		Test-Path -LiteralPath $script:iyNew | Should -BeFalse
+		Test-Path -LiteralPath $script:iyLegacy | Should -BeTrue
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '配置先のyt-dlpが起動できなければ、旧配置を削除しないこと' {
+		New-FakeYtdlBin -Path $script:iyLegacy -Version 'old'
+		New-BrokenYtdlBin -Path $script:iyNew
+		$out = @(Initialize-YtdlBinDir -BaseDir $script:iyBin)
+		$out | Should -Not -Contain ($script:msg.YtdlLegacyRemoved -f $script:iyBin)
+		Test-Path -LiteralPath $script:iyLegacy | Should -BeTrue
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '旧配置を削除できなくても、警告せず、削除したとも表示しないこと' {
+		New-FakeYtdlBin -Path $script:iyLegacy -Version '2025.01.01'
+		# * 対象外の削除(入れ替えに使った一時ファイルなど)は、本来のRemove-Itemで行う
+		Mock Remove-Item { Microsoft.PowerShell.Management\Remove-Item @PesterBoundParameters }
+		Mock Remove-Item { throw 'in use' } -ParameterFilter { $LiteralPath -eq $script:iyLegacy }
+		$out = @(Initialize-YtdlBinDir -BaseDir $script:iyBin)
+		$out | Should -Not -Contain ($script:msg.YtdlLegacyRemoved -f $script:iyBin)
+		Should -Invoke Write-Warning -Times 0 -Exactly
+		Test-Path -LiteralPath $script:iyLegacy | Should -BeTrue
+	}
+	It '旧配置にyt-dlpがなければ、何もしないこと' {
+		@(Initialize-YtdlBinDir -BaseDir $script:iyBin).Count | Should -Be 0
+		@(Get-ChildItem -LiteralPath $script:iyDir).Count | Should -Be 0
 	}
 }
 

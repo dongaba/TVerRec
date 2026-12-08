@@ -53,6 +53,8 @@ function Get-YtdlCommonArgument {
 		('--paths "{0}"' -f $TempDir)
 		('--ffmpeg-location "{0}"' -f $script:ffmpegPath)
 	)
+	# * yt-dlpはOS・アーキテクチャごとの配置先に置くため、bin直下の共通のプラグインを明示して読み込ませる(yt-dlp・yt-dlp-nightlyのときだけ)
+	$ytdlCommonArgs += @(Get-YtdlPluginArgument -AsCommandLine)
 	if ($script:proxyUrl) { $ytdlCommonArgs += ('--geo-verification-proxy {0}' -f $script:proxyUrl) }
 	if (($script:ytdlRandomIp) -and (!$script:proxyUrl)) { $ytdlCommonArgs += ('--xff "{0}/32"' -f $script:jpIP) }
 	if ($script:rateLimit -notin @(0, '')) {
@@ -93,9 +95,9 @@ function Format-YtdlDirPath {
 }
 
 #----------------------------------------------------------------------
-function Get-YtdlMp4Argument {
-#----------------------------------------------------------------------
 # youtube-dlのmp4用(マージ・埋め込み)引数の生成
+#----------------------------------------------------------------------
+function Get-YtdlMp4Argument {
 	<#
 		.SYNOPSIS
 			mp4出力時のマージ形式と、サムネイル・字幕・メタデータ埋め込みの引数を生成します。

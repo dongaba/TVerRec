@@ -20,6 +20,7 @@
 /bin/ff*
 /bin/yt-dlp
 /bin/macos-*/
+/bin/windows-*/
 /bin/linux-*/
 /bin/unknown-*/
 

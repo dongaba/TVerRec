@@ -217,10 +217,9 @@ function Get-FfmpegBinDir {
 			ffmpeg・ffprobeを配置するディレクトリのパスを返します。
 
 		.DESCRIPTION
-			TVerRecのディレクトリを複数のOSから共有すると、macOSとLinuxはどちらも「ffmpeg」「ffprobe」という同じ名前の実行ファイルを使うため、
-			互いのバイナリを上書きし合い、もう一方のOSで起動できなくなります。
-			これを避けるため、Windows以外では「bin/<OS>-<アーキテクチャ>」(例: bin/macos-arm64、bin/linux-x64)をffmpegの配置先にします。
-			Windowsは実行ファイル名(.exe)が他のOSと重ならないため、従来どおりbinディレクトリを使います。
+			TVerRecのディレクトリを複数のマシンから共有すると、同じ名前の実行ファイルを互いに上書きし合い、別のマシンで起動できなくなります。
+			(macOSとLinuxはどちらも「ffmpeg」「ffprobe」を使い、Windowsもx64とarm64で同じ「ffmpeg.exe」「ffprobe.exe」を使います)
+			これを避けるため、すべてのOSで「bin/<OS>-<アーキテクチャ>」(例: bin/windows-x64、bin/macos-arm64、bin/linux-x64)をffmpegの配置先にします。
 			アーキテクチャは、実行中のPowerShellのプロセスのアーキテクチャ(Rosetta 2で動かしている場合はx64)を使います。
 
 		.PARAMETER BaseDir
@@ -235,8 +234,7 @@ function Get-FfmpegBinDir {
 	#>
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
-	if ($IsWindows) { return $BaseDir }
-	$os = if ($IsMacOS) { 'macos' } elseif ($IsLinux) { 'linux' } else { 'unknown' }
+	$os = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } elseif ($IsLinux) { 'linux' } else { 'unknown' }
 	$arch = ([String][System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture).ToLowerInvariant()
 	return (Join-Path $BaseDir ('{0}-{1}' -f $os, $arch))
 }
@@ -255,7 +253,12 @@ function Initialize-FfmpegBinDir {
 			起動できたときだけ、ffmpeg・ffprobe・ffplayを配置先にコピーします。
 			起動できない(別のOSやアーキテクチャ用の)ffmpegは引き継がず、ffmpegの更新処理でこの環境用のものをダウンロードさせます。
 			コピーは一時ファイルに書いてから名前を変えるため、途中で失敗しても壊れたファイルは残りません。
-			旧配置のファイルは、他のOSがまだ使っている可能性があるため削除しません。
+			ファイル名は、Windowsではffmpeg.exe・ffprobe.exe・ffplay.exe、それ以外ではffmpeg・ffprobe・ffplayです。
+			引き継いだあと(すでに引き継ぎ済みの場合も含む)、配置先のffmpegが起動できることを確認できたときだけ、旧配置(bin直下)のffmpeg・ffprobe・ffplayを削除します。
+			削除は1ファイルずつ試し、失敗したもの(Windowsで別のマシンが実行中の場合など)は警告せずに残して、次回の起動でやり直します。
+			旧配置がすべてなくなったときだけ、削除したことを表示します。
+			旧配置のffmpegがこの環境で起動できないとき(別のOS・アーキテクチャ用のとき)は、そのOS・アーキテクチャの環境が引き継ぐまで、削除せずに残します。
+			同じOS・アーキテクチャの別のマシンが、まだ引き継いでいない場合は、そのマシンのffmpegの更新処理がダウンロードします。
 
 		.PARAMETER BaseDir
 			binディレクトリのパスを指定します。省略時は$script:binDirを使います。
@@ -271,35 +274,339 @@ function Initialize-FfmpegBinDir {
 	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$ffmpegBinDir = Get-FfmpegBinDir -BaseDir $BaseDir
-	if ($IsWindows) { return }
+	$ext = if ($IsWindows) { '.exe' } else { '' }
 	try {
 		if (!(Test-Path -LiteralPath $ffmpegBinDir -PathType Container)) { New-Item -ItemType Directory -Path $ffmpegBinDir -Force -ErrorAction Stop | Out-Null }
 	} catch {
 		Write-Warning ($script:msg.FfmpegBinDirInitFailed -f $ffmpegBinDir, $_.Exception.Message)
 		return
 	}
-	$legacyFfmpeg = Join-Path $BaseDir 'ffmpeg'
-	if ((Test-Path -LiteralPath (Join-Path $ffmpegBinDir 'ffmpeg') -PathType Leaf) -or !(Test-Path -LiteralPath $legacyFfmpeg -PathType Leaf)) { return }
-	# 旧配置のffmpegが、このOS・アーキテクチャで起動できるか確認
+	$legacyFfmpeg = Join-Path $BaseDir ('ffmpeg{0}' -f $ext)
+	if (!(Test-Path -LiteralPath $legacyFfmpeg -PathType Leaf)) { return }
+	# 旧配置のffmpegが、このOS・アーキテクチャで起動できるか確認(起動できなければ、別のOS・アーキテクチャ用なので、触らない)
 	$runnable = $false
 	try {
 		& $legacyFfmpeg -version *> $null
 		$runnable = ($LASTEXITCODE -eq 0)
 	} catch { $runnable = $false }
 	if (!$runnable) { return }
+	$legacyNames = @('ffmpeg', 'ffprobe', 'ffplay').ForEach({ '{0}{1}' -f $_, $ext })
 	try {
-		foreach ($name in @('ffmpeg', 'ffprobe', 'ffplay')) {
-			$source = Join-Path $BaseDir $name
-			if (!(Test-Path -LiteralPath $source -PathType Leaf)) { continue }
-			$destination = Join-Path $ffmpegBinDir $name
-			$tempPath = ('{0}.{1}.tmp' -f $destination, [Guid]::NewGuid().ToString('N'))
-			try {
-				Copy-Item -LiteralPath $source -Destination $tempPath -Force -ErrorAction Stop
-				& chmod a+x $tempPath
-				Move-Item -LiteralPath $tempPath -Destination $destination -Force -ErrorAction Stop
-			} finally { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue }
+		if (!(Test-Path -LiteralPath (Join-Path $ffmpegBinDir ('ffmpeg{0}' -f $ext)) -PathType Leaf)) {
+			foreach ($name in $legacyNames) {
+				$source = Join-Path $BaseDir $name
+				if (!(Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+				$destination = Join-Path $ffmpegBinDir $name
+				$tempPath = ('{0}.{1}.tmp' -f $destination, [Guid]::NewGuid().ToString('N'))
+				try {
+					Copy-Item -LiteralPath $source -Destination $tempPath -Force -ErrorAction Stop
+					if (!$IsWindows) { & chmod a+x $tempPath }
+					Move-Item -LiteralPath $tempPath -Destination $destination -Force -ErrorAction Stop
+				} finally { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue }
+			}
+			Write-Output ($script:msg.FfmpegLegacyMigrated -f $ffmpegBinDir)
 		}
-		Write-Output ($script:msg.FfmpegLegacyMigrated -f $ffmpegBinDir)
+		# 配置先のffmpegが起動できること、旧配置にffprobeがあれば配置先にもあることを確認できたときだけ、旧配置を削除する
+		# * 起動できないファイルを&で起動すると例外になるため、旧配置の確認と同じく、例外も起動できないものとして扱う(警告は出さない)
+		$newRunnable = $false
+		try {
+			& (Join-Path $ffmpegBinDir ('ffmpeg{0}' -f $ext)) -version *> $null
+			$newRunnable = ($LASTEXITCODE -eq 0)
+		} catch { $newRunnable = $false }
+		if (!$newRunnable) { return }
+		$ffprobeName = 'ffprobe{0}' -f $ext
+		if ((Test-Path -LiteralPath (Join-Path $BaseDir $ffprobeName) -PathType Leaf) -and !(Test-Path -LiteralPath (Join-Path $ffmpegBinDir $ffprobeName) -PathType Leaf)) { return }
+		# * 1ファイルずつ削除を試す。Windowsでは別のマシンが実行中だと削除できないことがあるため、失敗しても警告せず、次回の起動でやり直す
+		# * ffplayなど、旧配置にないファイルは削除しない
+		$remaining = 0
+		foreach ($name in $legacyNames) {
+			$legacyPath = Join-Path $BaseDir $name
+			if (!(Test-Path -LiteralPath $legacyPath -PathType Leaf)) { continue }
+			try { Remove-Item -LiteralPath $legacyPath -Force -ErrorAction Stop }
+			catch { $remaining++ }
+		}
+		if ($remaining -eq 0) { Write-Output ($script:msg.FfmpegLegacyRemoved -f $BaseDir) }
 	} catch { Write-Warning ($script:msg.FfmpegBinDirInitFailed -f $ffmpegBinDir, $_.Exception.Message) }
 }
 #endregion ffmpegの配置先
+
+#region yt-dlpの配置先
+#----------------------------------------------------------------------
+# yt-dlpの配置先ディレクトリの取得
+#----------------------------------------------------------------------
+function Get-YtdlBinDir {
+	<#
+		.SYNOPSIS
+			yt-dlpを配置するディレクトリのパスを返します。
+
+		.DESCRIPTION
+			ffmpegと同じく、TVerRecのディレクトリを複数のマシンから共有したときに、同じ名前の実行ファイルを上書きし合わないよう、
+			「bin/<OS>-<アーキテクチャ>」(例: bin/windows-x64、bin/macos-arm64、bin/linux-x64)をyt-dlpの配置先にします。
+			配置先はGet-FfmpegBinDirと同じディレクトリです。
+			yt-dlpのプラグイン(bin/yt-dlp-plugins)は全OS共通のため、配置先には移さず、Get-YtdlPluginDirが返すbin直下のディレクトリを使います。
+
+		.PARAMETER BaseDir
+			binディレクトリのパスを指定します。省略時は$script:binDirを使います。
+
+		.OUTPUTS
+			[String]
+			yt-dlpの配置先ディレクトリのパス。
+
+		.EXAMPLE
+			Get-YtdlBinDir
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
+	return (Get-FfmpegBinDir -BaseDir $BaseDir)
+}
+
+#----------------------------------------------------------------------
+# yt-dlpのプラグインのディレクトリの取得
+#----------------------------------------------------------------------
+function Get-YtdlPluginDir {
+	<#
+		.SYNOPSIS
+			yt-dlpのプラグインを置くディレクトリ(bin/yt-dlp-plugins)のパスを返します。
+
+		.DESCRIPTION
+			yt-dlpは、実行ファイルと同じディレクトリのyt-dlp-pluginsを自動で読み込みますが、
+			yt-dlpはOS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)に置くため、bin直下のプラグインは自動では読み込まれません。
+			プラグインはPythonで書かれていて全OS共通のため、bin直下に置いたまま、yt-dlpの起動時に--plugin-dirsでこのディレクトリを渡します。
+
+		.PARAMETER BaseDir
+			binディレクトリのパスを指定します。省略時は$script:binDirを使います。
+
+		.OUTPUTS
+			[String]
+			プラグインのディレクトリのパス。
+
+		.EXAMPLE
+			Get-YtdlPluginDir
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
+	return (Join-Path $BaseDir 'yt-dlp-plugins')
+}
+
+#----------------------------------------------------------------------
+# yt-dlpにプラグインのディレクトリを渡す引数の生成
+#----------------------------------------------------------------------
+function Get-YtdlPluginArgument {
+	<#
+		.SYNOPSIS
+			yt-dlpにプラグインのディレクトリ(bin/yt-dlp-plugins)を読み込ませる引数を生成します。
+
+		.DESCRIPTION
+			yt-dlpはOS・アーキテクチャごとの配置先に置くため、bin直下の共通のプラグインは自動では読み込まれません。
+			そのため「--plugin-dirs default」と「--plugin-dirs <bin>/yt-dlp-plugins」の2つを渡します。
+			(--plugin-dirsを指定すると既定の探索先が使われなくなるため、defaultも一緒に渡します)
+			--plugin-dirsに対応しているのはyt-dlpとyt-dlp-nightlyだけのため、それ以外($script:preferredYoutubedlがytdl-patchedなど)では何も返しません。
+
+		.PARAMETER AsCommandLine
+			指定すると、Start-Processに渡すコマンドラインの形式(「--plugin-dirs default」「--plugin-dirs "<パス>"」の2要素)で返します。
+			省略時は、&演算子に渡す形式(「--plugin-dirs」「default」「--plugin-dirs」「<パス>」の4要素)で返します。
+
+		.OUTPUTS
+			[String[]]
+			yt-dlpの引数の配列。対象外の場合は空の配列。
+
+		.EXAMPLE
+			$ytdlArgs += Get-YtdlPluginArgument
+	#>
+	[OutputType([String[]])]
+	Param ([Switch]$AsCommandLine)
+	if ($script:preferredYoutubedl -notin @('yt-dlp', 'yt-dlp-nightly')) { return @() }
+	$pluginDir = Get-YtdlPluginDir
+	if ($AsCommandLine) { return @('--plugin-dirs default', ('--plugin-dirs "{0}"' -f $pluginDir)) }
+	return @('--plugin-dirs', 'default', '--plugin-dirs', $pluginDir)
+}
+
+#----------------------------------------------------------------------
+# yt-dlpの配置先ディレクトリの準備(旧配置からの引き継ぎ)
+#----------------------------------------------------------------------
+function Initialize-YtdlBinDir {
+	<#
+		.SYNOPSIS
+			yt-dlpの配置先ディレクトリを作成し、旧配置(bin直下)のyt-dlpがこの環境で動く場合は引き継ぎます。
+
+		.DESCRIPTION
+			Get-YtdlBinDirが返すディレクトリがなければ作成します。
+			bin直下に旧配置のyt-dlp(Windowsではyt-dlp.exe)があり、この環境で起動できる(--versionが成功する)ときだけ、次の処理をします。
+			配置先にyt-dlpがなければ、一時ファイルに書いてから名前を変える方法で配置先にコピーします(途中で失敗しても壊れたファイルは残りません)。
+			引き継いだあと(すでに引き継ぎ済みの場合も含む)、配置先のyt-dlpが起動できることを確認できたときだけ、旧配置のyt-dlpを削除します。
+			削除に失敗した場合(Windowsで別のマシンが実行中の場合など)は、警告せずに残して、次回の起動でやり直します。
+			旧配置のyt-dlpがこの環境で起動できないとき(別のOS・アーキテクチャ用のとき)は、そのOS・アーキテクチャの環境が引き継ぐまで、削除せずに残します。
+			同じOS・アーキテクチャの別のマシンが、まだ引き継いでいない場合は、そのマシンのyt-dlpの更新処理がダウンロードします。
+			プラグイン(bin/yt-dlp-plugins)は全OS共通のため、移動しません。
+
+		.PARAMETER BaseDir
+			binディレクトリのパスを指定します。省略時は$script:binDirを使います。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。配置先のパスはGet-YtdlBinDirで取得してください。
+
+		.EXAMPLE
+			Initialize-YtdlBinDir
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$ytdlBinDir = Get-YtdlBinDir -BaseDir $BaseDir
+	$ytdlName = if ($IsWindows) { 'yt-dlp.exe' } else { 'yt-dlp' }
+	try {
+		if (!(Test-Path -LiteralPath $ytdlBinDir -PathType Container)) { New-Item -ItemType Directory -Path $ytdlBinDir -Force -ErrorAction Stop | Out-Null }
+	} catch {
+		Write-Warning ($script:msg.YtdlBinDirInitFailed -f $ytdlBinDir, $_.Exception.Message)
+		return
+	}
+	$legacyYtdl = Join-Path $BaseDir $ytdlName
+	if (!(Test-Path -LiteralPath $legacyYtdl -PathType Leaf)) { return }
+	# 旧配置のyt-dlpが、このOS・アーキテクチャで起動できるか確認(起動できなければ、別のOS・アーキテクチャ用なので、触らない)
+	$runnable = $false
+	try {
+		& $legacyYtdl --version *> $null
+		$runnable = ($LASTEXITCODE -eq 0)
+	} catch { $runnable = $false }
+	if (!$runnable) { return }
+	$newYtdl = Join-Path $ytdlBinDir $ytdlName
+	try {
+		if (!(Test-Path -LiteralPath $newYtdl -PathType Leaf)) {
+			$tempPath = ('{0}.{1}.tmp' -f $newYtdl, [Guid]::NewGuid().ToString('N'))
+			try {
+				Copy-Item -LiteralPath $legacyYtdl -Destination $tempPath -Force -ErrorAction Stop
+				if (!$IsWindows) { & chmod a+x $tempPath }
+				Move-Item -LiteralPath $tempPath -Destination $newYtdl -Force -ErrorAction Stop
+			} finally { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue }
+			Write-Output ($script:msg.YtdlLegacyMigrated -f $ytdlBinDir)
+		}
+	} catch {
+		Write-Warning ($script:msg.YtdlBinDirInitFailed -f $ytdlBinDir, $_.Exception.Message)
+		return
+	}
+	# 配置先のyt-dlpが起動できることを確認できたときだけ、旧配置を削除する
+	# * 起動できないファイルを&で起動すると例外になるため、例外も起動できないものとして扱う(警告は出さない)
+	$newRunnable = $false
+	try {
+		& $newYtdl --version *> $null
+		$newRunnable = ($LASTEXITCODE -eq 0)
+	} catch { $newRunnable = $false }
+	if (!$newRunnable) { return }
+	# * Windowsでは別のマシンが実行中だと削除できないことがあるため、失敗しても警告せず、次回の起動でやり直す
+	try {
+		Remove-Item -LiteralPath $legacyYtdl -Force -ErrorAction Stop
+		Write-Output ($script:msg.YtdlLegacyRemoved -f $BaseDir)
+	} catch { Write-Debug ('Failed to remove {0}: {1}' -f $legacyYtdl, $_.Exception.Message) }
+}
+#endregion yt-dlpの配置先
+
+#region ツールの更新の作業
+#----------------------------------------------------------------------
+# ツールの更新用の作業ディレクトリの作成
+#----------------------------------------------------------------------
+function New-ToolWorkDir {
+	<#
+		.SYNOPSIS
+			ffmpeg・yt-dlpの更新で、ダウンロードと展開に使う作業ディレクトリを、OSの一時ディレクトリに作成します。
+
+		.DESCRIPTION
+			共有フォルダ上で作業すると、他のマシンの更新中のファイルと取り合いになるため、マシンごとのOSの一時ディレクトリの下に、
+			「<Prefix>-<ランダムな文字列>」という名前のディレクトリを作ります。使い終わったら、呼び出し元で削除してください。
+			作成できない場合は例外になります。
+
+		.PARAMETER Prefix
+			ディレクトリ名の先頭に付ける文字列を指定します(例: tverrec-ffmpeg)。
+
+		.OUTPUTS
+			[String]
+			作成したディレクトリのパス。
+
+		.EXAMPLE
+			$workDir = New-ToolWorkDir -Prefix 'tverrec-ffmpeg'
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][String]$Prefix)
+	$workDir = Join-Path ([System.IO.Path]::GetTempPath()) ('{0}-{1}' -f $Prefix, [Guid]::NewGuid().ToString('N'))
+	New-Item -ItemType Directory -Path $workDir -Force -ErrorAction Stop | Out-Null
+	return $workDir
+}
+
+#----------------------------------------------------------------------
+# 確認済みのツールの実行ファイルを、配置先に入れ替え
+#----------------------------------------------------------------------
+function Install-ToolFile {
+	<#
+		.SYNOPSIS
+			確認済みの実行ファイルを、配置先のファイルと入れ替えます。
+
+		.DESCRIPTION
+			作業ディレクトリ(OSの一時ディレクトリ)と配置先(共有フォルダ)は別のボリュームのため、直接移動するとコピーになり、
+			途中で失敗すると壊れたファイルが配置先に残ります。
+			そのため、配置先と同じディレクトリに「<名前>.<ランダムな文字列>.tmp」としてコピーしてから(Windows以外は実行権限を付けて)、
+			同じボリューム内の名前の変更で、配置先のファイルと入れ替えます。
+			失敗した場合は、途中のファイルを削除してから例外にします(配置先のファイルは変わりません)。
+
+		.PARAMETER Source
+			配置する実行ファイルのパスを指定します。
+
+		.PARAMETER Destination
+			配置先のファイルのパスを指定します。
+
+		.OUTPUTS
+			[Void]
+
+		.EXAMPLE
+			Install-ToolFile -Source $newFfmpeg -Destination $script:ffmpegPath
+	#>
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Source,
+		[Parameter(Mandatory = $true)][String]$Destination
+	)
+	$tempPath = ('{0}.{1}.tmp' -f $Destination, [Guid]::NewGuid().ToString('N'))
+	try {
+		Copy-Item -LiteralPath $Source -Destination $tempPath -Force -ErrorAction Stop
+		if (!$IsWindows) {
+			& chmod a+x $tempPath
+			if ($LASTEXITCODE -ne 0) { throw ('chmod failed: {0}' -f $tempPath) }
+		}
+		Move-Item -LiteralPath $tempPath -Destination $Destination -Force -ErrorAction Stop
+	} finally { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue }
+}
+
+#----------------------------------------------------------------------
+# 入れ替えの途中で残った一時ファイルの削除
+#----------------------------------------------------------------------
+function Remove-StaleToolTempFile {
+	<#
+		.SYNOPSIS
+			配置先のディレクトリに残った、入れ替えの途中の一時ファイル(*.tmp)のうち、1日以上前のものだけを削除します。
+
+		.DESCRIPTION
+			他のマシンが入れ替えている最中の一時ファイルを消さないよう、更新日時が1日以上前のものだけを削除します。
+			削除に失敗しても、何もしません。
+
+		.PARAMETER Path
+			配置先のディレクトリのパスを指定します。
+
+		.PARAMETER Filter
+			対象のファイル名のパターンを指定します(例: ff*.tmp)。
+
+		.OUTPUTS
+			[Void]
+
+		.EXAMPLE
+			Remove-StaleToolTempFile -Path $binDir -Filter 'ff*.tmp'
+	#>
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String]$Filter
+	)
+	if (!(Test-Path -LiteralPath $Path -PathType Container)) { return }
+	$threshold = (Get-Date).AddDays(-1)
+	foreach ($file in @(Get-ChildItem -LiteralPath $Path -Filter $Filter -File -ErrorAction SilentlyContinue)) {
+		if ($file.LastWriteTime -lt $threshold) { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction SilentlyContinue }
+	}
+}
+#endregion ツールの更新の作業

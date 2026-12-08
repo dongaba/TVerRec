@@ -119,6 +119,118 @@ function Expand-Zip {
 }
 
 #----------------------------------------------------------------------
+# ffmpegのバージョンの取得
+#----------------------------------------------------------------------
+function Get-FfmpegBinaryVersion {
+	<#
+		.SYNOPSIS
+			ffmpegを-versionで起動し、バージョンを返します。
+
+		.DESCRIPTION
+			指定したffmpegを起動し、終了コードが0で、1行目が「ffmpeg version」で始まる場合に、
+			Patternに一致した部分(Group番目)をバージョンとして返します。Patternに一致しない場合は空文字を返します。
+			起動できない、終了コードが0でない、「ffmpeg version」の行がない場合は$nullを返します。
+
+		.PARAMETER Path
+			ffmpegのパスを指定します。
+
+		.PARAMETER Pattern
+			1行目からバージョンを取り出す正規表現を指定します。
+
+		.PARAMETER Group
+			バージョンとして返す、正規表現のグループの番号を指定します。
+
+		.OUTPUTS
+			[String]
+			バージョン。起動できなければ$null。
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String]$Pattern,
+		[Parameter(Mandatory = $true)][Int]$Group
+	)
+	if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+	try {
+		$output = @(& $Path -version 2>$null)
+		if ($LASTEXITCODE -ne 0) { return $null }
+	} catch { return $null }
+	if (($output.Count -eq 0) -or ([String]$output[0] -notmatch '^ffmpeg version ')) { return $null }
+	if ([String]$output[0] -cmatch $Pattern) { return $matches[$Group] }
+	return ''
+}
+
+#----------------------------------------------------------------------
+# 展開したffmpegの確認と配置
+#----------------------------------------------------------------------
+function Install-FfmpegFromWorkDir {
+	<#
+		.SYNOPSIS
+			作業ディレクトリに展開したffmpeg・ffprobe・ffplayを確認してから、配置先のものと入れ替えます。
+
+		.DESCRIPTION
+			1. 展開したffmpegが見つからなければ、配置の失敗を警告して終了します。
+			2. 展開したffmpegが起動できない(バージョンを取得できない)か、ffprobeがなければ、バージョン確認の失敗を警告して終了します。
+			3. 入れ替えの直前に、配置先のffmpegのバージョンをもう一度確認し、すでに最新(他のマシンが更新済み)なら、入れ替えずに終了します。
+			4. ffprobe→ffplay→ffmpegの順に、Install-ToolFileで入れ替えます(ffmpegを最後にします)。失敗したら配置の失敗を警告して終了します。
+			どの段階で終了しても、配置先の動くffmpegはそのまま残ります。
+
+		.PARAMETER SourceDir
+			展開したffmpeg・ffprobe・ffplayがあるディレクトリを指定します。
+
+		.PARAMETER FfmpegPath
+			配置先のffmpegのパスを指定します。
+
+		.PARAMETER LatestVersion
+			最新のバージョンを指定します。
+
+		.PARAMETER Pattern
+			ffmpegの-versionの1行目からバージョンを取り出す正規表現を指定します。
+
+		.PARAMETER Group
+			バージョンとして使う、正規表現のグループの番号を指定します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$SourceDir,
+		[Parameter(Mandatory = $true)][String]$FfmpegPath,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$LatestVersion,
+		[Parameter(Mandatory = $true)][String]$Pattern,
+		[Parameter(Mandatory = $true)][Int]$Group
+	)
+	$ext = if ($IsWindows) { '.exe' } else { '' }
+	$binDir = Split-Path -Parent $FfmpegPath
+	$newFfmpeg = Join-Path $SourceDir ('ffmpeg{0}' -f $ext)
+	if (!(Test-Path -LiteralPath $newFfmpeg -PathType Leaf)) { Write-Warning ($script:msg.ToolDeployFailed -f 'ffmpeg') ; return }
+	# 展開したffmpegが起動できることと、ffprobeがあることを、配置先と入れ替える前に確認する
+	if (!$IsWindows) { foreach ($file in @(Get-ChildItem -LiteralPath $SourceDir -Filter 'ff*' -File)) { & chmod a+x $file.FullName } }
+	$newVersion = Get-FfmpegBinaryVersion -Path $newFfmpeg -Pattern $Pattern -Group $Group
+	if (($null -eq $newVersion) -or !(Test-Path -LiteralPath (Join-Path $SourceDir ('ffprobe{0}' -f $ext)) -PathType Leaf)) {
+		Write-Warning $script:msg.ToolVersionCheckFailed
+		return
+	}
+	# 入れ替えの直前に、他のマシンがすでに最新にしていないか確認する
+	$currentVersion = Get-FfmpegBinaryVersion -Path $FfmpegPath -Pattern $Pattern -Group $Group
+	if (($null -ne $currentVersion) -and ($currentVersion -ne '') -and ($currentVersion -eq $LatestVersion)) {
+		Write-Output ($script:msg.ToolUpToDate -f 'ffmpeg')
+		return
+	}
+	# 配置(ffmpegを最後に入れ替える)
+	Write-Output ($script:msg.ToolDeploy -f 'ffmpeg')
+	try {
+		foreach ($name in @('ffprobe', 'ffplay', 'ffmpeg')) {
+			$source = Join-Path $SourceDir ('{0}{1}' -f $name, $ext)
+			if (!(Test-Path -LiteralPath $source -PathType Leaf)) { continue }
+			Install-ToolFile -Source $source -Destination (Join-Path $binDir ('{0}{1}' -f $name, $ext))
+		}
+	} catch { Write-Warning ($script:msg.ToolDeployFailed -f 'ffmpeg') ; return }
+	Write-Output ($script:msg.ToolUpdated -f 'ffmpeg', $newVersion)
+}
+
+#----------------------------------------------------------------------
 # ffmpegの更新(Windows)
 #----------------------------------------------------------------------
 function Update-FfmpegWindows {
@@ -127,8 +239,9 @@ function Update-FfmpegWindows {
 			Windows向けのffmpegを最新版に更新します。
 
 		.DESCRIPTION
-			GitHub(yt-dlp/FFmpeg-Builds)から、アーキテクチャに合ったZipを取得し、展開・配置します。
-			いずれかの手順に失敗した場合は、警告を表示して処理を中断します。
+			GitHub(yt-dlp/FFmpeg-Builds)から、アーキテクチャに合ったZipを、OSの一時ディレクトリの作業ディレクトリに取得・展開し、
+			展開したffmpegが起動できることを確認してから、配置先のものと入れ替えます。
+			いずれかの手順に失敗した場合は、警告を表示して処理を中断します(配置先のffmpegは変わりません)。
 
 		.PARAMETER FfmpegPath
 			配置先のffmpegのパスを指定します。
@@ -142,22 +255,17 @@ function Update-FfmpegWindows {
 	Param ([Parameter(Mandatory = $true)][String]$FfmpegPath)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!$PSCmdlet.ShouldProcess($FfmpegPath, 'Update ffmpeg')) { return }
-	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業もここで行う
+	$versionPattern = 'ffmpeg version (\w*)-(\d+\.*\d*\.*\d*)'
+	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業は、OSの一時ディレクトリで行う
 	$binDir = Split-Path -Parent $FfmpegPath
 	if (!(Test-Path -LiteralPath $binDir -PathType Container)) { New-Item -ItemType Directory -Path $binDir -Force | Out-Null }
-	# 残っているかもしれない中間ファイルを削除
-	Remove-Item -Path ('{0}/ffmpeg-*-gpl*' -f $binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-	Remove-Item -LiteralPath (Join-Path $binDir 'ffmpeg.zip') -Force -ErrorAction SilentlyContinue | Out-Null
-	# ffmpegのバージョン取得(想定外の形式のバージョン表記でも未設定にならないよう、先に空で初期化)
-	$currentVersion = ''
-	try {
-		if (Test-Path $ffmpegPath -PathType Leaf) {
-			$ffmpegFileVersion = (& $ffmpegPath -version)
-			if ($ffmpegFileVersion[0] -cmatch 'ffmpeg version (\w*)-(\d+\.*\d*\.*\d*)') { $currentVersion = $matches[2] }
-		} else { $currentVersion = '' }
-	} catch { $currentVersion = '' }
+	# 入れ替えの途中で残った一時ファイルのうち、1日以上前のものだけを削除(他のマシンの入れ替え中のファイルは消さない)
+	Remove-StaleToolTempFile -Path $binDir -Filter 'ff*.tmp'
+	# ffmpegのバージョン取得(想定外の形式のバージョン表記でも未設定にならないよう、空にそろえる)
+	$currentVersion = [String](Get-FfmpegBinaryVersion -Path $FfmpegPath -Pattern $versionPattern -Group 2)
 	# ffmpegの最新バージョン取得
 	$releases = 'https://github.com/yt-dlp/FFmpeg-Builds/wiki/Latest'
+	$latestVersion = ''
 	try {
 		$latestRelease = Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec
 		if ($latestRelease -cmatch 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/ffmpeg-(\w*)-(\d+\.*\d*\.*\d*)(.*)(-win64-gpl).zip') { $latestVersion = $matches[7] }
@@ -184,32 +292,28 @@ function Update-FfmpegWindows {
 	}
 	if ($latestRelease -cmatch "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-(.*)(${pattern}).zip") {
 		$downloadURL = $matches[0]
-		# ダウンロード
-		Write-Output ($script:msg.ToolDownload -f 'ffmpeg', $arch)
-		try { Invoke-WebRequest -Uri $downloadURL -OutFile (Join-Path $binDir 'ffmpeg.zip') -TimeoutSec $script:timeoutSec }
+		try { $workDir = New-ToolWorkDir -Prefix 'tverrec-ffmpeg' }
 		catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
-		# 展開
-		Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
-		try { Expand-Zip -Path (Join-Path $binDir 'ffmpeg.zip') -Destination $binDir }
-		catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
-		# 配置
-		Write-Output ($script:msg.ToolDeploy -f 'ffmpeg')
-		# * ワイルドカードが何にも一致しない場合、Move-Itemはエラーにならないため、先に対象があることを確認する
 		try {
-			$deployFiles = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin/ff*.exe' -f $binDir) -ErrorAction Stop)
-			if ($deployFiles.Count -eq 0) { throw 'ffmpeg to deploy was not found.' }
-			Move-Item -LiteralPath $deployFiles.FullName -Destination $binDir -Force -ErrorAction Stop | Out-Null
-		} catch { Write-Warning ($script:msg.ToolDeployFailed -f 'ffmpeg') ; return }
-		# ゴミ掃除
-		Write-Output $script:msg.ToolRemoveWorkingFiles
-		Remove-Item -Path ('{0}/ffmpeg-*-gpl' -f $binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-		Remove-Item -LiteralPath (Join-Path $binDir 'ffmpeg.zip') -Force -ErrorAction SilentlyContinue | Out-Null
-		# バージョンチェック
-		try {
-			$ffmpegFileVersion = (& $ffmpegPath -version)
-			if ($ffmpegFileVersion[0] -cmatch 'ffmpeg version (\w*)-(\d+\.*\d*\.*\d*)') { $currentVersion = $matches[2] }
-			Write-Output ($script:msg.ToolUpdated -f 'ffmpeg', $currentVersion)
-		} catch { Write-Warning $script:msg.ToolVersionCheckFailed ; return }
+			# ダウンロード
+			Write-Output ($script:msg.ToolDownload -f 'ffmpeg', $arch)
+			$archivePath = Join-Path $workDir 'ffmpeg.zip'
+			try { Invoke-WebRequest -Uri $downloadURL -OutFile $archivePath -TimeoutSec $script:timeoutSec }
+			catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
+			# 展開
+			Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
+			$extractDir = Join-Path $workDir 'extract'
+			try { Expand-Zip -Path $archivePath -Destination $extractDir }
+			catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
+			# 確認と配置
+			$sourceDir = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin' -f $extractDir) -ErrorAction SilentlyContinue | Select-Object -First 1)
+			$sourceDir = if ($sourceDir.Count -gt 0) { $sourceDir[0].FullName } else { $extractDir }
+			Install-FfmpegFromWorkDir -SourceDir $sourceDir -FfmpegPath $FfmpegPath -LatestVersion $latestVersion -Pattern $versionPattern -Group 2
+		} finally {
+			# 作業ディレクトリは、成功・失敗にかかわらず削除する
+			Write-Output $script:msg.ToolRemoveWorkingFiles
+			Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+		}
 	}
 }
 
@@ -222,8 +326,9 @@ function Update-FfmpegLinux {
 			Linux向けのffmpegを最新版に更新します。
 
 		.DESCRIPTION
-			GitHub(yt-dlp/FFmpeg-Builds)から、アーキテクチャに合ったtar.xzを取得し、展開・配置して、実行権限を付与します。
-			いずれかの手順に失敗した場合は、警告を表示して処理を中断します。
+			GitHub(yt-dlp/FFmpeg-Builds)から、アーキテクチャに合ったtar.xzを、OSの一時ディレクトリの作業ディレクトリに取得・展開し、
+			展開したffmpegが起動できることを確認してから、配置先のものと入れ替えます(実行権限を付けます)。
+			いずれかの手順に失敗した場合は、警告を表示して処理を中断します(配置先のffmpegは変わりません)。
 
 		.PARAMETER FfmpegPath
 			配置先のffmpegのパスを指定します。
@@ -237,22 +342,17 @@ function Update-FfmpegLinux {
 	Param ([Parameter(Mandatory = $true)][String]$FfmpegPath)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!$PSCmdlet.ShouldProcess($FfmpegPath, 'Update ffmpeg')) { return }
-	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業もここで行う
+	$versionPattern = 'ffmpeg version (\w*)-(\d+\.*\d*\.*\d*)'
+	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業は、OSの一時ディレクトリで行う
 	$binDir = Split-Path -Parent $FfmpegPath
 	if (!(Test-Path -LiteralPath $binDir -PathType Container)) { New-Item -ItemType Directory -Path $binDir -Force | Out-Null }
-	# 残っているかもしれない中間ファイルを削除
-	Remove-Item -Path ('{0}/ffmpeg-*-gpl*' -f $binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-	Remove-Item -LiteralPath (Join-Path $binDir 'ffmpeg.tar.xz') -Force -ErrorAction SilentlyContinue | Out-Null
-	# ffmpegのバージョン取得(想定外の形式のバージョン表記でも未設定にならないよう、先に空で初期化)
-	$currentVersion = ''
-	try {
-		if (Test-Path $ffmpegPath -PathType Leaf) {
-			$ffmpegFileVersion = (& $ffmpegPath -version)
-			if ($ffmpegFileVersion[0] -cmatch 'ffmpeg version (\w*)-(\d+\.*\d*\.*\d*)') { $currentVersion = $matches[2] }
-		} else { $currentVersion = '' }
-	} catch { $currentVersion = '' }
+	# 入れ替えの途中で残った一時ファイルのうち、1日以上前のものだけを削除(他のマシンの入れ替え中のファイルは消さない)
+	Remove-StaleToolTempFile -Path $binDir -Filter 'ff*.tmp'
+	# ffmpegのバージョン取得(想定外の形式のバージョン表記でも未設定にならないよう、空にそろえる)
+	$currentVersion = [String](Get-FfmpegBinaryVersion -Path $FfmpegPath -Pattern $versionPattern -Group 2)
 	# ffmpegの最新バージョン取得
 	$releases = 'https://github.com/yt-dlp/FFmpeg-Builds/wiki/Latest'
+	$latestVersion = ''
 	try {
 		$latestRelease = Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec
 		if ($latestRelease -cmatch 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/ffmpeg-(\w*)-(\d+\.*\d*\.*\d*)(.*)(-linux64-gpl).tar.xz') { $latestVersion = $matches[7] }
@@ -285,35 +385,31 @@ function Update-FfmpegLinux {
 	}
 	if ($latestRelease -cmatch "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-(.*)(-linux${cpu}-gpl).tar.xz") {
 		$downloadURL = $matches[0]
-		# ダウンロード
-		Write-Output ($script:msg.ToolDownload -f 'ffmpeg', $arch )
-		try { Invoke-WebRequest -Uri $downloadURL -OutFile (Join-Path $binDir 'ffmpeg.tar.xz') -TimeoutSec $script:timeoutSec }
+		try { $workDir = New-ToolWorkDir -Prefix 'tverrec-ffmpeg' }
 		catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
-		# 展開
-		Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
-		try { & tar Jxf (Join-Path $binDir 'ffmpeg.tar.xz') -C $binDir }
-		catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
-		# 配置
-		Write-Output ($script:msg.ToolDeploy -f 'ffmpeg')
-		# * ワイルドカードが何にも一致しない場合、Move-Itemはエラーにならないため、先に対象があることを確認する
 		try {
-			$deployFiles = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin/ff*' -f $binDir) -ErrorAction Stop)
-			if ($deployFiles.Count -eq 0) { throw 'ffmpeg to deploy was not found.' }
-			Move-Item -LiteralPath $deployFiles.FullName -Destination $binDir -Force -ErrorAction Stop | Out-Null
-		} catch { Write-Warning ($script:msg.ToolDeployFailed -f 'ffmpeg') ; return }
-		# ゴミ掃除
-		Write-Output $script:msg.ToolRemoveWorkingFiles
-		Remove-Item -Path ('{0}/ffmpeg-*-gpl' -f $binDir) -Force -Recurse -ErrorAction SilentlyContinue | Out-Null
-		Remove-Item -LiteralPath (Join-Path $binDir 'ffmpeg.tar.xz') -Force -ErrorAction SilentlyContinue | Out-Null
-		# 実行権限の付与
-		& chmod a+x $ffmpegPath
-		& chmod a+x ($ffmpegPath).Replace('ffmpeg', 'ffprobe')
-		# バージョンチェック
-		try {
-			$ffmpegFileVersion = (& $ffmpegPath -version)
-			if ($ffmpegFileVersion[0] -cmatch 'ffmpeg version (\w*)-(\d+\.*\d*\.*\d*)') { $currentVersion = $matches[2] }
-			Write-Output ($script:msg.ToolUpdated -f 'ffmpeg', $currentVersion)
-		} catch { Write-Warning $script:msg.ToolVersionCheckFailed ; return }
+			# ダウンロード
+			Write-Output ($script:msg.ToolDownload -f 'ffmpeg', $arch )
+			$archivePath = Join-Path $workDir 'ffmpeg.tar.xz'
+			try { Invoke-WebRequest -Uri $downloadURL -OutFile $archivePath -TimeoutSec $script:timeoutSec }
+			catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
+			# 展開(tarの失敗は例外にならないため、終了コードも確認する)
+			Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
+			$extractDir = Join-Path $workDir 'extract'
+			try {
+				New-Item -ItemType Directory -Path $extractDir -Force -ErrorAction Stop | Out-Null
+				& tar Jxf $archivePath -C $extractDir
+				if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
+			} catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
+			# 確認と配置
+			$sourceDir = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin' -f $extractDir) -ErrorAction SilentlyContinue | Select-Object -First 1)
+			$sourceDir = if ($sourceDir.Count -gt 0) { $sourceDir[0].FullName } else { $extractDir }
+			Install-FfmpegFromWorkDir -SourceDir $sourceDir -FfmpegPath $FfmpegPath -LatestVersion $latestVersion -Pattern $versionPattern -Group 2
+		} finally {
+			# 作業ディレクトリは、成功・失敗にかかわらず削除する
+			Write-Output $script:msg.ToolRemoveWorkingFiles
+			Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+		}
 	}
 }
 
@@ -326,8 +422,9 @@ function Update-FfmpegMac {
 			macOS向けのffmpegを最新版に更新します。
 
 		.DESCRIPTION
-			ffmpeg.martin-riedl.deから、ffmpeg・ffprobe・ffplayのZipを取得し、展開して、実行権限を付与します。
-			いずれかの手順に失敗した場合は、警告を表示して処理を中断します。
+			ffmpeg.martin-riedl.deから、ffmpeg・ffprobe・ffplayのZipを、OSの一時ディレクトリの作業ディレクトリに取得・展開し、
+			展開したffmpegが起動できることを確認してから、配置先のものと入れ替えます(実行権限を付けます)。
+			いずれかの手順に失敗した場合は、警告を表示して処理を中断します(配置先のffmpegは変わりません)。
 
 		.PARAMETER FfmpegPath
 			配置先のffmpegのパスを指定します。
@@ -341,20 +438,15 @@ function Update-FfmpegMac {
 	Param ([Parameter(Mandatory = $true)][String]$FfmpegPath)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!$PSCmdlet.ShouldProcess($FfmpegPath, 'Update ffmpeg')) { return }
-	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業もここで行う
+	$versionPattern = 'ffmpeg version (\d+\.*\d*\.*\d*)'
+	# 配置先(OS・アーキテクチャごとのディレクトリ)。ダウンロードや展開の作業は、OSの一時ディレクトリで行う
 	$binDir = Split-Path -Parent $FfmpegPath
 	if (!(Test-Path -LiteralPath $binDir -PathType Container)) { New-Item -ItemType Directory -Path $binDir -Force | Out-Null }
-	# 残っているかもしれない中間ファイルを削除
+	# 入れ替えの途中で残った一時ファイルのうち、1日以上前のものだけを削除(他のマシンの入れ替え中のファイルは消さない)
+	Remove-StaleToolTempFile -Path $binDir -Filter 'ff*.tmp'
 	$downloadFiles = @('ffmpeg.zip', 'ffprobe.zip', 'ffplay.zip')
-	foreach ($file in $downloadFiles) { Remove-Item -LiteralPath (Join-Path $binDir $file) -Force -ErrorAction SilentlyContinue | Out-Null }
 	# ffmpegのバージョン取得
-	try {
-		if (Test-Path $ffmpegPath -PathType Leaf) {
-			$ffmpegFileVersion = (& $ffmpegPath -version)
-			if ($ffmpegFileVersion[0] -cmatch 'ffmpeg version (\d+\.*\d*\.*\d*)') { $currentVersion = $matches[1] }
-			else { $currentVersion = '' }
-		} else { $currentVersion = '' }
-	} catch { $currentVersion = '' }
+	$currentVersion = [String](Get-FfmpegBinaryVersion -Path $FfmpegPath -Pattern $versionPattern -Group 1)
 	# ffmpegの最新バージョン取得
 	$arch = (& uname -m | tr '[:upper:]' '[:lower:]').Replace('x86_64', 'amd64')
 	$ffmpegReleases = ('https://ffmpeg.martin-riedl.de/info/history/macos/{0}/release' -f $arch)
@@ -377,41 +469,36 @@ function Update-FfmpegMac {
 		Write-Output ($script:msg.ToolLocalVersion -f $currentVersion)
 		Write-Output ($script:msg.ToolRemoteVersion -f $latestVersion)
 	}
-	# ダウンロード
-	Write-Output ($script:msg.ToolDownload -f 'ffmpeg', 'Mac')
+	try { $workDir = New-ToolWorkDir -Prefix 'tverrec-ffmpeg' }
+	catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
 	try {
-		$uriBase = 'https://ffmpeg.martin-riedl.de/'
-		$uriBasePage = Invoke-WebRequest -Uri $uriBase -TimeoutSec $script:timeoutSec
-		foreach ($file in $downloadFiles) {
-			$downloadLink = $uriBasePage.links.where({
-					$_.href -match $arch `
-						-and $_.href -match $latestBuild `
-						-and $_.outerHTML -match $file `
-						-and $_.href -notmatch '.sha256'
-				}) | Select-Object -First 1
-			Invoke-WebRequest -Uri ('{0}{1}' -f $uriBase, $downloadLink.href) -OutFile (Join-Path $binDir $file) -TimeoutSec $script:timeoutSec
-		}
-	} catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
-	# 展開
-	Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
-	try {
-		foreach ($file in $downloadFiles) {
-			Remove-Item -LiteralPath (Join-Path $binDir $file.Replace('.zip', '')) -Force -ErrorAction SilentlyContinue | Out-Null
-			Expand-Zip -Path (Join-Path $binDir $file) -Destination $binDir
-		}
-	} catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
-	# ゴミ掃除
-	Write-Output $script:msg.ToolRemoveWorkingFiles
-	foreach ($file in $downloadFiles) { Remove-Item -LiteralPath (Join-Path $binDir $file) -Force -ErrorAction SilentlyContinue | Out-Null }
-	# 実行権限の付与
-		(& chmod a+x $ffmpegPath)
-		(& chmod a+x ($ffmpegPath).Replace('ffmpeg', 'ffprobe'))
-	# バージョンチェック
-	try {
-		$ffmpegFileVersion = (& $ffmpegPath -version)
-		if ($ffmpegFileVersion[0] -cmatch 'ffmpeg version (\d+\.*\d*\.*\d*)') { $currentVersion = $matches[1] }
-		Write-Output ($script:msg.ToolUpdated -f 'ffmpeg', $currentVersion)
-	} catch { Write-Warning $script:msg.ToolVersionCheckFailed ; return }
+		# ダウンロード
+		Write-Output ($script:msg.ToolDownload -f 'ffmpeg', 'Mac')
+		try {
+			$uriBase = 'https://ffmpeg.martin-riedl.de/'
+			$uriBasePage = Invoke-WebRequest -Uri $uriBase -TimeoutSec $script:timeoutSec
+			foreach ($file in $downloadFiles) {
+				$downloadLink = $uriBasePage.links.where({
+						$_.href -match $arch `
+							-and $_.href -match $latestBuild `
+							-and $_.outerHTML -match $file `
+							-and $_.href -notmatch '.sha256'
+					}) | Select-Object -First 1
+				Invoke-WebRequest -Uri ('{0}{1}' -f $uriBase, $downloadLink.href) -OutFile (Join-Path $workDir $file) -TimeoutSec $script:timeoutSec
+			}
+		} catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
+		# 展開(配置先のffmpegは、確認が済むまで消さない)
+		Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
+		$extractDir = Join-Path $workDir 'extract'
+		try { foreach ($file in $downloadFiles) { Expand-Zip -Path (Join-Path $workDir $file) -Destination $extractDir } }
+		catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
+		# 確認と配置
+		Install-FfmpegFromWorkDir -SourceDir $extractDir -FfmpegPath $FfmpegPath -LatestVersion $latestVersion -Pattern $versionPattern -Group 1
+	} finally {
+		# 作業ディレクトリは、成功・失敗にかかわらず削除する
+		Write-Output $script:msg.ToolRemoveWorkingFiles
+		Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue
+	}
 }
 
 #----------------------------------------------------------------------
@@ -424,7 +511,7 @@ function Update-Ffmpeg {
 
 		.DESCRIPTION
 			GitHub(Windows/Linux)またはffmpeg.martin-riedl.de(macOS)から最新のffmpegを確認し、
-			ローカルのバージョンと異なる場合はダウンロードして、binディレクトリに配置します。
+			ローカルのバージョンと異なる場合はダウンロードして、OS・アーキテクチャごとの配置先に配置します。
 			OSごとの処理は、Update-FfmpegWindows、Update-FfmpegLinux、Update-FfmpegMacが行います。
 
 		.OUTPUTS
@@ -436,11 +523,11 @@ function Update-Ffmpeg {
 
 		.NOTES
 			この関数は以下の処理を行います：
-			1. OSごとに、残っている中間ファイルを削除
+			1. 配置先に残った、1日以上前の入れ替えの途中ファイル(ff*.tmp)を削除
 			2. ローカルと最新のffmpegのバージョンを取得して比較
-			3. 異なる場合は、ダウンロード・展開・配置・実行権限の付与を行う
-			4. 配置後のffmpegのバージョンを確認して表示
-			いずれかの手順に失敗した場合は、警告を表示して処理を中断します。
+			3. 異なる場合は、OSの一時ディレクトリでダウンロード・展開し、展開したffmpegが起動できることを確認
+			4. 入れ替えの直前に、他のマシンが更新済みでないかを確認してから、配置先のffmpegと入れ替える
+			いずれかの手順に失敗した場合は、警告を表示して処理を中断します(配置先のffmpegは変わりません)。
 	#>
 	[CmdletBinding(SupportsShouldProcess = $true)]
 	[OutputType([Void])]
