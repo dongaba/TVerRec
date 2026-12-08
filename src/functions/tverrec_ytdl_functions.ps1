@@ -65,6 +65,36 @@ function Get-YtdlCommonArgument {
 #----------------------------------------------------------------------
 # youtube-dlのmp4用(マージ・埋め込み)引数の生成
 #----------------------------------------------------------------------
+# youtube-dlに渡すディレクトリパスの整形
+#----------------------------------------------------------------------
+function Format-YtdlDirPath {
+	<#
+		.SYNOPSIS
+			youtube-dlの--pathsに渡すディレクトリパスを整形します。
+
+		.DESCRIPTION
+			Windowsで「D:」のようなドライブ名だけのパスが指定された場合、
+			ドライブのカレントディレクトリではなくルートを指すよう、末尾に「\\」を付けます。
+			(「\」1文字だと、直後の「"」がエスケープされてしまうため「\\」とします)
+			それ以外のパスやWindows以外の環境では、そのまま返します。
+
+		.PARAMETER Path
+			整形するディレクトリパスを指定します。
+
+		.OUTPUTS
+			[String]
+			整形後のディレクトリパス。
+
+		.EXAMPLE
+			Format-YtdlDirPath -Path 'D:'
+	#>
+	[OutputType([String])]
+	Param ([AllowEmptyString()][String]$Path)
+	if ($IsWindows -and ($Path.Length -gt 0) -and ($Path[-1] -eq ':')) { return ('{0}\\' -f $Path) }
+	return $Path
+}
+
+#----------------------------------------------------------------------
 function Get-YtdlMp4Argument {
 	<#
 		.SYNOPSIS
@@ -78,7 +108,8 @@ function Get-YtdlMp4Argument {
 	Param ()
 	$ytdlMp4Args = @('--merge-output-format mp4 --embed-chapters')
 	if ($script:embedThumbnail) { $ytdlMp4Args += '--embed-thumbnail' }
-	$ytdlMp4Args += @('subtitle', 'thumbnail', 'chapter', 'description').ForEach{ '--paths "{0}:{1}"' -f $_, $script:downloadWorkDir }
+	$workDir = Format-YtdlDirPath -Path $script:downloadWorkDir
+	$ytdlMp4Args += @('subtitle', 'thumbnail', 'chapter', 'description').ForEach{ '--paths "{0}:{1}"' -f $_, $workDir }
 	if ($script:embedSubtitle) { $ytdlMp4Args += '--sub-langs all --convert-subs srt --embed-subs' }
 	if ($script:embedMetatag) { $ytdlMp4Args += '--embed-metadata' }
 	return $ytdlMp4Args
@@ -284,8 +315,7 @@ function Invoke-Ytdl {
 	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	Invoke-StatisticsCheck -Operation 'download'
-	if ($IsWindows) { foreach ($dir in @($script:downloadWorkDir, $script:downloadBaseDir)) { if ($dir[-1] -eq ':') { $dir += '\\' } } }
-	$tmpDir = ('temp:{0}' -f $script:downloadWorkDir)
+	$tmpDir = ('temp:{0}' -f (Format-YtdlDirPath -Path $script:downloadWorkDir))
 	# macOSのSMB共有で、ディレクトリが分解形式(NFD)で存在する場合に、実在する名前を使う(使わないとyt-dlpがディレクトリ作成に失敗する)
 	$fileDir = Resolve-ExistingPath -Path $videoInfo.fileDir
 	# 既存の同名ファイルも、分解形式(NFD)で保存されていれば実在する名前で削除する(削除できないと、リネームが「すでに存在します」で失敗する)
@@ -375,9 +405,8 @@ function Invoke-NonTverYtdl {
 	Param ([Parameter(Mandatory = $true)][Alias('URL')][String]$videoPageURL)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	Invoke-StatisticsCheck -Operation 'nontver'
-	if ($IsWindows) { foreach ($dir in @($script:downloadWorkDir, $script:downloadBaseDir)) { if ($dir[-1] -eq ':') { $dir += '\\' } } }
-	$tmpDir = ('temp:{0}' -f $script:downloadWorkDir)
-	$saveDir = ('home:{0}' -f $script:downloadBaseDir)
+	$tmpDir = ('temp:{0}' -f (Format-YtdlDirPath -Path $script:downloadWorkDir))
+	$saveDir = ('home:{0}' -f (Format-YtdlDirPath -Path $script:downloadBaseDir))
 	$saveFile = ('{0}' -f $script:ytdlNonTVerFileName)
 
 	$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs $script:nonTVerYtdlBaseArgs -SaveDir $saveDir -TempDir $tmpDir)
