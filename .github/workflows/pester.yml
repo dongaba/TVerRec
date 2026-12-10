@@ -23,7 +23,9 @@ jobs:
       - name: Run Pester
         shell: pwsh
         run: |
-          Import-Module Pester -MinimumVersion 5.0
+          # * ランナーに入っているPesterは5.xのため、6をインストールしてから使う
+          Install-Module Pester -MinimumVersion 6.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -MinimumVersion 6.0
           $config = New-PesterConfiguration
           $config.Run.Path = './test/functions'
           $config.Run.Exit = $true

@@ -1,4 +1,4 @@
-Import-Module Pester -MinimumVersion 5.0
+Import-Module Pester -MinimumVersion 6.0
 
 #----------------------------------------------------------------------
 # tver_functions.ps1 のテスト

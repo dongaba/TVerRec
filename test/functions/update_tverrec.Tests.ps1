@@ -1,4 +1,4 @@
-Import-Module Pester -MinimumVersion 5.0
+Import-Module Pester -MinimumVersion 6.0
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
