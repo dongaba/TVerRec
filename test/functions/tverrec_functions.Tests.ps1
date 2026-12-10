@@ -3466,9 +3466,10 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			$script:spCalls++
 			# * 渡された引数を保持する(指定されなかった項目は$null)
 			$script:spParams = @{ ArgumentList = $ArgumentList ; Wait = $Wait ; RedirectStandardOutput = $RedirectStandardOutput ; RedirectStandardError = $RedirectStandardError ; WindowStyle = $WindowStyle }
-			return [PSCustomObject]@{ Id = 1 ; ExitCode = 0 ; Handle = 0 }
+			return [PSCustomObject]@{ Id = 1 ; ExitCode = 0 ; Handle = 0 ; StartTime = $script:ysStartTime }
 		}
 		Mock Start-Job { return [PSCustomObject]@{ Id = 77 } }
+		$script:ysStartTime = [DateTime]::new(2026, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
 	}
 	Context 'ダウンロード速度の制限(rateLimit)' {
 		It '<Name>: 0または空なら--limit-rateを渡さないこと' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
@@ -3552,12 +3553,27 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			Should -Invoke Start-Job -Times 0 -Exactly
 			$script:jobList.Count | Should -Be 0
 		}
-		It '<Name>: タイムアウトを指定したら、プロセスIDとタイムアウト秒で監視ジョブを作り、ジョブIDを記録すること' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+		It '<Name>: タイムアウトを指定したら、プロセスID・タイムアウト秒・プロセスの開始時刻で監視ジョブを作り、ジョブIDを記録すること' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
 			$script:ytdlTimeoutSec = 30
 			Invoke-YtdlVariant -Name $Name 6>$null
 			$script:spCalls | Should -Be 1
-			Should -Invoke Start-Job -Times 1 -Exactly -ParameterFilter { ($ArgumentList[0] -eq 1) -and ($ArgumentList[1] -eq 30) }
+			Should -Invoke Start-Job -Times 1 -Exactly -ParameterFilter { ($ArgumentList[0] -eq 1) -and ($ArgumentList[1] -eq 30) -and ($ArgumentList[3] -eq $script:ysStartTime.Ticks) }
 			$script:jobList | Should -Contain 77
+		}
+		It '<Name>: 起動したプロセスの開始時刻を取得できなければ(すでに終了しているなど)、監視ジョブを作らず、警告も出さないこと' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+			# * 開始時刻がわからないままPIDだけで監視すると、PIDが再利用されたときに別のプロセスを強制終了するおそれがある
+			Mock Start-Process {
+				$script:spCalls++
+				$p = [PSCustomObject]@{ Id = 1 ; ExitCode = 0 ; Handle = 0 }
+				$p | Add-Member -MemberType ScriptProperty -Name StartTime -Value { throw 'Process has exited' }
+				return $p
+			}
+			$script:ytdlTimeoutSec = 30
+			Invoke-YtdlVariant -Name $Name 6>$null
+			$script:spCalls | Should -Be 1
+			Should -Invoke Start-Job -Times 0 -Exactly
+			Should -Invoke Write-Warning -Times 0 -Exactly
+			$script:jobList.Count | Should -Be 0
 		}
 		It '<Name>: 監視ジョブは、タイムアウトを過ぎたら実際にプロセスを強制終了すること' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
 			# * Start-Jobに渡されたスクリプトを取り出し、別に起動した長時間のプロセスに対して、本物のRunspaceで実行する
@@ -3565,17 +3581,18 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			Mock Start-Job { $script:capturedJobScript = $ScriptBlock ; $script:capturedJobArgs = $ArgumentList ; [PSCustomObject]@{ Id = 77 } }
 			$script:ytdlTimeoutSec = 2
 			Invoke-YtdlVariant -Name $Name 6>$null
-			$script:capturedJobArgs.Count | Should -Be 3
+			$script:capturedJobArgs.Count | Should -Be 4
 			$script:capturedJobArgs[0] | Should -Be 1
 			$script:capturedJobArgs[1] | Should -Be 2
 			$script:capturedJobArgs[2] | Should -Be ($script:msg.TerminateDueToTimeout -f 'youtube-dl', 2)
+			$script:capturedJobArgs[3] | Should -Be $script:ysStartTime.Ticks
 			$psi = if ($IsWindows) { [Diagnostics.ProcessStartInfo]::new('ping', '-n 60 127.0.0.1') } else { [Diagnostics.ProcessStartInfo]::new('sleep', '60') }
 			$psi.UseShellExecute = $false ; $psi.CreateNoWindow = $true ; $psi.RedirectStandardOutput = $true
 			$target = [Diagnostics.Process]::Start($psi)
 			$ps = $null
 			try {
 				$ps = [PowerShell]::Create()
-				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]) | Out-Null
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks) | Out-Null
 				$async = $ps.BeginInvoke()
 				$async.AsyncWaitHandle.WaitOne(30000) | Out-Null
 				$target.WaitForExit(5000) | Out-Null
@@ -3598,13 +3615,36 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			$ps = $null
 			try {
 				$ps = [PowerShell]::Create()
-				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(30).AddArgument('msg') | Out-Null
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(30).AddArgument('msg').AddArgument($script:ysStartTime.Ticks) | Out-Null
 				$async = $ps.BeginInvoke()
 				$async.AsyncWaitHandle.WaitOne(20000) | Should -BeTrue
 				$ps.Streams.Warning.Count | Should -Be 0
 				$ps.Streams.Error.Count | Should -Be 0
 			} finally {
 				if ($ps) { $ps.Dispose() }
+				$target.Dispose()
+			}
+		}
+		It '<Name>: 監視ジョブは、同じPIDでも開始時刻が違うプロセス(PIDの再利用)なら、タイムアウトしても強制終了しないこと' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+			Mock Start-Job { $script:capturedJobScript = $ScriptBlock ; $script:capturedJobArgs = $ArgumentList ; [PSCustomObject]@{ Id = 77 } }
+			$script:ytdlTimeoutSec = 1
+			Invoke-YtdlVariant -Name $Name 6>$null
+			$psi = if ($IsWindows) { [Diagnostics.ProcessStartInfo]::new('ping', '-n 60 127.0.0.1') } else { [Diagnostics.ProcessStartInfo]::new('sleep', '60') }
+			$psi.UseShellExecute = $false ; $psi.CreateNoWindow = $true ; $psi.RedirectStandardOutput = $true
+			$target = [Diagnostics.Process]::Start($psi)
+			$ps = $null
+			try {
+				# * 起動したyt-dlpの開始時刻として、1時間前を渡す(このPIDは、別のプロセスに再利用されたものとみなされる)
+				$otherTicks = $target.StartTime.ToUniversalTime().AddHours(-1).Ticks
+				$ps = [PowerShell]::Create()
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(1).AddArgument('msg').AddArgument($otherTicks) | Out-Null
+				$async = $ps.BeginInvoke()
+				$async.AsyncWaitHandle.WaitOne(20000) | Should -BeTrue
+				$target.HasExited | Should -BeFalse
+				$ps.Streams.Warning.Count | Should -Be 0
+			} finally {
+				if ($ps) { $ps.Dispose() }
+				if (!$target.HasExited) { $target.Kill() }
 				$target.Dispose()
 			}
 		}

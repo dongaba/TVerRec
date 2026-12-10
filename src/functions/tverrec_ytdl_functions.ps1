@@ -196,22 +196,36 @@ function Start-YtdlProcess {
 			$processId = $ytdlProcess.Id
 			$ytdlProcess.Handle | Out-Null
 			Write-Debug ('youtube-dl Process ID: {0}' -f $processId)
+			# 起動したプロセスの開始時刻(UTCのTicks)を取得し、監視ジョブがPIDの再利用で別のプロセスを監視・強制終了しないようにする
+			# * 取得できないのは、ほぼ起動直後にプロセスが終了した場合のため、監視は不要。別のプロセスを誤って強制終了しないよう、監視ジョブを作らない
+			try { $processStartTicks = $ytdlProcess.StartTime.ToUniversalTime().Ticks }
+			catch { Write-Debug ('youtube-dl StartTime unavailable: {0}' -f $_.Exception.Message) ; return }
 			# タイムアウト監視ジョブを開始
 			$monitorJob = Start-Job -ScriptBlock {
-				Param ($processId, $timeoutSeconds, $timeoutMessage)
+				Param ($processId, $timeoutSeconds, $timeoutMessage, $processStartTicks)
+				# PIDが存在し、かつ開始時刻が起動したyt-dlpと同じ間だけ、監視対象とみなす(PIDが別のプロセスに再利用されたら対象外)
+				# * 開始時刻はOSによってプロセスごとに計算され、わずかにずれることがあるため、1秒未満の差は同じとみなす
+				function Test-TargetProcess {
+					$p = Get-Process -Id $processId -ErrorAction SilentlyContinue
+					if (!$p) { return $false }
+					try { $ticks = $p.StartTime.ToUniversalTime().Ticks } catch { return $false }
+					return ([Math]::Abs($ticks - [Int64]$processStartTicks) -lt [TimeSpan]::TicksPerSecond)
+				}
 				$startTime = Get-Date
-				while ((Get-Process -Id $processId -ErrorAction SilentlyContinue)) {
-					# 指定時間が経過したら強制終了
+				while (Test-TargetProcess) {
+					# 指定時間が経過したら強制終了(直前にもう一度、同じプロセスかを確認する)
 					if ((New-TimeSpan -Start $startTime -End (Get-Date)).TotalSeconds -ge $timeoutSeconds) {
-						if ($IsWindows) { Start-Process -FilePath 'taskkill' -ArgumentList "/F /T /PID $processId" -NoNewWindow -Wait }
-						else { Stop-Process -Id $processId -Force }
-						Write-Warning $timeoutMessage
+						if (Test-TargetProcess) {
+							if ($IsWindows) { Start-Process -FilePath 'taskkill' -ArgumentList "/F /T /PID $processId" -NoNewWindow -Wait }
+							else { Stop-Process -Id $processId -Force }
+							Write-Warning $timeoutMessage
+						}
 						break
 					}
 					Start-Sleep -Seconds 1
 				}
 				exit
-			} -ArgumentList $processId, $script:ytdlTimeoutSec, ($script:msg.TerminateDueToTimeout -f 'youtube-dl', $script:ytdlTimeoutSec)
+			} -ArgumentList $processId, $script:ytdlTimeoutSec, ($script:msg.TerminateDueToTimeout -f 'youtube-dl', $script:ytdlTimeoutSec), $processStartTicks
 			# ジョブIDを変数に追加
 			$script:jobList += $monitorJob.Id
 		} catch { Write-Warning ($script:msg.ExecFailed -f 'youtube-dl') ; return }
