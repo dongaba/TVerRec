@@ -58,8 +58,12 @@ function Get-YtdlCommonArgument {
 	if ($script:proxyUrl) { $ytdlCommonArgs += ('--geo-verification-proxy {0}' -f $script:proxyUrl) }
 	if (($script:ytdlRandomIp) -and (!$script:proxyUrl)) { $ytdlCommonArgs += ('--xff "{0}/32"' -f $script:jpIP) }
 	if ($script:rateLimit -notin @(0, '')) {
-		$rateLimit = [Int][Math]::Ceiling([Int]$script:rateLimit / [Int]$script:parallelDownloadNumPerFile / 8)
-		$ytdlCommonArgs += ('--limit-rate {0}M' -f $rateLimit)
+		# yt-dlpの--limit-rateは、同時にダウンロードする断片(スレッド)ごとの上限のため、設定値(Mbps)を同時ダウンロード数で割り、1スレッドあたりのバイト/秒で渡す
+		# * 整数のMB/s(M)に切り上げると、設定値が小さいときに何倍もの速度が出る(同時数10なら80Mbps未満にできない)ため、単位なしのバイト/秒で渡す
+		# * 同時ダウンロード数が0・空(設定の誤り)だとゼロ除算になるため、1未満なら1として計算する
+		$parallelNum = [Math]::Max(1, [Int]$script:parallelDownloadNumPerFile)
+		$rateLimit = [Int64][Math]::Ceiling([Double]$script:rateLimit * 1000000 / 8 / $parallelNum)
+		$ytdlCommonArgs += ('--limit-rate {0}' -f $rateLimit)
 	}
 	return $ytdlCommonArgs
 }

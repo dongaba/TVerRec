@@ -3479,10 +3479,30 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 				$script:spParams['ArgumentList'] | Should -Not -Match '--limit-rate'
 			}
 		}
-		It '<Name>: 指定値を「同時ダウンロード数」と8(bit→byte)で割って、切り上げたMB/sで渡すこと' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
-			$script:rateLimit = 100	# 100 / 2 / 8 = 6.25 → 7
+		It '<Name>: 指定値(Mbps)を「同時ダウンロード数」で割って、1スレッドあたりのバイト/秒(単位なし)で渡すこと' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+			$script:rateLimit = 100	# 100,000,000 / 8 / 2 = 6,250,000
 			Invoke-YtdlVariant -Name $Name 6>$null
-			$script:spParams['ArgumentList'] | Should -Match '--limit-rate 7M( |$)'
+			$script:spParams['ArgumentList'] | Should -Match '--limit-rate 6250000( |$)'
+		}
+		It '<Name>: 設定値が小さくても、MB/sに切り上げず、設定値に見合う速度で渡すこと' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+			# * 以前はMB/sの整数に切り上げていたため、10Mbps・同時数10でも1M×10≒80Mbps(8倍)出ていた
+			$script:rateLimit = 10 ; $script:parallelDownloadNumPerFile = 10	# 10,000,000 / 8 / 10 = 125,000
+			Invoke-YtdlVariant -Name $Name 6>$null
+			$script:spParams['ArgumentList'] | Should -Match '--limit-rate 125000( |$)'
+			$script:rateLimit = 100 ; $script:parallelDownloadNumPerFile = 10	# 100,000,000 / 8 / 10 = 1,250,000
+			Invoke-YtdlVariant -Name $Name 6>$null
+			$script:spParams['ArgumentList'] | Should -Match '--limit-rate 1250000( |$)'
+			$script:rateLimit = 1 ; $script:parallelDownloadNumPerFile = 3	# 1,000,000 / 8 / 3 = 41,666.6… → 41,667
+			Invoke-YtdlVariant -Name $Name 6>$null
+			$script:spParams['ArgumentList'] | Should -Match '--limit-rate 41667( |$)'
+		}
+		It '<Name>: 同時ダウンロード数が0・空でも例外にならず、1として計算した--limit-rateを渡すこと' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+			foreach ($v in @(0, '')) {
+				$script:rateLimit = 100	# 100,000,000 / 8 / 1 = 12,500,000
+				$script:parallelDownloadNumPerFile = $v
+				{ Invoke-YtdlVariant -Name $Name 6>$null } | Should -Not -Throw
+				$script:spParams['ArgumentList'] | Should -Match '--limit-rate 12500000( |$)'
+			}
 		}
 	}
 	It 'Invoke-Ytdl: mp4以外では、マージ形式や埋め込みのオプションを渡さないこと' {
