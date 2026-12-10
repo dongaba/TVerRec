@@ -51,9 +51,11 @@ function Get-LatestHistory {
 	try {
 		Wait-FileLock $script:histLockFilePath
 		# videoPageごとに最新のdownloadDateを持つレコードを取得
+		# * downloadDateは秒単位のため、同じ秒のレコードは後から追記したほうを最新とする(Group-Objectはグループ内の順序を保ち、-Stableは同じ値の順序を保つ)
+		# * videoValidatedの大小で選ぶと、先に追記した「3:チェック失敗」が後から追記した「1:チェック済」を覆ってしまう
 		$latestHists = (Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8) |
 			Group-Object -Property 'videoPage' |
-			ForEach-Object { $_.Group | Sort-Object -Property downloadDate, videoValidated -Descending | Select-Object -First 1 }
+			ForEach-Object { $_.Group | Sort-Object -Property downloadDate -Stable | Select-Object -Last 1 }
 	} catch { throw ($script:msg.LoadFailed -f $script:msg.HistFile) }	# * 履歴を読めないまま空で続行すると全番組を未ダウンロード扱いにしてしまうため、他のRead系関数と同様に例外とする
 	finally { Unlock-File $script:histLockFilePath | Out-Null }
 	return $latestHists
@@ -763,7 +765,7 @@ function Repair-HistoryFile {
 		$locked = $true
 		$latestHists = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -ErrorAction Stop |
 			Group-Object -Property 'videoPage' |
-			ForEach-Object { $_.Group | Sort-Object -Property downloadDate, videoValidated -Descending | Select-Object -First 1 })
+			ForEach-Object { $_.Group | Sort-Object -Property downloadDate -Stable | Select-Object -Last 1 })	# * 同じ秒のレコードは後から追記したほうを最新とする(Get-LatestHistoryと同じ)
 		$uniquedHist = @($latestHists.Where({ $_.videoValidated -ne '3' }))
 		$tempPath = '{0}.{1}.tmp' -f $script:histFilePath, [Guid]::NewGuid().ToString('N')
 		if ($uniquedHist.Count -gt 0) {

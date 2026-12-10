@@ -1742,6 +1742,17 @@ Describe 'ダウンロード履歴ファイルの整理' {
 			($rows.Where({ $_.videoPage -like '*epAAAAAAAA' })).downloadDate | Should -Be '2026-01-03 00:00:00'
 			($rows.Where({ $_.videoPage -like '*epAAAAAAAA' })).videoValidated | Should -Be '1'
 		}
+		It 'downloadDateが同じレコードは、後から追記したほうを残す(先のチェック失敗で、後のチェック済みを消さない)' {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @(
+				$script:histTestHeader
+				(Get-TestHistRow -Id 'epAAAAAAAA' -Date '2026-01-01 00:00:00' -Validated '3')
+				(Get-TestHistRow -Id 'epAAAAAAAA' -Date '2026-01-01 00:00:00' -Validated '1')
+			)
+			Repair-HistoryFile 3>$null
+			$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+			$rows.Count | Should -Be 1
+			$rows[0].videoValidated | Should -Be '1'
+		}
 		It '最新のレコードがvideoValidated=3(検証失敗)の番組は、履歴から取り除く' {
 			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @(
 				$script:histTestHeader
@@ -4062,11 +4073,24 @@ Describe 'Get-LatestHistory' {
 		($r | Where-Object { $_.videoPage -eq 'https://tver.jp/episodes/a' }).downloadDate | Should -Be '2026-03-01 00:00:00'
 		($r | Where-Object { $_.videoPage -eq 'https://tver.jp/episodes/b' }).downloadDate | Should -Be '2026-02-01 00:00:00'
 	}
-	It 'downloadDateが同じなら、videoValidatedが大きいほうを返すこと' {
+	It 'downloadDateが同じなら、後から追記したほうを返すこと' {
 		@($script:glhHeader, (New-HistRow 'https://tver.jp/episodes/a' '2026-01-01 00:00:00' '0'), (New-HistRow 'https://tver.jp/episodes/a' '2026-01-01 00:00:00' '1')) | Set-Content -LiteralPath $script:histFilePath -Encoding UTF8
 		$r = @(Get-LatestHistory)
 		$r.Count | Should -Be 1
 		$r[0].videoValidated | Should -Be '1'
+	}
+	It 'downloadDateが同じなら、videoValidatedが小さくても、後から追記したほうを返すこと' {
+		# * 先に追記した「3:チェック失敗」が、後から追記した「1:チェック済」を覆わないこと
+		@($script:glhHeader, (New-HistRow 'https://tver.jp/episodes/a' '2026-01-01 00:00:00' '3'), (New-HistRow 'https://tver.jp/episodes/a' '2026-01-01 00:00:00' '1'), (New-HistRow 'https://tver.jp/episodes/b' '2026-01-01 00:00:00' '2'), (New-HistRow 'https://tver.jp/episodes/b' '2026-01-01 00:00:00' '0')) | Set-Content -LiteralPath $script:histFilePath -Encoding UTF8
+		$r = @(Get-LatestHistory)
+		$r.Count | Should -Be 2
+		($r | Where-Object { $_.videoPage -eq 'https://tver.jp/episodes/a' }).videoValidated | Should -Be '1'
+		($r | Where-Object { $_.videoPage -eq 'https://tver.jp/episodes/b' }).videoValidated | Should -Be '0'
+	}
+	It 'downloadDateが新しいレコードが前の行にあっても、downloadDateが新しいほうを返すこと' {
+		@($script:glhHeader, (New-HistRow 'https://tver.jp/episodes/a' '2026-02-01 00:00:00' '3'), (New-HistRow 'https://tver.jp/episodes/a' '2026-01-01 00:00:00' '1')) | Set-Content -LiteralPath $script:histFilePath -Encoding UTF8
+		$r = @(Get-LatestHistory)
+		$r[0].videoValidated | Should -Be '3'
 	}
 	It 'ヘッダーだけの履歴ファイルなら、空を返し、例外にならないこと' {
 		$script:glhHeader | Set-Content -LiteralPath $script:histFilePath -Encoding UTF8
