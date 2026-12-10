@@ -4570,6 +4570,29 @@ Describe '履歴キャッシュの索引' {
 		(Get-LatestHistoryRecord -VideoPage 'https://tver.jp/episodes/ep_a').subtitle | Should -Be '1'
 		(Get-HistoryCacheIndex).Paths.Contains('b/b.mp4') | Should -BeTrue
 	}
+	It 'Add-LatestHistoryCache: 保存パスが変わったレコードに置き換えたら、古いパスを索引から外し、新しいパスを入れる' {
+		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a/old.mp4' ; subtitle = '1' })
+		(Get-HistoryCacheIndex).Paths.Contains('a/old.mp4') | Should -BeTrue
+		Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a/new.mp4' ; subtitle = '1' })
+		(Get-HistoryCacheIndex).Paths.Contains('a/old.mp4') | Should -BeFalse
+		(Get-HistoryCacheIndex).Paths.Contains('a/new.mp4') | Should -BeTrue
+	}
+	It 'Add-LatestHistoryCache: 別の番組が同じ保存パスを持っていれば、置き換えても古いパスを索引に残す' {
+		$script:histCache = @(
+			[PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'x/same.mp4' ; subtitle = '1' }
+			[PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_b' ; videoPath = 'x/same.mp4' ; subtitle = '1' }
+		)
+		Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'x/other.mp4' ; subtitle = '1' })
+		(Get-HistoryCacheIndex).Paths.Contains('x/same.mp4') | Should -BeTrue
+		# 残っていた番組も置き換えれば、外れること
+		Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_b' ; videoPath = 'x/other2.mp4' ; subtitle = '1' })
+		(Get-HistoryCacheIndex).Paths.Contains('x/same.mp4') | Should -BeFalse
+	}
+	It 'Add-LatestHistoryCache: 同じ保存パスのまま置き換えても、パスを索引に残す' {
+		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a/a.mp4' ; subtitle = '0' })
+		Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a/a.mp4' ; subtitle = '1' })
+		(Get-HistoryCacheIndex).Paths.Contains('a/a.mp4') | Should -BeTrue
+	}
 	It 'Add-LatestHistoryCache: キャッシュ未設定なら何もしない' {
 		Add-LatestHistoryCache ([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_x' })
 		Test-LatestHistoryCacheActive | Should -BeFalse

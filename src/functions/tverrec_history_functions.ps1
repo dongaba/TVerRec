@@ -174,10 +174,15 @@ function Add-LatestHistoryCache {
 	if ($script:histCache -isnot [System.Collections.Generic.List[Object]]) { $script:histCache = [System.Collections.Generic.List[Object]]::new([Object[]]@($script:histCache)) }
 	$index = Get-HistoryCacheIndex
 	$old = $null
-	if ($index.ByPage.TryGetValue([String]$Record.videoPage, [Ref]$old)) { $script:histCache.Remove($old) | Out-Null }
+	if ($index.ByPage.TryGetValue([String]$Record.videoPage, [Ref]$old)) {
+		$script:histCache.Remove($old) | Out-Null
+		# 置き換えるレコードの保存パスを索引から外す(残ると、同じパスの別の番組をダウンロード済みと誤判定するため)
+		# * 別の番組のレコードが同じパスを持っていれば外さないよう、パスごとのレコード数で判定する(全件の走査はしない)
+		if ($old -and $old.PSObject.Properties['videoPath'] -and $old.videoPath) { Remove-HistoryCachePath -Index $index -Path ([String]$old.videoPath) }
+	}
 	$script:histCache.Add($Record)
 	$index.ByPage[[String]$Record.videoPage] = $Record
-	if ($Record.PSObject.Properties['videoPath'] -and $Record.videoPath) { $index.Paths.Add([String]$Record.videoPath) | Out-Null }
+	if ($Record.PSObject.Properties['videoPath'] -and $Record.videoPath) { Add-HistoryCachePath -Index $index -Path ([String]$Record.videoPath) }
 	# ダウンロード済みIDの集合は全件を作り直さず差分だけ更新する(字幕の再確認の対象は「ダウンロード済み」に含めない)
 	if ((Test-Path Variable:Script:histIdSet) -and ($null -ne $script:histIdSet)) {
 		$episodeID = ([String]$Record.videoPage).Replace('https://tver.jp/episodes/', '')
@@ -223,13 +228,47 @@ function Get-HistoryCacheIndex {
 	if ((Test-Path Variable:Script:histIndex) -and ($null -ne $script:histIndex) -and [Object]::ReferenceEquals($script:histIndex.Source, $script:histCache)) { return $script:histIndex }
 	$byPage = [System.Collections.Generic.Dictionary[String, Object]]::new([System.StringComparer]::OrdinalIgnoreCase)
 	$paths = [System.Collections.Generic.HashSet[String]]::new([System.StringComparer]::OrdinalIgnoreCase)
+	# * 保存パスごとのレコード数。置き換えで古いパスを外すとき、別の番組が同じパスを持っていないかを全件の走査なしで判定するために使う
+	$pathCounts = [System.Collections.Generic.Dictionary[String, Int]]::new([System.StringComparer]::OrdinalIgnoreCase)
+	$index = @{ Source = $script:histCache ; ByPage = $byPage ; Paths = $paths ; PathCounts = $pathCounts }
 	foreach ($record in $script:histCache) {
 		if (!$record) { continue }
 		if ($record.PSObject.Properties['videoPage'] -and $record.videoPage) { $byPage.TryAdd([String]$record.videoPage, $record) | Out-Null }
-		if ($record.PSObject.Properties['videoPath'] -and $record.videoPath) { $paths.Add([String]$record.videoPath) | Out-Null }
+		if ($record.PSObject.Properties['videoPath'] -and $record.videoPath) { Add-HistoryCachePath -Index $index -Path ([String]$record.videoPath) }
 	}
-	$script:histIndex = @{ Source = $script:histCache ; ByPage = $byPage ; Paths = $paths }
+	$script:histIndex = $index
 	return $script:histIndex
+}
+
+#----------------------------------------------------------------------
+# ダウンロード履歴のキャッシュの索引に、保存パスを追加・削除
+#----------------------------------------------------------------------
+function Add-HistoryCachePath {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴のキャッシュの索引に保存パスを追加し、そのパスを持つレコード数を1増やします。
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][Hashtable]$Index, [Parameter(Mandatory = $true)][String]$Path)
+	$count = 0
+	$Index.PathCounts.TryGetValue($Path, [Ref]$count) | Out-Null
+	$Index.PathCounts[$Path] = $count + 1
+	$Index.Paths.Add($Path) | Out-Null
+}
+function Remove-HistoryCachePath {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴のキャッシュの索引で、保存パスを持つレコード数を1減らし、0になったらパスを索引から外します。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'スクリプト内のキャッシュの索引を更新するだけで、システムの状態は変更しない')]
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][Hashtable]$Index, [Parameter(Mandatory = $true)][String]$Path)
+	$count = 0
+	if (!$Index.PathCounts.TryGetValue($Path, [Ref]$count)) { return }
+	if ($count -le 1) {
+		$Index.PathCounts.Remove($Path) | Out-Null
+		$Index.Paths.Remove($Path) | Out-Null
+	} else { $Index.PathCounts[$Path] = $count - 1 }
 }
 
 #----------------------------------------------------------------------
