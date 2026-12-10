@@ -177,6 +177,8 @@ function Update-Ytdl {
 	# youtube-dlの最新バージョン取得
 	try { $latestVersion = (Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec)[0].Tag_Name }
 	catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f $script:preferredYoutubedl) ; return }
+	# * 応答にタグ名がなかった場合も取得失敗として中断する(未導入だと現在のバージョンも空のため「最新です」と誤表示し、導入されないため)
+	if ([String]::IsNullOrWhiteSpace($latestVersion)) { Write-Warning ($script:msg.ToolLatestNotIdentified -f $script:preferredYoutubedl) ; return }
 
 	# youtube-dlのダウンロード
 	if ($latestVersion -eq $currentVersion) {

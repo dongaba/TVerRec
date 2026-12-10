@@ -104,6 +104,19 @@ Describe 'Update-Ytdl' {
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolLatestNotIdentified -f 'yt-dlp') }
 			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
 		}
+		It '応答にタグ名がなければ、ローカルになくても「最新です」とせず、警告して終了し、ダウンロードしないこと' -ForEach @(
+			@{ Case = 'タグ名なし' ; Response = { @([PSCustomObject]@{ Name = 'x' }) } }
+			@{ Case = 'タグ名が空' ; Response = { @([PSCustomObject]@{ Tag_Name = '' }) } }
+			@{ Case = 'リリースなし' ; Response = { @() } }
+		) {
+			# * 未導入だと現在のバージョンも空になり、空どうしの比較で「最新です」と誤表示して、導入されなかった
+			$script:ytResponse = $Response
+			Mock Invoke-RestMethod { & $script:ytResponse }
+			$out = (Update-Ytdl) -join "`n"
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolLatestNotIdentified -f 'yt-dlp') }
+			$out | Should -Not -Match ([regex]::Escape(($script:msg.ToolUpToDate -f 'yt-dlp')))
+			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+		}
 		It 'ダウンロードに失敗したら、警告して終了すること' {
 			Mock Invoke-WebRequest { throw 'download failed' }
 			Update-Ytdl | Out-Null

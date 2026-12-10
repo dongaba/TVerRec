@@ -270,6 +270,8 @@ function Update-FfmpegWindows {
 		$latestRelease = Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec
 		if ($latestRelease -cmatch 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/ffmpeg-(\w*)-(\d+\.*\d*\.*\d*)(.*)(-win64-gpl).zip') { $latestVersion = $matches[7] }
 	} catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
+	# * 取得はできても形式が変わって最新バージョンを読み取れなかった場合も、取得失敗として中断する(未導入だと現在のバージョンも空のため「最新です」と誤表示し、導入されないため)
+	if ([String]::IsNullOrWhiteSpace($latestVersion)) { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
 	if ($currentVersion -eq $latestVersion) {
 		Write-Output ('')
 		Write-Output ($script:msg.ToolUpToDate -f 'ffmpeg')
@@ -357,6 +359,8 @@ function Update-FfmpegLinux {
 		$latestRelease = Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec
 		if ($latestRelease -cmatch 'https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/ffmpeg-(\w*)-(\d+\.*\d*\.*\d*)(.*)(-linux64-gpl).tar.xz') { $latestVersion = $matches[7] }
 	} catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
+	# * 取得はできても形式が変わって最新バージョンを読み取れなかった場合も、取得失敗として中断する(未導入だと現在のバージョンも空のため「最新です」と誤表示し、導入されないため)
+	if ([String]::IsNullOrWhiteSpace($latestVersion)) { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
 	if ($currentVersion -eq $latestVersion) {
 		Write-Output ('')
 		Write-Output ($script:msg.ToolUpToDate -f 'ffmpeg')
@@ -457,6 +461,9 @@ function Update-FfmpegMac {
 		$ffmpegReleaseInfo = (Invoke-WebRequest -Uri $ffmpegReleases -TimeoutSec $script:timeoutSec).links.href[0]
 		if ($ffmpegReleaseInfo -cmatch ('{0}/(\d+)_(.+)' -f $arch)) { $latestBuild = $matches[1] ; $latestVersion = $matches[2] }
 	} catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
+	# * 取得はできても形式が変わって最新バージョンを読み取れなかった場合も、取得失敗として中断する(未導入だと現在のバージョンも空のため「最新です」と誤表示し、導入されないため)
+	# * ビルド番号が空だと、ダウンロードリンクの絞り込みが全件に一致して古いビルドを拾うおそれがあるため、ビルド番号も確認する
+	if ([String]::IsNullOrWhiteSpace($latestVersion) -or [String]::IsNullOrWhiteSpace($latestBuild)) { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
 	if ($currentVersion -eq $latestVersion) {
 		Write-Output ('')
 		Write-Output ($script:msg.ToolUpToDate -f 'ffmpeg')

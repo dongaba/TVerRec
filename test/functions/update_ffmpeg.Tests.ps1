@@ -153,6 +153,14 @@ Describe 'Update-Ffmpeg' {
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') }
 			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
 		}
+		It '最新バージョンを読み取れない応答なら、ローカルになくても「最新です」とせず、警告して終了し、ダウンロードしないこと' {
+			# * 未導入だと現在のバージョンも空になり、空どうしの比較で「最新です」と誤表示して、導入されなかった
+			Mock Invoke-RestMethod { 'unexpected format' }
+			$out = (Update-Ffmpeg) -join "`n"
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') }
+			$out | Should -Not -Match ([regex]::Escape(($script:msg.ToolUpToDate -f 'ffmpeg')))
+			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+		}
 		It '最新バージョンと同じなら、「最新です」と表示し、ダウンロードしないこと' {
 			New-FakeFfTool -Path $script:ffLocal -Text 'ffmpeg version N-118000-gabcdef Copyright (c) test'
 			$out = (Update-Ffmpeg) -join "`n"
@@ -335,6 +343,18 @@ Describe 'Update-Ffmpeg' {
 			Update-Ffmpeg | Out-Null
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') }
 		}
+		It '最新ビルドを読み取れない応答なら、ローカルになくても「最新です」とせず、警告して終了し、ダウンロードしないこと' {
+			# * 未導入だと現在のバージョンも空になり、空どうしの比較で「最新です」と誤表示して、導入されなかった
+			Mock Invoke-WebRequest {
+				$script:ffDownloads.Add($Uri)
+				if ($OutFile) { throw 'should not download' }
+				[PSCustomObject]@{ links = @([PSCustomObject]@{ href = '/unexpected/format' }) }
+			}
+			$out = (Update-Ffmpeg) -join "`n"
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') }
+			$out | Should -Not -Match ([regex]::Escape(($script:msg.ToolUpToDate -f 'ffmpeg')))
+			$script:ffDownloads.Count | Should -Be 1   # 最新ビルドの確認だけ
+		}
 		It 'ダウンロードに失敗したら、警告して終了すること' {
 			Mock Invoke-WebRequest {
 				if ($OutFile) { throw 'download failed' }
@@ -438,6 +458,14 @@ Describe 'Update-Ffmpeg' {
 			Mock Invoke-RestMethod { throw 'network down' }
 			Update-Ffmpeg | Out-Null
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') }
+			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+		}
+		It '最新バージョンを読み取れない応答なら、ローカルになくても「最新です」とせず、警告して終了し、ダウンロードしないこと' {
+			# * 未導入だと現在のバージョンも空になり、空どうしの比較で「最新です」と誤表示して、導入されなかった
+			Mock Invoke-RestMethod { 'unexpected format' }
+			$out = (Update-Ffmpeg) -join "`n"
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') }
+			$out | Should -Not -Match ([regex]::Escape(($script:msg.ToolUpToDate -f 'ffmpeg')))
 			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
 		}
 		It 'ダウンロードに失敗したら、警告して終了すること' {
