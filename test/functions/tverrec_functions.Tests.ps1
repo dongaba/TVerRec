@@ -3189,6 +3189,23 @@ Describe 'Remove-SpecialNote' {
 		$text = '番組名《これは十一文字以上の特別な注記です》'
 		Remove-SpecialNote -text $text -WhatIf | Should -BeExactly $text
 	}
+	It '短い注釈だけなら、何も削除せず、空白もそのままにすること' {
+		Remove-SpecialNote -text ' 【再】番組名  《字》 ' | Should -BeExactly ' 【再】番組名  《字》 '
+	}
+	It '長い《》と短い【】があれば、長い《》だけを削除し、短い【】は残すこと' {
+		Remove-SpecialNote -text '【再】第1話 《この回だけの長い特別サブタイトル付き》' | Should -BeExactly '【再】第1話'
+	}
+	It '長い【】と短い《》があれば、長い【】だけを削除し、短い《》は残すこと' {
+		Remove-SpecialNote -text '番組名《字》【これは十一文字以上の特別な注記です】 第1話' | Should -BeExactly '番組名《字》 第1話'
+	}
+	It '長い注釈が複数あれば、すべて削除すること' {
+		Remove-SpecialNote -text '《これは十一文字以上の特別な注記です》番組名《これも十一文字以上の特別な注記です》【再】' | Should -BeExactly '番組名【再】'
+	}
+	It '閉じ括弧だけ・開き括弧だけなら、短い注釈を削除せず、そのまま返すこと' {
+		# * 以前は「》」だけがあると位置の差が大きくなり、短い【再】まで削除していた
+		Remove-SpecialNote -text 'これは長いタイトルです》【再】' | Should -BeExactly 'これは長いタイトルです》【再】'
+		Remove-SpecialNote -text '【再】《これは長いタイトルです' | Should -BeExactly '【再】《これは長いタイトルです'
+	}
 }
 
 Describe 'Show-VideoInfo / Show-VideoDebugInfo' {
