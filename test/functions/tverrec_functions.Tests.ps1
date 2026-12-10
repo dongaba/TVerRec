@@ -2761,13 +2761,24 @@ Describe 'Invoke-IntegrityCheck' {
 		{ Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null } | Should -Throw -ExpectedMessage ($script:msg.ValidationToolUnavailable -f 'ffprobe-x')
 		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
 	}
-	It 'エラーが30行までなら正常とし、31行以上ならチェック失敗とすること' {
+	It '終了コードが0なら、出力が31行以上でも、ファイルを削除せずチェック済み(1)を記録し、先頭の行を含む警告を出すこと' {
+		$script:icErrLines = 31
+		$out = @(Invoke-IntegrityCheck -videoHist $script:icVideoHist)
+		$out | Should -Contain $script:msg.ValidationOK
+		(& $script:icGetExported) | Should -Be @('2', '1')
+		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
+		Should -Invoke Write-Warning -Times 0 -Exactly -ParameterFilter { $Message -eq $script:msg.ValidationNG }
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*31*error 1 | error 2*' }
+	}
+	It '終了コードが0で、出力が30行までなら、警告を出さずにチェック済み(1)を記録すること' {
 		$script:icErrLines = 30
 		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
 		(& $script:icGetExported) | Should -Be @('2', '1')
 		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
-		$script:icHist.videoValidated = '0' ; Remove-Item -LiteralPath $script:histFilePath -Force
-		$script:icErrLines = 31
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '終了コードが0以外なら、出力が0行でもチェック失敗(3)とすること' {
+		$script:icExit = 183 ; $script:icErrLines = 0
 		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
 		(& $script:icGetExported) | Should -Be @('2', '3')
 		Test-Path -LiteralPath $script:icVideo | Should -BeFalse
@@ -2838,11 +2849,19 @@ Describe 'Invoke-IntegrityCheck' {
 		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
 	}
 	# * 以下は-ErrorAction Stopがないと、非終了エラーがcatchに届かず警告も出ないことを確認するテスト。Write-Errorを出すモックで再現する
-	It 'エラーログを読み込めなければ、警告を出し、エラー多数として扱ってチェック失敗(3)を記録し、ファイルを削除すること' {
+	It 'エラーログを読み込めなくても、終了コードが0なら、警告を出すだけでファイルを削除せず、チェック済み(1)を記録すること' {
 		$script:icErrLines = 1
 		Mock Get-Content { Write-Error 'locked' } -ParameterFilter { $LiteralPath -eq $script:ffmpegErrorLogPath }
 		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.ErrorCountFailed }
+		Should -Invoke Write-Warning -Times 0 -Exactly -ParameterFilter { $Message -eq $script:msg.ValidationNG }
+		(& $script:icGetExported) | Should -Be @('2', '1')
+		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
+	}
+	It 'エラーログを読み込めなくても、終了コードが0以外なら、チェック失敗(3)を記録し、ファイルを削除すること' {
+		$script:icErrLines = 1 ; $script:icExit = 1
+		Mock Get-Content { Write-Error 'locked' } -ParameterFilter { $LiteralPath -eq $script:ffmpegErrorLogPath }
+		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
 		(& $script:icGetExported) | Should -Be @('2', '3')
 		Test-Path -LiteralPath $script:icVideo | Should -BeFalse
 	}

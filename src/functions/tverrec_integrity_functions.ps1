@@ -309,7 +309,7 @@ function Invoke-IntegrityCheck {
 			1. ビデオファイルのパスを取得
 			2. チェックステータスを確認
 			3. ffmpegまたはffprobeを使用してエラーを検出
-			4. エラー数に基づいてチェック結果を記録
+			4. 終了コードに基づいてチェック結果を記録(出力行数は判定に使わず、多い場合は警告のみ)
 	#>
 	[OutputType([Void])]
 	Param (
@@ -380,13 +380,18 @@ function Invoke-IntegrityCheck {
 		$toolPath = if ($script:simplifiedValidation) { $script:ffprobePath } else { $script:ffmpegPath }
 		Write-Error -Message ($script:msg.ValidationToolUnavailable -f $toolPath) -ErrorId 'TVerRecValidationToolUnavailable' -Category ResourceUnavailable -ErrorAction Stop
 	}
-	# ffmpegが正常終了しても、大量エラーが出ることがあるのでエラーをカウント
+	# ffmpegが正常終了しても、大量の出力が出ることがあるので出力行数をカウント
+	# * 行数は合否の判定には使わない(警告や非推奨の通知など、エラーではない行も含まれ、ffmpegのバージョンで増減するため)。合否は終了コードで判定する
+	# * ログを読み込めなかったことは、番組ファイルが壊れていることを意味しないため、行数は0として扱う
+	$stderrHead = @()
 	try {
 		if (Test-Path $script:ffmpegErrorLogPath) {
-			$errorCount = (Get-Content -LiteralPath $script:ffmpegErrorLogPath -ErrorAction Stop | Measure-Object -Line).Lines
-			Get-Content -LiteralPath $script:ffmpegErrorLogPath -Encoding UTF8 -ErrorAction Stop | Write-Debug
+			$stderrLines = @(Get-Content -LiteralPath $script:ffmpegErrorLogPath -Encoding UTF8 -ErrorAction Stop | Where-Object { $_.Trim() -ne '' })
+			$errorCount = $stderrLines.Count
+			$stderrLines | Write-Debug
+			$stderrHead = @($stderrLines | Select-Object -First 5)
 		}
-	} catch { Write-Warning ($script:msg.ErrorCountFailed) ; $errorCount = 9999999 }
+	} catch { Write-Warning ($script:msg.ErrorCountFailed) ; $errorCount = 0 }
 	# エラーをカウントしたらファイルを削除
 	try { if (Test-Path $script:ffmpegErrorLogPath) { Remove-Item -LiteralPath $script:ffmpegErrorLogPath -Force -ErrorAction Stop | Out-Null } }
 	catch { Write-Warning ($script:msg.DeleteErrorFailed) }
@@ -394,8 +399,8 @@ function Invoke-IntegrityCheck {
 	$latestHists = Get-LatestHistory
 	$targetHist = $latestHists.Where({ $_.videoPage -eq $videoHist.videoPage }) | Select-Object -First 1
 	if ($targetHist) {
-		# 終了コードが0以外 または エラーが一定以上
-		if ( ($ffmpegProcessExitCode -ne 0) -or ($errorCount -gt 30)) {
+		# 終了コードが0以外のときだけNGとする(出力行数だけでは、正常な番組ファイルを削除してしまうため)
+		if ($ffmpegProcessExitCode -ne 0) {
 			Write-Warning ($script:msg.ValidationNG) ; Write-Verbose ($script:msg.ErrorCount -f $ffmpegProcessExitCode, $errorCount)
 			# ファイルを削除
 			$isDeleted = Remove-VideoFileSafely -Path $videoFilePath
@@ -409,6 +414,8 @@ function Invoke-IntegrityCheck {
 			finally { Unlock-File $script:histLockFilePath | Out-Null }
 		} else {
 			# 終了コードが0のときはダウンロード履歴にチェック済フラグを立てる
+			# * 出力が多い場合は、原因調査のために警告と先頭の数行を残す(ファイルは削除しない)
+			if ($errorCount -gt 30) { Write-Warning ($script:msg.ValidationManyOutputLines -f $errorCount, ($stderrHead -join ' | ')) }
 			Write-Output ($script:msg.ValidationOK)
 			$targetHist.downloadDate = Get-TimeStamp
 			$targetHist.videoValidated = '1'
@@ -422,7 +429,7 @@ function Invoke-IntegrityCheck {
 		# 該当のレコードがない場合は履歴が削除済み。念の為ファイルも消しておく
 		Remove-VideoFileSafely -Path $videoFilePath
 	}
-	Remove-Variable -Name videoFilePath, ffmpegProcessExitCode, errorCount, targetHist, checkStatus, latestHists -ErrorAction SilentlyContinue
+	Remove-Variable -Name videoFilePath, ffmpegProcessExitCode, errorCount, stderrLines, stderrHead, targetHist, checkStatus, latestHists -ErrorAction SilentlyContinue
 }
 #----------------------------------------------------------------------
 # 番組ファイルの削除(失敗時は原因を警告に含める)
