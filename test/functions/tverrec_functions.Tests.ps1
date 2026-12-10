@@ -3223,12 +3223,23 @@ Describe 'Show-VideoInfo / Show-VideoDebugInfo' {
 	It 'Show-VideoInfo: 番組名(拡張子なし)・放送日・テレビ局・配信終了・番組説明を、この順に出力すること' {
 		$out = @(Show-VideoInfo -videoInfo $script:svi)
 		$out | Should -Be @(
-			($script:msg.EpisodeName -f 'Episode.')
+			($script:msg.EpisodeName -f 'Episode')
 			($script:msg.BroadcastDate -f '2025-04-18')
 			($script:msg.MediaName -f 'Media')
 			($script:msg.EndDate -f '2025/05/01 23:59')
 			($script:msg.EpisodeDetail -f '説明文')
 		)
+	}
+	It 'Show-VideoInfo: 番組名の中の「mp4」「ts」は消さず、末尾の拡張子だけを取り除くこと' -ForEach @(
+		@{ Format = 'mp4' ; FileName = 'mp4スペシャル.mp4' ; Expected = 'mp4スペシャル' }
+		@{ Format = 'mp4' ; FileName = 'ABCmp4.mp4' ; Expected = 'ABCmp4' }
+		@{ Format = 'ts' ; FileName = 'ts.ts' ; Expected = 'ts' }
+		@{ Format = 'ts' ; FileName = 'ドラマts特集.ts' ; Expected = 'ドラマts特集' }
+		@{ Format = 'mp4' ; FileName = '拡張子なし' ; Expected = '拡張子なし' }
+	) {
+		$script:videoContainerFormat = $Format
+		$script:svi.fileName = $FileName
+		@(Show-VideoInfo -videoInfo $script:svi)[0] | Should -BeExactly ($script:msg.EpisodeName -f $Expected)
 	}
 	It 'Show-VideoDebugInfo: エピソードページのURLをデバッグ出力すること' {
 		Mock Write-Debug {}

@@ -639,7 +639,10 @@ function Show-VideoInfo {
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	Write-Output ($script:msg.EpisodeName -f $videoInfo.fileName.Replace($script:videoContainerFormat, ''))
+	# 末尾の「.拡張子」だけを取り除く(Replaceだと、番組名の中の「mp4」「ts」まで消えてしまうため)
+	$ext = ('.{0}' -f $script:videoContainerFormat)
+	$episodeName = if ($videoInfo.fileName.EndsWith($ext, [StringComparison]::OrdinalIgnoreCase)) { $videoInfo.fileName.Substring(0, $videoInfo.fileName.Length - $ext.Length) } else { $videoInfo.fileName }
+	Write-Output ($script:msg.EpisodeName -f $episodeName)
 	Write-Output ($script:msg.BroadcastDate -f $videoInfo.broadcastDate)
 	Write-Output ($script:msg.MediaName -f $videoInfo.mediaName)
 	Write-Output ($script:msg.EndDate -f $videoInfo.endTime)
