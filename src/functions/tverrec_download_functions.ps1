@@ -488,7 +488,43 @@ function Get-FileNameByteCount {
 	#>
 	[OutputType([Int])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name)
-	return [System.Text.Encoding]::UTF8.GetByteCount($Name.Normalize([System.Text.NormalizationForm]::FormD))
+	# * 対になっていないサロゲート(壊れた絵文字など)を含むとNormalizeが例外になるため、その場合は正規化せずに数える
+	try { return [System.Text.Encoding]::UTF8.GetByteCount($Name.Normalize([System.Text.NormalizationForm]::FormD)) }
+	catch { return [System.Text.Encoding]::UTF8.GetByteCount($Name) }
+}
+
+#----------------------------------------------------------------------
+# ファイル名・フォルダ名を、指定したバイト数以下になるまで末尾から切り詰め
+#----------------------------------------------------------------------
+function Limit-FileNameByteCount {
+	<#
+		.SYNOPSIS
+			ファイル名・フォルダ名を、Get-FileNameByteCountで数えたバイト数が上限以下になるまで、末尾から1文字ずつ切り詰めて返します。
+
+		.DESCRIPTION
+			絵文字などのサロゲートペアや、濁点などの結合文字を途中で切らないよう、見た目の1文字(テキスト要素)単位で切り詰めます。
+			上限が0以下なら空文字を返します。
+
+		.PARAMETER Name
+			切り詰める文字列を指定します。
+
+		.PARAMETER Limit
+			バイト数の上限を指定します。
+
+		.OUTPUTS
+			[String] 切り詰めた文字列(上限以下ならそのまま)
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name,
+		[Parameter(Mandatory = $true)][Int]$Limit
+	)
+	while (($Name.Length -gt 0) -and ((Get-FileNameByteCount $Name) -gt $Limit)) {
+		# 最後のテキスト要素の開始位置で切る(Substring(0, Length - 1)だとサロゲートペアの片方だけが残ることがある)
+		$elementStarts = [System.Globalization.StringInfo]::ParseCombiningCharacters($Name)
+		$Name = $Name.Substring(0, $elementStarts[-1])
+	}
+	return $Name
 }
 
 #----------------------------------------------------------------------
@@ -541,8 +577,7 @@ function Format-VideoFileInfo {
 	# * macOSでは濁点などが分解(NFD)されて増えるため、NFDでのバイト数で数える
 	$fileNameLimit = $script:fileNameLengthMax - 30
 	if ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) {
-		while ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) { $videoName = $videoName.Substring(0, $videoName.Length - 1) }
-		$videoName = ('{0}……' -f $videoName)
+		$videoName = ('{0}……' -f (Limit-FileNameByteCount -Name $videoName -Limit $fileNameLimit))
 	}
 	$videoName = ('{0}.{1}' -f $videoName, $script:videoContainerFormat)
 	$videoInfo | Add-Member -MemberType NoteProperty -Name 'fileName' -Value $videoName
@@ -555,8 +590,7 @@ function Format-VideoFileInfo {
 		# フォルダ名もSMBの255バイト制限があるため、長い場合はトリミング(末尾の空白・ピリオドはWindowsで使えないので除去)
 		$dirNameLimit = $script:fileNameLengthMax - 30
 		if ((Get-FileNameByteCount $seriesDirName) -gt $dirNameLimit) {
-			while ((Get-FileNameByteCount $seriesDirName) -gt $dirNameLimit) { $seriesDirName = $seriesDirName.Substring(0, $seriesDirName.Length - 1) }
-			$seriesDirName = ('{0}……' -f $seriesDirName.Trim(' ', '.'))
+			$seriesDirName = ('{0}……' -f (Limit-FileNameByteCount -Name $seriesDirName -Limit $dirNameLimit).Trim(' ', '.'))
 		}
 		$videoFileDir += $seriesDirName
 	}

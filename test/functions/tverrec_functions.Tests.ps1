@@ -4342,6 +4342,48 @@ Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 		$dirName | Should -BeLike '*……'
 		[Text.Encoding]::UTF8.GetByteCount($dirName.Substring(0, $dirName.Length - 2)) | Should -BeLessOrEqual 30
 	}
+	It '絵文字(サロゲートペア)を含む長い名前でも、絵文字を途中で切らずに切り詰め、例外にならないこと' {
+		# * 1文字(UTF-16の1単位)ずつ削ると、絵文字の片方だけが残り、Normalizeが例外になってダウンロードが中断していた
+		$script:fileNameLengthMax = 60	# * 上限は60-30=30バイト
+		foreach ($pad in '', 'a', 'aa', 'aaa') {
+			$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'S' ; seasonName = '' ; episodeName = ('{0}{1}' -f $pad, ('😀' * 20)) ; broadcastDate = '' ; episodeNum = 1 }
+			{ Format-VideoFileInfo -videoInfo $videoInfo } | Should -Not -Throw
+			$base = $videoInfo.fileName -replace '\.mp4$', ''
+			$base | Should -BeLike '*……'
+			$trimmed = $base.Substring(0, $base.Length - 2)
+			# 対になっていないサロゲートが残っていないこと(残っていればNormalizeが例外になる)
+			{ $trimmed.Normalize([Text.NormalizationForm]::FormD) } | Should -Not -Throw
+			[Text.Encoding]::UTF8.GetByteCount($trimmed) | Should -BeLessOrEqual 30
+		}
+	}
+	It 'シリーズのフォルダ名に絵文字が含まれていても、途中で切らずに切り詰めること' {
+		$script:fileNameLengthMax = 60
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = ('a' + ('🎬' * 20)) ; seasonName = '' ; episodeName = 'Episode' ; broadcastDate = '' ; episodeNum = 1 }
+		{ Format-VideoFileInfo -videoInfo $videoInfo } | Should -Not -Throw
+		$dirName = ($videoInfo.fileDir -split '/')[-1]
+		{ $dirName.Normalize([Text.NormalizationForm]::FormD) } | Should -Not -Throw
+	}
+	It '上限が0以下(fileNameLengthMaxが30以下)でも、例外にならないこと' {
+		$script:fileNameLengthMax = 20
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'Series' ; seasonName = '' ; episodeName = 'Episode' ; broadcastDate = '' ; episodeNum = 1 }
+		{ Format-VideoFileInfo -videoInfo $videoInfo } | Should -Not -Throw
+		$videoInfo.fileName | Should -BeExactly '…….mp4'
+	}
+}
+
+Describe 'Limit-FileNameByteCount' {
+	It '上限以下ならそのまま返すこと' {
+		Limit-FileNameByteCount -Name 'abc' -Limit 3 | Should -BeExactly 'abc'
+	}
+	It '絵文字の途中では切らないこと' {
+		# * '😀'はUTF-8で4バイト。上限5なら'a'+'😀'(5バイト)までは残り、上限4なら'a'だけになる
+		Limit-FileNameByteCount -Name 'a😀😀' -Limit 5 | Should -BeExactly 'a😀'
+		Limit-FileNameByteCount -Name 'a😀😀' -Limit 4 | Should -BeExactly 'a'
+	}
+	It '上限が0以下なら空文字を返すこと' {
+		Limit-FileNameByteCount -Name 'abc' -Limit 0 | Should -BeExactly ''
+		Limit-FileNameByteCount -Name 'abc' -Limit -5 | Should -BeExactly ''
+	}
 }
 
 Describe '履歴・プロセス数・Pythonの確認の異常系' {
