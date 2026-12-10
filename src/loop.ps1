@@ -88,6 +88,8 @@ while ($true) {
 		Write-Output ($script:msg.SecWaitRemaining -f $('█' * $(50 - $progressRatio)), $('▁' * $progressRatio), $remainingWaitTime)
 		Invoke-GarbageCollection
 	}
+	# 100秒未満の端数(およびloopCycleが100秒未満の場合)を待機
+	if ($remainingWaitTime -gt 0) { Start-Sleep -Seconds $remainingWaitTime }
 }
 #----------------------------------------------------------------------
 

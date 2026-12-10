@@ -2530,7 +2530,7 @@ function Suspend-Process () {
 				if ($script:stopSchedule[$currentDay] -contains $currentHour) {
 					Write-Output ($script:msg.WaitSuspendTime -f ($currentDateTime))
 					# 次の正時までの時間差を計算
-					$timeDifference = $currentDateTime.AddHours(1).Date.AddHours($currentDateTime.Hour + 1) - $currentDateTime
+					$timeDifference = $currentDateTime.Date.AddHours($currentDateTime.Hour + 1) - $currentDateTime
 					Start-Sleep -Seconds ([math]::Ceiling($timeDifference.TotalSeconds))
 				} else { break }
 			} else { break }
