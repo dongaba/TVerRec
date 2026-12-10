@@ -250,7 +250,7 @@ function Remove-SpecialCharacter {
 		.DESCRIPTION
 			この関数は、以下の処理を行います:
 			- `&amp;` を `&` に変換
-			- 特定の特殊文字を全角に変換 (例: `*` → `＊`)
+			- 特定の特殊文字を全角に変換 (例: `*` → `＊`、`$` → `＄`、`` ` `` → `｀`)
 			- ダブルクォート (`"`) を削除
 			- U+2018, U+2019 のシングルクォートを標準の `'` に変換
 
@@ -310,6 +310,10 @@ function Remove-SpecialCharacter {
 		'\'        = '＼' # 全角
 		'<'        = '＜' # 全角
 		'>'        = '＞' # 全角
+		# * $とバッククォートは、yt-dlpの--execで実行するリネームのコマンドがシェル経由(macOS/Linux)で実行されるときに展開され、リネームに失敗するため全角にする
+		# * 同じ共有フォルダを複数のOSで使っても同じ名前になるよう、OSに関係なく置換する
+		'$'        = '＄' # 全角
+		'`'        = '｀' # 全角
 	}
 	foreach ($replacement in $replacements.GetEnumerator()) { $text = $text.Replace($replacement.Name, $replacement.Value) }
 	return $text

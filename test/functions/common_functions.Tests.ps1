@@ -280,6 +280,8 @@ Describe 'いくつかの特殊文字を置換' {
 		@{Target = "`u{2019}" ; Expected = "'" }
 		@{Target = '<'     ; Expected = '＜' }
 		@{Target = '>'     ; Expected = '＞' }
+		@{Target = '$'     ; Expected = '＄' }
+		@{Target = '`'     ; Expected = '｀' }
 	) {
 		Param ($Target, $Expected)
 		Remove-SpecialCharacter $Target | Should -Be $Expected
@@ -288,6 +290,10 @@ Describe 'いくつかの特殊文字を置換' {
 		$text = 'This is a "test" string, right?'
 		$expectedResult = 'This is a test string, right？'
 		Remove-SpecialCharacter -text $text | Should -BeExactly $expectedResult
+	}
+	It '$とバッククォートを含む番組名は、全角にして、シェルで展開されない名前にすること' {
+		# * yt-dlpの--execで実行するリネームがシェル経由のとき、$HOMEやバッククォートが展開されてリネームに失敗していた
+		Remove-SpecialCharacter -text '100$HOMEの`date`ショー' | Should -BeExactly '100＄HOMEの｀date｀ショー'
 	}
 	It '空の文字列を扱えること' {
 		$text = ''
