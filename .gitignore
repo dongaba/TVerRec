@@ -103,3 +103,6 @@ ignore.conf.*
 
 #Ignore vscode AI rules
 .github/instructions/codacy.instructions.md
+
+#Ignore Claude Code local settings
+.claude/
