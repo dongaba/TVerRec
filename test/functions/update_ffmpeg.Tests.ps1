@@ -476,6 +476,8 @@ Describe 'Update-Ffmpeg' {
 		It 'アーキテクチャに合ったzipを取得し、ffmpeg.exeとffprobe.exeを配置して、作業ファイルを片付けること' {
 			# * 偽物のexeは実行できないため、作業ディレクトリのffmpegの確認だけを成功させる
 			# * TestDriveもOSの一時ディレクトリの下にあるため、一時ディレクトリかどうかではなく、更新用の作業ディレクトリ(tverrec-ffmpeg-<guid>)の下のものだけに当てる
+			# * Pester 6は、フィルターに一致しない呼び出しを本物の関数に流さずエラーにするため、それ以外(配置先の現行ffmpegなど)は本物と同じく「バージョン不明」を返すデフォルトのモックを置く
+			Mock Get-FfmpegBinaryVersion { $null }
 			Mock Get-FfmpegBinaryVersion { '118000' } -ParameterFilter { $Path -match 'tverrec-ffmpeg-[0-9a-f]{32}' }
 			Update-Ffmpeg | Out-Null
 			$script:ffDownloads.Count | Should -Be 1
