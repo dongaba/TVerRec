@@ -54,6 +54,7 @@
 - 改行コードをLFに統一する`.gitattributes`を追加(Windows用の`cmd`・`bat`・`wsb`・`xaml`はCRLFのまま)
 - テストをPester 6にそろえ、GitHub ActionsでもPester 6をインストールして実行するように変更
 - GitHub Actionsの`actions/checkout`、`docker/metadata-action`、`docker/setup-qemu-action`、`docker/setup-buildx-action`、`docker/login-action`、`docker/build-push-action`を更新し、DependabotのPRを`dev`ブランチに作成するように設定
+- 設定やツールの不備などで処理を終了するときに、エラーの内容に加えて、確認する場所・直し方・Wikiのリンクを表示するように変更(`New-GuidedError`)。対象は、ユーザ設定の未完了、ダウンロード先・作業ディレクトリの未指定や不在、youtube-dl・ffmpeg・ffprobeの不在、スペースを含むディレクトリへの配置、キーワードの未設定、TVerのトークンの取得失敗(場所やWikiのリンクは、案内できるものがある場合だけ表示)。これらのエラーでは、スタックトレースを表示しない
 
 ### 3.5.0 Fixed
 
@@ -107,6 +108,7 @@
 - 統計情報として送信する設定値に、プロキシのURL(`$script:proxyUrl`)、youtube-dlの追加オプション(`$script:ytdlOption`)、HTTPヘッダ(`$script:ytdlHttpHeader`)が含まれていた問題を修正。自由に記述できて認証情報を書ける項目のため、送信しない(`Get-StatisticsEventParam`)。あわせて、`user_setting.ps1`に利用者が独自に定義した変数も送信の対象になっていたため、`system_setting.ps1`にある設定項目だけを対象にするように変更(`Get-Setting`)
 - 統計情報として送信する設定値が31項目あり、Googleアナリティクスが1つのイベントで記録できる上限(25項目)を超えていた問題を修正。数値の調整項目(`$script:loopCycle`、`$script:multithreadNum`、`$script:guiRefreshIntervalMs`、`$script:rateLimit`)、ffmpegのデコードオプション(`$script:ffmpegDecodeOption`)、ウィンドウの表示方法(`$script:windowShowStyle`)を送信しないようにして、25項目に収めた(`Get-StatisticsEventParam`)
 - GUIで、処理が終了する直前に出力した内容が、実行ログに表示されないことがある問題を修正。ジョブの出力を取得した後で終了を確認していたため、取得から確認までの間に出力して終了したジョブを、その出力を取得しないまま削除していた。終了の確認を、出力の取得より前に行うように変更
+- `unix`フォルダのシェルスクリプトを、`unix`フォルダ以外をカレントディレクトリにして実行すると動かない問題を修正。あわせて、処理がエラーで終了しても「Completed ...」と表示して終了コード0を返していたのを、エラーで終了したことを表示してPowerShellの終了コードを返すように変更し、PowerShell(`pwsh`)が入っていない場合は、入れ方を案内して終了するようにした(共通処理を`unix/common.sh`に追加)
 
 ## [3.4.9](https://github.com/dongaba/TVerRec/releases/tag/v3.4.9)
 
