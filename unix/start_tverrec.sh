@@ -16,7 +16,8 @@ echo -en "\033];TVerRec\007"
 export HostName="$(hostname)"
 export PIDFile="../log/pid-$HostName.txt"
 
-echo $PPID > "$PIDFile"
+# このスクリプト自身のプロセスIDを記録する(stop_tverrec.sh が、止める対象を確かめるのに使う)
+echo $$ > "$PIDFile"
 # 旧バージョンがこのフォルダに作ったPIDファイルは、不要なので削除
 rm -f "pid-$HostName.txt"
 
