@@ -16,6 +16,8 @@
 - macOS・Linux用に、ブラウザーで操作するGUIを追加(`unix/TVerRec.sh`で起動)。Windows版のGUIと同じく、各処理の実行と強制停止、実行ログの表示、個別ダウンロードのURLの入力、キーワード・ダウンロード対象外・ダウンロードリストのファイルの編集や表示、各フォルダを開く操作、設定画面(項目・説明・選択肢は、Windows版の設定画面の定義から作成)が使える。TVerRecを起動したPCのブラウザーからだけ開ける(`127.0.0.1`でのみ待ち受け、起動のたびに変わる合言葉を付けたURLで開く)。設定ファイル(`user_setting.ps1`)がまだ無い場合など、必要な設定が済んでいないときは、起動後に、フォルダの指定(無いフォルダは確認してから作成)、診断、試しに1本ダウンロード、の順に案内する。この案内と診断は、メイン画面の「初期設定と診断」からも開ける。Windows版のGUIは変更なし(`src/gui/gui_web.ps1`、`src/gui/gui_web_functions.ps1`、`resources/web`)
 - Macで、Finderからダブルクリックしてブラウザー版のGUIを起動できる`TVerRec.command`を追加。`TVerRec.command`と`unix/TVerRec.sh`は、画面を開く前に、PowerShellと、yt-dlpが使うPythonのバージョン(3.11以上)を確かめ、足りなければ入れ方を表示する。MacでHomebrewがある場合は、確認してからインストールする。アップデート処理では、`TVerRec.command`にも実行権限を付ける
 - リリースを公開すると、配布用のzip(`TVerRec-<バージョン>.zip`)を作ってリリースに添付するワークフロー(`.github/workflows/release-zip.yml`)を追加。テストやDocker用など、使うだけなら不要なファイルを除いている
+- リストダウンロードで、ダウンロードリスト(`list.csv`)の配信終了日時を過ぎた番組をスキップする設定`$script:skipEndedEpisodeInList`を追加(GUI設定画面からも設定可能)。スキップした本数を表示し、ダウンロードリストの内容は変更しない。配信終了日時が空の番組や、日時として読み取れない番組はスキップしない。リストの作成後に配信期間が延長された番組もスキップされるため、既定は従来どおりスキップしない(`$false`) #327
+- 一括・リスト・個別ダウンロード、リスト作成、不要ファイル削除、整合性チェック、番組移動の各処理で、開始日時と終了日時を表示するように変更 #288
 
 ### 3.5.0 Changed
 
@@ -60,6 +62,7 @@
 - GitHub Actionsの`actions/checkout`、`docker/metadata-action`、`docker/setup-qemu-action`、`docker/setup-buildx-action`、`docker/login-action`、`docker/build-push-action`を更新し、DependabotのPRを`dev`ブランチに作成するように設定
 - 設定やツールの不備などで処理を終了するときに、エラーの内容に加えて、確認する場所・直し方・Wikiのリンクを表示するように変更(`New-GuidedError`)。対象は、ユーザ設定の未完了、ダウンロード先・作業ディレクトリの未指定や不在、youtube-dl・ffmpeg・ffprobeの不在、スペースを含むディレクトリへの配置、キーワードの未設定、TVerのトークンの取得失敗(場所やWikiのリンクは、案内できるものがある場合だけ表示)。これらのエラーでは、スタックトレースを表示しない
 - 無限一括ダウンロードの起動時に作成するPIDファイル(`pid-<ホスト名>.txt`)の作成先を、`win`・`unix`フォルダから`log`フォルダに変更(`start_tverrec`・`stop_tverrec`)。旧バージョンで起動したままのものも、`win`・`unix`フォルダのPIDファイルを使って`stop_tverrec`で停止できる。`win`・`unix`フォルダに残ったPIDファイルは、次に`start_tverrec`で起動したときか、`stop_tverrec`で停止に使ったときに削除する
+- youtube-dlとffmpegのウィンドウの表示方法(`$script:windowShowStyle`)の既定値を、`Minimized`から`Hidden`に変更(Windowsのみ)。`Minimized`では、ウィンドウが作成されるたびに入力中のウィンドウからフォーカスが移っていた。従来どおり最小化で表示するには、`user_setting.ps1`かGUI設定画面で`Minimized`を設定する #299
 
 ### 3.5.0 Fixed
 
@@ -114,6 +117,7 @@
 - 統計情報として送信する設定値が31項目あり、Googleアナリティクスが1つのイベントで記録できる上限(25項目)を超えていた問題を修正。数値の調整項目(`$script:loopCycle`、`$script:multithreadNum`、`$script:guiRefreshIntervalMs`、`$script:rateLimit`)、ffmpegのデコードオプション(`$script:ffmpegDecodeOption`)、ウィンドウの表示方法(`$script:windowShowStyle`)を送信しないようにして、25項目に収めた(`Get-StatisticsEventParam`)
 - GUIで、処理が終了する直前に出力した内容が、実行ログに表示されないことがある問題を修正。ジョブの出力を取得した後で終了を確認していたため、取得から確認までの間に出力して終了したジョブを、その出力を取得しないまま削除していた。終了の確認を、出力の取得より前に行うように変更
 - `unix`フォルダのシェルスクリプトを、`unix`フォルダ以外をカレントディレクトリにして実行すると動かない問題を修正。あわせて、処理がエラーで終了しても「Completed ...」と表示して終了コード0を返していたのを、エラーで終了したことを表示してPowerShellの終了コードを返すように変更し、PowerShell(`pwsh`)が入っていない場合は、入れ方を案内して終了するようにした(共通処理を`unix/common.sh`に追加)
+- ダウンロード履歴(`history.csv`)とダウンロード対象外リスト(`ignore.conf`)の更新で、ファイルの置き換えに失敗し続けた場合に、内容のコピーで上書きするように変更(`Move-TempFileOver`)。置き換えに対応していない共有フォルダなどで、履歴を保存できない問題への対策。コピーにも失敗した場合は、元の内容に戻してエラーにする #320
 
 ## [3.4.9](https://github.com/dongaba/TVerRec/releases/tag/v3.4.9)
 
