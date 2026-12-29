@@ -13,7 +13,9 @@ setlocal enabledelayedexpansion
 cd /d %~dp0
 
 for /f %%i in ('hostname') do set HostName=%%i
-set PIDFile=pid-%HostName%.txt
+set PIDFile=..\log\pid-%HostName%.txt
+rem 旧バージョンで起動したものは、PIDファイルがこのフォルダにあるので、そちらを使う
+if not exist %PIDFile% if exist pid-%HostName%.txt set PIDFile=pid-%HostName%.txt
 
 if exist %PIDFile% (
 	set /p targetPID=<%PIDFile%

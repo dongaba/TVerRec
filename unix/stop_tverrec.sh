@@ -13,7 +13,11 @@ cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" || exit 1
 echo -en "\033];TVerRec\007"
 
 export HostName="$(hostname)"
-export PIDFile="pid-$HostName.txt"
+export PIDFile="../log/pid-$HostName.txt"
+# 旧バージョンで起動したものは、PIDファイルがこのフォルダにあるので、そちらを使う
+if [ ! -e "$PIDFile" ] && [ -e "pid-$HostName.txt" ] ; then
+	export PIDFile="pid-$HostName.txt"
+fi
 
 if [ -e "$PIDFile" ] ; then
 	export targetPPID=$(pgrep -P $(cat "$PIDFile"))

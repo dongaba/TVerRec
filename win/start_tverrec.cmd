@@ -18,7 +18,7 @@ where /Q pwsh
 if %ERRORLEVEL% neq 0 (goto :INSTALL)
 
 for /f %%i in ('hostname') do set HostName=%%i
-set PIDFile=pid-%HostName%.txt
+set PIDFile=..\log\pid-%HostName%.txt
 
 rem Zone Identifierの削除
 pwsh -Command "Get-ChildItem ..\ -Recurse | Unblock-File"
@@ -26,6 +26,7 @@ pwsh -Command "Get-ChildItem ..\ -Recurse | Unblock-File"
 rem PIDファイルを作成するする
 for /f "tokens=2" %%i in ('tasklist /FI "WINDOWTITLE eq TVerRec" /NH') do set myPID=%%i
 echo %myPID% > %PIDFile% 2> nul
+if exist pid-%HostName%.txt del pid-%HostName%.txt
 
 pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\loop.ps1"
 
