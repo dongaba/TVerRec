@@ -2497,6 +2497,17 @@ Describe 'Invoke-TverrecPathCheck' {
 	It 'ファイルを指定したのにディレクトリしかなければ、存在しないものとして扱うこと' {
 		{ Invoke-TverrecPathCheck -Path $script:pcDir -errorMessage '設定' -isFile } | Should -Throw
 	}
+	It '直し方を指定すると、探した場所と直し方とWikiのリンクを付けた例外にすること' {
+		$target = Join-Path $script:pcDir 'nodir'
+		$err = $null
+		try { Invoke-TverrecPathCheck -Path $target -errorMessage '保存先' -fix '直し方の説明' -wikiPage '基本的な設定' } catch { $err = $_ }
+		Test-GuidedError $err | Should -BeTrue
+		$lines = $err.Exception.Message -split "`n"
+		$lines[0] | Should -Be ($script:msg.NotExist -f '保存先')
+		$lines[1] | Should -BeLike ('*{0}' -f $target)
+		$lines[2] | Should -BeLike '*直し方の説明'
+		$lines[3] | Should -BeLike '*https://github.com/dongaba/TVerRec/wiki/%*'
+	}
 	It '-continueを指定すると、存在しなくても警告だけで続行し、何も作らないこと' {
 		$target = Join-Path $script:pcDir 'nodir'
 		{ Invoke-TverrecPathCheck -Path $target -errorMessage '保存先' -continue $true } | Should -Not -Throw
@@ -2562,15 +2573,15 @@ Describe 'Invoke-RequiredFileCheck' {
 	}
 	It 'ダウンロード先が未設定なら、例外にすること' {
 		$script:downloadBaseDir = ''
-		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage ($script:msg.DirNotSpecified -f $script:msg.DownloadDir)
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage (($script:msg.DirNotSpecified -f $script:msg.DownloadDir) + '*')
 	}
 	It 'ダウンロード先が存在しなければ、例外にすること' {
 		$script:downloadBaseDir = Join-Path $script:rfRoot 'nodownload'
-		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage ($script:msg.NotExist -f $script:msg.DownloadDir)
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage (($script:msg.NotExist -f $script:msg.DownloadDir) + '*')
 	}
 	It '作業ディレクトリが未設定なら、例外にすること' {
 		$script:downloadWorkDir = ''
-		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage ($script:msg.DirNotSpecified -f $script:msg.WorkDir)
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage (($script:msg.DirNotSpecified -f $script:msg.WorkDir) + '*')
 	}
 	It '作業ディレクトリがダウンロード先と同じなら、例外にすること' {
 		$script:downloadWorkDir = $script:downloadBaseDir
@@ -2594,15 +2605,22 @@ Describe 'Invoke-RequiredFileCheck' {
 	}
 	It 'youtube-dlの実行ファイルがなければ、例外にすること' {
 		$script:ytdlPath = Join-Path $script:rfRoot 'noytdl'
-		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage ($script:msg.NotExist -f 'youtube-dl')
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage (($script:msg.NotExist -f 'youtube-dl') + '*')
 	}
 	It 'ffmpegまたはffprobeの実行ファイルがなければ、例外にすること' {
 		$script:ffmpegPath = Join-Path $script:rfRoot 'noffmpeg'
-		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage ($script:msg.NotExist -f 'ffmpeg')
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage (($script:msg.NotExist -f 'ffmpeg') + '*')
 	}
 	It 'ffprobeの実行ファイルがなければ、例外にすること' {
 		$script:ffprobePath = Join-Path $script:rfRoot 'noffprobe'
-		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage ($script:msg.NotExist -f 'ffprobe')
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage (($script:msg.NotExist -f 'ffprobe') + '*')
+	}
+	It 'フォルダやツールがないときの例外には、探した場所と、直す設定またはファイル名を含めること' {
+		$script:downloadBaseDir = Join-Path $script:rfRoot 'nodownload'
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage ('*{0}*$script:downloadBaseDir*' -f $script:downloadBaseDir)
+		$script:downloadBaseDir = Join-Path $script:rfRoot 'download'
+		$script:ffmpegPath = Join-Path $script:rfRoot 'noffmpeg'
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Throw -ExpectedMessage ('*{0}*noffmpeg*' -f $script:ffmpegPath)
 	}
 	It 'キーワード・無視・履歴・リストのファイルがなければ、サンプルからコピーして作成すること' {
 		foreach ($f in 'keyword.conf', 'ignore.conf', 'history.csv', 'list.csv') { Remove-Item -LiteralPath (Join-Path $script:rfRoot $f) }

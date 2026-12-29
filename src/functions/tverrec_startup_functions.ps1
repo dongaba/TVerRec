@@ -389,6 +389,12 @@ function Invoke-TverrecPathCheck {
 		.PARAMETER continue
 			エラーが発生した場合に処理を続行するかどうかを指定します。デフォルトは$falseです。
 
+		.PARAMETER fix
+			パスが存在しない場合に、エラーメッセージとあわせて表示する直し方を指定します。省略可能です。
+
+		.PARAMETER wikiPage
+			直し方とあわせて表示する、Wikiのページ名を指定します。省略可能です。
+
 		.EXAMPLE
 			Invoke-TverrecPathCheck -path "C:\TVerRec\config" -errorMessage "設定ディレクトリ" -isFile $false
 
@@ -403,18 +409,21 @@ function Invoke-TverrecPathCheck {
 		[Parameter(Mandatory = $true )][String]$errorMessage,
 		[Parameter(Mandatory = $false)][Switch]$isFile,
 		[Parameter(Mandatory = $false)][String]$sampleFilePath,
-		[Parameter(Mandatory = $false)][Boolean]$continue
+		[Parameter(Mandatory = $false)][Boolean]$continue,
+		[Parameter(Mandatory = $false)][String]$fix,
+		[Parameter(Mandatory = $false)][String]$wikiPage
 	)
 	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
 	$pathType = if ($isFile) { 'Leaf' } else { 'Container' }
 	if (!(Test-Path $path -PathType $pathType)) {
 		if (!($sampleFilePath -and (Test-Path $sampleFilePath -PathType 'Leaf'))) {
 			if ($continue) { Write-Warning ($script:msg.NotExistContinue -f $errorMessage) ; return }
+			elseif ($fix) { throw (New-GuidedError -Message ($script:msg.NotExist -f $errorMessage) -Location $path -Fix $fix -WikiPage $wikiPage) }
 			else { throw ($script:msg.NotExist -f $errorMessage) }
 		}
 		Copy-Item -LiteralPath $sampleFilePath -Destination $path -Force | Out-Null
 	}
-	Remove-Variable -Name path, errorMessage, isFile, sampleFilePath, continue, pathType -ErrorAction SilentlyContinue
+	Remove-Variable -Name path, errorMessage, isFile, sampleFilePath, continue, fix, wikiPage, pathType -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------
@@ -487,20 +496,21 @@ function Invoke-RequiredFileCheck {
 	[OutputType([Void])]
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if (!$script:downloadBaseDir) { throw ($script:msg.DirNotSpecified -f $script:msg.DownloadDir) }
-	else { Invoke-TverrecPathCheck -Path $script:downloadBaseDir -errorMessage $script:msg.DownloadDir }
+	$settingFilePath = Join-Path $script:confDir 'user_setting.ps1'
+	if (!$script:downloadBaseDir) { throw (New-GuidedError -Message ($script:msg.DirNotSpecified -f $script:msg.DownloadDir) -Location $settingFilePath -Fix ($script:msg.FixDirNotSpecified -f '$script:downloadBaseDir') -WikiPage '基本的な設定') }
+	else { Invoke-TverrecPathCheck -Path $script:downloadBaseDir -errorMessage $script:msg.DownloadDir -fix ($script:msg.FixDirNotExist -f '$script:downloadBaseDir', $settingFilePath) -wikiPage '基本的な設定' }
 	$script:downloadBaseDir = $script:downloadBaseDir.TrimEnd('\/')
-	if (!$script:downloadWorkDir) { throw ($script:msg.DirNotSpecified -f $script:msg.WorkDir) }
-	else { Invoke-TverrecPathCheck -Path $script:downloadWorkDir -errorMessage $script:msg.WorkDir }
+	if (!$script:downloadWorkDir) { throw (New-GuidedError -Message ($script:msg.DirNotSpecified -f $script:msg.WorkDir) -Location $settingFilePath -Fix ($script:msg.FixDirNotSpecified -f '$script:downloadWorkDir') -WikiPage '基本的な設定') }
+	else { Invoke-TverrecPathCheck -Path $script:downloadWorkDir -errorMessage $script:msg.WorkDir -fix ($script:msg.FixDirNotExist -f '$script:downloadWorkDir', $settingFilePath) -wikiPage '基本的な設定' }
 	$script:downloadWorkDir = $script:downloadWorkDir.TrimEnd('\/')
 	if (Test-WorkDirOverlap -BaseDir $script:downloadBaseDir -WorkDir $script:downloadWorkDir) { throw ($script:msg.WorkDirOverlap -f $script:downloadWorkDir, $script:downloadBaseDir) }
 	if ($script:saveBaseDir) {
 		$script:saveBaseDirArray = $script:saveBaseDir.split(';').Trim().TrimEnd('\/')
 		foreach ($saveDir in $script:saveBaseDirArray) { Invoke-TverrecPathCheck -Path $saveDir.Trim() -errorMessage $script:msg.SaveDir -continue $true }
 	}
-	Invoke-TverrecPathCheck -Path $script:ytdlPath -errorMessage 'youtube-dl' -isFile
-	Invoke-TverrecPathCheck -Path $script:ffmpegPath -errorMessage 'ffmpeg' -isFile
-	Invoke-TverrecPathCheck -Path $script:ffprobePath -errorMessage 'ffprobe' -isFile
+	Invoke-TverrecPathCheck -Path $script:ytdlPath -errorMessage 'youtube-dl' -isFile -fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ytdlPath)) -wikiPage 'CUI版の使い方'
+	Invoke-TverrecPathCheck -Path $script:ffmpegPath -errorMessage 'ffmpeg' -isFile -fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffmpegPath)) -wikiPage 'CUI版の使い方'
+	Invoke-TverrecPathCheck -Path $script:ffprobePath -errorMessage 'ffprobe' -isFile -fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffprobePath)) -wikiPage 'CUI版の使い方'
 	Invoke-TverrecPathCheck -Path $script:keywordFilePath -errorMessage $script:msg.KeywordFile -isFile -sampleFilePath $script:keywordFileSamplePath
 	Invoke-TverrecPathCheck -Path $script:ignoreFilePath -errorMessage $script:msg.IgnoreFile -isFile -sampleFilePath $script:ignoreFileSamplePath
 	Invoke-TverrecPathCheck -Path $script:histFilePath -errorMessage $script:msg.HistFile -isFile -sampleFilePath $script:histFileSamplePath
@@ -510,6 +520,6 @@ function Invoke-RequiredFileCheck {
 		'Added' { Write-Output ($script:msg.HistorySubtitleColumnAdded) }
 		'Failed' { Write-Warning ($script:msg.HistorySubtitleColumnAddFailed) ; $script:redownloadWhenSubtitleAdded = $false }
 	}
-	Remove-Variable -Name saveDir -ErrorAction SilentlyContinue
+	Remove-Variable -Name saveDir, settingFilePath -ErrorAction SilentlyContinue
 }
 #endregion 起動時関連

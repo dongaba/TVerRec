@@ -55,7 +55,7 @@ function Get-Token () {
 		$script:platformToken = $tokenResponse.Result.platform_token
 		Write-Debug	('Platform UID: {0}' -f $script:platformUID)
 		Write-Debug	('Platform Token: {0}' -f $script:platformToken)
-	} catch { throw ($script:msg.TokenRetrievalFailed) }
+	} catch { throw (New-GuidedError -Message $script:msg.TokenRetrievalFailed -Fix ($script:msg.FixTokenRetrieval -f $_.Exception.Message)) }
 	Remove-Variable -Name tverTokenURL, httpHeader, requestBody, tokenResponse -ErrorAction SilentlyContinue
 }
 

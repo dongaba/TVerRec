@@ -55,7 +55,6 @@ try {
 	$script:scriptRoot = Convert-Path (Join-Path $script:scriptRoot '../')
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 
 #----------------------------------------------------------------------
 # メッセージファイル読み込み
@@ -67,6 +66,10 @@ $script:langFile = Get-Content -Path (Join-Path $script:langDir 'messages.json')
 $script:msg = if (($script:langFile | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name).Contains($script:uiCulture)) { $script:langFile.$script:uiCulture }
 else { $defaultLang = 'en-US'; $script:langFile.$defaultLang }
 Write-Debug "Message Table Loaded: $script:uiCulture"
+
+# 直し方つきのエラーを出す関数の読み込みと、配置場所の確認
+. (Convert-Path (Join-Path $script:scriptRoot '../src/functions/common_error_functions.ps1'))
+if ($script:scriptRoot.Contains(' ')) { throw (New-GuidedError -Message $script:msg.SpaceInPath -Location (Split-Path -Parent $script:scriptRoot.TrimEnd('\', '/')) -Fix $script:msg.FixSpaceInPath) }
 
 #----------------------------------------------------------------------
 # 設定ファイル読み込み

@@ -57,6 +57,7 @@
 
 	構成:
 	関数は用途ごとに次のファイルへ分割しています。このファイルは、それらを順に読み込みます。
+	- common_error_functions.ps1 .... 直し方つきのエラー
 	- common_system_functions.ps1 ... ガベージコレクション・ディスク容量・Base64画像・GUI更新間隔
 	- common_time_functions.ps1 ..... タイムスタンプ・UNIX時間の変換
 	- common_string_functions.ps1 ... ファイル名の無効文字・全角半角・特殊文字の処理
@@ -88,6 +89,7 @@ Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 # 分割した関数ファイルの読み込み
 # * common_toast_functions.ps1は読み込み時に$script:libDirを参照するため、initialize.ps1で設定を読み込んだ後に、このファイルを読み込むこと
 #----------------------------------------------------------------------
+. (Join-Path $PSScriptRoot 'common_error_functions.ps1')
 . (Join-Path $PSScriptRoot 'common_system_functions.ps1')
 . (Join-Path $PSScriptRoot 'common_time_functions.ps1')
 . (Join-Path $PSScriptRoot 'common_string_functions.ps1')

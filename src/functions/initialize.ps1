@@ -88,6 +88,11 @@ else { $defaultLang = 'en-US'; $script:langFile.$defaultLang }
 Write-Debug "Message Table Loaded: $script:uiCulture"
 
 #----------------------------------------------------------------------
+# 直し方つきのエラーを出す関数の読み込みと、配置場所の確認
+. (Convert-Path (Join-Path $script:scriptRoot 'functions/common_error_functions.ps1'))
+if ($script:scriptRoot.Contains(' ')) { throw (New-GuidedError -Message $script:msg.SpaceInPath -Location (Split-Path -Parent $script:scriptRoot.TrimEnd('\', '/')) -Fix $script:msg.FixSpaceInPath) }
+
+#----------------------------------------------------------------------
 # 設定ファイル読み込み
 if ( Test-Path (Join-Path $script:confDir 'system_setting.ps1') ) {
 	try { . (Convert-Path (Join-Path $script:confDir 'system_setting.ps1')) }
@@ -112,8 +117,11 @@ if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
 	if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
 		try { . (Convert-Path (Join-Path $script:confDir 'user_setting.ps1')) }
 		catch { throw ($script:msg.LoadUserSettingFailed) }
-	} else { throw ($script:msg.UserSettingNotCompleted) }
-} else { throw ($script:msg.UserSettingNotCompleted) }
+	} else { throw (New-GuidedError -Message $script:msg.UserSettingNotCompleted -Location (Join-Path $script:confDir 'user_setting.ps1') -Fix $script:msg.FixUserSettingWindows -WikiPage '基本的な設定') }
+} else {
+	$userHome = [Environment]::GetFolderPath('UserProfile')
+	throw (New-GuidedError -Message $script:msg.UserSettingNotCompleted -Location (Join-Path $script:confDir 'user_setting.ps1') -Fix ($script:msg.FixUserSettingUnix -f (Join-Path $userHome 'TVer'), (Join-Path $userHome 'TVer-work')) -WikiPage '基本的な設定')
+}
 if ($script:preferredLanguage) {
 	$script:msg = if (($script:langFile | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name).Contains($script:preferredLanguage)) { $script:langFile.$script:preferredLanguage }
 	else { $defaultLang = 'en-US'; $script:langFile.$defaultLang }

@@ -70,7 +70,6 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1'))
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -84,7 +83,7 @@ try {
 
 	# キーワードリストの読み込み
 	$keywords = @(Read-KeywordList)
-	if ($keywords.Count -eq 0) { throw 'キーワードリストが空です。処理を中断します。' }
+	if ($keywords.Count -eq 0) { throw (New-GuidedError -Message $script:msg.KeywordListEmpty -Location $script:keywordFilePath -Fix $script:msg.FixKeywordListEmpty -WikiPage 'ダウンロード対象番組の設定') }
 	else { $keywordTotal = $keywords.Count }
 	$keywordNum = 0
 
@@ -244,8 +243,11 @@ try {
 	Write-Output ($script:msg.BulkDownloadCompleted)
 	Write-Output ($script:msg.LongBoldBorder)
 } catch {
-	Write-Error "Error occurred: $($_.Exception.Message)"
-	Write-Error "Stack trace: $($_.ScriptStackTrace)"
+	# 直し方つきのエラーは、throwで表示されるメッセージだけで対処できるため、スタックトレースを表示しない
+	if (!(Test-GuidedError $_)) {
+		Write-Error "Error occurred: $($_.Exception.Message)"
+		Write-Error "Stack trace: $($_.ScriptStackTrace)"
+	}
 	throw
 } finally {
 	# キャッシュの破棄

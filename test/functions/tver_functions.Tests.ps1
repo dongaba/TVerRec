@@ -99,7 +99,7 @@ Describe 'Get-Token' {
 		}
 		It 'HTTPエラーの際に例外を投げること' {
 			Mock Invoke-RestMethod { throw 'error' }
-			{ Get-Token } | Should -Throw
+			{ Get-Token } | Should -Throw -ExpectedMessage ($script:msg.TokenRetrievalFailed + '*tver.jp*error*')
 		}
 	}
 }

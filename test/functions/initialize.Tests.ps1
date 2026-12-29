@@ -88,6 +88,7 @@ Describe '読み込み失敗時の動作とアップデータの更新' {
 			Copy-Item -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Destination (Join-Path $root 'resources/lang')
 			Set-Content -LiteralPath (Join-Path $root 'conf/system_setting.ps1') -Value $SystemSetting
 			if ($null -ne $UserSetting) { Set-Content -LiteralPath (Join-Path $root 'conf/user_setting.ps1') -Value $UserSetting }
+			Copy-Item -LiteralPath (Join-Path $script:repoRoot 'src/functions/common_error_functions.ps1') -Destination (Join-Path $root 'src/functions')
 			foreach ($f in 'common_functions.ps1', 'tver_functions.ps1', 'tverrec_functions.ps1') {
 				$body = if ($Functions.ContainsKey($f)) { $Functions[$f] } else { '# stub' }
 				Set-Content -LiteralPath (Join-Path $root "src/functions/$f") -Value $body
@@ -138,7 +139,19 @@ Describe '読み込み失敗時の動作とアップデータの更新' {
 
 	It 'ユーザー設定ファイルがなければ、設定未完了として例外にする(macOS/Linux)' -Skip:$IsWindows {
 		$root = New-InitSandbox -UserSetting $null
-		Get-AllMessage 'UserSettingNotCompleted' | Should -Contain (Get-InitThrownMessage $root)
+		$lines = (Get-InitThrownMessage $root) -split "`n"
+		Get-AllMessage 'UserSettingNotCompleted' | Should -Contain $lines[0]
+		$lines[1] | Should -BeLike ('*{0}' -f (Join-Path $root 'conf/user_setting.ps1'))
+		($lines -join "`n") | Should -BeLike '*$script:downloadBaseDir = *$script:downloadWorkDir = *'
+	}
+
+	It 'スペースを含むディレクトリに置かれていたら、移す場所の説明を付けた例外にする' {
+		$root = New-InitSandbox
+		$spaced = Join-Path (Split-Path -Parent $root) ('my app {0}' -f [Guid]::NewGuid().ToString('N'))
+		Move-Item -LiteralPath $root -Destination $spaced
+		$lines = (Get-InitThrownMessage $spaced) -split "`n"
+		Get-AllMessage 'SpaceInPath' | Should -Contain $lines[0]
+		$lines[1] | Should -BeLike ('*{0}' -f $spaced)
 	}
 
 	It '言語設定(preferredLanguage)に従った言語のメッセージで例外にし、未対応の言語は英語にする' {

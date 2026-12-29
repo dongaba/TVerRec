@@ -1348,3 +1348,46 @@ Describe 'Update-ProgressToast2Row(残り時間と完了の表示の組み合わ
 }
 
 # endregion トースト通知
+
+#----------------------------------------------------------------------
+# 直し方つきのエラー
+#----------------------------------------------------------------------
+Describe '直し方つきのエラー' {
+	It '場所・直し方・Wikiのリンクを順に付け、複数行の直し方は字下げすること' {
+		$err = New-GuidedError -Message '見出し' -Location '/a/b' -Fix "1行目`n2行目" -WikiPage '基本的な設定'
+		$lines = $err.Exception.Message -split "`n"
+		$lines[0] | Should -Be '見出し'
+		$lines[1] | Should -Be ('　　{0}: /a/b' -f $script:msg.GuideLocation)
+		$lines[2] | Should -Be ('　　{0}: 1行目' -f $script:msg.GuideFix)
+		$lines[3] | Should -Be '　　　2行目'
+		$lines[4] | Should -Be ('　　{0}: https://github.com/dongaba/TVerRec/wiki/{1}' -f $script:msg.GuideWiki, [Uri]::EscapeDataString('基本的な設定'))
+	}
+	It '場所とWikiのページを省略すると、その行を出さないこと' {
+		$err = New-GuidedError -Message '見出し' -Fix '直し方'
+		@($err.Exception.Message -split "`n").Count | Should -Be 2
+	}
+	It 'throwして再スローしても直し方つきのエラーと判定し、通常の例外とは区別すること' {
+		try { try { throw (New-GuidedError -Message '見出し' -Fix '直し方') } catch { throw } } catch { $guided = $_ }
+		try { throw '通常' } catch { $normal = $_ }
+		Test-GuidedError $guided | Should -BeTrue
+		Test-GuidedError $normal | Should -BeFalse
+	}
+	It 'pwshで終了したとき、ソースコードの位置を付けずメッセージだけを1回表示すること' {
+		$file = Join-Path $TestDrive 'guided.ps1'
+		Set-Content -LiteralPath $file -Value @(
+			(". '{0}'" -f (Convert-Path (Join-Path $PSScriptRoot '../../src/functions/common_error_functions.ps1')))
+			"`$script:msg = [PSCustomObject]@{ GuideLocation = 'L' ; GuideFix = 'F' ; GuideWiki = 'W' }"
+			"try { throw (New-GuidedError -Message 'HEADLINE' -Fix 'FIX') } catch { throw }"
+		)
+		$out = (& ([Environment]::ProcessPath) -NoProfile -File $file 2>&1 | Out-String)
+		$LASTEXITCODE | Should -Be 1
+		[Regex]::Matches($out, 'HEADLINE').Count | Should -Be 1
+		$out | Should -Not -Match 'guided\.ps1|Line \|'
+	}
+	It 'メッセージが全言語にそろっていること' {
+		$langs = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../resources/lang/messages.json') -Raw | ConvertFrom-Json
+		foreach ($key in 'GuideLocation', 'GuideFix', 'GuideWiki', 'SpaceInPath', 'FixSpaceInPath', 'FixUserSettingWindows', 'FixUserSettingUnix', 'FixDirNotSpecified', 'FixDirNotExist', 'FixToolNotExist', 'FixTokenRetrieval', 'KeywordListEmpty', 'FixKeywordListEmpty') {
+			foreach ($lang in $langs.PSObject.Properties) { $lang.Value.$key | Should -Not -BeNullOrEmpty -Because ('{0} {1}' -f $lang.Name, $key) }
+		}
+	}
+}
