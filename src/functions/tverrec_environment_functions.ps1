@@ -103,6 +103,8 @@ function Get-Setting {
 		.DESCRIPTION
 			システム設定とユーザー設定を取得します。
 			設定ファイルから設定値を読み込み、変数に格納します。
+			対象は、system_setting.ps1にある設定項目だけです(値は、user_setting.ps1で変更したあとの現在の値)。
+			user_setting.ps1に利用者が独自に定義した変数は、含めません。
 
 		.OUTPUTS
 			[System.Collections.Generic.Dictionary[string, object]]
@@ -115,7 +117,8 @@ function Get-Setting {
 			3. 設定値を変数に格納
 	#>
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$filePathList = @((Join-Path $script:confDir 'system_setting.ps1'), (Join-Path $script:confDir 'user_setting.ps1'))
+	$systemSettingPath = Join-Path $script:confDir 'system_setting.ps1'
+	$filePathList = @($systemSettingPath, (Join-Path $script:confDir 'user_setting.ps1'))
 	$configList = @{}
 	foreach ($filePath in $filePathList) {
 		if (Test-Path $filePath) {
@@ -124,6 +127,9 @@ function Get-Setting {
 			foreach ($config in $configs) {
 				$configParts = $config -split '='
 				$key = $configParts[0].Replace('script:', '').Replace('$', '').Trim()
+				# user_setting.ps1に書かれた、設定項目(system_setting.ps1にある項目)以外の変数は、対象にしない
+				# * ここで返した項目は、統計情報として送信する。利用者が独自に定義した変数には、何が入っているか分からない
+				if (($filePath -ne $systemSettingPath) -and !$configList.ContainsKey($key)) { continue }
 				if (!($key -match $excludePattern) -and (Get-Variable -Name $key)) { $configList[$key] = (Get-Variable -Name $key).Value }
 			}
 		}
@@ -131,6 +137,40 @@ function Get-Setting {
 	return $configList.GetEnumerator() | Sort-Object -Property key
 }
 $script:clientSettings = Get-Setting
+
+#----------------------------------------------------------------------
+# 統計情報として送信する設定値の抽出
+#----------------------------------------------------------------------
+function Get-StatisticsEventParam {
+	<#
+		.SYNOPSIS
+			統計情報として送信する設定値を返します。
+
+		.DESCRIPTION
+			設定の一覧($script:clientSettings)から、送信しない項目を除き、名前と現在の値(文字列にした先頭の99文字)の組を返します。
+			利用者や環境を特定できる情報が入りうる項目は、送信しません。
+			ディレクトリやファイルのパス、TVerのID・トークン(my～)のほか、自由に記述できて認証情報を書ける項目
+			(プロキシのURL、youtube-dlの追加オプション・HTTPヘッダ)が該当します。
+
+		.OUTPUTS
+			[Hashtable]
+			送信する設定の名前と値。
+
+		.NOTES
+			自由に記述できる設定項目を追加したときは、送信しない項目($excludePattern)にも追加してください。
+	#>
+	[OutputType([Hashtable])]
+	Param ()
+	$excludePattern = '(.*Schedule|my.*|embed.*|.*Update.*|.*Dir|.*Path|app.*|timeout.*|.*Preference|.*Max|.*Period|parallel.*|.*BaseArgs|.*FileName|proxy.*|ytdlOption|ytdlHttpHeader)'
+	$eventParams = @{}	# max 25 parameters, max 40 chars of property name, 100 chars of property value
+	foreach ($clientSetting in $script:clientSettings) {
+		if (!($clientSetting.Name -match $excludePattern)) {
+			$paramValue = [String]((Get-Variable -Name $clientSetting.Name).Value)
+			$eventParams[$clientSetting.Key] = $paramValue.Substring(0, [Math]::Min($paramValue.Length, 99))
+		}
+	}
+	return $eventParams
+}
 
 #----------------------------------------------------------------------
 # 統計取得
@@ -188,13 +228,7 @@ function Invoke-StatisticsCheck {
 			$value = [String]$clientEnv.Value
 			$userProperties[$clientEnv.Key] = @{ 'value' = $value.Substring(0, [Math]::Min($value.Length, 36)) }
 		}
-		$eventParams = @{}	# max 25 parameters, max 40 chars of property name, 100 chars of property value
-		foreach ($clientSetting in $script:clientSettings) {
-			if (!($clientSetting.Name -match '(.*Schedule|my.*|embed.*|.*Update.*|.*Dir|.*Path|app.*|timeout.*|.*Preference|.*Max|.*Period|parallel.*|.*BaseArgs|.*FileName)')) {
-				$paramValue = [String]((Get-Variable -Name $clientSetting.Name).Value)
-				$eventParams[$clientSetting.Key] = $paramValue.Substring(0, [Math]::Min($paramValue.Length, 99))
-			}
-		}
+		$eventParams = Get-StatisticsEventParam
 		$gaBody = [PSCustomObject]@{
 			client_id            = $script:guid
 			timestamp_micros     = $epochTime

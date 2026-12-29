@@ -693,6 +693,90 @@ Describe 'Format-YtdlDirPath' {
 	}
 }
 
+Describe 'Get-Setting' {
+	BeforeAll {
+		$script:gsSavedConfDir = $script:confDir
+		$script:gsConfDir = Join-Path $TestDrive 'gsconf'
+		New-Item -ItemType Directory -Path $script:gsConfDir -Force | Out-Null
+		@('$script:gsTestLoopCycle = 3600', '$script:gsTestFormat = ''mp4''') | Set-Content -LiteralPath (Join-Path $script:gsConfDir 'system_setting.ps1') -Encoding UTF8
+		@('$script:gsTestLoopCycle = 7200', '$gsTestNasAddress = ''192.168.1.10''', '$script:gsTestPrivateNote = ''secret''') | Set-Content -LiteralPath (Join-Path $script:gsConfDir 'user_setting.ps1') -Encoding UTF8
+		# 設定ファイルを読み込んだあとの状態(変数が定義されている状態)にする
+		$script:gsTestLoopCycle = 7200
+		$script:gsTestFormat = 'mp4'
+		$script:gsTestNasAddress = '192.168.1.10'
+		$script:gsTestPrivateNote = 'secret'
+		$script:confDir = $script:gsConfDir
+	}
+	AfterAll {
+		$script:confDir = $script:gsSavedConfDir
+		Remove-Variable -Name gsTestLoopCycle, gsTestFormat, gsTestNasAddress, gsTestPrivateNote, gsConfDir, gsSavedConfDir -Scope Script -ErrorAction SilentlyContinue
+	}
+	It 'system_setting.ps1の設定項目を、user_setting.ps1で変更したあとの値で返すこと' {
+		$settings = @(Get-Setting)
+		@($settings.Where({ $_.Key -eq 'gsTestLoopCycle' })).Count | Should -Be 1
+		$settings.Where({ $_.Key -eq 'gsTestLoopCycle' })[0].Value | Should -Be 7200
+		$settings.Where({ $_.Key -eq 'gsTestFormat' })[0].Value | Should -Be 'mp4'
+	}
+	It 'user_setting.ps1に書かれた、設定項目以外の変数(利用者が独自に定義した変数)は、含めないこと' {
+		# * ここで返した項目は、統計情報として送信される。利用者が独自に定義した変数には、何が入っているか分からない
+		$settings = @(Get-Setting)
+		$settings.Key | Should -Not -Contain 'gsTestNasAddress'
+		$settings.Key | Should -Not -Contain 'gsTestPrivateNote'
+	}
+}
+
+Describe 'Get-StatisticsEventParam' {
+	BeforeAll {
+		$script:sepNames = @('clientSettings', 'proxyUrl', 'ytdlOption', 'ytdlHttpHeader', 'loopCycle', 'videoContainerFormat', 'downloadBaseDir', 'myPlatformUID', 'ffmpegDecodeOption')
+		$script:sepSaved = @{}
+		foreach ($n in $script:sepNames) {
+			$script:sepSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
+		}
+	}
+	AfterAll {
+		foreach ($n in $script:sepSaved.Keys) {
+			if (($script:sepSaved[$n] -is [String]) -and ($script:sepSaved[$n] -eq '__unset__')) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			else { Set-Variable -Name $n -Scope Script -Value $script:sepSaved[$n] }
+		}
+	}
+	BeforeEach {
+		$script:proxyUrl = 'http://user:secret-proxy@proxy.example.com:8080'
+		$script:ytdlOption = '--username me --password secret-option'
+		$script:ytdlHttpHeader = 'Cookie: session=secret-header'
+		$script:loopCycle = 3600
+		$script:videoContainerFormat = 'mp4'
+		$script:downloadBaseDir = '/home/secret-user/TVer'
+		$script:myPlatformUID = 'secret-uid'
+		$script:ffmpegDecodeOption = '-hwaccel ' + ('x' * 200)
+		# Get-Settingと同じ形(名前と値の組の並び)にする
+		$settings = [Ordered]@{}
+		foreach ($n in 'downloadBaseDir', 'ffmpegDecodeOption', 'loopCycle', 'myPlatformUID', 'proxyUrl', 'videoContainerFormat', 'ytdlHttpHeader', 'ytdlOption') { $settings[$n] = (Get-Variable -Name $n -Scope Script).Value }
+		$script:clientSettings = @($settings.GetEnumerator())
+	}
+	It 'プロキシのURL、youtube-dlの追加オプション・HTTPヘッダ(認証情報を書ける自由記述の設定)は、送信する内容に含めないこと' {
+		$eventParams = Get-StatisticsEventParam
+		$eventParams.Keys | Should -Not -Contain 'proxyUrl'
+		$eventParams.Keys | Should -Not -Contain 'ytdlOption'
+		$eventParams.Keys | Should -Not -Contain 'ytdlHttpHeader'
+		(@($eventParams.Values) -join ' ') | Should -Not -Match 'secret'
+	}
+	It 'ディレクトリやTVerのIDなど、これまでも送信していない設定は、引き続き含めないこと' {
+		$eventParams = Get-StatisticsEventParam
+		$eventParams.Keys | Should -Not -Contain 'downloadBaseDir'
+		$eventParams.Keys | Should -Not -Contain 'myPlatformUID'
+	}
+	It 'それ以外の設定は、現在の値を文字列にして含めること' {
+		$eventParams = Get-StatisticsEventParam
+		$eventParams['loopCycle'] | Should -Be '3600'
+		$eventParams['videoContainerFormat'] | Should -Be 'mp4'
+	}
+	It '値は、先頭の99文字までにすること' {
+		$eventParams = Get-StatisticsEventParam
+		$eventParams['ffmpegDecodeOption'].Length | Should -Be 99
+		$eventParams['ffmpegDecodeOption'] | Should -Be $script:ffmpegDecodeOption.Substring(0, 99)
+	}
+}
+
 Describe 'Test-GuiScriptPath' {
 	It 'GUIのスクリプト(ファイル名がgui_で始まるもの)なら、$trueを返すこと' {
 		Test-GuiScriptPath -ScriptPath '/opt/TVerRec/src/gui/gui_main.ps1' | Should -BeTrue
