@@ -149,7 +149,7 @@ Directory structure is as follows.
     │  ├─ img/ ........................... Images
     │  ├─ lib/ ........................... Library
     │  ├─ lang/ .......................... Language file
-    │  │  └─ message.json .................. Message definition file
+    │  │  └─ messages.json ................. Message definition file
     │  ├─ lock/ .......................... Lock management files
     │  ├─ sample/ ........................ Sample file
     │  │  ├─ history.sample.csv ............ Empty download history file
@@ -161,14 +161,17 @@ Directory structure is as follows.
     │  └─ xaml/ .......................... XAML definition for GUI
     │
     ├─ src/ .............................. Source Files
+    │  ├─ debug_console.ps1 ................ Debug console
     │  ├─ delete_trash.ps1 ................. Tool to delete junk
+    │  ├─ diagnose.ps1 ..................... Diagnosis tool
     │  ├─ download_bulk.ps1 ................ Tool to bulk downlod
     │  ├─ download_list.ps1 ................ Tool to list download
     │  ├─ download_single.ps1 .............. Tool to individual download
+    │  ├─ find_loop_process.ps1 ............ Tool to find the loop process (used by stop_tverrec.cmd)
     │  ├─ generate_list.ps1 ................ Tool to create download list
     │  ├─ generate_list_child.ps1 .......... Tool to support create download list
     │  ├─ loop.ps1 ......................... Tool to loop process
-    │  ├─ move_vide.ps1 .................... Tool to move videos
+    │  ├─ move_video.ps1 ................... Tool to move videos
     │  ├─ validate_video.ps1 ............... Tool to integrity check
     │  ├─ functions/ ....................... Common Functions
     │  │  ├─ common_functions.ps1 ............ Common function (loads the files below)

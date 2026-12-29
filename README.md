@@ -165,11 +165,13 @@ Windowsは`win/TVerRec.cmd`、Macは`TVerRec.command`、Linuxは`unix/TVerRec.sh
     │  └─ xaml/ .......................... GUI版のXAML定義(配下のファイルは省略)
     │
     ├─ src/ .............................. 各種ソース
+    │  ├─ debug_console.ps1 ................ デバッグ用コンソール
     │  ├─ delete_trash.ps1 ................. ダウンロード対象外番組削除ツール
     │  ├─ diagnose.ps1 ..................... 診断ツール
     │  ├─ download_bulk.ps1 ................ 一括ダウンロードツール
     │  ├─ download_list.ps1 ................ リストダウンロードツール
     │  ├─ download_single.ps1 .............. 単体ダウンロードツール
+    │  ├─ find_loop_process.ps1 ............ ループ処理のプロセスを探すツール(stop_tverrec.cmdが使用)
     │  ├─ generate_list.ps1 ................ ダウンロードリスト作成ツール
     │  ├─ generate_list_child.ps1 .......... ダウンロードリスト作成ツール再帰呼び出し用
     │  ├─ loop.ps1 ......................... ループ処理ツール
