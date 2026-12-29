@@ -727,7 +727,7 @@ Describe 'Get-Setting' {
 
 Describe 'Get-StatisticsEventParam' {
 	BeforeAll {
-		$script:sepNames = @('clientSettings', 'proxyUrl', 'ytdlOption', 'ytdlHttpHeader', 'loopCycle', 'videoContainerFormat', 'downloadBaseDir', 'myPlatformUID', 'ffmpegDecodeOption')
+		$script:sepNames = @('clientSettings', 'proxyUrl', 'ytdlOption', 'ytdlHttpHeader', 'loopCycle', 'videoContainerFormat', 'downloadBaseDir', 'myPlatformUID', 'ffmpegDecodeOption', 'guiRefreshIntervalMs', 'multithreadNum', 'rateLimit', 'windowShowStyle', 'simplifiedValidation', 'preferredYoutubedl')
 		$script:sepSaved = @{}
 		foreach ($n in $script:sepNames) {
 			$script:sepSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
@@ -747,10 +747,16 @@ Describe 'Get-StatisticsEventParam' {
 		$script:videoContainerFormat = 'mp4'
 		$script:downloadBaseDir = '/home/secret-user/TVer'
 		$script:myPlatformUID = 'secret-uid'
-		$script:ffmpegDecodeOption = '-hwaccel ' + ('x' * 200)
+		$script:ffmpegDecodeOption = '-vaapi_device /dev/dri/secret-device'
+		$script:guiRefreshIntervalMs = 10
+		$script:multithreadNum = 10
+		$script:rateLimit = 0
+		$script:windowShowStyle = 'Minimized'
+		$script:simplifiedValidation = $true
+		$script:preferredYoutubedl = 'yt-dlp' + ('x' * 200)
 		# Get-Settingと同じ形(名前と値の組の並び)にする
 		$settings = [Ordered]@{}
-		foreach ($n in 'downloadBaseDir', 'ffmpegDecodeOption', 'loopCycle', 'myPlatformUID', 'proxyUrl', 'videoContainerFormat', 'ytdlHttpHeader', 'ytdlOption') { $settings[$n] = (Get-Variable -Name $n -Scope Script).Value }
+		foreach ($n in 'downloadBaseDir', 'ffmpegDecodeOption', 'guiRefreshIntervalMs', 'loopCycle', 'multithreadNum', 'myPlatformUID', 'preferredYoutubedl', 'proxyUrl', 'rateLimit', 'simplifiedValidation', 'videoContainerFormat', 'windowShowStyle', 'ytdlHttpHeader', 'ytdlOption') { $settings[$n] = (Get-Variable -Name $n -Scope Script).Value }
 		$script:clientSettings = @($settings.GetEnumerator())
 	}
 	It 'プロキシのURL、youtube-dlの追加オプション・HTTPヘッダ(認証情報を書ける自由記述の設定)は、送信する内容に含めないこと' {
@@ -765,15 +771,39 @@ Describe 'Get-StatisticsEventParam' {
 		$eventParams.Keys | Should -Not -Contain 'downloadBaseDir'
 		$eventParams.Keys | Should -Not -Contain 'myPlatformUID'
 	}
+	It 'ffmpegのデコードオプション(自由に記述できる設定)は、送信する内容に含めないこと' {
+		$eventParams = Get-StatisticsEventParam
+		$eventParams.Keys | Should -Not -Contain 'ffmpegDecodeOption'
+		(@($eventParams.Values) -join ' ') | Should -Not -Match 'secret'
+	}
+	It '数値の調整項目(ループの間隔、スレッド数、GUIの更新間隔、帯域制限)と、ウィンドウの表示方法は、送信する内容に含めないこと' {
+		# * Googleアナリティクスに送れる設定値は、1イベントあたり25項目まで。機能の利用状況が分かる項目(オン・オフや選択肢)を優先する
+		$eventParams = Get-StatisticsEventParam
+		foreach ($name in 'loopCycle', 'multithreadNum', 'guiRefreshIntervalMs', 'rateLimit', 'windowShowStyle') { $eventParams.Keys | Should -Not -Contain $name }
+	}
 	It 'それ以外の設定は、現在の値を文字列にして含めること' {
 		$eventParams = Get-StatisticsEventParam
-		$eventParams['loopCycle'] | Should -Be '3600'
+		$eventParams['simplifiedValidation'] | Should -Be 'True'
 		$eventParams['videoContainerFormat'] | Should -Be 'mp4'
+		@($eventParams.Keys | Sort-Object) | Should -Be @('preferredYoutubedl', 'simplifiedValidation', 'videoContainerFormat')
 	}
 	It '値は、先頭の99文字までにすること' {
 		$eventParams = Get-StatisticsEventParam
-		$eventParams['ffmpegDecodeOption'].Length | Should -Be 99
-		$eventParams['ffmpegDecodeOption'] | Should -Be $script:ffmpegDecodeOption.Substring(0, 99)
+		$eventParams['preferredYoutubedl'].Length | Should -Be 99
+		$eventParams['preferredYoutubedl'] | Should -Be $script:preferredYoutubedl.Substring(0, 99)
+	}
+	It 'system_setting.ps1の設定項目から送信する設定値が、Googleアナリティクスの上限(1イベントあたり25項目)を超えないこと(設定項目を追加したときの、対応もれの検出)' {
+		# * 上限を超えた分は、Googleアナリティクスに記録されない
+		#   設定項目を追加して、このテストが失敗したときは、Get-StatisticsEventParamの送信しない項目($excludePattern)を見直す
+		$script:clientSettings = @(Get-Setting)
+		$eventParams = Get-StatisticsEventParam
+		$eventParams.Count | Should -BeGreaterThan 0
+		$eventParams.Count | Should -BeLessOrEqual 25 -Because ('送信する項目は、{0}' -f (@($eventParams.Keys | Sort-Object) -join ', '))
+	}
+	It 'system_setting.ps1の設定項目から送信する設定値の名前が、Googleアナリティクスの上限(40文字)を超えないこと' {
+		$script:clientSettings = @(Get-Setting)
+		$eventParams = Get-StatisticsEventParam
+		@($eventParams.Keys.Where({ $_.Length -gt 40 })) | Should -Be @()
 	}
 }
 

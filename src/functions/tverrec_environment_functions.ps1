@@ -149,8 +149,10 @@ function Get-StatisticsEventParam {
 		.DESCRIPTION
 			設定の一覧($script:clientSettings)から、送信しない項目を除き、名前と現在の値(文字列にした先頭の99文字)の組を返します。
 			利用者や環境を特定できる情報が入りうる項目は、送信しません。
-			ディレクトリやファイルのパス、TVerのID・トークン(my～)のほか、自由に記述できて認証情報を書ける項目
-			(プロキシのURL、youtube-dlの追加オプション・HTTPヘッダ)が該当します。
+			ディレクトリやファイルのパス、TVerのID・トークン(my～)のほか、自由に記述できる項目
+			(プロキシのURL、youtube-dlの追加オプション・HTTPヘッダ、ffmpegのデコードオプション)が該当します。
+			また、Googleアナリティクスに送れる設定値は、1イベントあたり25項目までのため、
+			数値の調整項目(ループの間隔、スレッド数、GUIの更新間隔、帯域制限など)と、ウィンドウの表示方法も、送信しません。
 
 		.OUTPUTS
 			[Hashtable]
@@ -158,10 +160,12 @@ function Get-StatisticsEventParam {
 
 		.NOTES
 			自由に記述できる設定項目を追加したときは、送信しない項目($excludePattern)にも追加してください。
+			送信する設定値が25項目を超えると、超えた分はGoogleアナリティクスに記録されません。
+			設定項目を追加して25項目を超えるときは、送信しない項目を見直してください(超えると、テストが失敗します)。
 	#>
 	[OutputType([Hashtable])]
 	Param ()
-	$excludePattern = '(.*Schedule|my.*|embed.*|.*Update.*|.*Dir|.*Path|app.*|timeout.*|.*Preference|.*Max|.*Period|parallel.*|.*BaseArgs|.*FileName|proxy.*|ytdlOption|ytdlHttpHeader)'
+	$excludePattern = '(.*Schedule|my.*|embed.*|.*Update.*|.*Dir|.*Path|app.*|timeout.*|.*Preference|.*Max|.*Period|parallel.*|.*BaseArgs|.*FileName|proxy.*|ytdlOption|ytdlHttpHeader|ffmpegDecodeOption|loopCycle|multithreadNum|guiRefreshIntervalMs|rateLimit|windowShowStyle)'
 	$eventParams = @{}	# max 25 parameters, max 40 chars of property name, 100 chars of property value
 	foreach ($clientSetting in $script:clientSettings) {
 		if (!($clientSetting.Name -match $excludePattern)) {
