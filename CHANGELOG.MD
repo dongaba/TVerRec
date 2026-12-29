@@ -19,6 +19,8 @@
 - ブラウザーで操作するGUIに、起動中にもう一度起動すると、2つ目を起動せずに、起動中の画面をブラウザーで開き直す動作を追加。ブラウザーを閉じてしまったときに、TVerRecをもう一度起動すれば、画面に戻れる。開き直すだけのときは、更新の確認などの初期化を行わない。GUIを起動し直すとき(TVerRecを更新した後など)は、画面の「終了」ボタンで終了してから起動する。起動中のGUIの情報(ポート番号と合言葉)は、TVerRecのフォルダではなく、PCのユーザー専用のフォルダ(Windowsは`%LOCALAPPDATA%\TVerRec`、macOSは`~/Library/Application Support/TVerRec`、Linuxは`~/.local/share/TVerRec`)に置く(`src/gui/gui_web_instance_functions.ps1`)
 - Macで、Finderからダブルクリックしてブラウザー版のGUIを起動できる`TVerRec.command`を追加。`TVerRec.command`と`unix/TVerRec.sh`は、画面を開く前に、PowerShellと、yt-dlpが使うPythonのバージョン(3.11以上)を確かめ、足りなければ入れ方を表示する。MacでHomebrewがある場合は、確認してからインストールする。アップデート処理では、`TVerRec.command`にも実行権限を付ける
 - リリースを公開すると、配布用のzip(`TVerRec-<バージョン>.zip`)を作ってリリースに添付するワークフロー(`.github/workflows/release-zip.yml`)を追加。テストやDocker用など、使うだけなら不要なファイルを除いている
+- ブラウザーで操作するGUIの番組選びの画面で、番組名で検索して、候補から選べるように変更(`Search-WebKeyword`)。配信中の回がある番組が見つかる。URLを貼り付ける方法も、同じ入力欄で使える
+- ブラウザーで操作するGUIの番組選びの画面に、TVerのお気に入りに登録した番組・タレントを対象にする項目(`mypage/favorite`)を追加。TVerと連携していないときは、連携の画面を案内する
 - リストダウンロードで、ダウンロードリスト(`list.csv`)の配信終了日時を過ぎた番組をスキップする設定`$script:skipEndedEpisodeInList`を追加(GUI設定画面からも設定可能)。スキップした本数を表示し、ダウンロードリストの内容は変更しない。配信終了日時が空の番組や、日時として読み取れない番組はスキップしない。リストの作成後に配信期間が延長された番組もスキップされるため、既定は従来どおりスキップしない(`$false`) #327
 - 一括・リスト・個別ダウンロード、リスト作成、不要ファイル削除、整合性チェック、番組移動の各処理で、開始日時と終了日時を表示するように変更 #288
 
@@ -63,11 +65,14 @@
 - 改行コードをLFに統一する`.gitattributes`を追加(Windows用の`cmd`・`bat`・`wsb`・`xaml`はCRLFのまま)
 - テストをPester 6にそろえ、GitHub ActionsでもPester 6をインストールして実行するように変更
 - GitHub Actionsの`actions/checkout`、`docker/metadata-action`、`docker/setup-qemu-action`、`docker/setup-buildx-action`、`docker/login-action`、`docker/build-push-action`を更新し、DependabotのPRを`dev`ブランチに作成するように設定
-- 設定やツールの不備などで処理を終了するときに、エラーの内容に加えて、確認する場所・直し方・Wikiのリンクを表示するように変更(`New-GuidedError`)。対象は、ユーザ設定の未完了、ダウンロード先・作業ディレクトリの未指定や不在、youtube-dl・ffmpeg・ffprobeの不在、スペースを含むディレクトリへの配置、キーワードの未設定、TVerのトークンの取得失敗(場所やWikiのリンクは、案内できるものがある場合だけ表示)。これらのエラーでは、スタックトレースを表示しない
+- 設定やツールの不備などで処理を終了するときに、エラーの内容に加えて、確認する場所・直し方・Wikiのリンクを表示するように変更(`New-GuidedError`)。対象は、ユーザ設定の未完了、ダウンロード先・作業ディレクトリの未指定や不在、youtube-dl・ffmpeg・ffprobeの不在、キーワードの未設定、TVerのトークンの取得失敗(場所やWikiのリンクは、案内できるものがある場合だけ表示)。これらのエラーでは、スタックトレースを表示しない
 - 無限一括ダウンロードの起動時に作成するPIDファイル(`pid-<ホスト名>.txt`)の作成先を、`win`・`unix`フォルダから`log`フォルダに変更(`start_tverrec`・`stop_tverrec`)。旧バージョンで起動したままのものも、`win`・`unix`フォルダのPIDファイルを使って`stop_tverrec`で停止できる。`win`・`unix`フォルダに残ったPIDファイルは、次に`start_tverrec`で起動したときか、`stop_tverrec`で停止に使ったときに削除する
 - youtube-dlとffmpegのウィンドウの表示方法(`$script:windowShowStyle`、Windowsのみ)の説明に、既定値の`Minimized`では、ウィンドウが作成されるたびに入力中のウィンドウからフォーカスが移ることと、`Hidden`を設定すると避けられることを追記。既定値は変更なし #299
 - Windowsの`win/TVerRec.cmd`で起動するGUIを、専用のウィンドウで表示するGUIから、ブラウザーで操作するGUIに変更。これまでのGUIは、`win/TVerRec_Legacy.cmd`で起動できる(画面と動作は変更なし)。`win/TVerRec.cmd`へのショートカットは、更新後は、ブラウザーで操作するGUIを開く。ブラウザーで操作するGUIでは、起動用のウィンドウ(コンソール)が、GUIを使っている間、表示されたままになる
 - 整合性検証の設定の説明を変更。ffmpegのデコードオプション(`$script:ffmpegDecodeOption`)とソフトウェアデコードの強制(`$script:forceSoftwareDecodeFlag`)に、ハードウェアアクセラレーションで検証が速くなるか遅くなるかは環境によって異なることと、その目安を追記。番組検証の簡素化(`$script:simplifiedValidation`)に、途中のデータが壊れた番組や、末尾が欠けた番組を見逃すことがあることを追記
+- ブラウザーで操作するGUIの初期設定で、保存先と作業用のフォルダに、おすすめの場所を最初から入れておくように変更。そのまま「次へ」を押すと、フォルダを自動で作る
+- Windowsの`win/TVerRec.cmd`で、PowerShell Coreをインストールした後、起動し直さなくても、そのまま続けてGUIを開くように変更。インストールしたものが見つからない場合は、これまでどおり再実行を案内する
+- パスに空白を含むフォルダに置いても、TVerRecを使えるように変更
 
 ### 3.5.0 Fixed
 
