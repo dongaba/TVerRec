@@ -97,6 +97,7 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
 
 はじめて使うときの手順(ダウンロードから、最初の1本を保存するまで)と、使い方については、[Wikiのこちらのページ](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9)を参照してください。
 Windowsは`win/TVerRec.cmd`、Macは`TVerRec.command`、Linuxは`unix/TVerRec.sh`で起動すると、ブラウザーで画面が開き、初期設定の案内が始まります。
+ブラウザーの画面を閉じてしまったときは、TVerRecをもう一度起動すると、起動中の画面を開き直せます。TVerRecを更新した後などに起動し直すときは、画面の「終了」ボタンで終了してから起動してください。
 うまく動かないときは、`win/diagnose.cmd`(Mac・Linuxは`unix/diagnose.sh`)で診断できます。
 それ以外についても、ご不明点があれば[Wiki](https://github.com/dongaba/TVerRec/wiki)を確認するようにしてください。
 
@@ -193,6 +194,7 @@ Windowsは`win/TVerRec.cmd`、Macは`TVerRec.command`、Linuxは`unix/TVerRec.sh
     │     ├─ gui_label_functions.ps1 ......... GUIのラベルをXAMLとメッセージから設定する関数
     │     ├─ gui_web.ps1 ..................... ブラウザー版GUIのTVerRecを起動するツール
     │     ├─ gui_web_functions.ps1 ........... ブラウザー版GUIの関数
+    │     ├─ gui_web_instance_functions.ps1 .. ブラウザー版GUIの、起動中の画面を開き直すための関数
     │     ├─ gui_web_keyword_functions.ps1 ... ブラウザー版GUIの、キーワードを選ぶ画面の関数
     │     ├─ gui_wpf_functions.ps1 ........... GUI(WPF)共通関数
     │     └─ user_setting_functions.ps1 ...... user_setting.ps1の読み書き関数(設定画面用)

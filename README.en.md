@@ -95,6 +95,7 @@ Refer to [this page on the Wiki](https://github.com/dongaba/TVerRec/wiki/) for m
 
 Please refer to [this page on the Wiki](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) (in Japanese) for how to get started, from downloading TVerRec to saving your first program, and for general instructions.
 Start TVerRec with `win/TVerRec.cmd` on Windows, `TVerRec.command` on Mac, or `unix/TVerRec.sh` on Linux. The screen opens in your web browser and the setup guide starts.
+If you close the browser screen, start TVerRec again to reopen it. To restart TVerRec (for example, after updating it), press the Exit button on the screen first, then start it again.
 If something does not work, run `win/diagnose.cmd` (`unix/diagnose.sh` on Mac and Linux) to see what is wrong and how to fix it.
 For any other questions, please check [Wiki](https://github.com/dongaba/TVerRec/wiki).
 
@@ -187,6 +188,7 @@ Directory structure is as follows.
     │     ├─ gui_label_functions.ps1 ......... Functions to set GUI labels from XAML and messages
     │     ├─ gui_web.ps1 ..................... Browser GUI version of TVerRec
     │     ├─ gui_web_functions.ps1 ........... Functions for the browser GUI
+    │     ├─ gui_web_instance_functions.ps1 .. Functions to reopen the screen of the running browser GUI
     │     ├─ gui_web_keyword_functions.ps1 ... Functions for the keyword screen of the browser GUI
     │     ├─ gui_wpf_functions.ps1 ........... Common GUI (WPF) functions
     │     └─ user_setting_functions.ps1 ...... Read/write functions for user_setting.ps1 (for the settings GUI)
