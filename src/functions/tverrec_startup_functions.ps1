@@ -334,6 +334,34 @@ function Test-YtdlCryptoModule {
 }
 
 #----------------------------------------------------------------------
+# GUIのスクリプトから起動されたかの判定
+#----------------------------------------------------------------------
+function Test-GuiScriptPath {
+	<#
+		.SYNOPSIS
+			スクリプトのパスが、GUIのスクリプト(gui_main.ps1など)のものかを返します。
+
+		.DESCRIPTION
+			ファイル名が「gui_」で始まるスクリプトを、GUIのスクリプトとして扱います。
+			パスの途中(フォルダ名やユーザー名)に「gui」が含まれていても、ファイル名が該当しなければ、GUIのスクリプトとは扱いません。
+
+		.PARAMETER ScriptPath
+			判定するスクリプトのパスを指定します。区切り文字は「/」「\」のどちらでも構いません。
+
+		.OUTPUTS
+			[Boolean]
+			GUIのスクリプトなら$true、それ以外(空や$nullを含む)は$false。
+
+		.EXAMPLE
+			Test-GuiScriptPath -ScriptPath $myInvocation.ScriptName
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$ScriptPath)
+	# パスの最後の要素(ファイル名)だけで判定する。区切り文字は、実行しているOSに関係なく「/」と「\」の両方を扱う
+	return [Boolean]($ScriptPath -match '(^|[\\/])gui_[^\\/]*$')
+}
+
+#----------------------------------------------------------------------
 # ファイル・ディレクトリの存在チェック、なければサンプルファイルコピー
 #----------------------------------------------------------------------
 function Invoke-TverrecPathCheck {

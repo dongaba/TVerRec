@@ -693,6 +693,32 @@ Describe 'Format-YtdlDirPath' {
 	}
 }
 
+Describe 'Test-GuiScriptPath' {
+	It 'GUIのスクリプト(ファイル名がgui_で始まるもの)なら、$trueを返すこと' {
+		Test-GuiScriptPath -ScriptPath '/opt/TVerRec/src/gui/gui_main.ps1' | Should -BeTrue
+		Test-GuiScriptPath -ScriptPath 'C:\TVerRec\src\gui\gui_main.ps1' | Should -BeTrue
+	}
+	It 'GUI以外のスクリプトなら、$falseを返すこと' {
+		Test-GuiScriptPath -ScriptPath '/opt/TVerRec/src/download_bulk.ps1' | Should -BeFalse
+		Test-GuiScriptPath -ScriptPath 'C:\TVerRec\src\loop.ps1' | Should -BeFalse
+	}
+	It 'フォルダ名やユーザー名に「gui」が含まれていても、GUI以外のスクリプトなら、$falseを返すこと' {
+		# * ここで$trueになると、起動時のロゴの表示と、youtube-dl・ffmpeg・PowerShellなどの確認が、すべて行われなくなる
+		$paths = @(
+			'/home/guido/TVerRec/src/download_bulk.ps1',
+			'C:\Users\Miguel\TVerRec\src\loop.ps1',
+			'/Volumes/gui_tools/TVerRec/src/validate_video.ps1',
+			'D:\Apps\TVerRec-gui\src\move_video.ps1',
+			'/opt/TVerRec/src/gui/../delete_trash.ps1'
+		)
+		foreach ($path in $paths) { Test-GuiScriptPath -ScriptPath $path | Should -BeFalse -Because $path }
+	}
+	It 'パスが空や$nullでも、例外にならず、$falseを返すこと' {
+		Test-GuiScriptPath -ScriptPath '' | Should -BeFalse
+		Test-GuiScriptPath -ScriptPath $null | Should -BeFalse
+	}
+}
+
 Describe 'Test-WorkDirOverlap' {
 	BeforeAll {
 		$script:root = Join-Path ([IO.Path]::GetTempPath()) 'TVerRecOverlapTest'

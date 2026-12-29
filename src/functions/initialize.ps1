@@ -215,7 +215,8 @@ else { $InformationPreference = 'SilentlyContinue' }
 $script:jpIPList = Join-Path $script:geoIPDir 'jp.csv'
 
 # GUI起動を判定
-if ( $myInvocation.ScriptName.Contains('gui')) {
+# * スクリプトのファイル名で判定する(パスのどこかに「gui」を含むだけで判定すると、フォルダ名やユーザー名に「gui」を含む環境で、以下の確認がすべて行われなくなる)
+if (Test-GuiScriptPath -ScriptPath $myInvocation.ScriptName) {
 } else {
 	# Logo表示
 	if (!$script:guiMode) { Show-Logo }
