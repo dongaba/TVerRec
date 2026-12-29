@@ -87,6 +87,7 @@ try {
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # メイン処理
 Invoke-RequiredFileCheck
+Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 Suspend-Process
 
 #======================================================================
@@ -128,7 +129,7 @@ Show-ProgressToast @toastShowParams
 # ダウンロード履歴の重複削除
 Repair-HistoryFile
 
-if ($script:disableValidation) { Write-Warning ($script:msg.DisclaimerForNotValidating) ; exit 0 }
+if ($script:disableValidation) { Write-Warning ($script:msg.DisclaimerForNotValidating) ; Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp)) ; exit 0 }
 
 #======================================================================
 # 未検証のファイルが0になるまでループ
@@ -290,4 +291,5 @@ Invoke-GarbageCollection
 Write-Output ('')
 Write-Output ($script:msg.LongBoldBorder)
 Write-Output ($script:msg.IntegrityCheckCompleted)
+Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 Write-Output ($script:msg.LongBoldBorder)

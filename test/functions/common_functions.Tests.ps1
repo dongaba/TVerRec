@@ -1452,3 +1452,10 @@ Describe 'Move-TempFileOver' {
 	}
 }
 
+Describe '各処理の開始・終了日時の表示' {
+	It '<_>が、開始日時と終了日時を表示すること' -ForEach @('delete_trash', 'download_bulk', 'download_list', 'download_single', 'generate_list', 'move_video', 'validate_video') {
+		$source = Get-Content -LiteralPath (Join-Path $PSScriptRoot ('../../src/{0}.ps1' -f $_)) -Raw
+		$source | Should -Match 'ProcessStartedAt -f \(Get-TimeStamp\)'
+		$source | Should -Match 'ProcessEndedAt -f \(Get-TimeStamp\)'
+	}
+}

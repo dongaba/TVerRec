@@ -82,6 +82,7 @@ try {
 try {
 	# 必須ファイルのチェックとトークンの取得
 	Invoke-RequiredFileCheck
+	Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 	Suspend-Process
 	Get-Token
 
@@ -185,6 +186,7 @@ try {
 	Write-Output ('')
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.ListDownloadCompleted)
+	Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 	Write-Output ($script:msg.LongBoldBorder)
 } catch {
 	# 直し方つきのエラーは、throwで表示されるメッセージだけで対処できるため、スタックトレースを表示しない

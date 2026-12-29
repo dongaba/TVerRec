@@ -88,6 +88,7 @@ try {
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # メイン処理
 Invoke-RequiredFileCheck
+Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 
 #======================================================================
 # 1/3ダウンロードが中断した際にできたゴミファイルは削除
@@ -332,4 +333,5 @@ Invoke-GarbageCollection
 Write-Output ('')
 Write-Output ($script:msg.LongBoldBorder)
 Write-Output ($script:msg.DeleteTrashCompleted)
+Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 Write-Output ($script:msg.LongBoldBorder)

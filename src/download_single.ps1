@@ -215,6 +215,7 @@ Register-JobCleanup
 try {
 	# 必須ファイルのチェックとトークンの取得
 	Invoke-RequiredFileCheck
+	Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 	Suspend-Process
 	Get-Token
 
@@ -317,5 +318,6 @@ try {
 	Write-Output ('')
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.SingleDownloadCompleted)
+	Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 	Write-Output ($script:msg.LongBoldBorder)
 }
