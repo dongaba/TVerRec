@@ -202,6 +202,15 @@ h2, h3, p { margin: 0; }
 .kw-list label:hover { background: var(--btn); }
 .kw-list span { min-width: 0; overflow-wrap: anywhere; }
 .kw-list small { color: var(--muted); font-size: 12px; }
+#kwFavorite { grid-template-columns: 1fr; }
+#kwFoundText { margin-top: 10px; }
+#kwConnectOpen { margin-top: 10px; }
+.kw-found { max-height: 300px; margin: 8px 0 12px; padding: 0; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-s); list-style: none; }
+.kw-found li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 10px; }
+.kw-found li + li { border-top: 1px solid var(--line); }
+.kw-found span { min-width: 0; overflow-wrap: anywhere; }
+.kw-found small { color: var(--muted); font-size: 12px; }
+.kw-found .btn { flex: none; }
 .kw-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .kw-group summary { cursor: pointer; font-weight: 600; }
 

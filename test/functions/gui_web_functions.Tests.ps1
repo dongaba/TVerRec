@@ -1617,12 +1617,27 @@ Describe 'キーワードを選ぶ画面の要求' -Skip:$IsWindows {
 
 	It 'URLからの変換の結果を返すこと' {
 		Set-StrictMode -Version Latest
-		Mock Find-WebKeyword { [Ordered]@{ error = '' ; keyword = 'series/sr1' ; name = '' } } -ParameterFilter { $Url -ne 'x' }
-		(Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ url = 'https://tver.jp/series/sr1' }).Data.keyword | Should -Be 'series/sr1'
-		Mock Find-WebKeyword { [Ordered]@{ error = 'invalid' ; keyword = '' ; name = '' } } -ParameterFilter { $Url -eq 'x' }
-		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ url = 'x' }
+		Mock Find-WebKeyword { [Ordered]@{ error = '' ; keyword = 'series/sr1' ; name = '' } } -ParameterFilter { $Url -eq 'https://tver.jp/series/sr1' }
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ text = 'https://tver.jp/series/sr1' }).Data.keyword | Should -Be 'series/sr1'
+		Mock Find-WebKeyword { [Ordered]@{ error = 'invalid' ; keyword = '' ; name = '' } } -ParameterFilter { $Url -eq 'https://x' }
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ text = 'https://x' }
 		$response.Status | Should -Be 400
 		$response.Data.error | Should -Be $script:msg.WebKeywordUrlInvalid
+		# https:// を省いたアドレスも、番組名の検索にせず、アドレスとして扱う
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ text = ' tver.jp/series/sr1 ' }).Data.keyword | Should -Be 'series/sr1'
+	}
+
+	It 'アドレスでなければ、番組名として検索した結果を返すこと' {
+		Set-StrictMode -Version Latest
+		Mock Find-WebKeyword { throw 'アドレスとして扱われた' }
+		Mock Search-WebKeyword { [Ordered]@{ error = '' ; items = @([Ordered]@{ keyword = 'series/sr1' ; name = '番組1' ; note = 'テレビ局' }) ; more = $false } } -ParameterFilter { $Text -eq '番組 1' }
+		$data = (Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ text = ' 番組 1 ' }).Data
+		@($data.items).Count | Should -Be 1
+		$data.items[0].keyword | Should -Be 'series/sr1'
+		Mock Search-WebKeyword { [Ordered]@{ error = 'failed' ; items = @() ; more = $false } } -ParameterFilter { $Text -eq 'x' }
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ text = 'x' }
+		$response.Status | Should -Be 502
+		$response.Data.error | Should -Be $script:msg.WebKeywordSearchFailed
 	}
 }
 

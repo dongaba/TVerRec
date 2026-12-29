@@ -408,10 +408,12 @@ function buildConnect() {
 }
 
 // receivedは、TVerのページから受け取った認証情報(あれば、マイページの項目に入れて表示する)
-async function openSetting(received) {
+// returnToは、番組を選ぶ画面から「TVerと連携」を開いたときの、閉じたあとに戻る画面
+async function openSetting(received, returnTo = '') {
 	let setting;
 	try { setting = await api('GET', '/api/settings'); } catch (error) { showMessage(error.message); return; }
 	state.setting = setting;
+	state.settingReturn = returnTo;
 	// 分類(タブ)に入っていない項目は、「基本的な設定」として最初に並べる
 	const tabs = [{ name: '', label: label('lblBasicSetting') }, ...setting.tabs];
 	$('settingTabs').replaceChildren(...tabs.map((tab) => {
@@ -440,11 +442,14 @@ async function openSetting(received) {
 	$('settingItems').replaceChildren(...sections);
 	$('settingFile').textContent = label('WebSettingFile', setting.file);
 	showView('viewSetting');
-	showSettingTab(received ? 'tabMypage' : '');
+	showSettingTab(received || returnTo ? 'tabMypage' : '');
 	if (received) fillConnectValues(received);
 }
 
-function closeSetting() { showView('viewMain'); }
+function closeSetting() {
+	showView(state.settingReturn || 'viewMain');
+	updateConnected();
+}
 
 async function saveSetting() {
 	const values = {};
@@ -502,8 +507,12 @@ function updateWizardButtons() {
 	else $('wizNext').textContent = label(wizard.step < 4 ? 'WebWizardNext' : 'WebWizardFinish');
 }
 
+const isSuggestedFolder = () => $('wizBaseDir').value === wizard.suggested[0] && $('wizWorkDir').value === wizard.suggested[1];
+
 function resetFolderNotice() {
 	wizard.creating = false;
+	$('wizSuggested').hidden = !isSuggestedFolder();
+	$('wizSuggest').hidden = isSuggestedFolder();
 	$('wizCreate').hidden = true;
 	$('wizFolderError').hidden = true;
 	updateWizardButtons();
@@ -514,8 +523,11 @@ async function openWizard(ready) {
 	try { folder = await api('GET', '/api/wizard/folder'); } catch (error) { showMessage(error.message); return; }
 	wizard.ready = ready;
 	wizard.picking = false;
-	$('wizBaseDir').value = folder.downloadBaseDir;
-	$('wizWorkDir').value = folder.downloadWorkDir;
+	wizard.suggested = [folder.suggestedBaseDir, folder.suggestedWorkDir];
+	// まだ何も決めていなければ、おすすめの場所を入れておく
+	const isNew = !folder.downloadBaseDir && !folder.downloadWorkDir;
+	$('wizBaseDir').value = isNew ? folder.suggestedBaseDir : folder.downloadBaseDir;
+	$('wizWorkDir').value = isNew ? folder.suggestedWorkDir : folder.downloadWorkDir;
 	$('wizSuggest').onclick = () => {
 		$('wizBaseDir').value = folder.suggestedBaseDir;
 		$('wizWorkDir').value = folder.suggestedWorkDir;
@@ -527,7 +539,8 @@ async function openWizard(ready) {
 }
 
 async function saveWizardFolder() {
-	const create = wizard.creating;
+	// おすすめの場所のままなら、作ることを画面に書いてあるので、確かめずに作る
+	const create = wizard.creating || isSuggestedFolder();
 	resetFolderNotice();
 	$('wizNext').disabled = true;
 	try {
@@ -630,6 +643,11 @@ function nextWizardStep() {
 // ---------------------------------------------------------------- キーワードを選ぶ画面(初期設定の案内の最後と、メイン画面の両方から使う)
 const picker = { data: null, items: [] };
 
+// アドレスなら追加、それ以外は番組名として検索する(判定は、サーバーの側と同じ)
+const isAddress = (text) => /^(?:https?:|(?:www\.)?tver\.jp\/)/i.test(text.trim());
+
+function updateKeywordButton() { $('kwAdd').textContent = label(isAddress($('kwUrl').value) ? 'WebKeywordAdd' : 'WebKeywordSearch'); }
+
 function showKeywordError(text) { $('kwError').textContent = text; $('kwError').hidden = !text; }
 
 function buildKeywordItem(item) {
@@ -655,14 +673,18 @@ async function loadKeyword(host) {
 	host.append($('keywordPicker'));
 	showKeywordError('');
 	$('kwUrl').value = '';
+	updateKeywordButton();
 	picker.data = null;
-	for (const id of ['kwCount', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
+	for (const id of ['kwFoundBox', 'kwConnect']) $(id).hidden = true;
+	for (const id of ['kwCount', 'kwFound', 'kwFavorite', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = true;
 	let data;
 	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; }
 	picker.data = data;
-	picker.items = data.others.concat(...data.groups.map((group) => group.items));
+	picker.items = [data.favorite].concat(data.others, ...data.groups.map((group) => group.items));
 	for (const item of picker.items) item.saved = item.on;
+	$('kwFavorite').append(buildKeywordItem(data.favorite));
+	$('kwConnect').hidden = data.connected;
 	$('kwOthers').append(...data.others.map(buildKeywordItem));
 	data.groups.forEach((group, index) => {
 		group.summary = el('summary');
@@ -674,24 +696,67 @@ async function loadKeyword(host) {
 	updateKeywordCount();
 }
 
+// 番組・タレントを、選んだ状態で一覧に足す。すでにあるものなら、選んだ状態にするだけ
+function pickKeyword(found) {
+	let item = picker.items.find((other) => other.keyword === found.keyword);
+	if (!item) {
+		item = { keyword: found.keyword, name: found.name, on: false, saved: false };
+		picker.items.push(item);
+		$('kwOthers').append(buildKeywordItem(item));
+	}
+	item.on = true;
+	item.box.checked = true;
+	updateKeywordCount();
+}
+
+function buildFoundItem(found) {
+	const button = el('button', { type: 'button', className: 'btn' });
+	const show = () => {
+		const added = picker.items.some((item) => item.keyword === found.keyword && item.on);
+		button.textContent = label(added ? 'WebKeywordAdded' : 'WebKeywordAdd');
+		button.disabled = added;
+	};
+	button.addEventListener('click', () => { pickKeyword(found); show(); });
+	show();
+	const text = el('span', { textContent: found.name });
+	if (found.note) text.append(' ', el('small', { textContent: found.note }));
+	return el('li', {}, [text, button]);
+}
+
 async function addKeyword() {
+	const text = $('kwUrl').value.trim();
+	const data = picker.data;
 	showKeywordError('');
 	$('kwAdd').disabled = true;
+	$('kwFoundBox').hidden = true;
+	if (text && !isAddress(text)) $('kwAdd').textContent = label('WebKeywordSearching');
 	try {
-		const found = await api('POST', '/api/keyword/find', { url: $('kwUrl').value });
-		let item = picker.items.find((other) => other.keyword === found.keyword);
-		if (!item) {
-			item = { keyword: found.keyword, name: found.name, on: false, saved: false };
-			picker.items.push(item);
-			$('kwOthers').append(buildKeywordItem(item));
+		const found = await api('POST', '/api/keyword/find', { text });
+		// 待っている間に画面を開き直したときは、前の結果を出さない
+		if (picker.data !== data) return;
+		if (found.items) {
+			const key = found.more ? 'WebKeywordSearchMore' : 'WebKeywordSearchFound';
+			$('kwFoundText').textContent = found.items.length ? label(key, found.items.length) : label('WebKeywordSearchNone', text);
+			$('kwFound').replaceChildren(...found.items.map(buildFoundItem));
+			$('kwFound').hidden = !found.items.length;
+			$('kwFoundBox').hidden = false;
+		} else {
+			pickKeyword(found);
+			$('kwUrl').value = '';
 		}
-		// すでにある番組なら、選んだ状態にする
-		item.on = true;
-		item.box.checked = true;
-		$('kwUrl').value = '';
-		updateKeywordCount();
-	} catch (error) { showKeywordError(error.message); }
+	} catch (error) { if (picker.data === data) showKeywordError(error.message); }
 	$('kwAdd').disabled = false;
+	updateKeywordButton();
+}
+
+// 「TVerと連携」は別のタブで終わることがあるので、画面に戻ってきたときに、連携できたかを確かめ直す
+async function updateConnected() {
+	if (!picker.data || $('kwConnect').hidden || !$('keywordPicker').offsetParent) return;
+	const data = picker.data;
+	try {
+		const { connected } = await api('GET', '/api/keyword');
+		if (picker.data === data) $('kwConnect').hidden = connected;
+	} catch (error) { /* 次に戻ってきたときに確かめる */ }
 }
 
 async function saveKeyword() {
@@ -733,6 +798,9 @@ async function start() {
 	$('trialStop').addEventListener('click', stopJob);
 	$('btnKeywordOpen').addEventListener('click', () => { showView('viewKeyword'); loadKeyword($('keywordHost')); });
 	$('kwAddForm').addEventListener('submit', (event) => { event.preventDefault(); if (!$('kwAdd').disabled) addKeyword(); });
+	$('kwUrl').addEventListener('input', updateKeywordButton);
+	$('kwConnectOpen').addEventListener('click', () => openSetting(null, $('viewWizard').hidden ? 'viewKeyword' : 'viewWizard'));
+	window.addEventListener('focus', updateConnected);
 	$('kwEdit').addEventListener('click', () => { showView('viewMain'); openFile('btnKeywordOpen'); });
 	$('kwCancel').addEventListener('click', () => showView('viewMain'));
 	$('kwSave').addEventListener('click', saveKeyword);

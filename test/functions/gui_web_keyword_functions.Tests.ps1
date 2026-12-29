@@ -5,6 +5,7 @@ BeforeAll {
 	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
+	$script:msg = (Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw -Encoding UTF8 | ConvertFrom-Json).'ja-JP'
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	function script:Set-TestKeywordFile {
@@ -188,5 +189,83 @@ Describe 'ブラウザー版GUIのキーワード' {
 		It '対応していないURLは断ること(<Url>)' -ForEach @(
 			@{ Url = '' } ; @{ Url = 'series/sr1' } ; @{ Url = 'https://tver.jp/' } ; @{ Url = 'https://example.com/series/sr1' } ; @{ Url = 'https://tver.jp/series/sr1 https://tver.jp/series/sr2' } ; @{ Url = "https://tver.jp/series/sr1`ntag/drama" }
 		) { (Find-WebKeyword -Url $Url).error | Should -Be 'invalid' }
+	}
+
+	Context 'お気に入り' {
+		It 'お気に入りは、番組の一覧ではなく、専用の項目で返すこと' {
+			(Get-WebKeyword).favorite.on | Should -BeFalse
+			Set-TestKeywordFile "mypage/favorite`t#お気に入り`nseries/sr1`t#番組1`n"
+			$data = Get-WebKeyword
+			$data.favorite.keyword | Should -Be 'mypage/favorite'
+			$data.favorite.on | Should -BeTrue
+			$data.others.keyword | Should -Be @('series/sr1')
+			Set-TestKeyword @(@{ keyword = 'mypage/favorite' ; on = $false }) | Should -Be 'saved'
+			(Get-WebKeyword).favorite.on | Should -BeFalse
+		}
+
+		It '認証情報があるときだけ、連携済みとすること(<Sid>/<Uid>/<Token>)' -ForEach @(
+			@{ Sid = '' ; Uid = '' ; Token = '' ; Expected = $false }
+			@{ Sid = 'a' ; Uid = '' ; Token = '' ; Expected = $true }
+			@{ Sid = '' ; Uid = 'b' ; Token = '' ; Expected = $false }
+			@{ Sid = '' ; Uid = 'b' ; Token = 'c' ; Expected = $true }
+		) {
+			$script:myMemberSID = $Sid ; $script:myPlatformUID = $Uid ; $script:myPlatformToken = $Token
+			try { (Get-WebKeyword).connected | Should -Be $Expected }
+			finally { Remove-Variable -Name 'myMemberSID', 'myPlatformUID', 'myPlatformToken' -Scope Script }
+		}
+	}
+
+	Context 'Search-WebKeyword' {
+		BeforeAll {
+			. (Join-Path $script:repoRoot 'src/functions/tver_format_functions.ps1')
+			function script:Get-Token { throw 'モックされていない' }
+			function script:New-TestEpisode {
+				Param ([String]$Id, [String]$Title, [Boolean]$Default = $false)
+				return [PSCustomObject]@{ type = 'episode' ; content = [PSCustomObject]@{ id = 'ep' ; seriesID = $Id ; seriesTitle = $Title ; broadcasterName = 'テレビ局' ; isChannelDefaultSeries = $Default } }
+			}
+			$script:commonHttpHeader = @{}
+		}
+		BeforeEach {
+			$script:platformUID = '' ; $script:platformToken = ''
+			Mock Get-Token { $script:platformUID = 'uid' ; $script:platformToken = 'token' }
+		}
+
+		It 'エピソードを番組ごとにまとめ、名前に語を含む番組を先に並べること' {
+			$script:episodes = @((New-TestEpisode 'sr1' '別の番組'), (New-TestEpisode 'sr2' '水曜日の　ＡＢＣ'), (New-TestEpisode 'sr2' '水曜日の　ＡＢＣ'), (New-TestEpisode 'sr3' ''), (New-TestEpisode 'sr4' '局の水曜日のabc' $true))
+			Mock Invoke-RestMethod { [PSCustomObject]@{ result = [PSCustomObject]@{ contents = $script:episodes } } }
+			$result = Search-WebKeyword -Text ' 水曜日のabc '
+			$result.error | Should -Be ''
+			$result.items.keyword | Should -Be @('series/sr2', 'series/sr1')
+			$result.items[0].name | Should -BeExactly '水曜日の ＡＢＣ'
+			$result.items[0].note | Should -Be 'テレビ局'
+			$result.more | Should -BeFalse
+			Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri.AbsoluteUri -like ('*callKeywordSearch*platform_uid=uid&platform_token=token&keyword={0}' -f [Uri]::EscapeDataString('水曜日のabc')) }
+		}
+
+		It '見つからなければ、エラーにせず、空の一覧を返すこと' {
+			Mock Invoke-RestMethod { [PSCustomObject]@{ result = [PSCustomObject]@{ contents = @() } } }
+			$result = Search-WebKeyword -Text 'x'
+			$result.error | Should -Be ''
+			@($result.items).Count | Should -Be 0
+		}
+
+		It '候補が多いときは、上限までにして、続きがあると伝えること' {
+			$script:episodes = @(1..31 | ForEach-Object { New-TestEpisode ('sr{0}' -f $_) ('番組{0}' -f $_) })
+			Mock Invoke-RestMethod { [PSCustomObject]@{ result = [PSCustomObject]@{ contents = $script:episodes } } }
+			$result = Search-WebKeyword -Text '番組'
+			@($result.items).Count | Should -Be 30
+			$result.more | Should -BeTrue
+		}
+
+		It 'トークンは使い回し、失敗したら1回だけ取り直すこと' {
+			$script:platformUID = 'old' ; $script:platformToken = 'old'
+			Mock Invoke-RestMethod { throw '401' } -ParameterFilter { $Uri -like '*platform_token=old*' }
+			Mock Invoke-RestMethod { [PSCustomObject]@{ result = [PSCustomObject]@{ contents = @() } } } -ParameterFilter { $Uri -like '*platform_token=token*' }
+			(Search-WebKeyword -Text 'x').error | Should -Be ''
+			(Search-WebKeyword -Text 'x').error | Should -Be ''
+			Should -Invoke Get-Token -Times 1 -Exactly
+			Mock Invoke-RestMethod { throw '500' } -ParameterFilter { $Uri -like '*callKeywordSearch*' }
+			(Search-WebKeyword -Text 'x').error | Should -Be 'failed'
+		}
 	}
 }

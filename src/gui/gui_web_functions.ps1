@@ -1673,7 +1673,14 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'POST /api/keyword/find' {
-			$result = Find-WebKeyword -Url ([String]$body['url'])
+			$text = ([String]$body['text']).Trim()
+			# アドレスでなければ、番組名として検索する
+			if ($text -and ($text -notmatch '^(?:https?:|(?:www\.)?tver\.jp/)')) {
+				$search = Search-WebKeyword -Text $text
+				if ($search.error) { return (New-WebJsonResponse -Status 502 -Data @{ error = [String]$script:msg.WebKeywordSearchFailed }) }
+				return (New-WebJsonResponse -Data $search)
+			}
+			$result = Find-WebKeyword -Url ($text -replace '^(?=(?:www\.)?tver\.jp/)', 'https://')
 			switch ($result.error) {
 				'invalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebKeywordUrlInvalid }) }
 				'failed' { return (New-WebJsonResponse -Status 502 -Data @{ error = [String]$script:msg.WebKeywordLookupFailed }) }

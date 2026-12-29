@@ -120,6 +120,7 @@
 				<p data-label="WebWizardWorkDirText"></p>
 				<div class="field"><input type="text" id="wizWorkDir" spellcheck="false" autocomplete="off"><button type="button" class="btn" id="wizWorkChoose">…</button></div>
 			</div>
+			<p class="notice" id="wizSuggested" data-label="WebWizardSuggested" hidden></p>
 			<button type="button" class="btn" id="wizSuggest" data-label="WebWizardSuggest"></button>
 			<p class="notice is-error" id="wizFolderError" role="alert" hidden></p>
 			<div class="notice" id="wizCreate" role="alert" hidden><p data-label="WebWizardCreateAsk"></p><ul id="wizMissing"></ul></div>
@@ -156,11 +157,22 @@
 				<h3 data-label="WebKeywordAddTitle"></h3>
 				<p data-label="WebKeywordAddText"></p>
 				<form id="kwAddForm" class="field">
-					<input type="text" id="kwUrl" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/series/..." data-aria-label="WebKeywordAddTitle">
-					<button type="submit" class="btn" id="kwAdd" data-label="WebKeywordAdd"></button>
+					<input type="text" id="kwUrl" spellcheck="false" autocomplete="off" data-aria-label="WebKeywordAddTitle">
+					<button type="submit" class="btn" id="kwAdd"></button>
 				</form>
 				<p class="notice is-error" id="kwError" role="alert" hidden></p>
+				<div id="kwFoundBox" hidden>
+					<p id="kwFoundText" role="status"></p>
+					<ul class="kw-found" id="kwFound"></ul>
+				</div>
 				<ul class="kw-list" id="kwOthers"></ul>
+				<h3 data-label="WebKeywordFavoriteTitle"></h3>
+				<p data-label="WebKeywordFavoriteText"></p>
+				<ul class="kw-list" id="kwFavorite"></ul>
+				<div class="notice" id="kwConnect" hidden>
+					<p data-label="WebKeywordFavoriteConnect"></p>
+					<button type="button" class="btn" id="kwConnectOpen" data-label="WebKeywordFavoriteOpen"></button>
+				</div>
 				<h3 data-label="WebKeywordChoiceTitle"></h3>
 				<p data-label="WebKeywordChoiceText"></p>
 				<div id="kwGroups"></div>
