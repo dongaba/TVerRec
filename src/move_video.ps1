@@ -258,12 +258,15 @@ if ($script:emptyDownloadBaseDir) {
 		if ($script:enableMultithread) {
 			Write-Debug ('Multithread Processing Enabled')
 			# 並列化が有効の場合は並列化
+			# * 並列処理のスクリプトブロックからは$script:msgを参照できないため、メッセージは$using:で渡す
+			$msgDeleteEmptyDirsFailed = $script:msg.DeleteEmptyDirsFailed
 			$emptyDirs | ForEach-Object -Parallel {
-				$emptyDirNum = ([Array]::IndexOf($using:emptyDirs, $_)) + 1
+				$emptyDir = $_	# catchの中の$_はエラーの内容に変わるため、ディレクトリは変数に取っておく
+				$emptyDirNum = ([Array]::IndexOf($using:emptyDirs, $emptyDir)) + 1
 				$emptyDirTotal = $using:emptyDirs.Count
-				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $_)
-				try { Remove-Item -LiteralPath $_ -Recurse -Force -ErrorAction Stop | Out-Null }
-				catch { Write-Warning ($script:msg.DeleteEmptyDirsFailed -f $_) }
+				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $emptyDir)
+				try { Remove-Item -LiteralPath $emptyDir -Recurse -Force -ErrorAction Stop | Out-Null }
+				catch { Write-Warning ($using:msgDeleteEmptyDirsFailed -f $emptyDir) }
 			} -ThrottleLimit $script:multithreadNum
 		} else {
 			# 並列化が無効の場合は従来型処理
