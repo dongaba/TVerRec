@@ -215,12 +215,21 @@ async function chooseFolder(input, title) {
 }
 
 // ---------------------------------------------------------------- 設定画面
+// 未設定のときに、入力欄に薄く表示する文言。既定値のある項目は、「デフォルト値: 1000」のように、そのときに使われる値を添える
+// (既定値のない項目と、既定値を読み取れなかった項目は、TVerRecから受け取った文言のまま)
+function defaultLabel(item) {
+	if (item.defaultText === null || item.defaultText === undefined) return item.placeholder;
+	if (item.defaultText !== '') return label('WebSettingDefaultValue', item.defaultText);
+	// 既定値が空の項目。言語は、指定しなければ、OSの言語に合わせて切り替わる
+	return label('WebSettingDefaultValue', item.name === 'preferredLanguage' ? label('WebSettingDefaultLanguage') : label('WebSettingDefaultNone'));
+}
+
 function buildField(item) {
 	const field = el('div', { className: 'field' });
 	let input;
 	if (item.kind === 'combo') {
 		input = el('select', { id: `set-${item.name}` });
-		input.append(el('option', { value: '', textContent: item.placeholder }));
+		input.append(el('option', { value: '', textContent: defaultLabel(item) }));
 		for (const option of item.options) input.append(el('option', { value: option, textContent: option }));
 		// 手で書かれた式など、選択肢に無い値は、そのまま残せるように選択肢に加える
 		if (item.value && !item.options.includes(item.value)) {
@@ -229,7 +238,7 @@ function buildField(item) {
 		}
 		input.value = item.value;
 	} else {
-		input = el('input', { type: 'text', id: `set-${item.name}`, value: item.value, placeholder: item.placeholder, spellcheck: false, autocomplete: 'off' });
+		input = el('input', { type: 'text', id: `set-${item.name}`, value: item.value, placeholder: defaultLabel(item), spellcheck: false, autocomplete: 'off' });
 		// 変数や式を含む値は、読み違えないように等幅の文字で表示する
 		const markExpression = () => input.classList.toggle('is-expr', /[${}]/.test(input.value));
 		input.addEventListener('input', markExpression);
@@ -417,6 +426,8 @@ async function openSetting(received) {
 		for (const item of setting.items.filter((entry) => entry.tab === tab.name)) {
 			const { field, input } = buildField(item);
 			const details = el('details', {}, [el('summary', { textContent: item.label }), el('p', { className: 'desc', textContent: item.desc })]);
+			// 値を入力している間は、入力欄の薄い文言が見えないので、説明の下にも既定値を表示する(入力欄に収まらない長い値も、ここで全部読める)
+			if (item.defaultText !== null && item.defaultText !== undefined) details.append(el('p', { className: 'desc', textContent: defaultLabel(item) }));
 			const row = el('div', { className: 'item' }, [details, field]);
 			if (item.presets.length) {
 				row.append(el('div', { className: 'presets' }, item.presets.map((preset) => el('button', { type: 'button', className: 'btn', textContent: preset.label, onclick: () => { input.value = preset.value; input.dispatchEvent(new Event('input')); } }))));

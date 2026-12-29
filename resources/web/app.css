@@ -141,6 +141,8 @@ h2, h3, p { margin: 0; }
 .item .field { display: flex; gap: 6px; min-width: 0; }
 .item input[type="text"], .item select, .wizard .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
 .item input.is-expr, .item select.is-expr { font-family: var(--mono); font-size: 13px; }
+/* 薄く表示する既定値が入力欄に収まらないときは、末尾を「…」にする(全文は、説明を開くと読める) */
+.item input[type="text"]:placeholder-shown { text-overflow: ellipsis; }
 /* 認証情報。文字を伏せて表示する */
 .is-secret:not(:placeholder-shown) { -webkit-text-security: disc; }
 /* TVerとの連携 */

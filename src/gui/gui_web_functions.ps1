@@ -863,6 +863,49 @@ function Get-WebStateData {
 }
 
 #----------------------------------------------------------------------
+# 設定項目の既定値(画面に表示する文字列)
+#----------------------------------------------------------------------
+function Get-WebSettingDefaultText {
+	<#
+		.SYNOPSIS
+			system_setting.ps1の内容から、1つの設定項目の既定値を、画面に表示する文字列で返します。
+
+		.DESCRIPTION
+			設定画面で、未設定(「デフォルト値」)のときに使われる値を見せるために使います。
+			system_setting.ps1は実行せずに、項目の行(行の先頭から書かれた、1行の代入文)を読み取ります。
+			表示の形は、設定した値と同じです($trueは「する」、文字列は引用符なし。ConvertTo-SettingDisplayTextを使います)。
+			既定値が空の文字列の項目(ffmpegDecodeOptionなど)と、言語(何も指定しなければOSの言語)は、空文字を返します。
+			項目の行が無いとき、2つ以上あるとき、1行の代入文として読み取れないときは、$nullを返します(画面には、値を添えずに表示します)。
+
+		.PARAMETER Attribute
+			設定項目の変数名。例: $script:loopCycle
+
+		.PARAMETER Content
+			system_setting.ps1の各行。
+
+		.OUTPUTS
+			[String]
+			既定値の、表示用の文字列(前後の空白は除く)。読み取れなければ$null。
+
+		.EXAMPLE
+			Get-WebSettingDefaultText -Attribute '$script:loopCycle' -Content (Get-Content ../conf/system_setting.ps1)
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Attribute,
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][AllowEmptyString()][String[]]$Content
+	)
+	# 名前の前半が同じ別の項目の行を拾わないように、等号までを照合する
+	$matchedLines = @(@(if ($null -ne $Content) { $Content }) -match ('^{0}\s*=' -f [RegEx]::Escape($Attribute)))
+	if ($matchedLines.Count -ne 1) { return $null }
+	if ($null -eq (Get-UserSettingAssignment -Attribute $Attribute -Line $matchedLines[0])) { return $null }
+	$text = ConvertTo-SettingDisplayText -Attribute $Attribute -Content $matchedLines
+	# 言語は、既定値が空(OSの言語に合わせる)なので、ConvertTo-SettingDisplayTextが「デフォルト値」を返す
+	if ($text -eq $script:msg.SettingDefault) { return '' }
+	return $text.Trim()
+}
+
+#----------------------------------------------------------------------
 # 設定画面の構成と、現在の設定
 #----------------------------------------------------------------------
 function Get-WebSettingSchema {
@@ -874,6 +917,7 @@ function Get-WebSettingSchema {
 			項目の並び・分類(タブ)・見出し・説明は、WPF版の設定画面のXAML(TVerRecSetting.xaml)から読み取ります。
 			値の読み取りは、WPF版と同じ関数(ConvertTo-SettingDisplayText)を使います。
 			未設定の項目は、値を空にし、入力欄に薄く表示する文言(「デフォルト値」「未設定」)をplaceholderで返します。
+			未設定のときに使われる値(system_setting.ps1の既定値)は、defaultTextで返します(既定値のない項目は$null)。
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
@@ -884,6 +928,8 @@ function Get-WebSettingSchema {
 	$definition = Get-WebSettingDefinition
 	$xaml = [Xml](Get-Content -LiteralPath (Join-Path $script:xamlDir 'TVerRecSetting.xaml') -Raw -Encoding UTF8)
 	$userSettings = @(if (Test-Path -LiteralPath $script:webUserSettingFile) { Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 })
+	$systemSettingFile = Join-Path $script:confDir 'system_setting.ps1'
+	$systemSettings = @(if (Test-Path -LiteralPath $systemSettingFile) { Get-Content -LiteralPath $systemSettingFile -Encoding UTF8 })
 	$messageKeys = @($script:msg.PSObject.Properties.Name)
 	$trueFalseOptions = @($script:msg.SettingTrue, $script:msg.SettingFalse)
 	$items = [System.Collections.Generic.List[Object]]::new()
@@ -915,6 +961,8 @@ function Get-WebSettingSchema {
 						folder      = [Boolean]($name -in $definition.FolderItems)
 						secret      = [Boolean]($name -in $definition.SecretItems)
 						placeholder = $placeholder
+						# 未設定のときに使われる値。既定値のない項目(「未設定」と表示する項目)は$null
+						defaultText = if ($placeholder -eq $script:msg.SettingDefault) { Get-WebSettingDefaultText -Attribute $attribute -Content $systemSettings } else { $null }
 						value       = if ($value -eq $placeholder) { '' } else { $value }
 					})
 				$header = ''

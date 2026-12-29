@@ -1128,6 +1128,91 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 		@($schema.schedule['Tue']).Count | Should -Be 0
 		$schema.schedule['Sun'] | Should -Be @(23)
 	}
+
+	It '未設定のときに使われる値(system_setting.ps1の既定値)を、画面に表示する形で返すこと。既定値のない項目は、$nullを返すこと' {
+		Set-StrictMode -Version Latest
+		$items = @{} ; (Get-WebSettingSchema).items.ForEach({ $items[$_.name] = $_ })
+		$items['loopCycle'].defaultText | Should -BeExactly '3600'
+		$items['guiMaxExecLogLines'].defaultText | Should -BeExactly '1000'
+		$items['enableMultithread'].defaultText | Should -BeExactly $script:msg.SettingTrue
+		$items['disableValidation'].defaultText | Should -BeExactly $script:msg.SettingFalse
+		# 選択肢のある項目の既定値は、選択肢のどれか(どれが既定値かは、ここでは決めない。下の「system_setting.ps1を読み込んだときの値と同じ」で確かめる)
+		$items['windowShowStyle'].defaultText | Should -BeIn $items['windowShowStyle'].options
+		$items['ytdlHttpHeader'].defaultText | Should -BeExactly 'Accept-Language:ja-JP'
+		# 前後の空白は除く
+		$items['ytdlBaseArgs'].defaultText | Should -Match '^--verbose .*\S$'
+		# 既定値が空の項目と、言語(何も指定しなければOSの言語)は、空文字($nullではない)
+		foreach ($name in 'ffmpegDecodeOption', 'ytdlOption', 'preferredLanguage') {
+			($null -eq $items[$name].defaultText) | Should -BeFalse -Because $name
+			$items[$name].defaultText | Should -BeExactly '' -Because $name
+		}
+		# 既定値のない項目(「未設定」と表示する項目)
+		foreach ($name in 'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'proxyUrl') {
+			($null -eq $items[$name].defaultText) | Should -BeTrue -Because $name
+		}
+		# 既定値を返しても、未設定の判定と、薄く表示する文言は変わらない
+		@($items.Values.Where({ $_.value -ne '' })).Count | Should -Be 0
+		$items['loopCycle'].placeholder | Should -Be $script:msg.SettingDefault
+		$items['downloadBaseDir'].placeholder | Should -Be $script:msg.SettingUndefined
+	}
+
+	It '既定値の表示が、すべての項目で、system_setting.ps1を読み込んだときの値と同じであること' {
+		Set-StrictMode -Version Latest
+		# 別の実行空間で読み込む(このテストの変数を書き換えないため)。system_setting.ps1は、srcフォルダからの相対パスでファイルを読む
+		$ps = [PowerShell]::Create()
+		try {
+			$null = $ps.AddScript('Param ($srcDir, $settingFile) Set-Location -LiteralPath $srcDir ; . $settingFile ; $values = @{} ; Get-Variable -Scope Script | ForEach-Object { $values[$_.Name] = $_.Value } ; $values')
+			$actual = $ps.AddArgument($script:realScriptRoot).AddArgument((Join-Path $script:confDir 'system_setting.ps1')).Invoke()[0]
+		} finally { $ps.Dispose() }
+		$checked = 0
+		foreach ($item in (Get-WebSettingSchema).items) {
+			if ($null -eq $item.defaultText) {
+				$item.placeholder | Should -Be $script:msg.SettingUndefined -Because ('{0}の既定値を、system_setting.ps1から読み取れるはず' -f $item.name)
+				continue
+			}
+			$actual.ContainsKey($item.name) | Should -BeTrue -Because $item.name
+			$value = $actual[$item.name]
+			$expected = if ($value -is [Boolean]) { if ($value) { $script:msg.SettingTrue } else { $script:msg.SettingFalse } } else { ([String]$value).Trim() }
+			$item.defaultText | Should -BeExactly $expected -Because $item.name
+			$checked++
+		}
+		$checked | Should -BeGreaterThan 50
+	}
+}
+
+Describe 'Get-WebSettingDefaultText' -Skip:$IsWindows {
+	BeforeEach { Reset-TestWebGui }
+
+	It '<Case>: 「<Expected>」を返すこと' -ForEach @(
+		@{ Case = '数値' ; Lines = @('# 説明', '$script:loopCycle = 3600') ; Expected = '3600' }
+		@{ Case = '行末にコメントのある行' ; Lines = @('$script:loopCycle = 3600 # 1時間') ; Expected = '3600' }
+		@{ Case = '引用符で囲んだ文字列(前後の空白は除く)' ; Lines = @('$script:loopCycle = '' --verbose --no-mtime ''') ; Expected = '--verbose --no-mtime' }
+		@{ Case = '空の文字列' ; Lines = @('$script:loopCycle = ''''') ; Expected = '' }
+	) {
+		Set-StrictMode -Version Latest
+		$text = Get-WebSettingDefaultText -Attribute '$script:loopCycle' -Content $Lines
+		($null -eq $text) | Should -BeFalse
+		$text | Should -BeExactly $Expected
+	}
+
+	It '$trueと$falseは、「する」「しない」で返すこと' {
+		Set-StrictMode -Version Latest
+		Get-WebSettingDefaultText -Attribute '$script:embedSubtitle' -Content @('$script:embedSubtitle = $true') | Should -BeExactly $script:msg.SettingTrue
+		Get-WebSettingDefaultText -Attribute '$script:embedSubtitle' -Content @('$script:embedSubtitle = $false') | Should -BeExactly $script:msg.SettingFalse
+	}
+
+	It '読み取れないときは、$nullを返すこと: <Case>' -ForEach @(
+		@{ Case = '項目の行が無い' ; Lines = @('$script:timeoutSec = 60') }
+		@{ Case = '名前の前半が同じ、別の項目の行しか無い' ; Lines = @('$script:loopCycleMax = 7200') }
+		@{ Case = '行の先頭から書かれていない(条件の中など)' ; Lines = @('if ($IsWindows) {', '	$script:loopCycle = 1800', '}') }
+		@{ Case = '値が次の行に続く' ; Lines = @('$script:loopCycle = @(', '	3600', ')') }
+		@{ Case = '項目の行が2つある' ; Lines = @('$script:loopCycle = 3600', '$script:loopCycle = 7200') }
+		@{ Case = '内容が空' ; Lines = @() }
+	) {
+		Set-StrictMode -Version Latest
+		$text = Get-WebSettingDefaultText -Attribute '$script:loopCycle' -Content $Lines
+		($null -eq $text) | Should -BeTrue
+	}
 }
 
 #----------------------------------------------------------------------
