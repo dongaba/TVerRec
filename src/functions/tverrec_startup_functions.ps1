@@ -357,6 +357,39 @@ function Test-YtdlCryptoModule {
 }
 
 #----------------------------------------------------------------------
+# ffmpegが使う証明書の一覧の指定
+#----------------------------------------------------------------------
+function Initialize-FfmpegCertificate {
+	<#
+		.SYNOPSIS
+			ffmpegが接続先の証明書を検証できるように、OSの証明書の一覧を環境変数SSL_CERT_FILEで指定します。
+
+		.DESCRIPTION
+			ffmpegは9.0から、接続先の証明書を既定で検証します。
+			macOS用に配布されているffmpegは、証明書の一覧の場所としてビルドした環境のパスを持っているため、
+			利用者の環境では一覧が見つからず、すべてのHTTPSの接続が「certificate verify failed」で失敗します。
+			pycryptodomexがなく、暗号化された番組の取得がyt-dlpからffmpegに引き渡されると、番組を取得できません。
+			環境変数はこのプロセスと、ここから起動するプロセスだけに有効です。検証そのものは無効にしません。
+
+		.PARAMETER Path
+			証明書の一覧のパスを指定します。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。
+
+		.NOTES
+			利用者がSSL_CERT_FILEかSSL_CERT_DIRを設定している場合と、一覧が存在しない場合は、何もしません。
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $false)][String]$Path = '/etc/ssl/cert.pem')
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	if ($env:SSL_CERT_FILE -or $env:SSL_CERT_DIR) { return }
+	if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+	$env:SSL_CERT_FILE = $Path
+}
+
+#----------------------------------------------------------------------
 # GUIのスクリプトから起動されたかの判定
 #----------------------------------------------------------------------
 function Test-GuiScriptPath {

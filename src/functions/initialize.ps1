@@ -244,6 +244,9 @@ if (Test-GuiScriptPath -ScriptPath $myInvocation.ScriptName) {
 	catch { Write-Debug $_ }
 }
 
+# ffmpegが使う証明書の一覧の指定(macOSのみ)
+if ($IsMacOS) { Initialize-FfmpegCertificate }
+
 # 共通HTTPヘッダ
 $script:jpIP = Get-JpIP
 Write-Output ('')

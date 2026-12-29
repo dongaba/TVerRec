@@ -90,6 +90,36 @@ Describe 'Merge-ZeroDurationSubtitle' {
 	}
 }
 
+Describe 'Initialize-FfmpegCertificate' {
+	BeforeEach {
+		$script:originalCertFile = $env:SSL_CERT_FILE
+		$script:originalCertDir = $env:SSL_CERT_DIR
+		$env:SSL_CERT_FILE = $null
+		$env:SSL_CERT_DIR = $null
+		$script:caPath = Join-Path $TestDrive 'cert.pem'
+		Set-Content -LiteralPath $script:caPath -Value 'dummy'
+	}
+	AfterEach {
+		$env:SSL_CERT_FILE = $script:originalCertFile
+		$env:SSL_CERT_DIR = $script:originalCertDir
+	}
+
+	It '証明書の一覧があれば、SSL_CERT_FILEに設定すること' {
+		Initialize-FfmpegCertificate -Path $script:caPath
+		$env:SSL_CERT_FILE | Should -Be $script:caPath
+	}
+	It '証明書の一覧がなければ、何も設定しないこと' {
+		Initialize-FfmpegCertificate -Path (Join-Path $TestDrive 'none.pem')
+		$env:SSL_CERT_FILE | Should -BeNullOrEmpty
+	}
+	It '利用者が設定した<_>を優先すること' -ForEach @('SSL_CERT_FILE', 'SSL_CERT_DIR') {
+		Set-Item -Path ('Env:{0}' -f $_) -Value '/custom/path'
+		Initialize-FfmpegCertificate -Path $script:caPath
+		(Get-Item -Path ('Env:{0}' -f $_)).Value | Should -Be '/custom/path'
+		if ($_ -eq 'SSL_CERT_DIR') { $env:SSL_CERT_FILE | Should -BeNullOrEmpty }
+	}
+}
+
 Describe 'Test-YtdlCryptoModule' -Skip:$IsWindows {
 	BeforeAll {
 		# * 実際のPythonに依存しないよう、終了コードだけを返す偽のPythonを用意する
