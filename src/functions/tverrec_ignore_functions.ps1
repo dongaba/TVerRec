@@ -169,7 +169,8 @@ function Update-IgnoreList {
 	if ((Test-Path $script:ignoreFilePath -PathType Leaf) -and $PSCmdlet.ShouldProcess($script:ignoreFilePath, 'Update ignore list')) {
 		try {
 			Wait-FileLock $script:ignoreLockFilePath
-			$ignoreLists = @((Get-Content $script:ignoreFilePath -Encoding UTF8).Where( { $_ -notmatch '^\s*$|^(;;.*)$' }))
+			# * 読み込みに失敗したら、ここで中断する(-ErrorAction Stop)。続行すると、番組が1件もない内容で上書きしてしまう
+			$ignoreLists = @((Get-Content $script:ignoreFilePath -Encoding UTF8 -ErrorAction Stop).Where( { $_ -notmatch '^\s*$|^(;;.*)$' }))
 			$ignoreComment = @(Get-Content $script:ignoreFileSamplePath -Encoding UTF8)
 			$ignoreTarget = @($ignoreLists.Where({ $_ -eq $ignoreTitle }) | Sort-Object -Unique)
 			$ignoreElse = @($ignoreLists.Where({ $_ -notin $ignoreTitle }))

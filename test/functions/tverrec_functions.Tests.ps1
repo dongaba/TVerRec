@@ -376,6 +376,17 @@ Describe 'Update-IgnoreList' {
 		Update-IgnoreList -ignoreTitle '存在しない番組' -WarningAction SilentlyContinue
 		[IO.File]::ReadAllText($script:ignoreFilePath) | Should -Be ";; sample`n番組A`n番組B`n番組C`n"
 	}
+	It '対象外リストを読み込めなければ、警告して元のファイルを変更しないこと(読み込めなかった空の内容で上書きして、登録済みの番組を失わないこと)' {
+		Mock Start-Sleep {}
+		Mock Write-Warning {}
+		# 他の処理がファイルを排他的に開いていて、読み込めない状態にする
+		$exclusive = [IO.File]::Open($script:ignoreFilePath, 'Open', 'ReadWrite', 'None')
+		try { { Update-IgnoreList -ignoreTitle '番組B' } | Should -Not -Throw }
+		finally { $exclusive.Dispose() }
+		[IO.File]::ReadAllText($script:ignoreFilePath) | Should -Be "番組A`n番組B`n番組C`n"
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.IgnoreFileSortFailed }
+		@(Get-ChildItem -LiteralPath $TestDrive -Filter 'ignore.conf.*.tmp').Count | Should -Be 0
+	}
 }
 
 Describe 'Move-VideoFileToDestination' {
@@ -4506,12 +4517,17 @@ Describe 'Update-IgnoreList(並べ替えの失敗)' {
 		$script:ignoreFilePath = Join-Path $TestDrive 'uiignore.conf'
 		$script:ignoreFileSamplePath = Join-Path $TestDrive 'uiignore.sample.conf'
 		$script:ignoreLockFilePath = Join-Path $TestDrive 'uiignore.lock'
+		# * ロックを取得できないと、60秒待ったうえで、正規化とは別の理由(ロックの失敗)で警告が出てしまうため、ロックできる状態にしておく
+		$script:fileInfo = @{}
+		$script:fileStream = @{}
+		New-Item -Path $script:ignoreLockFilePath -ItemType File -Force | Out-Null
 		[IO.File]::WriteAllText($script:ignoreFileSamplePath, ";; sample`n", [Text.UTF8Encoding]::new($false))
 		[IO.File]::WriteAllText($script:ignoreFilePath, "番組A`n番組B`n", [Text.UTF8Encoding]::new($false))
 		Mock Start-Sleep {}
 		Mock Write-Warning {}
-		# * 単独のサロゲート文字はUnicode正規化で例外になる
-		{ Update-IgnoreList -ignoreTitle ([string][char]0xD800) } | Should -Not -Throw
+		# * 単独のサロゲート文字はUnicode正規化で例外になる。UTF-8のファイルには保存できない文字のため、読み込んだ内容として渡す
+		Mock Get-Content { @('番組A', ('番組B' + [String][Char]0xD800)) }
+		{ Update-IgnoreList -ignoreTitle '番組A' } | Should -Not -Throw
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.IgnoreFileSortFailed }
 		[IO.File]::ReadAllText($script:ignoreFilePath) | Should -Be "番組A`n番組B`n"
 		@(Get-ChildItem -LiteralPath $TestDrive -Filter 'uiignore.conf.*.tmp').Count | Should -Be 0
