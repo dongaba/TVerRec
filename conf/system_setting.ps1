@@ -293,11 +293,12 @@ $script:downloadWhenEpisodeIdChanged = $true
 
 # youtube-dlとffmpegのウィンドウの表示方法(Windowsのみ) Normal/Maximized/Minimized/Hidden
 #　youtube-dlとffmpegのウィンドウをどのように表示するかを設定します。
+#　Hiddenに設定すると非表示となります。(既定値)
 #　Minimizedに設定することで最小化状態でウィンドウが作成されるようになり必要なときにだけ進捗確認をすることができます。
-#　Hiddenに設定すると非表示となります。
+#　　ただし、ウィンドウが作成されるたびに、入力中のウィンドウからフォーカスが移ります。
 #　Normalに設定すると多数のウィンドウが表示され鬱陶しいのでおすすめしません。
 #　Maximizedに設定すると最大化した状態でウィンドウが表示されますが、通常利用では利用することはないと思います。
-$script:windowShowStyle = 'Minimized'
+$script:windowShowStyle = 'Hidden'
 
 # ffmpegのデコードオプション
 #　直接ffmpegのオプションを記載することができます。
