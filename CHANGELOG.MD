@@ -59,6 +59,7 @@
 - テストをPester 6にそろえ、GitHub ActionsでもPester 6をインストールして実行するように変更
 - GitHub Actionsの`actions/checkout`、`docker/metadata-action`、`docker/setup-qemu-action`、`docker/setup-buildx-action`、`docker/login-action`、`docker/build-push-action`を更新し、DependabotのPRを`dev`ブランチに作成するように設定
 - 設定やツールの不備などで処理を終了するときに、エラーの内容に加えて、確認する場所・直し方・Wikiのリンクを表示するように変更(`New-GuidedError`)。対象は、ユーザ設定の未完了、ダウンロード先・作業ディレクトリの未指定や不在、youtube-dl・ffmpeg・ffprobeの不在、スペースを含むディレクトリへの配置、キーワードの未設定、TVerのトークンの取得失敗(場所やWikiのリンクは、案内できるものがある場合だけ表示)。これらのエラーでは、スタックトレースを表示しない
+- 無限一括ダウンロードの起動時に作成するPIDファイル(`pid-<ホスト名>.txt`)の作成先を、`win`・`unix`フォルダから`log`フォルダに変更(`start_tverrec`・`stop_tverrec`)。旧バージョンで起動したままのものも、`win`・`unix`フォルダのPIDファイルを使って`stop_tverrec`で停止できる。`win`・`unix`フォルダに残ったPIDファイルは、次に`start_tverrec`で起動したときか、`stop_tverrec`で停止に使ったときに削除する
 
 ### 3.5.0 Fixed
 
