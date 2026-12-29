@@ -87,6 +87,7 @@ try {
 
 	# ダウンロードリストを読み込み
 	$resultLinks = @(Get-LinkFromDownloadList)
+	if ($script:endedEpisodeCount -gt 0) { Write-Output ($script:msg.EndedEpisodeSkipped -f $script:endedEpisodeCount) }
 	if ($null -eq $resultLinks) { Write-Warning ($script:msg.DownloadListZero) ; exit 0 }
 	$resultLinks = $resultLinks -ne ''
 	$keyword = $script:msg.KeywordForListDownload

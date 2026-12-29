@@ -396,6 +396,10 @@
                                 <TextBlock Name="listGenHistoryCheckText" Margin="20,0,20,5" TextWrapping="Wrap" />
                             </Expander>
                             <ComboBox Name="listGenHistoryCheck" SelectedIndex="0" Style="{DynamicResource ComboBoxStyle}" />
+                            <Expander Name="skipEndedEpisodeInListHeader" Margin="10,10,10,0" IsExpanded="False" >
+                                <TextBlock Name="skipEndedEpisodeInListText" Margin="20,0,20,5" TextWrapping="Wrap" />
+                            </Expander>
+                            <ComboBox Name="skipEndedEpisodeInList" SelectedIndex="0" Style="{DynamicResource ComboBoxStyle}" />
                             <Expander Name="cleanupDownloadBaseDirHeader" Margin="10,10,10,0" IsExpanded="False" >
                                 <TextBlock Name="cleanupDownloadBaseDirText" Margin="20,0,20,5" TextWrapping="Wrap" />
                             </Expander>

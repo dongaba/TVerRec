@@ -77,17 +77,26 @@ function Get-LinkFromDownloadList {
 			1. リストファイルをロック
 			2. CSVファイルとして読み込み
 			3. 空行とダウンロード対象外（#で始まる行）を除外
-			4. EpisodeIDをTVerのエピソードリンクに変換
-			5. ロックを解除
+			4. $script:skipEndedEpisodeInListが有効なら、配信終了日時を過ぎた番組を除外し、件数を$script:endedEpisodeCountに記録
+			5. EpisodeIDをTVerのエピソードリンクに変換
+			6. ロックを解除
 	#>
 	[OutputType([String[]])]
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$script:endedEpisodeCount = 0
 	if (Test-Path $script:listFilePath -PathType Leaf) {
 		try {
 			Wait-FileLock $script:listLockFilePath
-			# 空行とダウンロード対象外を除き、EpisodeIDのみを抽出
-			$videoLinks = @((Import-Csv -LiteralPath $script:listFilePath -Encoding UTF8).Where({ !($_ -cmatch '^\s*$') }).Where({ !($_.EpisodeID -cmatch '^#') }) | Select-Object episodeID)
+			# 空行とダウンロード対象外を除外
+			$listRecords = @((Import-Csv -LiteralPath $script:listFilePath -Encoding UTF8).Where({ !($_ -cmatch '^\s*$') }).Where({ !($_.EpisodeID -cmatch '^#') }))
+			# 配信終了日時を過ぎた番組を除外
+			if ($script:skipEndedEpisodeInList) {
+				$activeRecords = @($listRecords.Where({ !(Test-EndedListRecord $_) }))
+				$script:endedEpisodeCount = $listRecords.Count - $activeRecords.Count
+				$listRecords = $activeRecords
+			}
+			$videoLinks = @($listRecords | Select-Object episodeID)
 		} catch { throw ($script:msg.LoadFailed -f $script:msg.ListFile) }
 		finally { Unlock-File $script:listLockFilePath | Out-Null }
 	} else { $videoLinks = @() }
@@ -95,6 +104,38 @@ function Get-LinkFromDownloadList {
 	if ($videoLinks.Count -eq 0) { return @() }
 	$episodeIDs = [string[]]$videoLinks.episodeID
 	return @($episodeIDs)
+}
+
+#----------------------------------------------------------------------
+# ダウンロードリストの番組の配信が終了しているかの判定
+#----------------------------------------------------------------------
+function Test-EndedListRecord {
+	<#
+		.SYNOPSIS
+			ダウンロードリストの番組が、配信終了日時を過ぎているかを判定します。
+
+		.DESCRIPTION
+			配信終了日時(endTime)は日本時間で記録されているため、日本時間の現在日時と比べます。
+			配信終了日時の列がない場合、空の場合、日時として読み取れない場合は、終了していないものとして扱います。
+
+		.PARAMETER Record
+			ダウンロードリストの1行分のレコードを指定します。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)]$Record)
+	$endTimeProperty = $Record.PSObject.Properties['endTime']
+	if (!$endTimeProperty -or [String]::IsNullOrWhiteSpace($endTimeProperty.Value)) { return $false }
+	$endTime = [DateTime]::MinValue
+	# * Export-Csvの日時の書式は環境の言語設定によって異なるため、現在の言語設定で読み取れなければ、言語によらない書式で読み取る
+	$isParsed = $false
+	foreach ($culture in [CultureInfo]::CurrentCulture, [CultureInfo]::InvariantCulture) {
+		if ([DateTime]::TryParse($endTimeProperty.Value, $culture, [System.Globalization.DateTimeStyles]::None, [Ref]$endTime)) { $isParsed = $true ; break }
+	}
+	if (!$isParsed) { return $false }
+	return ($endTime -le [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(9)).DateTime)
 }
 
 #----------------------------------------------------------------------

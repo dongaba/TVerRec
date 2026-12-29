@@ -2038,6 +2038,59 @@ Describe 'ダウンロードリストとキーワードリスト' {
 		}
 	}
 
+	Context 'Get-LinkFromDownloadList(配信が終了した番組のスキップ)' {
+		BeforeAll {
+			$script:skipSaved = $script:skipEndedEpisodeInList
+			$script:cultureSaved = [CultureInfo]::CurrentCulture
+			function script:Get-TestEndTimeRow { Param ([String]$Id, [String]$EndTime) return '"s"' + (',""' * 6) + (',"{0}"' -f $Id) + (',""' * 4) + (',"{0}"' -f $EndTime) + (',""' * 3) }
+		}
+		AfterAll { $script:skipEndedEpisodeInList = $script:skipSaved }
+		BeforeEach { $script:jstNow = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(9)).DateTime }
+		AfterEach { [CultureInfo]::CurrentCulture = $script:cultureSaved }
+		It '有効なら、日本時間で配信終了日時を過ぎた番組だけを除き、除いた件数を記録する' {
+			$script:skipEndedEpisodeInList = $true
+			$fmt = 'yyyy/MM/dd HH:mm:ss'
+			Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value @(
+				$script:listHeader
+				(Get-TestEndTimeRow 'epENDED001' $script:jstNow.AddMinutes(-5).ToString($fmt))
+				(Get-TestEndTimeRow 'epACTIVE01' $script:jstNow.AddMinutes(5).ToString($fmt))
+				(Get-TestEndTimeRow 'epEMPTY001' '')
+				(Get-TestEndTimeRow 'epBROKEN01' '未定')
+				(Get-TestEndTimeRow '#epIGNORE1' $script:jstNow.AddDays(-5).ToString($fmt))
+			)
+			$before = Get-Content -LiteralPath $script:listFilePath -Raw
+			Get-LinkFromDownloadList | Should -Be @('epACTIVE01', 'epEMPTY001', 'epBROKEN01')
+			$script:endedEpisodeCount | Should -Be 1
+			Get-Content -LiteralPath $script:listFilePath -Raw | Should -Be $before
+		}
+		It '無効なら、配信終了日時を過ぎた番組も返す' {
+			$script:skipEndedEpisodeInList = $false
+			Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value @($script:listHeader, (Get-TestEndTimeRow 'epENDED001' '2020/01/01 00:00:00'))
+			Get-LinkFromDownloadList | Should -Be @('epENDED001')
+			$script:endedEpisodeCount | Should -Be 0
+		}
+		It 'すべての番組が終了していれば、例外にせず空を返す' {
+			$script:skipEndedEpisodeInList = $true
+			Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value @($script:listHeader, (Get-TestEndTimeRow 'epENDED001' '2020/01/01 00:00:00'))
+			@(Get-LinkFromDownloadList).Count | Should -Be 0
+			$script:endedEpisodeCount | Should -Be 1
+		}
+		It 'endTime列のない古い形式のリストは、スキップせずに返す' {
+			$script:skipEndedEpisodeInList = $true
+			Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value @('"episodeID","episodeName"', '"epAAAAAAAA","n"')
+			Get-LinkFromDownloadList | Should -Be @('epAAAAAAAA')
+		}
+		It 'Export-Csvで書き出した日時を、言語設定が<_>でも読み取れる' -ForEach @('ja-JP', 'en-US', 'en-GB', '') {
+			$script:skipEndedEpisodeInList = $true
+			[CultureInfo]::CurrentCulture = [CultureInfo]::GetCultureInfo($_)
+			@(
+				[PSCustomObject]@{ episodeID = 'epENDED001' ; endTime = $script:jstNow.AddDays(-20) }
+				[PSCustomObject]@{ episodeID = 'epACTIVE01' ; endTime = $script:jstNow.AddDays(20) }
+			) | Export-Csv -LiteralPath $script:listFilePath -Encoding UTF8
+			Get-LinkFromDownloadList | Should -Be @('epACTIVE01')
+		}
+	}
+
 	Context 'Format-ListRecord' {
 		BeforeEach {
 			$script:testVideoInfo = [PSCustomObject]@{
