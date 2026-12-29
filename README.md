@@ -29,8 +29,17 @@ CMは入っていないため気に入った番組を配信終了後も残して
 - TVerRecはPowerShell CoreをインストールしたWindows/Mac/Linuxで動作します。
 - WindowsでPowerShell Coreがインストールされていない場合は、TVerRecが自動的にPowerShell Coreをインストールします。
 - Windowsに手動でPowerShell Coreをインストールする方法やMac、LinuxへのPowerShellのインストールについては[Wikiのこちらのページ](https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB)を参照してください。
-- Dockerイメージも[配布中](https://hub.docker.com/r/dongaba/tverrec)です。
-- 安定版は[リリース](https://github.com/dongaba/TVerRec/releases)から取得してください。
+
+## 公式の配布元
+
+TVerRecの公式の配布元は、以下の2つだけです。
+
+- GitHub: [dongaba/TVerRec](https://github.com/dongaba/TVerRec) (安定版は[リリース](https://github.com/dongaba/TVerRec/releases)から取得してください)
+- Docker Hub: [dongaba/tverrec](https://hub.docker.com/r/dongaba/tverrec)
+
+このGitHubのページとWiki以外に、TVerRecの公式サイトはありません。
+TVerRecの名前を使った紹介サイトなどがあっても、作者(dongaba)が運営しているものではなく、内容も確認していません。
+ダウンロードの際は、入手先が上記のどちらかであることを確認してください。
 
 ## 動作の前提条件
 

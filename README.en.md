@@ -29,8 +29,17 @@ Once launched, programs will be downloaded each time a new program is distribute
 - TVerRec runs on Windows/Mac/Linux with PowerShell Core installed.
 - If PowerShell Core is not installed on Windows, TVerRec will automatically install PowerShell Core.
 - For information on how to manually install PowerShell Core on Windows, or on Mac or Linux, see [this page on the Wiki](https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB).
-- Docker images are also available [here](https://hub.docker.com/r/dongaba/tverrec).
-- Get the stable version from [Release](https://github.com/dongaba/TVerRec/releases).
+
+## Official Distribution
+
+TVerRec is officially distributed only from the following two places.
+
+- GitHub: [dongaba/TVerRec](https://github.com/dongaba/TVerRec) (get the stable version from [Releases](https://github.com/dongaba/TVerRec/releases))
+- Docker Hub: [dongaba/tverrec](https://hub.docker.com/r/dongaba/tverrec)
+
+There is no official TVerRec website other than this GitHub page and its Wiki.
+Any other site using the TVerRec name is not run by the author (dongaba), and its contents have not been checked by the author.
+Before downloading, please make sure that the source is one of the two above.
 
 ## Prerequisites
 
