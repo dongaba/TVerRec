@@ -106,6 +106,7 @@
 - TVerRecを置いたフォルダのパスに`gui`という文字が含まれていると(ユーザー名が`guido`の場合など)、起動時のロゴの表示と、youtube-dl・ffmpeg・PowerShellの更新確認、pycryptodomexの導入確認が行われない問題を修正(スクリプトのファイル名で判定する`Test-GuiScriptPath`を追加)
 - 統計情報として送信する設定値に、プロキシのURL(`$script:proxyUrl`)、youtube-dlの追加オプション(`$script:ytdlOption`)、HTTPヘッダ(`$script:ytdlHttpHeader`)が含まれていた問題を修正。自由に記述できて認証情報を書ける項目のため、送信しない(`Get-StatisticsEventParam`)。あわせて、`user_setting.ps1`に利用者が独自に定義した変数も送信の対象になっていたため、`system_setting.ps1`にある設定項目だけを対象にするように変更(`Get-Setting`)
 - 統計情報として送信する設定値が31項目あり、Googleアナリティクスが1つのイベントで記録できる上限(25項目)を超えていた問題を修正。数値の調整項目(`$script:loopCycle`、`$script:multithreadNum`、`$script:guiRefreshIntervalMs`、`$script:rateLimit`)、ffmpegのデコードオプション(`$script:ffmpegDecodeOption`)、ウィンドウの表示方法(`$script:windowShowStyle`)を送信しないようにして、25項目に収めた(`Get-StatisticsEventParam`)
+- GUIで、処理が終了する直前に出力した内容が、実行ログに表示されないことがある問題を修正。ジョブの出力を取得した後で終了を確認していたため、取得から確認までの間に出力して終了したジョブを、その出力を取得しないまま削除していた。終了の確認を、出力の取得より前に行うように変更
 
 ## [3.4.9](https://github.com/dongaba/TVerRec/releases/tag/v3.4.9)
 
