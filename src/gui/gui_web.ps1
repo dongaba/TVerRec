@@ -11,20 +11,25 @@
 		このPCの中だけで待ち受ける小さなWebサーバーを起動し、ブラウザーにGUIを表示します。
 		各処理は、WPF版のGUI(gui_main.ps1)と同じく、スレッドジョブで起動し、出力を実行ログとして表示します。
 
-		1. 待ち受けの開始
+		1. 起動中の画面の開き直し
+		- このTVerRecのGUIが、すでに起動しているときは、2つ目を起動せずに、起動中の画面をブラウザーで開き直して終了します
+		  (ブラウザーを閉じてしまったときは、TVerRecをもう一度起動すると、画面に戻れます)
+
+		2. 待ち受けの開始
 		- 127.0.0.1(このPCからだけ開けるアドレス)で待ち受けます
 		- 起動ごとに変わる合言葉を付けたURLを表示し、ブラウザーで開きます
 
-		2. 要求の処理と、処理の監視
+		3. 要求の処理と、処理の監視
 		- 画面からの要求(処理の開始・強制停止、設定の読み書きなど)に応えます
 		- 実行中の処理の出力を取り込み、画面に実行ログとして返します
 
-		3. 終了
+		4. 終了
 		- 画面の終了ボタンか、Ctrl+Cで終了します
 		- 実行中の処理と、その子プロセス(yt-dlp、ffmpegなど)を止めてから終了します
 
 	.PARAMETER Port
 		待ち受けるポート番号。使用中の場合は、空いている番号を順に探します。
+		すでに起動しているときは、使いません(起動中の画面を開き直します)。
 
 	.PARAMETER NoBrowser
 		ブラウザーを自動で開きません(URLを表示するだけにします)。
@@ -60,6 +65,24 @@ try {
 	$script:scriptRoot = Convert-Path (Join-Path $script:scriptRoot '../')
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
+
+#----------------------------------------------------------------------
+# 起動中の画面の開き直し
+# * すでに起動しているときは、2つ目を起動せずに、起動中の画面を開き直して終了する
+#   開き直すだけなので、初期化(設定の読み込み、更新の確認など)より前に確かめて、すぐに開く
+try { . (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_instance_functions.ps1')) }
+catch { throw '❌️ 外部関数ファイル(gui_web_instance_functions.ps1)の読み込みに失敗しました。Failed to load external function file (gui_web_instance_functions.ps1).' }
+$runningGui = Find-WebRunningInstance
+if ($null -ne $runningGui) {
+	# メッセージは、起動中のGUIと同じ言語で表示する。ブラウザーを開く関数(Open-WebBrowser)は、gui_web_functions.ps1にある
+	$script:msg = Get-WebInstanceMessage -Language $runningGui.Language
+	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_functions.ps1'))
+	Write-Output ($script:msg.WebGuiAlreadyRunning)
+	Write-Output ('TVerRec GUI: {0}' -f $runningGui.Url)
+	if ($NoBrowser -or !(Open-WebBrowser -Url $runningGui.Url)) { Write-Output ($script:msg.WebGuiOpenManually) }
+	return
+}
+
 # * ブラウザー版GUIからの読み込みであることを伝える(ユーザー設定ファイルが無くても、起動後の設定画面で作成できるようにするため)
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1')) 'webgui'
 
@@ -81,10 +104,13 @@ try {
 Initialize-WebGuiState
 Update-WebLanguage
 $webGui = Start-WebListener -Port $Port
+# もう一度起動されたときに、この画面を開き直せるよう、待ち受けの情報を残す(このPCのユーザー専用のフォルダに置く)
+$canReopen = Save-WebInstanceInfo -Port $webGui.Port -Token $script:webToken -Language $script:webLanguage
 
 Write-Output ('')
 Write-Output ('TVerRec GUI: {0}' -f $webGui.Url)
 Write-Output ($script:msg.WebGuiHowToExit)
+if ($canReopen) { Write-Output ($script:msg.WebGuiHowToReopen) }
 # ブラウザーを開けないとき(画面の無いLinuxなど)は、表示したURLを開いてもらう
 if ($NoBrowser -or !(Open-WebBrowser -Url $webGui.Url)) { Write-Output ($script:msg.WebGuiOpenManually) }
 
@@ -102,6 +128,8 @@ try {
 	}
 } finally {
 	# 終了処理(画面の終了ボタン・Ctrl+C・ターミナルを閉じたとき、のどれでも実行する)
+	# * 先に、待ち受けの情報を消す(終了の途中で、もう一度起動されたときに、終了するほうの画面を開こうとしないため)
+	Remove-WebInstanceInfo -Token $script:webToken
 	Stop-WebGui -Listener $webGui.Listener
 	Write-Output ($script:msg.WebGuiExited)
 }
