@@ -130,6 +130,7 @@
 - ダウンロード履歴(`history.csv`)とダウンロード対象外リスト(`ignore.conf`)の更新で、ファイルの置き換えに失敗し続けた場合に、内容のコピーで上書きするように変更(`Move-TempFileOver`)。置き換えに対応していない共有フォルダなどで、履歴を保存できない問題への対策。コピーにも失敗した場合は、元の内容に戻してエラーにする #320
 - macOSで、ffmpeg 9.0以降に更新すると番組をダウンロードできず、整合性チェックがNGになることがある問題を修正。ffmpeg 9.0から接続先の証明書の検証が既定で有効になったが、macOS用のffmpegは証明書の一覧を見つけられず、pycryptodomexがなくffmpegがダウンロードを受け持つ場合に接続が失敗していた。起動時に、macOSの証明書の一覧(`/etc/ssl/cert.pem`)を環境変数`SSL_CERT_FILE`で指定する(`Initialize-FfmpegCertificate`。利用者が`SSL_CERT_FILE`か`SSL_CERT_DIR`を設定している場合は変更しない) #308
 - 無限一括ダウンロードの停止(`stop_tverrec`)が、PIDファイルのプロセスIDだけで停止する対象を判定していたため、`stop_tverrec`を使わずに終了したあとに同じプロセスIDが再利用されると、別のプロセスを強制終了する恐れがあった問題を修正(無限一括ダウンロードを実行しているプロセスであることを確認してから停止する。Windowsは`find_loop_process.ps1`で確認する)。あわせて、macOS・Linuxで、起動したターミナルを閉じたあとや、同じシェルから他のプログラムも起動しているときに停止できない問題を修正(PIDファイルに`start_tverrec.sh`自身のプロセスIDを記録する)
+- macOS・Linuxで、無限一括ダウンロードを`stop_tverrec.sh`で停止しても、実行中のyt-dlpやffmpegは止まらず、そのダウンロードが終わるまで動き続けていた問題を修正(無限一括ダウンロードが起動したプロセスも、あわせて停止する。Windowsは、以前から停止していた)
 
 ## [3.4.9](https://github.com/dongaba/TVerRec/releases/tag/v3.4.9)
 
