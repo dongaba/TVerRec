@@ -349,6 +349,9 @@ while ($mainWindow.IsVisible) {
 			$jobMsgs = @(Receive-Job $job *>&1)
 			# Jobからメッセージを取得し事前に取得したメッセージタイプと照合し色付け
 			foreach ($jobMsg in $jobMsgs) {
+				# 例外で終了したジョブでは、Receive-Jobが、呼び出すたびに、終了の理由(同じ例外)をエラーとして返す。
+				# 実行中と確かめた直後にジョブが終了した回の分は表示せずに、終了を確かめた回の分だけを表示する(同じエラーを、実行ログに2回表示しない)
+				if (!$isJobFinished -and ($jobMsg -is [System.Management.Automation.ErrorRecord]) -and ($null -ne $job.JobStateInfo.Reason) -and [Object]::ReferenceEquals($jobMsg.Exception, $job.JobStateInfo.Reason)) { continue }
 				$logType = switch ($jobMsg) {
 					{ $msgError -contains $_ } { 'Error' ; break }
 					{ $msgWarning -contains $_ } { 'Warning' ; break }

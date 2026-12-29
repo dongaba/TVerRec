@@ -81,11 +81,13 @@ Describe 'ウィンドウ表示後のループ処理' {
 		}
 		# ループ処理を、画面の部品の代わりのオブジェクトと関数で実行する(対象のジョブが削除されたら、ウィンドウが閉じられたことにして終える)
 		#	OnLog: 実行ログに1件表示するたびに呼び出す処理(表示している間にジョブが進む状況を作るために使う)
+		#	BeforeReceive: ジョブの出力を受け取る直前に呼び出す処理(終了を確かめた後、出力を受け取るまでの間にジョブが進む状況を作るために使う)
 		function script:Invoke-TestGuiMainLoop {
 			[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = '取り出したループ処理が参照する変数を定義している')]
 			Param (
 				[Parameter(Mandatory = $true)]$TargetJob,
-				[Parameter(Mandatory = $false)][ScriptBlock]$OnLog = $null
+				[Parameter(Mandatory = $false)][ScriptBlock]$OnLog = $null,
+				[Parameter(Mandatory = $false)][ScriptBlock]$BeforeReceive = $null
 			)
 			# gui_main.ps1がループ処理より前に定義している変数
 			$jobTerminationStates = @('Completed', 'Failed', 'Stopped')
@@ -105,6 +107,12 @@ Describe 'ウィンドウ表示後のループ処理' {
 				Param ([String]$message = '', [String]$type = 'Output')
 				$shown.Add(('{0}:{1}' -f $type, $message))
 				if ($OnLog) { & $OnLog $message }
+			}
+			if ($BeforeReceive) {
+				function Receive-Job {
+					& $BeforeReceive
+					Microsoft.PowerShell.Core\Receive-Job @args
+				}
 			}
 			function Invoke-GarbageCollection { }
 			function Sync-WpfEvent {
@@ -172,5 +180,22 @@ Describe 'ウィンドウ表示後のループ処理' {
 		$result.ButtonsEnabled | Should -Be @($true, $true)
 		$result.Status | Should -Be '処理を強制停止しました'
 		$script:forceStopRequested | Should -BeFalse
+	}
+	It '終了を確かめた後、出力を受け取るまでの間に、ジョブが例外で終了しても、エラーを1回だけ表示すること' {
+		Set-StrictMode -Version Latest
+		# * 例外で終了したジョブでは、Receive-Jobが、呼び出すたびに、終了の理由(同じ例外)をエラーとして返す
+		$gate = [System.Threading.ManualResetEventSlim]::new($false)
+		$script:loopTestJob = Start-ThreadJob -ArgumentList $gate -ScriptBlock { Param ($gate) 'before' ; $null = $gate.Wait(30000) ; throw 'テスト用のエラー' }
+		$script:loopTestReceived = 0
+		$result = Invoke-TestGuiMainLoop -TargetJob $script:loopTestJob -BeforeReceive {
+			# 最初に出力を受け取る直前に、ジョブを例外で終了させる(ループ処理は、この回のジョブを、まだ実行中と見ている)
+			$script:loopTestReceived++
+			if ($script:loopTestReceived -eq 1) { $gate.Set() ; $null = Wait-Job $script:loopTestJob -Timeout 30 }
+		}
+		$script:loopTestReceived | Should -BeGreaterThan 1
+		@($result.Shown -like '*テスト用のエラー*').Count | Should -Be 1
+		$result.Shown[0] | Should -Be 'Output:before'
+		$result.JobRemoved | Should -BeTrue
+		$result.Status | Should -Be '処理を終了しました'
 	}
 }
