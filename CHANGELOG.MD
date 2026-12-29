@@ -5,9 +5,13 @@
 ### 3.5.0 Added
 
 - GUI設定画面に、起動時のPowerShellの新バージョン確認を無効化する設定(`$script:disableCheckPowerShellUpdate`)を追加
-- 新世代API(`contents-api.tver.jp`)が返す放送局IDと放送局名の対応表`resources/broadcaster/broadcaster.conf`と、対応表から放送局名を取得する`Get-BroadcasterName`を追加。放送局名は放送局別フォルダ名などに使われるため、旧APIの`BroadcasterName`と同じ名称を登録している。対応表にない放送局IDの場合は、旧APIで放送局名を取得して警告を表示するので、警告が出たら対応表に追記する
+- 新世代API(`contents-api.tver.jp`)が返す放送局IDと放送局名の対応表`resources/broadcaster/broadcaster.conf`と、対応表から放送局名を取得する`Get-BroadcasterName`を追加。放送局名は放送局別フォルダ名などに使われるため、旧APIの`BroadcasterName`と同じ名称を登録している。対応表にない放送局IDの場合は、旧APIで放送局名を取得して警告を表示し、取得できた放送局名を対応表のID順の位置に自動で追記する(`Add-BroadcasterMapping`)。読み込み済みの対応表にも反映するため、次の番組からは警告も旧APIの呼び出しもなくなる
 - 番組情報のシーズン名・エピソード番号・放送日の整形処理を新旧のAPIで共通にする`Format-VideoInfoText`と、JSONの入れ子のプロパティを安全に取得する`Get-JsonProperty`を追加
 - ダウンロード対象外リストにマッチする番組名を一括で特定する`Find-IgnoreMatchedIndex`を追加
+- 一括ダウンロードとリストダウンロードで、配信終了が近い番組から順にダウンロードするように変更(`Sort-EpisodeIDByEndAt`)。一括ダウンロードでは、キーワードごとではなく全キーワードを通して並べ替える。配信終了日時が分からない番組は番組情報を並列に先読みして取得し、それでも分からない番組は最後に回す
+- 番組移動時に、移動先に同名で字幕付きのファイルがあり、移動元のファイルに字幕がない場合に、移動元のファイルを削除できる設定`$script:deleteSubtitleLessOnMove`を追加(GUI設定画面からも設定可能)。既定は従来どおり削除せず、ダウンロードディレクトリに残す(`$false`)
+- 検索結果の件数表示で、ダウンロード履歴に字幕なしで記録されている番組(字幕の再確認の対象)があるときは、「新規ダウンロード対象」と「字幕の再確認対象」を分けて表示するように変更(`Get-VideoCountMessage`)。字幕の再確認の対象がなければ従来どおりの表示
+- 放送局名の対応表(`broadcaster.conf`)に、秋田朝日放送(`aab`)、福井テレビ(`ftb`)、北陸朝日放送(`hab`)、京都放送(`kbs`)、福島放送(`kfb`)、山口放送(`kry`)、静岡朝日テレビ(`satv`)、山形放送(`ybc`)を追加
 
 ### 3.5.0 Changed
 
@@ -21,7 +25,7 @@
 - 番組検索のHTTPエラー(404など)の警告に、失敗したAPIのURLを併記するように変更(`platform_uid`・`platform_token`・`member_sid`は伏せ字)。tagなどの検索結果から再帰的に呼ばれるAPIで失敗した場合も、原因となったIDを特定しやすくした
 - `Get-VideoInfo`が新世代API(`contents-api.tver.jp`の`v2/episodes`)から番組情報を取得するように変更。従来は`callEpisode`と`statics.tver.jp`の2回のAPI呼び出しが必要だったが1回になり、`platform_uid`・`platform_token`も不要。新世代APIから取得できない場合や、放送局IDが対応表にない場合は、従来の処理(`Get-VideoInfoLegacy`)にフォールバックする。新世代APIで取得した場合、戻り値の`versionNum`は`$null`になる(`Get-VideoInfo`の外では使用していない)
 - 一括ダウンロードの待ち時間を短縮。youtube-dlの同時実行数が上限に達したときの空き確認の間隔を60秒から10秒に、番組ごとのyoutube-dl起動後の待機を5秒から1秒に変更(`Wait-YtdlProcess`、`Invoke-VideoDownload`)
-- 一括ダウンロードで、番組ごとにダウンロード履歴(`history.csv`)の全件読み込みとダウンロード対象外リストの読み込みを行っていたのを、実行開始時に1回だけ読み込んで使い回すように変更(`Get-LatestHistoryCached`、`Add-LatestHistoryCache`、`Get-IgnoreListCached`を追加)。ダウンロードした番組の履歴はキャッシュにも反映する。履歴ファイルを共有している環境では、実行中に他のPCが追記した履歴はその実行中は反映されない
+- 一括ダウンロードで、番組ごとにダウンロード履歴(`history.csv`)の全件読み込みとダウンロード対象外リストの読み込みを行っていたのを、実行開始時に1回だけ読み込んで使い回すように変更(`Get-LatestHistoryCached`、`Add-LatestHistoryCache`、`Get-IgnoreListCached`を追加)。ダウンロードした番組の履歴はキャッシュにも反映する。履歴ファイルを共有している環境で、実行中に他のPCや別の処理が履歴ファイルを更新した場合は、更新日時とサイズの変化を検知して読み直す(`Sync-LatestHistoryCache`)
 - 一括ダウンロードの番組抽出を高速化。キーワードごとに履歴の全件を処理して突き合わせていたのを、ダウンロード済みのエピソードIDをHashSetにして使い回すように変更(`Invoke-HistoryMatchCheck`)。あわせて、シリーズ・シーズン・タレントのAPI(`callSeriesSeasons`、`callSeasonEpisodes`、`callTalentEpisode`)の結果を、実行中だけ使い回すように変更し、キーワード間で同じIDを何度も取得しないようにした(`Get-SearchResult`)。実行中に追加された番組は、その実行中は反映されない
 - 不要ファイル削除の「ダウンロード対象外の番組を削除します」で、ダウンロード先のフォルダ数 x ダウンロード対象外リストの行数だけ`Test-IgnoreMatch`を呼んでいたのを、`Find-IgnoreMatchedIndex`による一括判定に変更し短縮(`delete_trash.ps1`)。あわせて、一致したフォルダごとに行っていたダウンロード対象外リストの並べ替え(`Update-IgnoreList`)を、一致したタイトルごとに1回だけ行うように変更
 - `update_ffmpeg.ps1`と`update_youtube-dl.ps1`の更新処理を、それぞれ`Update-Ffmpeg`・`Update-Ytdl`の関数にまとめ、スクリプトとして実行したときだけ環境設定と更新処理を行うように変更(動作は同じ。ドット読み込みでは更新処理を実行しないため、テストできるようになった)
@@ -38,6 +42,18 @@
 - `Invoke-Ytdl`・`Format-VideoFileInfo`・`Show-VideoInfo`・`Show-VideoDebugInfo`・`Format-ListRecord`の引数`videoInfo`から不要な`[Ref]`を削除(オブジェクトの中身を読み書きするだけで、変数自体は差し替えていないため)
 - `resources/lang/messages.json`から、使われていないメッセージ(`GenerateList`、`InvokeFfmpegDownloadFailed`、`followOSSetting`と、削除済みのStreaks・Brightcove関連4件)を削除
 - `resources/lang/messages.json`の英語版に不足していた`UpdateFailed`を追加し、`ToolArchitectureNotIdentified2`で同じ引数が2回表示される誤りを修正
+- リスト作成(`generate_list.ps1`)を高速化。一括ダウンロードと同じく、ダウンロード履歴・ダウンロード対象外リスト・検索結果を実行中だけ使い回し、履歴やリストとの照合を`Compare-Object`からHashSetに変更(`Select-UnregisteredEpisodeID`、`Get-DownloadedEpisodeIDSet`、`Get-ListedEpisodeIDSet`)。番組情報は、同時ダウンロードファイル数ずつ並列に先読みする(`Request-VideoInfoBatch`。先読みに失敗した番組は従来どおり個別に取得)
+- ダウンロード履歴のキャッシュに、番組URL(`videoPage`)と保存先(`videoPath`)の索引を追加し、字幕の再確認と履歴の照合で番組ごとに全件を調べていたのをやめた(`Get-HistoryCacheIndex`、`Get-LatestHistoryRecord`)。履歴の追加は配列の作り直しからListへの追加に変更
+- ffmpeg・ffprobe・yt-dlpの配置先を、`bin`直下から`bin/<OS>-<アーキテクチャ>`(`bin/windows-x64`、`bin/macos-arm64`、`bin/linux-x64`など)に変更(`Get-FfmpegBinDir`、`Get-YtdlBinDir`)。TVerRecのフォルダを複数のOSで共有していても、互いのffmpeg・yt-dlpを上書きしない。旧配置(`bin`直下)のものがその環境で起動できる場合は、起動時に新しい配置先へ引き継ぎ、旧配置のものは削除する(`Initialize-FfmpegBinDir`、`Initialize-YtdlBinDir`)。yt-dlpのプラグインは`bin/yt-dlp-plugins`のままで、`--plugin-dirs`で読み込む(yt-dlp・yt-dlp-nightlyのみ)
+- ffmpeg・yt-dlpの更新で、ダウンロードと展開をOSの一時フォルダで行い、起動を確認できたものだけを配置先に入れ替えるように変更(`New-ToolWorkDir`、`Install-ToolFile`)。更新に失敗しても、配置先のファイルは壊れない
+- ファイル名・フォルダ名に含まれる`$`とバッククォートを、全角(`＄`、`｀`)に置換するように変更(`Remove-SpecialCharacter`)。macOS・Linuxでは、ダウンロード後のリネームのコマンドがシェルに展開されて失敗していたため。同じ共有フォルダを複数のOSで使っても同じ名前になるよう、OSに関係なく置換する
+- ダウンロード履歴の整合性チェック(`validate_video.ps1`)で、番組ファイルが存在しない番組はffprobe・ffmpegで検証せず、警告を出してまとめて「チェック失敗」として履歴に記録するように変更(`Update-MissingVideoHistory`)。保存先のフォルダにアクセスできない場合は、全件を失敗扱いにしないよう中断する
+- ダウンロード履歴の更新に失敗したときの警告に、例外の内容も表示するように変更
+- ダウンロード後のリネームに失敗したときに、エラーの内容をyoutube-dlのログに残すように変更。`debug_console.ps1`の終了時にタイムアウト監視ジョブが残らないようにし、`Get-VideoInfoLegacy`の案内を追加
+- `resources/geoip/jp.csv`を最新のAPNICの割り当て情報に更新
+- 改行コードをLFに統一する`.gitattributes`を追加(Windows用の`cmd`・`bat`・`wsb`・`xaml`はCRLFのまま)
+- テストをPester 6にそろえ、GitHub ActionsでもPester 6をインストールして実行するように変更
+- GitHub Actionsの`actions/checkout`、`docker/metadata-action`、`docker/setup-qemu-action`、`docker/setup-buildx-action`、`docker/login-action`、`docker/build-push-action`を更新し、DependabotのPRを`dev`ブランチに作成するように設定
 
 ### 3.5.0 Fixed
 
@@ -60,9 +76,36 @@
 - `Get-LinkFromKeyword`でリンクの種類を指定しなかった場合に、警告を出したあとも空のURLで検索を呼び出して引数エラーになっていた問題を修正(警告を出して終了する)
 - `move_video.ps1`と`delete_trash.ps1`の空フォルダ・無視フォルダの削除で、削除に失敗してもエラーが捕捉されず警告が出ない問題を修正(`-ErrorAction Stop`を指定)。空フォルダ削除の逐次処理は従来エラーを握りつぶしていたが、失敗時に警告を出すようになる
 - GUI設定(`gui_setting.ps1`)で設定ファイル末尾の読み込みに失敗しても警告が出ない問題を修正
-- `Invoke-IntegrityCheck`でffmpegのエラーログを読み込めなかった場合に、警告を出さずエラー数が未設定のまま進み、壊れた動画を正常と判定しうる問題を修正(警告を出し、エラー多数として扱う)
+- 整合性チェック(`Invoke-IntegrityCheck`)が、ffmpegの出力が30行を超えただけで、終了コードが0の正常な番組ファイルをNGと判定して削除していた問題を修正。出力には警告や非推奨の通知などエラーではない行も含まれ、ffmpegのバージョンで増減するため、合否は終了コードだけで判定する。出力が30行を超えた場合は、行数と先頭の数行を警告に表示するだけで、ファイルは削除しない。ffmpegのエラーログを読み込めなかった場合も、警告を出して終了コードだけで判定する
 - `Invoke-IntegrityCheck`と`Remove-UnMovedTempFile`で、ファイルの削除に失敗しても警告が出ない問題を修正(`-ErrorAction SilentlyContinue`により`catch`に届いていなかった)
 - `Remove-Variable`が`return`の後ろにあり実行されないコードを削除(`common_functions.ps1`、`tver_functions.ps1`、`tverrec_functions.ps1`)
+- ffprobe・ffmpegを起動できない場合(更新中で存在しない、別のOS・アーキテクチャ用のバイナリ、実行権限がないなど)に、整合性チェックがNGと判定して番組ファイルを削除していた問題を修正。履歴を未チェックに戻して検証を中断し、次回の実行で再検証する
+- 整合性チェックでNGになった番組ファイルを削除できなかったときに、履歴を未チェックに戻し、原因を警告に表示するように修正(`Remove-VideoFileSafely`)。削除できなかった番組は、同じ実行の中では繰り返しチェックせず、次回の実行で再チェックする(`Select-UnvalidatedHistory`)
+- macOSでSMBの共有フォルダを使っている場合に、濁点・半濁点付きの名前の番組でダウンロード・整合性チェック・削除に失敗する問題を修正。SMB上の名前は各OSが正規化しないため、macOSが作る分解形式(NFD)の名前と、Windows・Linuxが作る合成形式(NFC)の名前が混在する。親フォルダの一覧から実在する名前に解決する`Resolve-ExistingPath`を追加し、整合性チェック・ダウンロード・移動の存在確認とパスに適用した。あわせて、ファイル名・フォルダ名の切り詰めをNFDのバイト数で数えるように変更(`Get-FileNameByteCount`)
+- 番組名に`[`や`]`を含む場合に、ファイルやフォルダの存在確認・列挙でワイルドカードとして扱われる問題を修正(`-LiteralPath`を指定)
+- 長いファイル名・フォルダ名の切り詰めで、絵文字などを途中で切って例外になる問題を修正(`Limit-FileNameByteCount`)
+- 半角カタカナの濁点・半濁点が、実行によっては全角に置換されず残ることがある問題を修正(`Get-NarrowChar`。「ｶﾞ」より先に「ｶ」が置換されることがあったため、長いものから置換する)
+- `Remove-SpecialNote`が、《》や【】で囲まれた長い注釈が1つあると、`【再】`などの短い注釈まで削除していた問題を修正(括弧の組ごとに長さを判定する)
+- 番組情報の表示で、番組名の中の`mp4`・`ts`という文字まで消えていた問題を修正(`Show-VideoInfo`。末尾の拡張子だけを取り除く)
+- GUIの「処理強制停止」で処理が止まらず、GUIが固まる問題を修正。ジョブの停止を非同期で要求し、ジョブを止めても残るyoutube-dl・ffmpeg・ffprobe・タイムアウト監視のプロセスを、プロセスツリーごと終了する。強制停止後のステータス表示が「処理完了」で上書きされないようにした
+- 終了時やCtrl+Cでの中断時に、`Register-JobCleanup`の終了時処理がイベント購読のジョブ(PSEventJob)まで破棄し、PowerShellが異常終了する問題を修正。あわせて、`Register-JobCleanup`を呼ぶたびに終了時処理の購読が増えないようにした
+- yt-dlpのタイムアウト監視が、プロセスIDだけで監視対象を判定していたため、yt-dlpの終了後に同じプロセスIDが再利用されると、別のプロセスを強制終了する恐れがあった問題を修正(プロセスの開始時刻も確認する)
+- 帯域制限(`$script:rateLimit`)が、yt-dlpに渡すときに整数のMB/sに切り上げられ、設定値が小さいと設定より何倍も速くなる問題を修正(1スレッドあたりのバイト/秒で渡す)。同時ダウンロード数(`$script:parallelDownloadNumPerFile`)が0や空の場合にゼロ除算になる問題も修正
+- Windowsでダウンロード先や作業ディレクトリが`D:`のようにドライブ名だけの場合に、末尾に`\\`を付けてyt-dlpに渡す処理が機能していなかった問題を修正(`Format-YtdlDirPath`)
+- 共有フォルダ上の履歴ファイル(`history.csv`)が他のPCの処理などに一時的に開かれていると、追記に失敗して履歴を取りこぼすことがある問題を修正。間隔をあけて最大5回再試行する`Add-CsvRecordWithRetry`を追加
+- 同じ秒に追記された履歴レコードのうち、`videoValidated`の値が大きいほうを最新として扱っていたため、先に追記された「チェック失敗」が、後から追記された「チェック済」を覆ってしまう問題を修正(後から追記したほうを最新とする)
+- リネームに失敗したファイルの列挙を、`cmd`・`find`経由から.NETによる列挙に変更。コードページ932などで表せない文字を含むパスが文字化けし、削除できない警告が出続ける問題を修正(`Remove-UnRenamedTempFile`)
+- ffmpeg・yt-dlpの更新で、最新バージョンを読み取れなかった場合に、未導入でも「最新です」と表示して導入されない問題を修正(取得失敗として警告を出して中断する)
+- ループ処理(`loop.ps1`)で、待機時間(`$script:loopCycle`)の100秒未満の端数を待たず、100秒未満を指定すると待機なしで繰り返していた問題を修正
+- 不要ファイル削除(`delete_trash.ps1`)で、移動先の不要ファイルの削除(`$script:cleanupSaveBaseDir`)が、v3.4.6以降エラーになり、何も削除していなかった問題を修正。この設定を有効にしている場合は、移動先の`*.jpg`・`*.webp`・`*.srt`・`*.vtt`などが、再び削除されるようになる
+- 不要ファイル削除(`delete_trash.ps1`)で、ダウンロード先が空の場合や、ダウンロード対象外リストに番組が登録されていない場合に、以降の空フォルダの削除と完了の表示を行わずに終了していた問題を修正
+- GUI設定画面で、`$`・`{`・`}`を含む値(`\\nas\video$\TVer`のようなパス、パスワードに`$`を含むプロキシのURL、`--exec "touch {}"`のようなオプションなど)を保存すると、引用符なしで書き出され、`user_setting.ps1`を読み込めなくなる問題を修正。PowerShellの式として解釈できる値(`$env:TEMP`、`"$HOME/TVer"`、`Join-Path $HOME 'TVer'`など)だけをそのまま書き出し、それ以外は文字列として書き出す(`Test-UserSettingExpression`)。あわせて、ディレクトリやTVerのIDなどの文字列の設定に数字だけの値を入力すると、数値として書き出されていた問題を修正(数値として書き出すのは、数値の設定項目のときだけ)
+- GUI設定画面で、`user_setting.ps1`の手で書き換えた行を読み込んで保存すると、値が変わってしまう問題を修正。二重引用符で囲んだ文字列(`"D:\TVer"`)は引用符ごと、行末にコメントのある行(`3600 # 1時間`)はコメントごと、文字列として書き出されていた。行をPowerShellとして解釈し、値の部分だけを画面に表示する(`Get-UserSettingAssignment`)。また、`[Environment]::GetFolderPath('MyVideos')`や`5 * 1024`のように`$`・`{`・`}`を含まない式は、文字列として書き出されていたため、画面で変更していなければ式のまま書き出す。あわせて、`’`などPowerShellが単一引用符として扱う文字を含む値を保存すると、`user_setting.ps1`を読み込めなくなる問題を修正
+- ダウンロード対象外リスト(`ignore.conf`)の並べ替え(`Update-IgnoreList`)で、リストの読み込みに失敗すると、番組が1件もない内容で上書きし、登録済みの番組をすべて失う問題を修正(警告を出して、元のファイルを変更しない)
+- 字幕が追加された番組の再ダウンロード(`$script:redownloadWhenSubtitleAdded`)で、TVerでは字幕ありなのに、ダウンロードしたファイルに字幕が入らない番組を、実行のたびに再ダウンロードし続ける問題を修正。字幕の追加による再ダウンロードは1番組につき1回だけにし、ダウンロード履歴の`subtitle`列に`2`(再ダウンロード済み)を記録して、以後は再確認の対象にしない
+- TVerRecを置いたフォルダのパスに`gui`という文字が含まれていると(ユーザー名が`guido`の場合など)、起動時のロゴの表示と、youtube-dl・ffmpeg・PowerShellの更新確認、pycryptodomexの導入確認が行われない問題を修正(スクリプトのファイル名で判定する`Test-GuiScriptPath`を追加)
+- 統計情報として送信する設定値に、プロキシのURL(`$script:proxyUrl`)、youtube-dlの追加オプション(`$script:ytdlOption`)、HTTPヘッダ(`$script:ytdlHttpHeader`)が含まれていた問題を修正。自由に記述できて認証情報を書ける項目のため、送信しない(`Get-StatisticsEventParam`)。あわせて、`user_setting.ps1`に利用者が独自に定義した変数も送信の対象になっていたため、`system_setting.ps1`にある設定項目だけを対象にするように変更(`Get-Setting`)
+- 統計情報として送信する設定値が31項目あり、Googleアナリティクスが1つのイベントで記録できる上限(25項目)を超えていた問題を修正。数値の調整項目(`$script:loopCycle`、`$script:multithreadNum`、`$script:guiRefreshIntervalMs`、`$script:rateLimit`)、ffmpegのデコードオプション(`$script:ffmpegDecodeOption`)、ウィンドウの表示方法(`$script:windowShowStyle`)を送信しないようにして、25項目に収めた(`Get-StatisticsEventParam`)
 
 ## [3.4.9](https://github.com/dongaba/TVerRec/releases/tag/v3.4.9)
 
