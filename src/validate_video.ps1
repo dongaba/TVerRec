@@ -141,6 +141,9 @@ if (Test-Path $script:histFilePath -PathType Leaf) {
 } else { $videoNotValidatedNum = 0 }
 
 $validationAborted = $false
+# この実行でチェックを試みた番組(同じ番組を、同じ実行の中で繰り返しチェックしないために記録する)
+# * チェックNGなのに削除できなかった番組は「0:未チェック」に戻すため、記録しないと未チェックが0件にならず、処理が終わらなくなる(次回の実行で再チェックする)
+$attemptedVideoPages = [System.Collections.Generic.HashSet[String]]::new()
 while ($videoNotValidatedNum -ne 0) {
 	#======================================================================
 	# ダウンロード履歴から番組チェックが終わっていないものを読み込み
@@ -149,7 +152,7 @@ while ($videoNotValidatedNum -ne 0) {
 	Write-Output ($script:msg.IntegrityCheck)
 
 	$latestHists = Get-LatestHistory
-	$videoHists = $latestHists.Where({ $_.videoPath -ne '-- IGNORED --' }).Where({ $_.videoValidated -eq '0' })
+	$videoHists = @(Select-UnvalidatedHistory -Hist $latestHists -ExcludeVideoPage $attemptedVideoPages)
 
 	# ファイルが存在しない番組はffprobe/ffmpegで検証せず、まとめて「3:チェック失敗」にする
 	$videoHists = @(Update-MissingVideoHistory -VideoHists @($videoHists))
@@ -216,6 +219,7 @@ while ($videoNotValidatedNum -ne 0) {
 			if ((Test-SubtitleTrackingEnabled) -and $videoHist.PSObject.Properties['subtitle'] -and ($videoHist.subtitle -eq '1') -and ($videoHist.videoPath -like '*.mp4')) {
 				if ((Test-VideoFileHasSubtitle -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath))) -eq $false) { Set-HistorySubtitleStatus -VideoHist $videoHist -Status '0' }
 			}
+			$attemptedVideoPages.Add([String]$videoHist.videoPage) | Out-Null
 			try { Invoke-IntegrityCheck -VideoHist $videoHist -DecodeOption $decodeOption }
 			catch {
 				# ffprobe/ffmpegを起動できない場合は、残りの番組も検証できないため中断する(番組ファイルは削除しない)
@@ -257,8 +261,8 @@ while ($videoNotValidatedNum -ne 0) {
 		finally { Unlock-File $script:histLockFilePath | Out-Null }
 		# videoPageごとに最新のdownloadDateを持つレコードを取得
 		$latestHists = Get-LatestHistory
-		# videoValidatedが「0:未チェック」のものをカウント
-		$videoNotValidatedNum = ($latestHists.Where({ ($_.videoPath -ne '-- IGNORED --') -and ($_.videoValidated -eq '0') -and ($_.videoValidated -ne '3') })).Count
+		# videoValidatedが「0:未チェック」のものをカウント(この実行でチェックを試みた番組は数えない)
+		$videoNotValidatedNum = @(Select-UnvalidatedHistory -Hist $latestHists -ExcludeVideoPage $attemptedVideoPages).Count
 	} else { $videoNotValidatedNum = 0 }
 	# ffprobe/ffmpegを起動できずに中断した場合は、未チェックの番組が残っていても繰り返さない(次回の実行で再検証する)
 	if ($validationAborted) { break }
@@ -279,7 +283,7 @@ $toastUpdateParams = @{
 }
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, videoNotValidatedNum, videoHists, videoHist, uncheckedVideo, validateTotal, decodeOption, totalStartTime, validateNum, secElapsed, secRemaining, minRemaining, progressRate, toastUpdateParams -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, videoNotValidatedNum, videoHists, videoHist, uncheckedVideo, validateTotal, decodeOption, totalStartTime, validateNum, secElapsed, secRemaining, minRemaining, progressRate, toastUpdateParams, attemptedVideoPages -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 

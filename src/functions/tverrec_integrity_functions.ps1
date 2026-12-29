@@ -512,4 +512,43 @@ function Update-MissingVideoHistory {
 	return $existingHists.ToArray()
 }
 
+#----------------------------------------------------------------------
+# 整合性チェックの対象の番組の抽出
+#----------------------------------------------------------------------
+function Select-UnvalidatedHistory {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴から、整合性チェックの対象(「0:未チェック」)の番組を取り出します。
+
+		.DESCRIPTION
+			ダウンロード対象外(videoPathが「-- IGNORED --」)の番組は、対象にしません。
+			ExcludeVideoPageに指定した番組(この実行ですでにチェックを試みた番組)も、対象にしません。
+			チェックNGなのに削除できなかった番組は「0:未チェック」に戻すため、除かないと、同じ番組を同じ実行の中でチェックし続け、処理が終わらなくなります。
+
+		.PARAMETER Hist
+			videoPageごとの最新の履歴(Get-LatestHistoryの結果)を指定します。
+
+		.PARAMETER ExcludeVideoPage
+			対象から除く番組のvideoPageを指定します。
+
+		.OUTPUTS
+			[Object[]]
+			整合性チェックの対象の番組の履歴情報を、履歴の並びのまま返します。
+	#>
+	[OutputType([Object[]])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][Object[]]$Hist,
+		[Parameter(Mandatory = $false)][AllowNull()][System.Collections.Generic.HashSet[String]]$ExcludeVideoPage = $null
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$targetHists = [System.Collections.Generic.List[Object]]::new()
+	foreach ($record in @($Hist)) {
+		if ($null -eq $record) { continue }
+		if (($record.videoPath -eq '-- IGNORED --') -or ($record.videoValidated -ne '0')) { continue }
+		if (($null -ne $ExcludeVideoPage) -and $ExcludeVideoPage.Contains([String]$record.videoPage)) { continue }
+		$targetHists.Add($record)
+	}
+	return $targetHists.ToArray()
+}
+
 #endregion 整合性チェック関連処理

@@ -3033,6 +3033,47 @@ Describe 'Update-MissingVideoHistory' {
 }
 
 #----------------------------------------------------------------------
+# 整合性チェックの対象の番組の抽出
+#----------------------------------------------------------------------
+Describe 'Select-UnvalidatedHistory' {
+	BeforeAll {
+		$script:suMake = { param($name, $validated, $path = ('sub/{0}.mp4' -f $name)) [PSCustomObject]@{ videoPage = ('https://tver.jp/episodes/{0}' -f $name) ; videoPath = $path ; downloadDate = '2026-01-01 00:00:00' ; videoValidated = $validated } }
+	}
+	It '未チェック(0)の番組だけを、履歴の並びのまま返すこと' {
+		$hists = @((& $script:suMake 'ep0' '0'), (& $script:suMake 'ep1' '1'), (& $script:suMake 'ep2' '2'), (& $script:suMake 'ep3' '3'), (& $script:suMake 'ep4' '0'))
+		$result = @(Select-UnvalidatedHistory -Hist $hists)
+		$result.videoPage | Should -Be @('https://tver.jp/episodes/ep0', 'https://tver.jp/episodes/ep4')
+	}
+	It 'ダウンロード対象外(-- IGNORED --)の番組は、未チェックでも返さないこと' {
+		$hists = @((& $script:suMake 'ep0' '0' '-- IGNORED --'), (& $script:suMake 'ep1' '0'))
+		$result = @(Select-UnvalidatedHistory -Hist $hists)
+		$result.videoPage | Should -Be @('https://tver.jp/episodes/ep1')
+	}
+	It '除外する番組に指定したものは、未チェック(0)に戻っていても返さないこと(削除できなかった番組を、同じ実行の中で繰り返しチェックしないため)' {
+		$hists = @((& $script:suMake 'ep0' '0'), (& $script:suMake 'ep1' '0'), (& $script:suMake 'ep2' '0'))
+		$attempted = [System.Collections.Generic.HashSet[String]]::new()
+		$attempted.Add('https://tver.jp/episodes/ep1') | Out-Null
+		$result = @(Select-UnvalidatedHistory -Hist $hists -ExcludeVideoPage $attempted)
+		$result.videoPage | Should -Be @('https://tver.jp/episodes/ep0', 'https://tver.jp/episodes/ep2')
+	}
+	It '未チェックの番組がすべて除外する番組のときは、空を返すこと(未チェックの残りを0件と数えられること)' {
+		$hists = @((& $script:suMake 'ep0' '0'), (& $script:suMake 'ep1' '1'))
+		$attempted = [System.Collections.Generic.HashSet[String]]::new()
+		$attempted.Add('https://tver.jp/episodes/ep0') | Out-Null
+		@(Select-UnvalidatedHistory -Hist $hists -ExcludeVideoPage $attempted).Count | Should -Be 0
+	}
+	It '履歴が空($null・空の配列)のときは、例外にならず空を返すこと' {
+		@(Select-UnvalidatedHistory -Hist $null).Count | Should -Be 0
+		@(Select-UnvalidatedHistory -Hist @()).Count | Should -Be 0
+	}
+	It '履歴が1件だけ(配列でない)でも、判定できること' {
+		$result = @(Select-UnvalidatedHistory -Hist (& $script:suMake 'ep0' '0'))
+		$result.Count | Should -Be 1
+		$result[0].videoPage | Should -Be 'https://tver.jp/episodes/ep0'
+	}
+}
+
+#----------------------------------------------------------------------
 # 保存先ディレクトリの実在する名前への解決
 #----------------------------------------------------------------------
 Describe 'Remove-VideoFileSafely' {
