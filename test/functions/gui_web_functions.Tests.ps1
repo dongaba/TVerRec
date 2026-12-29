@@ -821,6 +821,20 @@ Describe '要求の確認' -Skip:$IsWindows {
 		$script:webExitRequested | Should -BeFalse
 	}
 
+	It 'TVerのページから移ってくる受け取り用のページだけは、合言葉が無くても返し、秘密の情報を含まないこと' {
+		Set-StrictMode -Version Latest
+		foreach ($case in @(@('/connect', 'text/html; charset=utf-8'), @('/connect.js', 'text/javascript; charset=utf-8'))) {
+			$response = Invoke-WebRequestHandler -Request (New-TestWebRequest -Path $case[0] -Token '' -FetchSite 'cross-site')
+			$response.Status | Should -Be 200 -Because $case[0]
+			$response.ContentType | Should -Be $case[1]
+			$response.Headers.ContainsKey('Set-Cookie') | Should -BeFalse
+			[System.Text.Encoding]::UTF8.GetString($response.Bytes) | Should -Not -Match $script:webToken
+			# 宛先の確認は、合言葉が要らないページでも行う。表示以外の要求は、これまでどおり断る
+			(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path $case[0] -Token '' -HostName 'evil.example:8765')).Status | Should -Be 403
+			(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'POST' -Path $case[0] -Token '')).Status | Should -Be 401
+		}
+	}
+
 	It '知らないパスや、フォルダをさかのぼるパスは、404にすること' {
 		Set-StrictMode -Version Latest
 		foreach ($path in '/api/unknown', '/index.html', '/../conf/user_setting.ps1', '/app.js/../../conf/user_setting.ps1', '/api/init/', '/API/INIT') {
@@ -1043,6 +1057,11 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 		($schema.items.Where({ $_.name -eq 'loopCycle' }))[0].placeholder | Should -Be $script:msg.SettingDefault
 		$schema.file | Should -Be $script:webUserSettingFile
 		Test-Path -LiteralPath $script:webUserSettingFile | Should -BeFalse -Because '読み取るだけで、ファイルは作らない'
+	}
+
+	It '認証情報の3項目だけを、値を伏せて表示する項目として返すこと' {
+		Set-StrictMode -Version Latest
+		@((Get-WebSettingSchema).items.Where({ $_.secret }).ForEach({ $_.name }) | Sort-Object) | Should -Be @('myMemberSID', 'myPlatformToken', 'myPlatformUID')
 	}
 
 	It '<Language>: すべての項目に見出しと説明があり、分類(タブ)に名前があること' -ForEach @(@{ Language = 'ja-JP' }, @{ Language = 'en-US' }) {
@@ -1527,6 +1546,11 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
 		$external | Should -Be @('https://github.com/dongaba/TVerRec/wiki') -Because '外部へのリンクは、Wikiだけ'
 		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
+		# TVerのページから移ってくる、受け取り用のページ
+		$connectHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.html') -Raw -Encoding UTF8
+		@([RegEx]::Matches($connectHtml, '<script\b[^>]*>').ForEach({ $_.Value })) | Should -Be @('<script src="/connect.js" defer>')
+		$connectHtml | Should -Not -Match '<style\b|\sstyle=|\son\w+=|https?:'
+		Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.js') -Raw -Encoding UTF8 | Should -Not -Match '\beval\(|innerHTML|document\.write'
 	}
 
 	It '処理のボタンは、起動できる処理のすべてにあり、どれも、アイコンの枠・名前・説明を持つこと' {

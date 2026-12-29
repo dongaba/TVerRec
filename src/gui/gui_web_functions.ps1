@@ -79,7 +79,7 @@ function Get-WebSettingDefinition {
 			[Hashtable]
 			Attributes(項目の名前。user_setting.ps1に書き出す順)、Options(選択肢を持つ項目と、その選択肢)、
 			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、
-			FolderItems(フォルダを選ぶボタンを付ける項目)、Days(動作停止スケジュールの曜日)。
+			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)。
 
 		.NOTES
 			WPF版の設定画面(gui_setting.ps1)と同じ内容です。項目の並び・見出し・説明は、WPF版のXAMLから読み取るので、
@@ -131,6 +131,7 @@ function Get-WebSettingDefinition {
 			)
 		}
 		FolderItems = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
+		SecretItems = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
 		Days        = @('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
 	}
 }
@@ -912,6 +913,7 @@ function Get-WebSettingSchema {
 						options     = @(if ($node.LocalName -ne 'ComboBox') { } elseif ($definition.Options.ContainsKey($name)) { $definition.Options[$name] } else { $trueFalseOptions })
 						presets     = @(if ($definition.Presets.ContainsKey($name)) { $definition.Presets[$name].ForEach({ @{ label = [String]$script:msg.($_.Label) ; value = $_.Value } }) })
 						folder      = [Boolean]($name -in $definition.FolderItems)
+						secret      = [Boolean]($name -in $definition.SecretItems)
 						placeholder = $placeholder
 						value       = if ($value -eq $placeholder) { '' } else { $value }
 					})
@@ -1462,7 +1464,7 @@ function Invoke-WebRequestHandler {
 		.DESCRIPTION
 			次の順に確認します。どれかに当てはまらない要求は、処理を行わずに断ります。
 			1. 宛先と送り元が、このGUIのものであること(Test-WebRequestAllowed)
-			2. 合言葉がCookieに付いていること(起動時に表示したURLを開くと、合言葉がCookieに移ります)
+			2. 合言葉がCookieに付いていること(起動時に表示したURLを開くと、合言葉がCookieに移ります。/connect と /connect.js は除きます)
 			3. 表示以外の要求(POST)には、画面が付ける独自のヘッダー(X-TVerRec)があること
 			   (他のサイトのページに置かれたフォームなどからは、このヘッダーを付けられません)
 
@@ -1485,6 +1487,15 @@ function Invoke-WebRequestHandler {
 		if ([String]$Request.Query['token'] -cne $script:webToken) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
 		$cookie = '{0}={1}; Path=/; HttpOnly; SameSite=Strict' -f $script:webCookieName, $script:webToken
 		return (New-WebResponse -Status 302 -ContentType 'text/plain; charset=utf-8' -Headers @{ 'Location' = '/' ; 'Set-Cookie' = $cookie })
+	}
+	# TVerのページから移ってくる、認証情報の受け取り用のページ。ほかのサイトから移ってきたときは、ブラウザーがCookie(SameSite=Strict)を付けないので、合言葉を確認せずに返す
+	# このページは、秘密の情報を含まず、設定も変えない。認証情報は、URLの「#」の後ろにあるので、ここには届かない(connect.jsが、ブラウザーの中で読み取る)
+	$publicFiles = @{
+		'/connect'    = @('connect.html', 'text/html; charset=utf-8')
+		'/connect.js' = @('connect.js', 'text/javascript; charset=utf-8')
+	}
+	if (($method -eq 'GET') -and $publicFiles.ContainsKey($path)) {
+		return (New-WebResponse -ContentType $publicFiles[$path][1] -Bytes ([System.IO.File]::ReadAllBytes((Join-Path $script:webDir $publicFiles[$path][0]))))
 	}
 	if (!(Test-WebRequestAuthorized -Request $Request)) { return (New-WebTextResponse -Status 401 -Text ('TVerRec: {0}' -f $script:msg.WebGuiUnauthorized)) }
 	if (($method -ne 'GET') -and ([String]$Request.ClientHeader -ne '1')) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }

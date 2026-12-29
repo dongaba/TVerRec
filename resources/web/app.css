@@ -141,6 +141,18 @@ h2, h3, p { margin: 0; }
 .item .field { display: flex; gap: 6px; min-width: 0; }
 .item input[type="text"], .item select, .wizard .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
 .item input.is-expr, .item select.is-expr { font-family: var(--mono); font-size: 13px; }
+/* 認証情報。文字を伏せて表示する */
+.is-secret:not(:placeholder-shown) { -webkit-text-security: disc; }
+/* TVerとの連携 */
+.connect { padding: 14px 0 18px; border-bottom: 1px solid var(--line); }
+.connect .notice { margin: 0 0 14px !important; }
+.connect .desc { margin: 6px 0; color: var(--muted); font-size: 13px; }
+.connect ol { margin: 10px 0; padding-left: 22px; }
+.connect li { margin-bottom: 12px; }
+.connect li .btn { margin-top: 6px; text-decoration: none; }
+.connect summary { cursor: pointer; font-weight: 600; }
+.connect .field { display: flex; gap: 6px; }
+.connect .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
 .presets { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .schedule { border-collapse: collapse; margin-top: 12px; font-size: 13px; }
 .schedule th, .schedule td { padding: 2px 10px; text-align: center; border-bottom: 1px solid var(--line); }

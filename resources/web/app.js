@@ -237,6 +237,13 @@ function buildField(item) {
 	}
 	input.dataset.setting = item.name;
 	field.append(input);
+	// 認証情報は、画面を見られても読めないように伏せる。passwordの欄にすると、ブラウザーがパスワードとして保存しようとするので、見た目だけを変える
+	if (item.secret) {
+		input.classList.add('is-secret');
+		const button = el('button', { type: 'button', className: 'btn', textContent: label('WebSecretShow') });
+		button.addEventListener('click', () => { button.textContent = label(input.classList.toggle('is-secret') ? 'WebSecretShow' : 'WebSecretHide'); });
+		field.append(button);
+	}
 	if (item.folder) field.append(el('button', { type: 'button', className: 'btn', textContent: '…', title: item.label, onclick: () => chooseFolder(input, item.label) }));
 	return { field, input };
 }
@@ -287,7 +294,112 @@ function showSettingTab(tabName) {
 	$('settingItems').parentElement.scrollTop = 0;
 }
 
-async function openSetting() {
+// ---------------------------------------------------------------- TVerとの連携(マイページの番組をダウンロードするための認証情報の受け取り)
+const CONNECT_KEY = 'tverrec.connect';
+const CONNECT_ITEMS = { member_sid: 'myMemberSID', platform_uid: 'myPlatformUID', platform_token: 'myPlatformToken' };
+
+// ブックマークとして登録してもらい、TVerのページの中で動かす関数。この関数の外の変数は使えない
+// Chrome拡張機能(resources/crx)のpopup.jsと同じく、TVerのページが公開しているSDK(window.TVer)から読み取る
+async function sendFromTVer(address, text) {
+	if (location.protocol !== 'https:' || !/(^|\.)tver\.jp$/.test(location.hostname)) {
+		if (confirm(text.notTVer)) location.href = 'https://tver.jp/mypage/fav';
+		return;
+	}
+	try {
+		const tver = window.TVer;
+		if (typeof tver.waitForInit === 'function') await Promise.race([tver.waitForInit(), new Promise((resolve) => setTimeout(resolve, 3000))]);
+		const status = await tver.getStatus();
+		const values = {};
+		if (status.login) values.member_sid = status.session_id || (typeof tver.getSessionID === 'function' ? await tver.getSessionID() : '');
+		else { values.platform_uid = status.platform_uid; values.platform_token = status.platform_token; }
+		if (Object.values(values).some((value) => !value)) throw new Error('empty');
+		location.href = `${address}#${new URLSearchParams(values)}`;
+	} catch (error) { alert(text.failed); }
+}
+
+// ブックマークのアドレス。このGUIのアドレス(ポート番号を含む)に戻ってくるようにする
+function buildBookmarklet() {
+	const text = { notTVer: label('WebConnectNotTVer'), failed: label('WebConnectReadFailed') };
+	return `javascript:${encodeURIComponent(`void (${sendFromTVer})(${JSON.stringify(`${location.origin}/connect`)}, ${JSON.stringify(text)})`)}`;
+}
+
+// 受け取った認証情報を確かめて、設定の項目と値の組にする。使えないときはnull
+// 値はほかのサイトからも送り込めるので、設定ファイル(PowerShellのスクリプト)で式になる文字($や引用符など)を含むものは、受け付けない
+function toConnectSetting(values) {
+	const valid = (name) => typeof values[name] === 'string' && /^[\w.~+/=:%-]{8,512}$/.test(values[name]);
+	if (valid('member_sid')) return { myMemberSID: values.member_sid };
+	// member_sidがあると、ログイン用が優先されて未ログイン用の値が使われないので、空にする
+	if (valid('platform_uid') && valid('platform_token')) return { myMemberSID: '', myPlatformUID: values.platform_uid, myPlatformToken: values.platform_token };
+	return null;
+}
+
+// 貼り付けられた文字から認証情報を読み取る(受け取りページのコピーと、Chrome拡張機能のコピーの、どちらの形でもよい)
+function parseConnectText(text) {
+	const values = {};
+	for (const [name, item] of Object.entries(CONNECT_ITEMS)) {
+		const match = new RegExp(`(?:${name}|${item})\\s*[:=]\\s*['"]?([^\\s'"&]+)`).exec(text);
+		if (match) values[name] = match[1];
+	}
+	return values;
+}
+
+// 受け取りページ(connect.js)が置いた認証情報を取り出す。無ければnull
+function takeConnectValues() {
+	try {
+		const text = sessionStorage.getItem(CONNECT_KEY);
+		sessionStorage.removeItem(CONNECT_KEY);
+		return text ? JSON.parse(text) : null;
+	} catch (error) { return null; }
+}
+
+function showConnectNotice(key, isError) {
+	$('connectNotice').textContent = label(key);
+	$('connectNotice').classList.toggle('is-error', isError);
+	$('connectNotice').hidden = false;
+	$('connectNotice').scrollIntoView({ block: 'nearest' });
+}
+
+// 認証情報を入力欄に入れる。設定ファイルには、「保存」が押されるまで書かない
+function fillConnectValues(values) {
+	const setting = toConnectSetting(values);
+	if (!setting) { showConnectNotice('WebConnectInvalid', true); return; }
+	for (const [name, value] of Object.entries(setting)) {
+		$(`set-${name}`).value = value;
+		$(`set-${name}`).dispatchEvent(new Event('input'));
+	}
+	showConnectNotice(setting.myMemberSID ? 'WebConnectFilledLogin' : 'WebConnectFilledGuest', false);
+}
+
+function buildConnect() {
+	const bookmark = el('a', { className: 'btn btn-primary', href: buildBookmarklet(), textContent: label('WebConnectBookmark') });
+	// この画面の中で押しても動かないので、登録のしかたを案内する
+	bookmark.addEventListener('click', (event) => { event.preventDefault(); showMessage(label('WebConnectDrag')); });
+	const copy = el('button', { type: 'button', className: 'btn', textContent: label('WebConnectCopy') });
+	copy.addEventListener('click', async () => {
+		try { await navigator.clipboard.writeText(bookmark.href); copy.textContent = label('WebDiagnosisCopied'); } catch (error) { showMessage(error.message); }
+	});
+	const paste = el('input', { type: 'text', id: 'connectPaste', className: 'is-secret', spellcheck: false, autocomplete: 'off', ariaLabel: label('WebConnectPasteText') });
+	const apply = el('button', { type: 'button', className: 'btn', id: 'connectApply', textContent: label('WebConnectPaste') });
+	apply.addEventListener('click', () => { fillConnectValues(parseConnectText(paste.value)); paste.value = ''; });
+	return el('div', { className: 'connect' }, [
+		el('p', { className: 'notice', id: 'connectNotice', role: 'status', hidden: true }),
+		el('h3', { textContent: label('WebConnectTitle') }),
+		el('p', { className: 'desc', textContent: label('WebConnectIntro') }),
+		el('ol', {}, [
+			el('li', {}, [el('p', { textContent: label('WebConnectStep1') }), bookmark]),
+			el('li', {}, [el('p', { textContent: label('WebConnectStep2') }), el('a', { className: 'btn', href: 'https://tver.jp/mypage/fav', target: '_blank', rel: 'noopener noreferrer', textContent: label('WebConnectOpenTVer') })]),
+			el('li', {}, el('p', { textContent: label('WebConnectStep3') })),
+		]),
+		el('details', {}, [
+			el('summary', { textContent: label('WebConnectTrouble') }),
+			el('p', { className: 'desc', textContent: label('WebConnectCopyText') }), copy,
+			el('p', { className: 'desc', textContent: label('WebConnectPasteText') }), el('div', { className: 'field' }, [paste, apply]),
+		]),
+	]);
+}
+
+// receivedは、TVerのページから受け取った認証情報(あれば、マイページの項目に入れて表示する)
+async function openSetting(received) {
 	let setting;
 	try { setting = await api('GET', '/api/settings'); } catch (error) { showMessage(error.message); return; }
 	state.setting = setting;
@@ -301,6 +413,7 @@ async function openSetting() {
 	const sections = tabs.map((tab) => {
 		const section = el('section');
 		section.dataset.tab = tab.name;
+		if (tab.name === 'tabMypage') section.append(buildConnect());
 		for (const item of setting.items.filter((entry) => entry.tab === tab.name)) {
 			const { field, input } = buildField(item);
 			const details = el('details', {}, [el('summary', { textContent: item.label }), el('p', { className: 'desc', textContent: item.desc })]);
@@ -316,7 +429,8 @@ async function openSetting() {
 	$('settingItems').replaceChildren(...sections);
 	$('settingFile').textContent = label('WebSettingFile', setting.file);
 	showView('viewSetting');
-	showSettingTab('');
+	showSettingTab(received ? 'tabMypage' : '');
+	if (received) fillConnectValues(received);
 }
 
 function closeSetting() { showView('viewMain'); }
@@ -625,7 +739,7 @@ async function start() {
 	$('diagCopy').addEventListener('click', copyReport);
 	$('trialForm').addEventListener('submit', (event) => { event.preventDefault(); startTrial(); });
 	$('btnClearLog').addEventListener('click', async () => { try { await api('POST', '/api/log/clear', {}); await refresh(); } catch (error) { showMessage(error.message); } });
-	$('btnSetting').addEventListener('click', openSetting);
+	$('btnSetting').addEventListener('click', () => openSetting());
 	$('btnCancel').addEventListener('click', closeSetting);
 	$('btnSave').addEventListener('click', saveSetting);
 	$('btnExit').addEventListener('click', async () => {
@@ -639,7 +753,9 @@ async function start() {
 	$('fileCancel').addEventListener('click', () => $('dlgFile').close());
 	$('folderCancel').addEventListener('click', () => $('dlgFolder').close());
 	poll();
-	if (init.needSetting) await openWizard(false);
+	const received = takeConnectValues();
+	if (received) await openSetting(received);
+	else if (init.needSetting) await openWizard(false);
 }
 
 // 画面の部品を使う処理は、HTMLを読み終えてから始める(このスクリプトは、headで読み込むため)
