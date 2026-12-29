@@ -224,6 +224,20 @@ Directory structure is as follows.
        ├─ y.download_list.cmd .............. Script to launch list download
        └─ z.download_single.cmd ............ Script to launch induvidual download
 
+## Usage statistics
+
+To help improve TVerRec, usage statistics are sent when you launch it, search for programs, download, validate files, and so on. There is no setting to turn this off.
+
+- [hits.sh](https://hits.sh/): counts how many times each type of operation is run.
+- Google Analytics receives the following:
+  - The type of operation, the versions of TVerRec and PowerShell, the OS and CPU type, and the language, region and time zone of your PC
+  - The country, region and city estimated from your IP address, and the type of connection (estimated with [ip-api.com](https://ip-api.com/))
+  - Your IP address, and the latitude, longitude and postal code estimated from it
+  - The values of the main settings
+  - An ID for each PC, used to count users
+
+Your TVer IDs and tokens, folder and file paths, proxy URL, and the names of the programs you download are not sent.
+
 ## Precautions
 
 - Copyright
