@@ -191,6 +191,7 @@ Directory structure is as follows.
     │  ├─ c.validate_video.sh .............. Script to launch integrity check
     │  ├─ d.move_video.sh .................. Script to launch move video
     │  ├─ common.sh ........................ Common functions for shell scripts (not run directly)
+    │  ├─ diagnose.sh ...................... Diagnosis shell script
     │  ├─ start_tverrec.sh ................. Script to launch loop processing
     │  ├─ stop_tverrec.sh .................. Script to stop loop processing
     │  ├─ update_tverrec.sh ................ Script to update TVerRec
@@ -203,6 +204,7 @@ Directory structure is as follows.
        ├─ b.delete_trash.cmd ............... Script to launch delete junk
        ├─ c.validate_video.cmd ............. Script to launch integrity check
        ├─ d.move_video.cmd ................. Script to launch move video
+       ├─ diagnose.cmd ..................... Diagnosis CMD
        ├─ Setting.cmd ...................... Script to launch GUI version of setting tool
        ├─ start_tverrec.cmd ................ Script to launch loop processing
        ├─ stop_tverrec.cmd ................. Script to stop loop processing

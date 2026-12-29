@@ -273,6 +273,40 @@ function Invoke-ToolUpdateCheck {
 }
 
 #----------------------------------------------------------------------
+# yt-dlpが使うPythonの特定
+#----------------------------------------------------------------------
+function Get-YtdlPython {
+	<#
+		.SYNOPSIS
+			yt-dlpの1行目(shebang)から、使用されるPythonを特定します。
+
+		.PARAMETER YtdlPath
+			yt-dlpのパスを指定します。
+
+		.OUTPUTS
+			[PSCustomObject] Interpreter(shebangに書かれた名前)、Path(見つからない場合は空文字)
+			shebangがない(Pythonを使わない)場合や、ファイルを読めない場合は、何も返しません。
+	#>
+	[OutputType([PSCustomObject])]
+	Param ([Parameter(Mandatory = $true)][String]$YtdlPath)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$shebang = ''
+	try {
+		$stream = [System.IO.File]::OpenRead($YtdlPath)
+		try {
+			$buffer = New-Object byte[] 256
+			$readLength = $stream.Read($buffer, 0, $buffer.Length)
+			$shebang = ([System.Text.Encoding]::ASCII.GetString($buffer, 0, $readLength) -split '\r?\n')[0]
+		} finally { $stream.Dispose() }
+	} catch { Write-Debug $_ ; return }
+	if ($shebang -notmatch '^#!\s*(\S+)(?:\s+(\S+))?') { return }
+	$interpreter = $Matches[1]
+	if ((Split-Path -Leaf $interpreter) -eq 'env' -and $Matches[2]) { $interpreter = $Matches[2] }
+	$command = Get-Command -Name $interpreter -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+	return [PSCustomObject]@{ Interpreter = $interpreter ; Path = $(if ($command) { $command.Source } else { '' }) }
+}
+
+#----------------------------------------------------------------------
 # pycryptodomex(暗号化ストリームの復号に必要)の導入確認
 #----------------------------------------------------------------------
 function Test-YtdlCryptoModule {
@@ -308,29 +342,18 @@ function Test-YtdlCryptoModule {
 	if (!(Test-Path -LiteralPath $script:ytdlPath -PathType Leaf)) { return }
 
 	# yt-dlpの1行目(shebang)から使用されるPythonを特定
-	$shebang = ''
-	try {
-		$stream = [System.IO.File]::OpenRead($script:ytdlPath)
-		try {
-			$buffer = New-Object byte[] 256
-			$readLength = $stream.Read($buffer, 0, $buffer.Length)
-			$shebang = ([System.Text.Encoding]::ASCII.GetString($buffer, 0, $readLength) -split '\r?\n')[0]
-		} finally { $stream.Dispose() }
-	} catch { Write-Debug $_ ; return }
-	if ($shebang -notmatch '^#!\s*(\S+)(?:\s+(\S+))?') { return }
-	$interpreter = $Matches[1]
-	if ((Split-Path -Leaf $interpreter) -eq 'env' -and $Matches[2]) { $interpreter = $Matches[2] }
-	$pythonCommand = Get-Command -Name $interpreter -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-	if (!$pythonCommand) { Write-Debug ('Python not found: {0}' -f $interpreter) ; return }
+	$python = Get-YtdlPython -YtdlPath $script:ytdlPath
+	if (!$python) { return }
+	if (!$python.Path) { Write-Debug ('Python not found: {0}' -f $python.Interpreter) ; return }
 
 	# Cryptodomeをimportできるか確認
 	try {
-		& $pythonCommand.Source -c 'import Cryptodome' *> $null
+		& $python.Path -c 'import Cryptodome' *> $null
 		$exitCode = $LASTEXITCODE
 	} catch { Write-Debug $_ ; return }
-	if ($exitCode -ne 0) { Write-Warning ($script:msg.CryptoModuleNotFound -f $pythonCommand.Source) }
+	if ($exitCode -ne 0) { Write-Warning ($script:msg.CryptoModuleNotFound -f $python.Path) }
 
-	Remove-Variable -Name shebang, stream, buffer, readLength, interpreter, pythonCommand, exitCode -ErrorAction SilentlyContinue
+	Remove-Variable -Name python, exitCode -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------
