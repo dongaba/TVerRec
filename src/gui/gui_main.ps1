@@ -181,7 +181,8 @@ function Stop-JobChildProcess {
 	Param ()
 	$targetNames = @($script:ytdlPath, $script:ffmpegPath, $script:ffprobePath).ForEach({ [System.IO.Path]::GetFileNameWithoutExtension($_) }) + @('pwsh')
 	# * Get-CimInstanceやtaskkillは数秒かかりGUIが固まるため、Get-ProcessのParentとProcess.Killで処理する
-	$childProcesses = @(Get-Process -Name $targetNames -ErrorAction SilentlyContinue).Where({ $_.Parent.Id -eq $PID })
+	# * 親プロセスがすでに終了しているプロセスはParentが$nullになり、StrictModeでは$null.Idが例外になるため、先に$nullを除く
+	$childProcesses = @(Get-Process -Name $targetNames -ErrorAction SilentlyContinue).Where({ ($null -ne $_.Parent) -and ($_.Parent.Id -eq $PID) })
 	foreach ($childProcess in $childProcesses) {
 		try { $childProcess.Kill($true) }	# 孫プロセス(youtube-dlが起動したffmpegなど)もまとめて終了
 		catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
