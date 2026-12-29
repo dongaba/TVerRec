@@ -134,7 +134,7 @@ function Invoke-DiagnosisCommand {
 			制限時間(秒)を指定します。
 
 		.OUTPUTS
-			[PSCustomObject] Success(正常に終了したか)、Output(標準出力の1行目)、ErrorText(起動できなかった理由)
+			[PSCustomObject] Success(正常に終了したか)、Output(標準出力の1行目)、ErrorText(起動できなかった理由)、Killed(OSなどに強制終了されたか)
 	#>
 	[OutputType([PSCustomObject])]
 	Param (
@@ -143,7 +143,7 @@ function Invoke-DiagnosisCommand {
 		[Parameter(Mandatory = $false)][Int]$TimeoutSec = 60
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$result = [PSCustomObject]@{ Success = $false ; Output = '' ; ErrorText = '' }
+	$result = [PSCustomObject]@{ Success = $false ; Output = '' ; ErrorText = '' ; Killed = $false }
 	$process = [Diagnostics.Process]::new()
 	try {
 		$process.StartInfo.FileName = $Path
@@ -164,6 +164,8 @@ function Invoke-DiagnosisCommand {
 		$result.Output = ($stdOut.GetAwaiter().GetResult() -split '\r?\n')[0].Trim()
 		$result.Success = ($process.ExitCode -eq 0)
 		if (!$result.Success) {
+			# macOS・Linuxでは、シグナルで終了させられたプロセスの終了コードは「128+シグナルの番号」になる(例: 137はSIGKILL)
+			$result.Killed = !$IsWindows -and ($process.ExitCode -gt 128) -and ($process.ExitCode -le 192)
 			$lastLine = @(($stdErr.GetAwaiter().GetResult() -split '\r?\n').Where({ $_.Trim() }))
 			$result.ErrorText = ('exit code {0} {1}' -f $process.ExitCode, $(if ($lastLine) { $lastLine[-1].Trim() } else { '' })).Trim()
 		}
@@ -293,10 +295,41 @@ function Test-DiagnosisTool {
 		return (New-DiagnosisResult @param -Status 'Error' -Detail $script:msg.DiagNotFound -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $Path)) -WikiPage 'CUI版の使い方')
 	}
 	$run = Invoke-DiagnosisCommand -Path $Path -ArgumentList $VersionArgument
-	if (!$run.Success) { return (New-DiagnosisResult @param -Status 'Error' -Detail ($script:msg.DiagToolNotRunnable -f $run.ErrorText) -Fix ($script:msg.FixDiagToolNotRunnable -f (Split-Path -Leaf $Path)) -WikiPage 'CUI版の使い方') }
+	if (!$run.Success) {
+		# * ツールを入れ直しても直らない原因のときは、削除を案内しない(フォルダを共有しているほかのPCでは、同じファイルが正常に動いていることがある)
+		$requiredPython = Get-YtdlRequiredPython -Text $run.ErrorText
+		$detail = $script:msg.DiagToolNotRunnable -f $run.ErrorText
+		$fix = $script:msg.FixDiagToolNotRunnable -f (Split-Path -Leaf $Path)
+		if ($requiredPython) { $fix = $script:msg.FixDiagPythonVersion -f $requiredPython }
+		elseif ($run.Killed) {
+			$detail = $script:msg.DiagToolKilled -f $run.ErrorText
+			$fix = $script:msg.FixDiagToolKilled -f (Split-Path -Leaf $Path)
+		}
+		return (New-DiagnosisResult @param -Status 'Error' -Detail $detail -Fix $fix -WikiPage 'CUI版の使い方')
+	}
 	# ffmpegとffprobeは「ffmpeg version 7.1 Copyright ...」の形なので、バージョンだけを取り出す
 	$version = if ($run.Output -match 'version\s+(\S+)') { $Matches[1] } else { $run.Output }
 	return (New-DiagnosisResult @param -Status 'OK' -Detail $version)
+}
+
+#----------------------------------------------------------------------
+# yt-dlpが必要とするPythonのバージョンの取り出し
+#----------------------------------------------------------------------
+function Get-YtdlRequiredPython {
+	<#
+		.SYNOPSIS
+			Pythonが古くて起動できなかったyt-dlpのエラーから、必要なPythonのバージョンを取り出します。
+
+		.PARAMETER Text
+			yt-dlpのエラーの内容を指定します。
+
+		.OUTPUTS
+			[String] 必要なバージョン(例: 3.11)。Pythonが古いことによるエラーでなければ、空の文字列
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	if ($Text -match 'unsupported version of Python.*?(\d+\.\d+) and above') { return $Matches[1] }
+	return ''
 }
 
 #----------------------------------------------------------------------
@@ -313,14 +346,22 @@ function Test-DiagnosisPython {
 
 		.PARAMETER YtdlPath
 			yt-dlpのパスを指定します。
+
+		.PARAMETER RequiredVersion
+			yt-dlpが起動時に示した、必要なPythonのバージョンを指定します。Pythonが原因のエラーが出ていなければ、空の文字列を指定します。
 	#>
 	[OutputType([PSCustomObject])]
-	Param ([Parameter(Mandatory = $true)][String]$YtdlPath)
+	Param (
+		[Parameter(Mandatory = $true)][String]$YtdlPath,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$RequiredVersion = ''
+	)
 	if (Test-Path -LiteralPath $YtdlPath -PathType Leaf) {
 		$python = Get-YtdlPython -YtdlPath $YtdlPath
 		if (!$python) { return }
 	} else {
 		$command = Get-Command -Name 'python3' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+		# yt-dlpがまだないときは、必要なバージョンをyt-dlpに聞けないため、2026年12月時点のyt-dlpが必要とするバージョンと比べる
+		if (!$RequiredVersion) { $RequiredVersion = '3.11' }
 		$python = [PSCustomObject]@{ Interpreter = 'python3' ; Path = $(if ($command) { $command.Source } else { '' }) }
 	}
 	$param = @{ Id = 'Python' ; Name = 'Python' }
@@ -328,6 +369,9 @@ function Test-DiagnosisPython {
 	$run = Invoke-DiagnosisCommand -Path $python.Path -ArgumentList '--version'
 	if (!$run.Success) { return (New-DiagnosisResult @param -Status 'Error' -Location $python.Path -Detail ($script:msg.DiagToolNotRunnable -f $run.ErrorText) -Fix $script:msg.FixDiagPython) }
 	$version = $run.Output -replace '^Python\s+', ''
+	if ($RequiredVersion -and ($version -match '^\d+\.\d+') -and ([Version]$Matches[0] -lt [Version]$RequiredVersion)) {
+		return (New-DiagnosisResult @param -Status 'Error' -Location $python.Path -Detail ($script:msg.DiagPythonTooOld -f $version, $RequiredVersion) -Fix ($script:msg.FixDiagPythonVersion -f $RequiredVersion))
+	}
 	if (!(Invoke-DiagnosisCommand -Path $python.Path -ArgumentList @('-c', 'import Cryptodome')).Success) {
 		return (New-DiagnosisResult @param -Status 'Warning' -Location $python.Path -Detail ($script:msg.DiagCryptoNotFound -f $version) -Fix $script:msg.FixDiagCrypto)
 	}

@@ -117,6 +117,18 @@ Describe 'Test-DiagnosisTool' {
 		$r = Test-DiagnosisTool -Id 'tool' -Path (New-FakeCommand 'tool-ng' 'echo broken >&2; exit 3') -VersionArgument '-version'
 		$r.Status | Should -Be 'Error'
 		$r.Detail | Should -BeLike '*exit code 3 broken*'
+		$r.Fix | Should -Be ($script:msg.FixDiagToolNotRunnable -f 'tool-ng')
+	}
+	It 'Pythonが古くて起動できなければ、削除ではなくPythonの更新を案内する' -Skip:$IsWindows {
+		$r = Test-DiagnosisTool -Id 'yt-dlp' -Path (New-FakeCommand 'yt-dlp-old-python' 'echo "ImportError: You are using an unsupported version of Python. Only Python versions 3.11 and above are supported by yt-dlp" >&2; exit 1') -VersionArgument '--version'
+		$r.Status | Should -Be 'Error'
+		$r.Fix | Should -Be ($script:msg.FixDiagPythonVersion -f '3.11')
+	}
+	It '強制終了されたら、そのことを示し、入れ直しを案内しない' -Skip:$IsWindows {
+		$r = Test-DiagnosisTool -Id 'ffmpeg' -Path (New-FakeCommand 'tool-killed' 'kill -9 $$') -VersionArgument '-version'
+		$r.Status | Should -Be 'Error'
+		$r.Detail | Should -Be ($script:msg.DiagToolKilled -f 'exit code 137')
+		$r.Fix | Should -Be ($script:msg.FixDiagToolKilled -f 'tool-killed')
 	}
 	It '実行ファイルでなければError' {
 		$path = Join-Path $TestDrive 'not-executable.exe'
@@ -151,6 +163,22 @@ Describe 'Test-DiagnosisPython' -Skip:$IsWindows {
 	}
 	It 'pycryptodomexがなければWarning' {
 		(Test-DiagnosisPython -YtdlPath (& $script:newYtdl (New-FakeCommand 'py-ng' '[ "$1" = "-c" ] && exit 1; echo Python 3.13.1'))).Status | Should -Be 'Warning'
+	}
+	It '<Version> で必要なバージョンが「<Required>」なら <Expected>' -ForEach @(
+		@{ Version = '3.9.6' ; Required = '3.11' ; Expected = 'Error' }
+		@{ Version = '3.11.0' ; Required = '3.11' ; Expected = 'OK' }
+		@{ Version = '3.9.6' ; Required = '' ; Expected = 'OK' }
+	) {
+		$r = Test-DiagnosisPython -YtdlPath (& $script:newYtdl (New-FakeCommand 'py-version' "echo Python $Version")) -RequiredVersion $Required
+		$r.Status | Should -Be $Expected
+		if ($Expected -eq 'Error') { $r.Fix | Should -Be ($script:msg.FixDiagPythonVersion -f $Required) }
+	}
+	It 'yt-dlpがまだなくても、python3が古ければError' {
+		$python = New-FakeCommand 'python3' 'echo Python 3.9.6'
+		Mock Get-Command { [PSCustomObject]@{ Source = $python } } -ParameterFilter { $Name -eq 'python3' }
+		$r = Test-DiagnosisPython -YtdlPath (Join-Path $TestDrive 'no-yt-dlp')
+		$r.Status | Should -Be 'Error'
+		$r.Detail | Should -BeLike '3.9.6*'
 	}
 	It 'Pythonがなければ Error' {
 		$r = Test-DiagnosisPython -YtdlPath (& $script:newYtdl '/usr/bin/env nosuchpython')
@@ -259,6 +287,12 @@ Describe 'diagnose.ps1' {
 		Set-Content -LiteralPath $script:userSetting -Value @(('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'video')), ('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work')))
 		$r = & $script:runDiagnosis
 		foreach ($id in @('UserSetting', 'DownloadDir', 'WorkDir')) { $r.Result.Where({ $_.Id -eq $id }).Status | Should -Be 'OK' }
+	}
+	It '移動先が複数あれば、番号で見分けられる' {
+		Set-Content -LiteralPath $script:userSetting -Value @(('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'video')), ('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work')), ('$script:saveBaseDir = ''{0};{1}''' -f (Join-Path $script:sandbox 'log'), (Join-Path $script:sandbox 'missing')))
+		$r = & $script:runDiagnosis
+		$r.Result.Where({ $_.Id -eq 'SaveDir 1' }).Status | Should -Be 'OK'
+		$r.Result.Where({ $_.Id -eq 'SaveDir 2' }).Status | Should -Be 'Warning'
 	}
 	It '作業用が保存先を含む場合はError' {
 		Set-Content -LiteralPath $script:userSetting -Value @(('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'video')), ('$script:downloadWorkDir = ''{0}''' -f $script:sandbox))

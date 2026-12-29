@@ -125,8 +125,12 @@ if ($systemSettingError) {
 			$workDirResult = New-DiagnosisResult -Id 'WorkDir' -Name $script:msg.WorkDir -Status 'Error' -Detail $script:msg.DiagWorkDirOverlap -Location $script:downloadWorkDir -Fix ($script:msg.FixDiagWorkDirOverlap -f '$script:downloadWorkDir', $userSettingPath)
 		}
 		$workDirResult | Add-DiagnosisResult
-		foreach ($saveDir in ([String]$script:saveBaseDir).Split(';').Trim().Where({ $_ })) {
-			Test-DiagnosisDirectory -Id 'SaveDir' -Name $script:msg.SaveDir -Path $saveDir -SettingName '$script:saveBaseDir' -SettingFile $userSettingPath -Optional | Add-DiagnosisResult
+		$saveDirs = @(([String]$script:saveBaseDir).Split(';').Trim().Where({ $_ }))
+		for ($i = 0 ; $i -lt $saveDirs.Count ; $i++) {
+			$saveDir = $saveDirs[$i]
+			# 複数あるときは、どのフォルダの結果かが分かるように、設定に書いた順の番号を付ける
+			$number = if ($saveDirs.Count -gt 1) { ' {0}' -f ($i + 1) } else { '' }
+			Test-DiagnosisDirectory -Id ('SaveDir{0}' -f $number) -Name ('{0}{1}' -f $script:msg.SaveDir, $number) -Path $saveDir -SettingName '$script:saveBaseDir' -SettingFile $userSettingPath -Optional | Add-DiagnosisResult
 		}
 	} else {
 		New-DiagnosisResult -Id 'DownloadDir' -Name $script:msg.DownloadDir -Status 'Skipped' -Detail $script:msg.DiagSkipped | Add-DiagnosisResult
@@ -137,9 +141,10 @@ if ($systemSettingError) {
 	$exe = if ($IsWindows) { '.exe' } else { '' }
 	$toolDir = Get-FfmpegBinDir
 	$ytdlPath = Join-Path $toolDir ('yt-dlp{0}' -f $exe)
-	Test-DiagnosisTool -Id 'yt-dlp' -Path $ytdlPath -VersionArgument '--version' -AutoUpdate:(!$script:disableUpdateYoutubedl) | Add-DiagnosisResult
+	$ytdlResult = Test-DiagnosisTool -Id 'yt-dlp' -Path $ytdlPath -VersionArgument '--version' -AutoUpdate:(!$script:disableUpdateYoutubedl)
+	$ytdlResult | Add-DiagnosisResult
 	foreach ($name in @('ffmpeg', 'ffprobe')) { Test-DiagnosisTool -Id $name -Path (Join-Path $toolDir ('{0}{1}' -f $name, $exe)) -VersionArgument '-version' -AutoUpdate:(!$script:disableUpdateFfmpeg) | Add-DiagnosisResult }
-	if (!$IsWindows) { Test-DiagnosisPython -YtdlPath $ytdlPath | Add-DiagnosisResult }
+	if (!$IsWindows) { Test-DiagnosisPython -YtdlPath $ytdlPath -RequiredVersion (Get-YtdlRequiredPython -Text $ytdlResult.Detail) | Add-DiagnosisResult }
 
 	Test-DiagnosisKeyword -Path (Join-Path $script:confDir 'keyword.conf') | Add-DiagnosisResult
 
