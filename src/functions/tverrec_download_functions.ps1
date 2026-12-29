@@ -128,6 +128,7 @@ function Resolve-SubtitleRecheck {
 
 		.DESCRIPTION
 			履歴に字幕なし(subtitle=0)で記録されている番組だけを対象にします。
+			字幕の追加による再ダウンロードを済ませた番組(subtitle=2)は、対象にしません(再ダウンロードは1番組につき1回だけ)。
 			ダウンロード対象外リストに合致する場合や、字幕が追加されていない場合は、Stopをtrueにして、以降の処理を中止させます。
 			字幕が追加されていれば、Recheckをtrueにして、再ダウンロードさせます。
 
@@ -454,6 +455,9 @@ function Invoke-VideoDownload {
 	if ($subtitleTracking -and !$skipDownload -and $newVideo) {
 		$subtitleStatus = $subtitleCheck.Status
 		if ($null -eq $subtitleStatus) { $subtitleStatus = Get-VideoSubtitleStatus -EpisodePageURL $videoInfo.episodePageURL -IsSubtitle $videoInfo.isSubtitle }
+		# 字幕の追加による再ダウンロードは、「2:再ダウンロード済み」と記録して、1番組につき1回だけにする(以後は字幕の再確認の対象にしない)
+		# * 「1:字幕あり」と記録すると、ファイルに字幕が入らなかったときに、検証で「0:字幕なし」に訂正され、毎回再ダウンロードし続けてしまう
+		if ($subtitleCheck.Recheck) { $subtitleStatus = '2' }
 		$newVideo.subtitle = $subtitleStatus
 	}
 	# ダウンロード履歴CSV書き出し

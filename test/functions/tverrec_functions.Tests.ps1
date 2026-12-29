@@ -1013,6 +1013,12 @@ Describe '字幕の有無の記録と再ダウンロード(#312)' {
 			$r.Count | Should -Be 2
 			$r.videoPage | Should -Not -Contain 'https://tver.jp/episodes/ep_none'
 		}
+		It 'Remove-SubtitleRecheckTarget: 字幕の追加で再ダウンロード済み(2)の行は除かない(再確認の対象にしない)' {
+			$hists = @($script:subHists) + @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_redownloaded' ; subtitle = '2' })
+			$r = @(Remove-SubtitleRecheckTarget $hists)
+			$r.Count | Should -Be 3
+			$r.videoPage | Should -Contain 'https://tver.jp/episodes/ep_redownloaded'
+		}
 		It 'Remove-SubtitleRecheckTarget: 無効なら何も除かない' {
 			$script:redownloadWhenSubtitleAdded = $false
 			@(Remove-SubtitleRecheckTarget $script:subHists).Count | Should -Be 3
@@ -1119,7 +1125,8 @@ Describe 'Invoke-VideoDownloadの字幕の分岐(#312)' {
 		Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null 3>$null
 		$script:ytdlCalls | Should -Be 0
 	}
-	It '字幕なしで保存済みの番組: 字幕が追加されていれば再ダウンロードし、字幕ありとして記録する' {
+	It '字幕なしで保存済みの番組: 字幕が追加されていれば再ダウンロードし、再ダウンロード済み(2)として記録する' {
+		# * 字幕あり(1)と記録すると、ファイルに字幕が入らなかったときに、検証で字幕なし(0)に訂正され、毎回再ダウンロードし続けてしまう
 		Add-Content -LiteralPath $script:histFilePath -Value ('"https://tver.jp/episodes/ep00000001","","k","テスト番組","","第1話","テスト局","b","2026-01-01 00:00:00","d","n.mp4","{0}","1","0"' -f $script:expectedRelPath) -Encoding UTF8
 		$script:subtitleStatusToReturn = '1'
 		Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null 3>$null
@@ -1127,7 +1134,7 @@ Describe 'Invoke-VideoDownloadの字幕の分岐(#312)' {
 		$script:subtitleProbeCalls | Should -Be 1	# 再確認の1回だけで、ダウンロード前の確認を重ねない
 		$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
 		$rows.Count | Should -Be 2
-		$rows[1].subtitle | Should -Be '1'
+		$rows[1].subtitle | Should -Be '2'
 		$rows[1].videoValidated | Should -Be '0'
 	}
 	It '字幕付きで保存済みの同名番組が別のエピソードIDで再配信: ダウンロードする(上書き防止は番組移動時に行う)' {
@@ -4588,6 +4595,14 @@ Describe 'Resolve-SubtitleRecheck' {
 		$result.Recheck | Should -BeFalse
 		$result.Stop | Should -BeFalse
 		@($hist).Count | Should -Be 1
+		Should -Invoke Get-VideoSubtitleStatus -Times 0 -Exactly
+	}
+	It '字幕の追加で再ダウンロード済み(2)の番組なら、字幕が提供されていても、字幕の確認も再ダウンロードの指示もしないこと' {
+		$script:rsrHist = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep1' ; subtitle = '2' })
+		$hist = $null ; $result = $null
+		Resolve-SubtitleRecheck -VideoInfo $script:rsrVideoInfo -HistFileData ([Ref]$hist) -Result ([Ref]$result) | Out-Null
+		$result.Recheck | Should -BeFalse
+		$result.Stop | Should -BeFalse
 		Should -Invoke Get-VideoSubtitleStatus -Times 0 -Exactly
 	}
 	It '字幕なしで保存済みで、字幕が追加されていれば、再ダウンロードを指示すること' {

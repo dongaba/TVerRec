@@ -583,7 +583,7 @@ function Format-HistoryRecord {
 			- videoName: ビデオファイル名
 			- videoPath: ビデオファイルの相対パス
 			- videoValidated: 検証状態
-			- subtitle: 字幕の有無(1:字幕あり、0:字幕なし、空:不明)
+			- subtitle: 字幕の有無(1:字幕あり、0:字幕なし、2:字幕の追加による再ダウンロード済み、空:不明)
 
 		.EXAMPLE
 			$historyRecord = Format-HistoryRecord -videoInfo $videoInfo
