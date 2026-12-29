@@ -342,6 +342,9 @@ while ($mainWindow.IsVisible) {
 	if ($jobs = Get-Job) {
 		# ジョブがある場合の処理
 		foreach ($job in $jobs) {
+			# ジョブが終了したかどうかは、出力を取得する前に確認する
+			# (取得した後で確認すると、その間に出力して終了したジョブを、最後の出力を取得しないまま削除してしまう)
+			$isJobFinished = $job.State -in $jobTerminationStates
 			# 各メッセージタイプごとに内容を取得(ただしReceive-Jobは次Stepで実行するので取りこぼす可能性あり)
 			foreach ($msgType in $msgTypes) { Set-Variable -Name ('msg' + $msgType) -Value $(if ($job.$msgType) { $job.$msgType } else { $null }) }
 			$jobMsgs = @(Receive-Job $job *>&1)
@@ -360,7 +363,7 @@ while ($mainWindow.IsVisible) {
 			# 各メッセージタイプごとの内容を保存する変数をクリア
 			foreach ($msgType in $msgTypes) { Clear-Variable -Name ('msg' + $msgType) }
 			# 終了したジョブのボタンの再有効化
-			if ($job.State -in $jobTerminationStates) {
+			if ($isJobFinished) {
 				Remove-Job $job
 				$btns.ForEach({ $_.IsEnabled = $true }); $btnExit.IsEnabled = $true; $btnKillAll.IsEnabled = $false
 				$lblStatus.Content = if ($script:forceStopRequested) { $script:msg.ProcessForceStopped } else { $script:msg.ProcessCompleted }
