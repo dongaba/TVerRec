@@ -51,7 +51,7 @@
 				<button type="button" class="btn" data-open="btnWorkOpen" data-label="btnWorkOpen"></button>
 				<button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button>
 				<button type="button" class="btn" data-open="btnSaveOpen" data-label="btnSaveOpen"></button>
-				<button type="button" class="btn" data-file="btnKeywordOpen" data-label="btnKeywordOpen"></button>
+				<button type="button" class="btn" id="btnKeywordOpen" data-label="btnKeywordOpen"></button>
 				<button type="button" class="btn" data-file="btnIgnoreOpen" data-label="btnIgnoreOpen"></button>
 				<button type="button" class="btn" data-file="btnListOpen" data-label="btnListOpen"></button>
 			</div>
@@ -90,11 +90,21 @@
 	</div>
 </main>
 
+<main id="viewKeyword" class="wizard" hidden>
+	<div class="wizard-body" id="keywordHost"></div>
+	<div class="setting-footer">
+		<button type="button" class="btn" id="kwCancel" data-label="btnCancel"></button>
+		<span class="spacer"></span>
+		<button type="button" class="btn btn-primary" id="kwSave" data-label="btnSave"></button>
+	</div>
+</main>
+
 <main id="viewWizard" class="wizard" hidden>
 	<nav class="wizard-steps" id="wizardSteps" data-aria-label="WebWizardSteps">
 		<button type="button" data-step="1" data-label="WebWizardStepFolder"></button>
 		<button type="button" data-step="2" data-label="WebWizardStepDiagnosis"></button>
 		<button type="button" data-step="3" data-label="WebWizardStepTrial"></button>
+		<button type="button" data-step="4" data-label="WebWizardStepKeyword"></button>
 	</nav>
 	<div class="wizard-body">
 		<section data-page="1">
@@ -137,7 +147,25 @@
 			<p class="notice" id="trialResult" role="status" hidden></p>
 			<div class="trial-open" id="trialOpen" hidden><button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button></div>
 			<div id="trialLog" class="log" tabindex="0" hidden></div>
-			<div class="wizard-next"><p data-label="WebTrialNext"></p><button type="button" class="btn" data-file="btnKeywordOpen" data-label="btnKeywordOpen"></button></div>
+		</section>
+		<section data-page="4" hidden>
+			<div id="keywordPicker">
+				<h2 data-label="WebKeywordTitle"></h2>
+				<p data-label="WebKeywordIntro"></p>
+				<p class="notice" id="kwCount" role="status"></p>
+				<h3 data-label="WebKeywordAddTitle"></h3>
+				<p data-label="WebKeywordAddText"></p>
+				<form id="kwAddForm" class="field">
+					<input type="text" id="kwUrl" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/series/..." data-aria-label="WebKeywordAddTitle">
+					<button type="submit" class="btn" id="kwAdd" data-label="WebKeywordAdd"></button>
+				</form>
+				<p class="notice is-error" id="kwError" role="alert" hidden></p>
+				<ul class="kw-list" id="kwOthers"></ul>
+				<h3 data-label="WebKeywordChoiceTitle"></h3>
+				<p data-label="WebKeywordChoiceText"></p>
+				<div id="kwGroups"></div>
+				<button type="button" class="btn" id="kwEdit" data-label="WebKeywordEdit"></button>
+			</div>
 		</section>
 	</div>
 	<div class="setting-footer">

@@ -19,6 +19,7 @@ BeforeAll {
 	$script:appVersion = '0.0.0'
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	. $targetFile
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
 	Write-Host ('　テスト対象の関数を読み込みました')
 	# initialize.ps1が読み込む共通関数の代わり
 	function script:Invoke-GarbageCollection { }
@@ -1346,6 +1347,53 @@ Describe 'Get-WebFileContent / Save-WebFileContent' -Skip:$IsWindows {
 }
 
 #----------------------------------------------------------------------
+# キーワードを画面で選ぶ
+#----------------------------------------------------------------------
+Describe 'キーワードを選ぶ画面の要求' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		[System.IO.File]::WriteAllText($script:keywordFileSamplePath, "#-----`n#ジャンル`n#-----`n#tag/anime`t#アニメ`n#tag/drama`t#ドラマ`n")
+	}
+
+	It '選択肢を1つだけ返すときも配列で返し、変更を保存できること' {
+		Set-StrictMode -Version Latest
+		$response = Invoke-TestWebApi -Path '/api/keyword'
+		$response.Status | Should -Be 200
+		, $response.Data.groups | Should -BeOfType [Array]
+		, $response.Data.others | Should -BeOfType [Array]
+		$response.Data.groups[0].items.keyword | Should -Be @('tag/anime', 'tag/drama')
+		$body = @{ stamp = $response.Data.stamp ; changes = @(@{ keyword = 'tag/anime' ; on = $true ; name = 'アニメ' }, @{ keyword = 'series/sr1' ; on = $true ; name = '番組1' }) }
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/keyword' -Body $body).Status | Should -Be 200
+		[System.IO.File]::ReadAllText($script:keywordFilePath) | Should -BeExactly "#-----`n#ジャンル`n#-----`ntag/anime`t#アニメ`n#tag/drama`t#ドラマ`nseries/sr1`t#番組1`n"
+		$data = (Invoke-TestWebApi -Path '/api/keyword').Data
+		$data.groups[0].items.on | Should -Be @($true, $false)
+		$data.others[0].name | Should -Be '番組1'
+	}
+
+	It '保存できないときは、理由を返すこと' {
+		Set-StrictMode -Version Latest
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/keyword' -Body @{ stamp = '' ; changes = @(@{ keyword = "a`nb" ; on = $true }) }
+		$response.Status | Should -Be 400
+		$response.Data.error | Should -Be $script:msg.WebKeywordInvalid
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/keyword' -Body @{ stamp = '' ; changes = 'x' }).Status | Should -Be 400
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/keyword' -Body @{ stamp = '1' ; changes = @(@{ keyword = 'tag/anime' ; on = $true }) }
+		$response.Status | Should -Be 409
+		$response.Data.error | Should -Be $script:msg.WebFileChanged
+		Test-Path -LiteralPath $script:keywordFilePath | Should -BeFalse
+	}
+
+	It 'URLからの変換の結果を返すこと' {
+		Set-StrictMode -Version Latest
+		Mock Find-WebKeyword { [Ordered]@{ error = '' ; keyword = 'series/sr1' ; name = '' } } -ParameterFilter { $Url -ne 'x' }
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ url = 'https://tver.jp/series/sr1' }).Data.keyword | Should -Be 'series/sr1'
+		Mock Find-WebKeyword { [Ordered]@{ error = 'invalid' ; keyword = '' ; name = '' } } -ParameterFilter { $Url -eq 'x' }
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/keyword/find' -Body @{ url = 'x' }
+		$response.Status | Should -Be 400
+		$response.Data.error | Should -Be $script:msg.WebKeywordUrlInvalid
+	}
+}
+
+#----------------------------------------------------------------------
 # フォルダを開く、フォルダの一覧
 #----------------------------------------------------------------------
 Describe 'Open-WebFolder / Get-WebFolderList' -Skip:$IsWindows {
@@ -1425,7 +1473,7 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$script:pgHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/index.html') -Raw -Encoding UTF8
 		$script:pgScript = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/app.js') -Raw -Encoding UTF8
 		$script:pgStyle = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/app.css') -Raw -Encoding UTF8
-		$script:pgServer = @('src/gui/gui_web_functions.ps1', 'src/gui/gui_web.ps1').ForEach({ Get-Content -LiteralPath (Join-Path $script:repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
+		$script:pgServer = @('src/gui/gui_web_functions.ps1', 'src/gui/gui_web_keyword_functions.ps1', 'src/gui/gui_web.ps1').ForEach({ Get-Content -LiteralPath (Join-Path $script:repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
 	}
 
 	It '画面が使うメッセージのキーが、すべて、両言語のメッセージにあること' {

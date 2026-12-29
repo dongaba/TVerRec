@@ -1559,6 +1559,22 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
+		'GET /api/keyword' { return (New-WebJsonResponse -Data (Get-WebKeyword)) }
+		'POST /api/keyword' {
+			switch (Set-WebKeyword -Changes @($body['changes']) -Stamp ([String]$body['stamp'])) {
+				'invalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebKeywordInvalid }) }
+				'changed' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged }) }
+			}
+			return (New-WebJsonResponse -Data @{ ok = $true })
+		}
+		'POST /api/keyword/find' {
+			$result = Find-WebKeyword -Url ([String]$body['url'])
+			switch ($result.error) {
+				'invalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebKeywordUrlInvalid }) }
+				'failed' { return (New-WebJsonResponse -Status 502 -Data @{ error = [String]$script:msg.WebKeywordLookupFailed }) }
+			}
+			return (New-WebJsonResponse -Data $result)
+		}
 		'GET /api/settings' { return (New-WebJsonResponse -Data (Get-WebSettingSchema)) }
 		'POST /api/settings' {
 			$reason = Save-WebUserSetting -Values $body['values'] -Schedule $body['schedule']

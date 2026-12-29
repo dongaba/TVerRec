@@ -1,0 +1,192 @@
+Import-Module Pester -MinimumVersion 6.0
+
+BeforeAll {
+	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
+	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
+	Write-Host ('　テスト対象の関数を読み込みました')
+
+	function script:Set-TestKeywordFile {
+		Param ([String]$Text)
+		[System.IO.File]::WriteAllText($script:keywordFilePath, $Text)
+	}
+	function script:Get-TestKeywordFile { return [System.IO.File]::ReadAllText($script:keywordFilePath) }
+	function script:Set-TestKeyword {
+		Param ([Object[]]$Changes)
+		return (Set-WebKeyword -Changes $Changes -Stamp (Get-WebKeyword).stamp)
+	}
+}
+
+Describe 'ブラウザー版GUIのキーワード' {
+	BeforeEach {
+		$root = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $root | Out-Null
+		$script:keywordFilePath = Join-Path $root 'keyword.conf'
+		$script:keywordFileSamplePath = Join-Path $script:repoRoot 'resources/sample/keyword.sample.conf'
+	}
+
+	Context 'ConvertFrom-WebKeywordLine' {
+		It '「<Line>」を読み取れること' -ForEach @(
+			@{ Line = 'tag/anime' ; Keyword = 'tag/anime' ; Name = '' ; Enabled = $true }
+			@{ Line = "tag/anime`t`t#アニメ" ; Keyword = 'tag/anime' ; Name = 'アニメ' ; Enabled = $true }
+			@{ Line = "#tag/vtr`t`t`t#VTR・ロケ番組" ; Keyword = 'tag/vtr' ; Name = 'VTR・ロケ番組' ; Enabled = $false }
+			@{ Line = '# series/srabc #番組 #1' ; Keyword = 'series/srabc' ; Name = '番組 #1' ; Enabled = $false }
+			@{ Line = 'https://tver.jp/series/srabc?p=0 #番組' ; Keyword = 'series/srabc' ; Name = '番組' ; Enabled = $true }
+			@{ Line = 'https://tver.jp/lp/series/srabc' ; Keyword = 'series/srabc' ; Name = '' ; Enabled = $true }
+			@{ Line = 'スペシャル' ; Keyword = 'スペシャル' ; Name = '' ; Enabled = $true }
+		) {
+			$entry = ConvertFrom-WebKeywordLine -Line $Line
+			$entry.Keyword | Should -BeExactly $Keyword
+			$entry.Name | Should -BeExactly $Name
+			$entry.Enabled | Should -Be $Enabled
+		}
+
+		It '「<Line>」は、キーワードとして扱わないこと' -ForEach @(
+			@{ Line = '' } ; @{ Line = '　 ' } ; @{ Line = '#' } ; @{ Line = '#スペシャル' } ; @{ Line = '#----------' }
+			@{ Line = '#  TVerで番組ページを検索し、「series/srxxxxxxxx」を指定' } ; @{ Line = '#and/or の説明' }
+		) { ConvertFrom-WebKeywordLine -Line $Line | Should -BeNullOrEmpty }
+	}
+
+	Context 'Get-WebKeyword' {
+		It '見本から、ジャンルや放送局の選択肢を作ること。番組・タレントの例やマイページは選択肢にしないこと' {
+			$groups = @(Get-WebKeywordChoice)
+			$groups[0].title | Should -Be 'ジャンル'
+			$groups.title | Should -Contain '放送局'
+			$groups.title | Should -Contain 'ランキング'
+			$groups.title | Should -Not -Contain '番組ID'
+			$groups.title | Should -Not -Contain 'マイページ'
+			$groups.title | Should -Not -Contain 'サイトマップ'
+			$groups[0].items[1].keyword | Should -Be 'tag/anime'
+			$groups[0].items[1].name | Should -Be 'アニメ'
+			# 見本の行を、すべて拾えていること
+			$expected = @([System.IO.File]::ReadAllLines($script:keywordFileSamplePath) -match '^#(?:tag|new|end|ranking)/').Count
+			@($groups.items | ForEach-Object { $_ }).Count | Should -Be $expected
+			@($groups.items | ForEach-Object { $_ }).name | Should -Not -Contain ''
+		}
+
+		It 'ファイルがまだ無ければ、すべて無効で、番組は空であること' {
+			$data = Get-WebKeyword
+			$data.stamp | Should -Be ''
+			@($data.groups.items | ForEach-Object { $_ }).on | Should -Not -Contain $true
+			$data.others.Count | Should -Be 0
+		}
+
+		It '見本をコピーしただけのファイルでも、番組の例を、登録した番組として出さないこと' {
+			Copy-Item -LiteralPath $script:keywordFileSamplePath -Destination $script:keywordFilePath
+			(Get-WebKeyword).others.Count | Should -Be 0
+		}
+
+		It '有効なジャンル、番組、フリーワードを返すこと。無効にした番組も返すこと' {
+			Set-TestKeywordFile "tag/anime`n#tag/drama`nseries/sr1`t#番組1`n#series/sr2`t#番組2`nスペシャル`nmypage/fav`n#mypage/later`n"
+			$data = Get-WebKeyword
+			@($data.groups.items | ForEach-Object { $_ }).Where({ $_.on }).keyword | Should -Be 'tag/anime'
+			$data.others.keyword | Should -Be @('series/sr1', 'series/sr2', 'スペシャル', 'mypage/fav')
+			$data.others.on | Should -Be @($true, $false, $true, $true)
+			$data.others[0].name | Should -Be '番組1'
+		}
+
+		It '選択肢の有効・無効が、ダウンロードするときの読み取り(Read-KeywordList)と一致すること' {
+			. (Join-Path $script:repoRoot 'src/functions/tverrec_match_functions.ps1')
+			Copy-Item -LiteralPath $script:keywordFileSamplePath -Destination $script:keywordFilePath
+			Set-TestKeyword @(@{ keyword = 'tag/anime' ; on = $true }, @{ keyword = 'tag/tbs' ; on = $true }, @{ keyword = 'series/sr1' ; on = $true ; name = '番組1' }) | Should -Be 'saved'
+			(Read-KeywordList) | Should -Be @("tag/anime`t`t#アニメ", "tag/tbs`t`t`t#TBS", "series/sr1`t#番組1")
+		}
+	}
+
+	Context 'Set-WebKeyword' {
+		It '変えた行だけを書き換え、ほかの行は、並び順もコメントも変えないこと' {
+			Set-TestKeywordFile "# 自分のメモ`n#tag/anime`t#アニメ`n`ntag/drama #好き`n  tag/news`n#tag/anime`nスペシャル`n"
+			Set-TestKeyword @(@{ keyword = 'tag/anime' ; on = $true }, @{ keyword = 'tag/drama' ; on = $false }, @{ keyword = 'tag/news' ; on = $false }) | Should -Be 'saved'
+			Get-TestKeywordFile | Should -BeExactly "# 自分のメモ`ntag/anime`t#アニメ`n`n#tag/drama #好き`n#tag/news`n#tag/anime`nスペシャル`n"
+		}
+
+		It 'ファイルに無いキーワードは、最後に足すこと(最後に改行が無いときも、前の行とつながらないこと)' {
+			Set-TestKeywordFile "tag/anime`nスペシャル"
+			Set-TestKeyword @(@{ keyword = 'series/sr1' ; on = $true ; name = "番組`n1" }, @{ keyword = 'series/sr2' ; on = $true }) | Should -Be 'saved'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime`nスペシャル`nseries/sr1`t#番組 1`nseries/sr2"
+		}
+
+		It 'URLで書かれた行や、同じキーワードの行が複数あるときも、まとめて無効にできること' {
+			Set-TestKeywordFile "https://tver.jp/series/sr1?p=0`nseries/sr1 #番組1`n"
+			Set-TestKeyword @(@{ keyword = 'series/sr1' ; on = $false }) | Should -Be 'saved'
+			Get-TestKeywordFile | Should -BeExactly "#https://tver.jp/series/sr1?p=0`n#series/sr1 #番組1`n"
+		}
+
+		It 'すでに同じ状態なら、内容を変えないこと。CRLFのファイルは、CRLFのまま保存すること' {
+			Set-TestKeywordFile "tag/anime`r`n#tag/drama`r`n"
+			Set-TestKeyword @(@{ keyword = 'tag/anime' ; on = $true }, @{ keyword = 'tag/drama' ; on = $false }) | Should -Be 'saved'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime`r`n#tag/drama`r`n"
+		}
+
+		It 'ファイルがまだ無ければ、見本をもとに作り、選んだものだけを有効にすること' {
+			Set-TestKeyword @(@{ keyword = 'tag/anime' ; on = $true }) | Should -Be 'saved'
+			Get-TestKeywordFile | Should -BeExactly ([System.IO.File]::ReadAllText($script:keywordFileSamplePath).Replace("#tag/anime`t", "tag/anime`t"))
+		}
+
+		It '別の行を書き込めてしまうものや、説明文になるものは、断ること(<Keyword>)' -ForEach @(
+			@{ Keyword = '' } ; @{ Keyword = "series/sr1`ntag/drama" } ; @{ Keyword = 'series/sr1 #x' } ; @{ Keyword = '#tag/anime' } ; @{ Keyword = 'https://tver.jp/series/sr1' }
+		) {
+			Set-TestKeywordFile "tag/anime`n"
+			Set-TestKeyword @(@{ keyword = $Keyword ; on = $true }) | Should -Be 'invalid'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime`n"
+		}
+
+		It '画面で開いたあとに、ファイルが書き換えられていたら、保存しないこと' {
+			Set-TestKeywordFile "tag/anime`n"
+			$stamp = (Get-WebKeyword).stamp
+			(Get-Item -LiteralPath $script:keywordFilePath).LastWriteTimeUtc = [DateTime]::UtcNow.AddSeconds(5)
+			Set-WebKeyword -Changes @(@{ keyword = 'tag/anime' ; on = $false }) -Stamp $stamp | Should -Be 'changed'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime`n"
+		}
+	}
+
+	Context 'Find-WebKeyword' {
+		BeforeAll {
+			. (Join-Path $script:repoRoot 'src/functions/tver_format_functions.ps1')
+			$script:commonHttpHeader = @{}
+		}
+
+		It '番組・タレントのURLは、キーワードと名前にすること(<Url>)' -ForEach @(
+			@{ Url = 'https://tver.jp/series/sr1' ; Keyword = 'series/sr1' ; Name = '番組1' }
+			@{ Url = ' https://tver.jp/lp/series/sr1?p=0 ' ; Keyword = 'series/sr1' ; Name = '番組1' }
+			@{ Url = 'https://tver.jp/talents/t0128fe#x' ; Keyword = 'talents/t0128fe' ; Name = 'タレント1' }
+		) {
+			Mock Invoke-RestMethod { [PSCustomObject]@{ title = '番組1' } } -ParameterFilter { $Uri -eq 'https://statics.tver.jp/content/series/sr1.json' }
+			Mock Invoke-RestMethod { [PSCustomObject]@{ name = 'タレント1' } } -ParameterFilter { $Uri -eq 'https://statics.tver.jp/content/talent/t0128fe.json' }
+			$result = Find-WebKeyword -Url $Url
+			$result.error | Should -Be ''
+			$result.keyword | Should -BeExactly $Keyword
+			$result.name | Should -BeExactly $Name
+		}
+
+		It '番組・タレントの名前を取得できなくても、キーワードは返すこと' {
+			Mock Invoke-RestMethod { throw '404' }
+			$result = Find-WebKeyword -Url 'https://tver.jp/series/sr1'
+			$result.error | Should -Be ''
+			$result.keyword | Should -BeExactly 'series/sr1'
+			$result.name | Should -Be ''
+		}
+
+		It 'エピソードのURLは、その番組のキーワードと名前にすること' {
+			Mock Invoke-RestMethod { [PSCustomObject]@{ episode = [PSCustomObject]@{ id = 'ep1' } ; series = [PSCustomObject]@{ id = 'sr9' ; title = "番組`n9" } } } -ParameterFilter { $Uri -eq 'https://contents-api.tver.jp/contents/api/v2/episodes/ep1' }
+			$result = Find-WebKeyword -Url 'https://tver.jp/episodes/ep1?play=feature'
+			$result.error | Should -Be ''
+			$result.keyword | Should -BeExactly 'series/sr9'
+			$result.name | Should -BeExactly '番組 9'
+		}
+
+		It '問い合わせに失敗したとき(通信エラー、番組の情報が無い)は、キーワードを返さないこと' {
+			Mock Invoke-RestMethod { throw '404' }
+			(Find-WebKeyword -Url 'https://tver.jp/episodes/ep1').error | Should -Be 'failed'
+			Mock Invoke-RestMethod { [PSCustomObject]@{ episode = $null } }
+			$result = Find-WebKeyword -Url 'https://tver.jp/episodes/ep1'
+			$result.error | Should -Be 'failed'
+			$result.keyword | Should -Be ''
+		}
+
+		It '対応していないURLは断ること(<Url>)' -ForEach @(
+			@{ Url = '' } ; @{ Url = 'series/sr1' } ; @{ Url = 'https://tver.jp/' } ; @{ Url = 'https://example.com/series/sr1' } ; @{ Url = 'https://tver.jp/series/sr1 https://tver.jp/series/sr2' } ; @{ Url = "https://tver.jp/series/sr1`ntag/drama" }
+		) { (Find-WebKeyword -Url $Url).error | Should -Be 'invalid' }
+	}
+}

@@ -335,11 +335,11 @@ async function saveSetting() {
 	} catch (error) { showMessage(error.message); }
 }
 
-// ---------------------------------------------------------------- 初期設定の案内(フォルダ、診断、試しに1本ダウンロード)
-const wizard = { step: 1, ready: false, creating: false, diagnosing: false, trial: false, starting: false };
+// ---------------------------------------------------------------- 初期設定の案内(フォルダ、診断、試しに1本ダウンロード、番組を選ぶ)
+const wizard = { step: 1, ready: false, picking: false, creating: false, diagnosing: false, trial: false, starting: false };
 
 function showView(id) {
-	for (const view of ['viewMain', 'viewSetting', 'viewWizard']) $(view).hidden = view !== id;
+	for (const view of ['viewMain', 'viewSetting', 'viewWizard', 'viewKeyword']) $(view).hidden = view !== id;
 	updateNav();
 }
 
@@ -358,8 +358,10 @@ function showWizardStep(step) {
 	wizard.step = step;
 	for (const page of document.querySelectorAll('[data-page]')) page.hidden = Number(page.dataset.page) !== step;
 	updateWizardButtons();
-	document.querySelector('.wizard-body').scrollTop = 0;
+	document.querySelector('#viewWizard .wizard-body').scrollTop = 0;
 	if (step === 2) startDiagnosis();
+	// 前の手順に戻ってから来たときは、選んだ内容を残す
+	if (step === 4 && !wizard.picking) { wizard.picking = true; loadKeyword(document.querySelector('[data-page="4"]')); }
 }
 
 function updateWizardButtons() {
@@ -372,7 +374,7 @@ function updateWizardButtons() {
 	$('wizLater').textContent = label(wizard.ready ? 'WebWizardClose' : 'WebWizardLater');
 	$('wizBack').hidden = wizard.step === 1;
 	if (wizard.step === 1) $('wizNext').textContent = label(wizard.creating ? 'WebWizardCreate' : 'WebWizardNext');
-	else $('wizNext').textContent = label(wizard.step === 2 ? 'WebWizardNext' : 'WebWizardFinish');
+	else $('wizNext').textContent = label(wizard.step < 4 ? 'WebWizardNext' : 'WebWizardFinish');
 }
 
 function resetFolderNotice() {
@@ -386,6 +388,7 @@ async function openWizard(ready) {
 	let folder;
 	try { folder = await api('GET', '/api/wizard/folder'); } catch (error) { showMessage(error.message); return; }
 	wizard.ready = ready;
+	wizard.picking = false;
 	$('wizBaseDir').value = folder.downloadBaseDir;
 	$('wizWorkDir').value = folder.downloadWorkDir;
 	$('wizSuggest').onclick = () => {
@@ -495,8 +498,86 @@ async function updateTrial() {
 
 function nextWizardStep() {
 	if (wizard.step === 1) saveWizardFolder();
-	else if (wizard.step === 2) showWizardStep(3);
-	else showView('viewMain');
+	else if (wizard.step < 4) showWizardStep(wizard.step + 1);
+	else saveKeyword();
+}
+
+// ---------------------------------------------------------------- キーワードを選ぶ画面(初期設定の案内の最後と、メイン画面の両方から使う)
+const picker = { data: null, items: [] };
+
+function showKeywordError(text) { $('kwError').textContent = text; $('kwError').hidden = !text; }
+
+function buildKeywordItem(item) {
+	const box = el('input', { type: 'checkbox', checked: item.on });
+	box.addEventListener('change', () => { item.on = box.checked; updateKeywordCount(); });
+	item.box = box;
+	const text = el('span', { textContent: item.name || item.keyword });
+	if (item.name) text.append(' ', el('small', { textContent: item.keyword }));
+	return el('li', {}, el('label', {}, [box, text]));
+}
+
+function updateKeywordCount() {
+	const count = picker.items.filter((item) => item.on).length;
+	$('kwCount').textContent = count ? label('WebKeywordCount', count) : label('WebKeywordNone');
+	for (const group of picker.data.groups) {
+		const on = group.items.filter((item) => item.on).length;
+		group.summary.textContent = on ? `${group.title} (${on})` : group.title;
+	}
+}
+
+// hostに画面を移して、いまのキーワードファイルの内容を表示する
+async function loadKeyword(host) {
+	host.append($('keywordPicker'));
+	showKeywordError('');
+	$('kwUrl').value = '';
+	picker.data = null;
+	for (const id of ['kwCount', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
+	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = true;
+	let data;
+	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; }
+	picker.data = data;
+	picker.items = data.others.concat(...data.groups.map((group) => group.items));
+	for (const item of picker.items) item.saved = item.on;
+	$('kwOthers').append(...data.others.map(buildKeywordItem));
+	data.groups.forEach((group, index) => {
+		group.summary = el('summary');
+		// 最初の見出しと、選んでいるものがある見出しだけ、開いておく
+		const open = index === 0 || group.items.some((item) => item.on);
+		$('kwGroups').append(el('details', { className: 'kw-group', open }, [group.summary, el('ul', { className: 'kw-list' }, group.items.map(buildKeywordItem))]));
+	});
+	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = false;
+	updateKeywordCount();
+}
+
+async function addKeyword() {
+	showKeywordError('');
+	$('kwAdd').disabled = true;
+	try {
+		const found = await api('POST', '/api/keyword/find', { url: $('kwUrl').value });
+		let item = picker.items.find((other) => other.keyword === found.keyword);
+		if (!item) {
+			item = { keyword: found.keyword, name: found.name, on: false, saved: false };
+			picker.items.push(item);
+			$('kwOthers').append(buildKeywordItem(item));
+		}
+		// すでにある番組なら、選んだ状態にする
+		item.on = true;
+		item.box.checked = true;
+		$('kwUrl').value = '';
+		updateKeywordCount();
+	} catch (error) { showKeywordError(error.message); }
+	$('kwAdd').disabled = false;
+}
+
+async function saveKeyword() {
+	// 読み込めなかったときは、保存するものが無い
+	if (!picker.data) { showView('viewMain'); return; }
+	const changes = picker.items.filter((item) => item.on !== item.saved).map(({ keyword, name, on }) => ({ keyword, name, on }));
+	if (!changes.length) { showView('viewMain'); return; }
+	for (const id of ['kwSave', 'wizNext']) $(id).disabled = true;
+	try { await api('POST', '/api/keyword', { changes, stamp: picker.data.stamp }); showView('viewMain'); }
+	catch (error) { showKeywordError(error.message); $('kwError').scrollIntoView({ block: 'center' }); }
+	for (const id of ['kwSave', 'wizNext']) $(id).disabled = false;
 }
 
 async function stopJob() {
@@ -525,6 +606,11 @@ async function start() {
 	for (const button of document.querySelectorAll('[data-theme-choice]')) button.addEventListener('click', () => chooseTheme(button.dataset.themeChoice));
 	$('btnKillAll').addEventListener('click', stopJob);
 	$('trialStop').addEventListener('click', stopJob);
+	$('btnKeywordOpen').addEventListener('click', () => { showView('viewKeyword'); loadKeyword($('keywordHost')); });
+	$('kwAddForm').addEventListener('submit', (event) => { event.preventDefault(); if (!$('kwAdd').disabled) addKeyword(); });
+	$('kwEdit').addEventListener('click', () => { showView('viewMain'); openFile('btnKeywordOpen'); });
+	$('kwCancel').addEventListener('click', () => showView('viewMain'));
+	$('kwSave').addEventListener('click', saveKeyword);
 	$('btnWizard').addEventListener('click', async () => {
 		try { await openWizard(!(await api('GET', '/api/init')).needSetting); } catch (error) { showMessage(error.message); }
 	});

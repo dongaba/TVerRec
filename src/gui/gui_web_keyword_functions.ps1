@@ -1,0 +1,231 @@
+###################################################################################
+#
+#		ブラウザー版GUIの、キーワードを画面で選ぶ機能の関数
+#
+###################################################################################
+Set-StrictMode -Version Latest
+
+# * キーワードファイルは、コメントや並び順も含めて利用者のものなので、作り直さずに、変えた行だけを書き換える。
+#   選択肢は見本のファイル(keyword.sample.conf)から作るので、ジャンルなどが増えたときは、見本に足すだけでよい
+
+# 見本のうち、画面で選べるようにする種類。番組ID・タレントID・フリーワードは書き方の例なので、選択肢にしない。
+# マイページは別の設定が要り、トップページとサイトマップは対象が多すぎるため、ここでは案内しない(ファイルを直接編集すれば使える)
+$script:webKeywordChoiceTypes = @('tag', 'new', 'end', 'ranking')
+# 「#」で無効にした行のうち、説明文ではなくキーワードとみなす種類
+$script:webKeywordIdTypes = @('series', 'talents', 'episodes', 'mypage') + $script:webKeywordChoiceTypes
+
+#----------------------------------------------------------------------
+# キーワードファイルの1行の読み取り
+#----------------------------------------------------------------------
+function ConvertFrom-WebKeywordLine {
+	<#
+		.SYNOPSIS
+			キーワードファイルの1行から、キーワード、名前(行末のコメント)、有効かどうかを取り出します。
+
+		.DESCRIPTION
+			TVerのURLで書かれた行は「series/xxxx」の形にそろえるので、書き方が違っても同じ番組だと分かります。
+			「#」で始まる行は、「種類/ID」かTVerのURLが書かれているときだけ、無効にしたキーワードとして扱います(説明文と区別するため)。
+
+		.OUTPUTS
+			[Hashtable] Keyword、Name、Enabled。キーワードの行でなければ$null。
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Line)
+	# 有効かどうかの判定は、Read-KeywordListと同じ(先頭が「#」の行と空行は無効)
+	$enabled = $Line -notmatch '^\s*$|^#'
+	$text = if ($enabled) { $Line.Trim() } else { ($Line -replace '^#+\s*', '').Trim() }
+	if ($text -notmatch '^([^\s#]+)\s*(?:#+\s*(.*))?') { return $null }
+	$keyword = $Matches[1]
+	$name = if ($Matches.ContainsKey(2)) { $Matches[2].Trim() } else { '' }
+	$keyword = $keyword -replace '^https?://(?:www\.)?tver\.jp/', '' -replace '^lp/(?=(?:episodes|series)/)', ''
+	$isId = $keyword -match '^([a-z]+)/(\w+)(?:[/?].*)?$'
+	if ($isId) { $keyword = '{0}/{1}' -f $Matches[1], $Matches[2] }
+	if (!$enabled -and (!$isId -or ($keyword.Split('/')[0] -cnotin $script:webKeywordIdTypes))) { return $null }
+	return @{ Keyword = $keyword ; Name = $name ; Enabled = $enabled }
+}
+
+#----------------------------------------------------------------------
+# 選択肢
+#----------------------------------------------------------------------
+function Get-WebKeywordChoice {
+	<#
+		.SYNOPSIS
+			見本のキーワードファイルから、画面で選べるジャンルや放送局などを、見出しごとに返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary[]] title(見出し)と items(keyword、name)。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary[]])]
+	Param ()
+	$groups = [System.Collections.Generic.List[Object]]::new()
+	if (!(Test-Path -LiteralPath $script:keywordFileSamplePath -PathType Leaf)) { return @() }
+	$group = $null
+	$afterRule = $false
+	foreach ($line in [System.IO.File]::ReadAllLines($script:keywordFileSamplePath, [System.Text.Encoding]::UTF8)) {
+		# 罫線の次の行が見出し。ただし、見出しと説明の下の罫線の次は、キーワードか空行
+		if ($line -match '^#-{5,}') { $afterRule = $true ; continue }
+		$entry = ConvertFrom-WebKeywordLine -Line $line
+		if ($null -eq $entry) {
+			if ($afterRule -and ($line -match '^#\s*(\S.*)$')) {
+				$group = [Ordered]@{ title = $Matches[1].Trim() ; items = [System.Collections.Generic.List[Object]]::new() }
+				$groups.Add($group)
+			}
+		} elseif (($null -ne $group) -and ($entry.Keyword.Split('/')[0] -cin $script:webKeywordChoiceTypes)) {
+			$group.items.Add([Ordered]@{ keyword = $entry.Keyword ; name = $entry.Name })
+		}
+		$afterRule = $false
+	}
+	return @($groups.Where({ $_.items.Count -gt 0 }))
+}
+
+#----------------------------------------------------------------------
+# キーワードの一覧
+#----------------------------------------------------------------------
+function Get-WebKeyword {
+	<#
+		.SYNOPSIS
+			画面で選ぶための、選択肢と、いまのキーワードファイルの状態を返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			stamp(保存するときに渡す目印)、groups(選択肢。on は有効かどうか)、
+			others(選択肢にない、番組やフリーワードなど。無効にした番組も含む)。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$file = Get-WebFileContent -Name 'btnKeywordOpen'
+	$entries = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+	# ファイルがまだ無いときに返ってくる見本の内容は、書き方の例を含むので、利用者のキーワードとして扱わない
+	if ($file.exists) {
+		foreach ($line in ($file.text -split '\r\n|\r|\n')) {
+			$entry = ConvertFrom-WebKeywordLine -Line $line
+			if ($null -eq $entry) { continue }
+			# 同じキーワードが何行もあるときは、1行でも有効なら有効
+			if (!$entries.Contains($entry.Keyword)) { $entries[$entry.Keyword] = $entry }
+			elseif ($entry.Enabled) { $entries[$entry.Keyword].Enabled = $true }
+		}
+	}
+	$known = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::Ordinal)
+	$groups = @(Get-WebKeywordChoice)
+	foreach ($group in $groups) {
+		foreach ($item in $group.items) {
+			$known.Add($item.keyword) | Out-Null
+			$item.on = $entries.Contains($item.keyword) -and $entries[$item.keyword].Enabled
+		}
+	}
+	# 無効のものは、画面で無効にした番組・タレントを戻せるように出す。見本に書かれている例は、利用者が登録したものではないので出さない
+	$examples = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::Ordinal)
+	if (Test-Path -LiteralPath $script:keywordFileSamplePath -PathType Leaf) {
+		foreach ($line in [System.IO.File]::ReadAllLines($script:keywordFileSamplePath, [System.Text.Encoding]::UTF8)) {
+			$entry = ConvertFrom-WebKeywordLine -Line $line
+			if ($null -ne $entry) { $examples.Add($entry.Keyword) | Out-Null }
+		}
+	}
+	$others = @($entries.Values.Where({ !$known.Contains($_.Keyword) -and ($_.Enabled -or (($_.Keyword -cmatch '^(?:series|talents)/') -and !$examples.Contains($_.Keyword))) }).ForEach({
+				[Ordered]@{ keyword = $_.Keyword ; name = $_.Name ; on = $_.Enabled }
+			}))
+	return [Ordered]@{ stamp = $file.stamp ; groups = $groups ; others = $others }
+}
+
+#----------------------------------------------------------------------
+# キーワードの変更
+#----------------------------------------------------------------------
+function Set-WebKeyword {
+	<#
+		.SYNOPSIS
+			画面で変えたキーワードだけを、キーワードファイルに反映します。
+
+		.DESCRIPTION
+			有効にするときは、無効になっている行があればその行の先頭の「#」を消し、なければ最後に行を足します。
+			無効にするときは、行を消さずに、先頭に「#」を付けます。ほかの行は変えません。
+			ファイルがまだ無いときは、見本の内容をもとに作ります。
+
+		.PARAMETER Changes
+			変えたキーワードの一覧。keyword、on(有効にするか)、name(新しく足す行のコメント。省略可)。
+
+		.PARAMETER Stamp
+			画面で開いたときに受け取った目印。
+
+		.OUTPUTS
+			[String]
+			保存したら'saved'、キーワードの形が正しくなければ'invalid'、開いたあとに書き換えられていたら'changed'。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面のボタンからのみ呼び出す')]
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$Changes,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Stamp = ''
+	)
+	$file = Get-WebFileContent -Name 'btnKeywordOpen'
+	$lines = [System.Collections.Generic.List[String]]::new([String[]]($file.text -split '\r\n|\r|\n'))
+	foreach ($change in $Changes) {
+		if ($change -isnot [System.Collections.IDictionary]) { return 'invalid' }
+		$keyword = [String]$change['keyword']
+		$enable = $change['on'] -eq $true
+		# 1行に収まり、読み直しても同じキーワードになるものだけを受け付ける(フリーワードは、いまある行の切り替えだけ)
+		$parsed = ConvertFrom-WebKeywordLine -Line $keyword
+		if (($null -eq $parsed) -or !$parsed.Enabled -or ($parsed.Keyword -cne $keyword)) { return 'invalid' }
+		$active = [System.Collections.Generic.List[Int]]::new()
+		$inactive = [System.Collections.Generic.List[Int]]::new()
+		for ($i = 0 ; $i -lt $lines.Count ; $i++) {
+			$entry = ConvertFrom-WebKeywordLine -Line $lines[$i]
+			if (($null -eq $entry) -or ($entry.Keyword -cne $keyword)) { continue }
+			if ($entry.Enabled) { $active.Add($i) } else { $inactive.Add($i) }
+		}
+		if (!$enable) { foreach ($i in $active) { $lines[$i] = '#{0}' -f $lines[$i].TrimStart() } ; continue }
+		if ($active.Count -gt 0) { continue }
+		if ($inactive.Count -gt 0) { $lines[$inactive[0]] = $lines[$inactive[0]] -replace '^#+\s*', '' ; continue }
+		$name = (([String]$change['name']) -replace '\s+', ' ').Trim()
+		$newLine = if ($name) { "{0}`t#{1}" -f $keyword, $name } else { $keyword }
+		# 最後の改行の手前に足す
+		if ($lines[$lines.Count - 1] -eq '') { $lines.Insert($lines.Count - 1, $newLine) } else { $lines.Add($newLine) }
+	}
+	return (Save-WebFileContent -Name 'btnKeywordOpen' -Text ($lines -join "`n") -Stamp $Stamp)
+}
+
+#----------------------------------------------------------------------
+# TVerのURLからキーワードへの変換
+#----------------------------------------------------------------------
+function Find-WebKeyword {
+	<#
+		.SYNOPSIS
+			TVerのページのURLを、キーワードと名前に変換します。
+
+		.DESCRIPTION
+			番組(series)とタレント(talents)のURLは、そのままキーワードにし、名前だけをTVerに問い合わせます(取得できなければ空文字)。
+			エピソード(episodes)のURLは、次回以降の放送も対象になるように、TVerに問い合わせて、その番組(series)に変えます。
+
+		.PARAMETER Url
+			TVerのページのURL。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			error(空文字、'invalid'(対応していないURL)、'failed'(問い合わせに失敗))、keyword、name。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Url)
+	$result = [Ordered]@{ error = 'invalid' ; keyword = '' ; name = '' }
+	if ($Url.Trim() -cnotmatch '^https?://(?:www\.)?tver\.jp/(?:lp/)?(series|talents|episodes)/(\w+)(?:[/?#]\S*)?$') { return $result }
+	$type = $Matches[1]
+	$id = $Matches[2]
+	if ($type -ne 'episodes') {
+		$result.error = ''
+		$result.keyword = '{0}/{1}' -f $type, $id
+		# 名前は一覧で見分けるためのものなので、取得できなくても登録はできるようにする
+		$source = if ($type -eq 'series') { @{ Path = 'series' ; Name = 'title' } } else { @{ Path = 'talent' ; Name = 'name' } }
+		try {
+			$response = Invoke-RestMethod -Uri ('https://statics.tver.jp/content/{0}/{1}.json' -f $source.Path, $id) -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec 10
+			$result.name = ([String](Get-JsonProperty $response @($source.Name)) -replace '\s+', ' ').Trim()
+		} catch { Write-Debug ('Name lookup failed: {0}' -f $_.Exception.Message) }
+		return $result
+	}
+	try {
+		$response = Invoke-RestMethod -Uri ('https://contents-api.tver.jp/contents/api/v2/episodes/{0}' -f $id) -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec 10
+		$seriesID = [String](Get-JsonProperty $response @('series', 'id'))
+		if ($seriesID -notmatch '^\w+$') { throw 'series id is missing' }
+		$result.keyword = 'series/{0}' -f $seriesID
+		$result.name = ([String](Get-JsonProperty $response @('series', 'title')) -replace '\s+', ' ').Trim()
+		$result.error = ''
+	} catch { $result.error = 'failed' }
+	return $result
+}

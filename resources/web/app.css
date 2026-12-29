@@ -179,8 +179,17 @@ h2, h3, p { margin: 0; }
 #diagReport { margin: 8px 0; }
 .wizard .log { flex: none; height: 240px; min-height: 0; margin: 14px 0 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); }
 .trial-open { margin-top: 10px; }
-.wizard-next { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
-.wizard-next .btn { margin-top: 8px; }
+#keywordPicker h3 { margin: 26px 0 4px; font-size: 15px; }
+#keywordPicker .field { margin-top: 10px; }
+#kwEdit { margin-top: 22px; }
+.kw-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+#kwOthers { grid-template-columns: minmax(0, 1fr); }
+.kw-list label { display: flex; align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: var(--radius-s); cursor: pointer; }
+.kw-list label:hover { background: var(--btn); }
+.kw-list span { min-width: 0; overflow-wrap: anywhere; }
+.kw-list small { color: var(--muted); font-size: 12px; }
+.kw-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.kw-group summary { cursor: pointer; font-weight: 600; }
 
 /* ダイアログ */
 .dialog { width: min(520px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); }

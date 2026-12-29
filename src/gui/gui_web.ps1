@@ -67,6 +67,7 @@ try {
 try {
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/user_setting_functions.ps1'))
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_functions.ps1'))
+	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_keyword_functions.ps1'))
 } catch { throw ($script:msg.LoadWebGuiFuncFailed) }
 
 #endregion 環境設定
