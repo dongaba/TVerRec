@@ -1403,6 +1403,7 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 	BeforeAll {
 		$script:pgHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/index.html') -Raw -Encoding UTF8
 		$script:pgScript = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/app.js') -Raw -Encoding UTF8
+		$script:pgStyle = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/app.css') -Raw -Encoding UTF8
 		$script:pgServer = @('src/gui/gui_web_functions.ps1', 'src/gui/gui_web.ps1').ForEach({ Get-Content -LiteralPath (Join-Path $script:repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
 	}
 
@@ -1457,6 +1458,40 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
 		$external | Should -Be @('https://github.com/dongaba/TVerRec/wiki') -Because '外部へのリンクは、Wikiだけ'
 		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
+	}
+
+	It '処理のボタンは、起動できる処理のすべてにあり、どれも、アイコンの枠・名前・説明を持つこと' {
+		Set-StrictMode -Version Latest
+		# app.jsは、処理のボタンの中の .chip と .job-name に、ラベルの絵文字と名前を分けて入れる(無いと、画面の表示が途中で止まる)
+		$buttons = @{}
+		foreach ($match in [RegEx]::Matches($script:pgHtml, '<button\b[^>]*\sdata-job="(\w+)"[^>]*>(.*?)</button>')) { $buttons[$match.Groups[1].Value] = $match.Groups[2].Value }
+		@($buttons.Keys | Sort-Object) | Should -Be @((Get-WebJobDefinition).Keys | Sort-Object)
+		foreach ($name in $buttons.Keys) {
+			$buttons[$name] | Should -Match 'class="chip"' -Because $name
+			$buttons[$name] | Should -Match 'class="job-name"' -Because $name
+			$buttons[$name] | Should -Match 'class="job-desc" data-label="WebJob\w+"' -Because $name
+		}
+		$script:pgScript | Should -Match "querySelector\('\.chip'\)"
+		$script:pgScript | Should -Match "querySelector\('\.job-name'\)"
+	}
+
+	It '配色は、OSに合わせる・明るい・暗いから選べ、暗い配色が、明るい配色と同じ色の変数をすべて持つこと' {
+		Set-StrictMode -Version Latest
+		@([RegEx]::Matches($script:pgHtml, 'data-theme-choice="(\w+)"').ForEach({ $_.Groups[1].Value })) | Should -Be @('auto', 'light', 'dark')
+		# スクリプトは、画面を描く前に配色を決められるよう、headで読み込む(bodyの終わりで読み込むと、違う配色が一瞬見える)
+		$script:pgHtml | Should -Match '(?s)<script src="/app\.js"></script>.*</head>'
+		$script:pgScript | Should -Match 'dataset\.theme = '
+		$light = [RegEx]::Match($script:pgStyle, '(?s):root, :root\[data-theme="light"\] \{(.*?)\n\}').Groups[1].Value
+		$dark = [RegEx]::Match($script:pgStyle, '(?s):root\[data-theme="dark"\] \{(.*?)\n\}').Groups[1].Value
+		$light | Should -Match 'color-scheme: light;'
+		$dark | Should -Match 'color-scheme: dark;'
+		$lightNames = @([RegEx]::Matches($light, '(--[\w-]+):').ForEach({ $_.Groups[1].Value }) | Sort-Object)
+		$darkNames = @([RegEx]::Matches($dark, '(--[\w-]+):').ForEach({ $_.Groups[1].Value }) | Sort-Object)
+		$lightNames.Count | Should -BeGreaterThan 20
+		$darkNames | Should -Be $lightNames
+		# 色は、変数の定義のほかには直接書かない(書くと、配色を切り替えても色が変わらない)。色で塗ったボタンの文字の白だけは、どちらの配色でも同じ
+		$rest = $script:pgStyle.Replace($light, '').Replace($dark, '')
+		@([RegEx]::Matches($rest, '#[0-9a-fA-F]{3,8}\b').ForEach({ $_.Value }) | Sort-Object -Unique) | Should -Be @('#fff')
 	}
 }
 

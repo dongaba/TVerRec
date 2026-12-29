@@ -30,13 +30,60 @@ async function api(method, path, body) {
 	return data;
 }
 
+// ---------------------------------------------------------------- 配色(OSに合わせる、明るい、暗い)
+// 選んだ配色は、このブラウザーに覚えさせる(PCごとに好みが違ってよいように、TVerRecの設定ファイルには書かない)
+const THEME_KEY = 'tverrec.theme';
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function readTheme() {
+	// ブラウザーの設定で保存が使えないときは、OSに合わせる
+	try { const saved = localStorage.getItem(THEME_KEY); return (saved === 'light' || saved === 'dark') ? saved : 'auto'; }
+	catch (error) { return 'auto'; }
+}
+
+let themeChoice = readTheme();
+
+function applyTheme() {
+	document.documentElement.dataset.theme = themeChoice === 'auto' ? (darkQuery.matches ? 'dark' : 'light') : themeChoice;
+	for (const button of document.querySelectorAll('[data-theme-choice]')) button.setAttribute('aria-pressed', String(button.dataset.themeChoice === themeChoice));
+}
+
+function chooseTheme(choice) {
+	themeChoice = choice;
+	// 保存できないときも、このタブを開いている間は、選んだ配色で表示する
+	try { if (choice === 'auto') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, choice); }
+	catch (error) { /* 表示だけを切り替える */ }
+	applyTheme();
+}
+
+// このスクリプトは、HTMLのheadで読み込む。画面を描く前に配色を決めて、違う配色が一瞬見えるのを防ぐ
+applyTheme();
+// OSの配色が変わったときと、ほかのタブで配色を選び直したときに、表示を合わせる
+darkQuery.addEventListener('change', applyTheme);
+window.addEventListener('storage', (event) => { if (event.key === THEME_KEY || event.key === null) { themeChoice = readTheme(); applyTheme(); } });
+
 function showMessage(text) { $('messageText').textContent = text; $('dlgMessage').showModal(); }
 function showOverlay(text) { $('overlayText').textContent = text; $('overlay').hidden = false; }
 
 // ---------------------------------------------------------------- ラベル
+// ラベルの先頭の絵文字を、文字の部分と分ける(絵文字で始まらないラベルは、全体を文字の部分にする)
+function splitLabel(text) {
+	const match = /^([^\p{L}\p{N}\s]+)\s+(.+)$/su.exec(text);
+	return match ? { icon: match[1], name: match[2] } : { icon: '', name: text };
+}
+
 function applyLabels() {
-	for (const node of document.querySelectorAll('[data-label]')) node.textContent = label(node.dataset.label);
-	for (const node of document.querySelectorAll('[data-job]')) node.textContent = label(node.dataset.job);
+	for (const node of document.querySelectorAll('[data-label]')) {
+		const text = label(node.dataset.label);
+		// 色で塗ったボタンでは、絵文字が見えにくいので、文字の部分だけを表示する
+		node.textContent = node.dataset.icon === 'none' ? splitLabel(text).name : text;
+	}
+	// 処理のボタンは、絵文字をアイコンの枠に、名前をその右に表示する(説明は、上のdata-labelで表示している)
+	for (const node of document.querySelectorAll('[data-job]')) {
+		const { icon, name } = splitLabel(label(node.dataset.job));
+		node.querySelector('.chip').textContent = icon;
+		node.querySelector('.job-name').textContent = name;
+	}
 	for (const node of document.querySelectorAll('[data-aria-label]')) node.setAttribute('aria-label', label(node.dataset.ariaLabel));
 	$('tbOutText').dataset.empty = label('WebLogEmpty');
 }
@@ -69,9 +116,11 @@ function applyState(data) {
 		button.classList.toggle('is-running', button.dataset.job === data.running);
 	}
 	$('btnKillAll').disabled = !busy;
-	$('btnExit').disabled = busy;
-	$('lblStatus').textContent = data.status;
-	$('lblStatus').dataset.kind = data.statusKind;
+	updateNav();
+	// 何も実行していないときは、次にすることを案内する
+	$('lblStatus').textContent = data.status || label('WebStatusIdle');
+	$('lblStatus').classList.toggle('is-idle', !data.status);
+	$('statusRow').dataset.kind = data.statusKind;
 	document.title = busy ? '▶ TVerRec' : 'TVerRec';
 	// 個別ダウンロードのURL入力欄。入力待ちの間だけ、実行ログの上に表示する(実行ログと強制停止ボタンは、そのまま使える)
 	const panel = $('inputPanel');
@@ -289,7 +338,21 @@ async function saveSetting() {
 // ---------------------------------------------------------------- 初期設定の案内(フォルダ、診断、試しに1本ダウンロード)
 const wizard = { step: 1, ready: false, creating: false, diagnosing: false, trial: false, starting: false };
 
-function showView(id) { for (const view of ['viewMain', 'viewSetting', 'viewWizard']) $(view).hidden = view !== id; }
+function showView(id) {
+	for (const view of ['viewMain', 'viewSetting', 'viewWizard']) $(view).hidden = view !== id;
+	updateNav();
+}
+
+// 上のメニュー。設定や初期設定の画面を開いている間は、その画面を閉じるまで、ほかの画面へ移れないようにする(入力中の内容を、誤って捨てないため)
+function updateNav() {
+	const onMain = !$('viewMain').hidden;
+	for (const [button, view] of [['btnWizard', 'viewWizard'], ['btnSetting', 'viewSetting']]) {
+		$(button).disabled = !onMain;
+		if ($(view).hidden) $(button).removeAttribute('aria-current'); else $(button).setAttribute('aria-current', 'page');
+	}
+	// 処理の実行中は終了できない
+	$('btnExit').disabled = !onMain || Boolean(state.running);
+}
 
 function showWizardStep(step) {
 	wizard.step = step;
@@ -459,6 +522,7 @@ async function start() {
 	for (const button of document.querySelectorAll('[data-job]')) button.addEventListener('click', () => runJob(button.dataset.job));
 	for (const button of document.querySelectorAll('[data-open]')) button.addEventListener('click', () => openFolder(button.dataset.open));
 	for (const button of document.querySelectorAll('[data-file]')) button.addEventListener('click', () => openFile(button.dataset.file));
+	for (const button of document.querySelectorAll('[data-theme-choice]')) button.addEventListener('click', () => chooseTheme(button.dataset.themeChoice));
 	$('btnKillAll').addEventListener('click', stopJob);
 	$('trialStop').addEventListener('click', stopJob);
 	$('btnWizard').addEventListener('click', async () => {
@@ -492,4 +556,5 @@ async function start() {
 	if (init.needSetting) await openWizard(false);
 }
 
-start();
+// 画面の部品を使う処理は、HTMLを読み終えてから始める(このスクリプトは、headで読み込むため)
+document.addEventListener('DOMContentLoaded', () => { applyTheme(); start(); });

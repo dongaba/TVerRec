@@ -6,37 +6,48 @@
 <title>TVerRec</title>
 <link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="/app.css">
+<script src="/app.js"></script>
 </head>
 <body>
 <header class="brand">
 	<img src="/logo.png" alt="TVerRec" width="173" height="62">
 	<div class="brand-meta"><span id="hostName"></span><span id="lblVersion"></span></div>
+	<nav class="top-nav">
+		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
+		<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
+		<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
+		<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
+	</nav>
+	<div class="theme-switch" id="themeSwitch" role="group" data-aria-label="WebTheme">
+		<button type="button" data-theme-choice="auto" data-label="WebThemeAuto"></button>
+		<button type="button" data-theme-choice="light" data-label="WebThemeLight"></button>
+		<button type="button" data-theme-choice="dark" data-label="WebThemeDark"></button>
+	</div>
 </header>
 
 <main id="viewMain" class="main">
 	<div class="controls">
-		<section class="panel">
-			<h2 class="bar" data-label="lblTool"></h2>
-			<div class="panel-body">
-				<div class="tools">
-					<button type="button" class="btn job job-loop" data-job="btnLoop"></button>
-					<button type="button" class="btn job" data-job="btnSingle"></button>
-					<button type="button" class="btn job" data-job="btnBulk"></button>
-					<button type="button" class="btn job" data-job="btnListGen"></button>
-					<button type="button" class="btn job" data-job="btnList"></button>
-					<button type="button" class="btn job" data-job="btnDelete"></button>
-					<button type="button" class="btn job" data-job="btnValidate"></button>
-					<button type="button" class="btn job" data-job="btnMove"></button>
-				</div>
-				<div class="status-row">
-					<button type="button" class="btn" id="btnKillAll" data-label="btnKillAll" disabled></button>
-					<p id="lblStatus" class="status" role="status" aria-live="polite"></p>
-				</div>
+		<section class="group">
+			<h2 class="group-title" data-label="WebGroupDownload"></h2>
+			<div class="tools">
+				<button type="button" class="btn job job-loop" data-job="btnLoop"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobLoop"></span></span></button>
+				<button type="button" class="btn job" data-job="btnSingle"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobSingle"></span></span></button>
+				<button type="button" class="btn job" data-job="btnBulk"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobBulk"></span></span></button>
+				<button type="button" class="btn job" data-job="btnListGen"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobListGen"></span></span></button>
+				<button type="button" class="btn job" data-job="btnList"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobList"></span></span></button>
 			</div>
 		</section>
-		<section class="panel">
-			<h2 class="bar" data-label="lblLink"></h2>
-			<div class="panel-body links">
+		<section class="group">
+			<h2 class="group-title" data-label="WebGroupTidy"></h2>
+			<div class="tools">
+				<button type="button" class="btn job" data-job="btnDelete"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobDelete"></span></span></button>
+				<button type="button" class="btn job" data-job="btnValidate"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobValidate"></span></span></button>
+				<button type="button" class="btn job" data-job="btnMove"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobMove"></span></span></button>
+			</div>
+		</section>
+		<section class="group">
+			<h2 class="group-title" data-label="lblLink"></h2>
+			<div class="links">
 				<button type="button" class="btn" data-open="btnWorkOpen" data-label="btnWorkOpen"></button>
 				<button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button>
 				<button type="button" class="btn" data-open="btnSaveOpen" data-label="btnSaveOpen"></button>
@@ -45,25 +56,25 @@
 				<button type="button" class="btn" data-file="btnListOpen" data-label="btnListOpen"></button>
 			</div>
 		</section>
-		<div class="footer-buttons">
-			<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
-			<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
-			<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
-			<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
-		</div>
 	</div>
-	<section class="panel log-panel">
-		<h2 class="bar"><span data-label="lblLog"></span><button type="button" class="btn btn-small" id="btnClearLog" data-label="btnClearLog"></button></h2>
-		<form id="inputPanel" class="input-panel" hidden>
-			<label for="inputUrls" data-label="SingleDownloadGUIMessage"></label>
-			<textarea id="inputUrls" rows="3" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/episodes/..."></textarea>
-			<div class="input-buttons">
-				<button type="button" class="btn" id="inputFinish" data-label="WebInputFinish"></button>
-				<button type="submit" class="btn btn-primary" id="inputOk" data-label="SingleDownloadGUIOkButton"></button>
-			</div>
-		</form>
-		<div id="tbOutText" class="log" tabindex="0" role="log" aria-live="off"></div>
-	</section>
+	<div class="work">
+		<div class="status-row" id="statusRow">
+			<p id="lblStatus" class="status" role="status" aria-live="polite"></p>
+			<button type="button" class="btn" id="btnKillAll" data-label="btnKillAll" data-icon="none" disabled></button>
+		</div>
+		<section class="panel log-panel">
+			<h2 class="bar"><span data-label="lblLog"></span><button type="button" class="btn btn-small" id="btnClearLog" data-label="btnClearLog"></button></h2>
+			<form id="inputPanel" class="input-panel" hidden>
+				<label for="inputUrls" data-label="SingleDownloadGUIMessage"></label>
+				<textarea id="inputUrls" rows="3" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/episodes/..."></textarea>
+				<div class="input-buttons">
+					<button type="button" class="btn" id="inputFinish" data-label="WebInputFinish"></button>
+					<button type="submit" class="btn btn-primary" id="inputOk" data-label="SingleDownloadGUIOkButton"></button>
+				</div>
+			</form>
+			<div id="tbOutText" class="log" tabindex="0" role="log" aria-live="off"></div>
+		</section>
+	</div>
 </main>
 
 <main id="viewSetting" class="setting" hidden>
@@ -73,7 +84,6 @@
 		<div id="settingItems"></div>
 	</div>
 	<div class="setting-footer">
-		<a class="btn" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
 		<span class="spacer"></span>
 		<button type="button" class="btn" id="btnCancel" data-label="btnCancel"></button>
 		<button type="button" class="btn btn-primary" id="btnSave" data-label="btnSave"></button>
@@ -171,6 +181,5 @@
 </dialog>
 
 <div id="overlay" class="overlay" hidden><p id="overlayText"></p></div>
-<script src="/app.js"></script>
 </body>
 </html>
