@@ -445,6 +445,7 @@ if (!$IsWindows) {
 	Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 	Write-Output ('実行権限の付与します')
 	(& chmod a+x (Join-Path $script:scriptRoot '../unix/*.sh'))
+	(& chmod a+x (Join-Path $script:scriptRoot '../TVerRec.command'))
 }
 
 # 履歴ファイルのレイアウト変更(v3.4.8→v3.4.9)

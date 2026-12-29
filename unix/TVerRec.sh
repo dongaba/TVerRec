@@ -13,5 +13,8 @@ cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" || exit 1
 
 echo -en "\033];TVerRec\007"
 
+# 足りないソフトウェアがあれば、画面を開く前に案内する
+check_requirements
+
 # 引数は、そのままGUIに渡す(例: -Port 8800 -NoBrowser)
 run_pwsh "../src/gui/gui_web.ps1" "$@"
