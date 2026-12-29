@@ -43,6 +43,10 @@ function Get-SysInfo {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$script:locale = (Get-Culture).Name
 	$script:tz = [String][TimeZoneInfo]::Local.BaseUtcOffset
+	# 時差だけでは国を区別できないため、タイムゾーン名も取得(Windows独自の名前は、他のOSと同じAsia/Tokyoの形式に変換)
+	$script:tzId = [TimeZoneInfo]::Local.Id
+	$ianaId = ''
+	if ([TimeZoneInfo]::TryConvertWindowsIdToIanaId($script:tzId, [ref]$ianaId)) { $script:tzId = $ianaId }
 	$progressPreference = 'SilentlyContinue'
 	$script:clientEnvs = @{}
 	try {
@@ -88,7 +92,7 @@ function Get-SysInfo {
 			$script:guid = 'Unknown'
 		}
 	}
-	Remove-Variable -Name geoIPValues, geoIPValue, osInfo -ErrorAction SilentlyContinue
+	Remove-Variable -Name ianaId, geoIPValues, geoIPValue, osInfo -ErrorAction SilentlyContinue
 }
 Get-SysInfo
 
@@ -227,6 +231,7 @@ function Invoke-StatisticsCheck {
 			Architecture = @{ 'value' = $script:arch }
 			Locale       = @{ 'value' = $script:locale }
 			TimeZone     = @{ 'value' = $script:tz }
+			TimeZoneId   = @{ 'value' = $script:tzId.Substring(0, [Math]::Min($script:tzId.Length, 36)) }
 		}
 		foreach ($clientEnv in $script:clientEnvs.GetEnumerator() ) {
 			$value = [String]$clientEnv.Value

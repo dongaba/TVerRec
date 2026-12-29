@@ -4409,7 +4409,7 @@ Describe 'Test-VideoFileHasSubtitle' {
 
 Describe 'Get-SysInfo' {
 	BeforeAll {
-		$script:gsiNames = 'os', 'kernel', 'arch', 'guid', 'locale', 'tz', 'clientEnvs', 'appId'
+		$script:gsiNames = 'os', 'kernel', 'arch', 'guid', 'locale', 'tz', 'tzId', 'clientEnvs', 'appId'
 		$script:gsi = @{}
 		foreach ($n in $script:gsiNames) { $script:gsi[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' } }
 	}
@@ -4437,6 +4437,15 @@ Describe 'Get-SysInfo' {
 		$script:locale | Should -Be (Get-Culture).Name
 		$script:tz | Should -Be ([String][TimeZoneInfo]::Local.BaseUtcOffset)
 	}
+	It 'タイムゾーン名を、OSによらずAsia/Tokyoの形式で設定すること' {
+		Get-SysInfo
+		$script:tzId | Should -Not -BeNullOrEmpty
+		$script:tzId.Length | Should -BeLessOrEqual 36
+		# * Windowsの「Tokyo Standard Time」のような名前が残っていないこと
+		$windowsId = ''
+		if ($IsWindows) { [TimeZoneInfo]::TryConvertIanaIdToWindowsId($script:tzId, [ref]$windowsId) | Should -BeTrue }
+		else { $script:tzId | Should -BeExactly ([TimeZoneInfo]::Local.Id) }
+	}
 	It 'OS・カーネル・アーキテクチャ・GUIDを、空でない文字列として設定すること' {
 		Get-SysInfo
 		foreach ($n in 'os', 'kernel', 'arch', 'guid') { [String](Get-Variable -Name $n -Scope Script -ValueOnly) | Should -Not -BeNullOrEmpty }
@@ -4462,6 +4471,34 @@ Describe 'Get-SysInfo' {
 			$script:os | Should -BeExactly ('{0} {1}' -f (& sw_vers -productName), (& sw_vers -productVersion))
 			$script:guid | Should -Not -Match '-'
 		}
+	}
+}
+
+Describe 'Invoke-StatisticsCheck(送信内容)' {
+	BeforeAll {
+		$script:iscClient = if (Test-Path Variable:Script:statisticsHttpClient) { $script:statisticsHttpClient } else { $null }
+		$script:iscPester = $env:PESTER
+		$script:iscSettings = $script:clientSettings
+		$script:clientSettings = @()	# 設定値の送信は、ここでは対象にしない
+	}
+	AfterEach { $env:PESTER = $script:iscPester }
+	AfterAll {
+		$script:statisticsHttpClient = $script:iscClient
+		$script:clientSettings = $script:iscSettings
+	}
+	BeforeEach {
+		# 実際には送信せず、送信する内容だけを控える
+		$script:iscBody = $null
+		$script:statisticsHttpClient = [PSCustomObject]@{}
+		$script:statisticsHttpClient | Add-Member -MemberType ScriptMethod -Name GetAsync -Value { param($url) }
+		$script:statisticsHttpClient | Add-Member -MemberType ScriptMethod -Name PostAsync -Value { param($url, $content) $script:iscBody = $content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json }
+	}
+	It 'タイムゾーンは、時差と名前の両方を送ること' {
+		$env:PESTER = ''
+		Invoke-StatisticsCheck -operation 'launch'
+		$env:PESTER = $script:iscPester
+		$script:iscBody.user_properties.TimeZone.value | Should -Be $script:tz
+		$script:iscBody.user_properties.TimeZoneId.value | Should -BeExactly $script:tzId
 	}
 }
 
