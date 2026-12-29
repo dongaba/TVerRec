@@ -284,7 +284,8 @@ function Save-UserSetting {
 	foreach ($settingAttribute in $settingAttributes) {
 		$settingBox = $settingWindow.FindName($settingAttribute.Replace('$script:', ''))
 		if ($null -eq $settingBox) { continue }
-		$line = ConvertTo-UserSettingLine -Attribute $settingAttribute -Text $settingBox.Text
+		# 既存の内容も渡す(手で書かれた式を、画面で変更していなければ、式のまま書き出すため)
+		$line = ConvertTo-UserSettingLine -Attribute $settingAttribute -Text $settingBox.Text -ExistingContent $existingContent
 		if ($line) { $generatedLines += $line }
 	}
 	# 動作停止設定の部分

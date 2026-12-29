@@ -33,10 +33,16 @@ function ConvertTo-SettingDisplayText {
 			user_setting.ps1の内容から、1つの設定項目の、画面に表示する文字列を返します。
 
 		.DESCRIPTION
-			項目の行が見つかれば、その値(前後の空白と引用符を除いたもの)を返します。
+			項目の行が見つかれば、その値(前後の空白、行末のコメント、文字列を囲む引用符を除いたもの)を返します。
 			$trueと$falseは、それぞれ「する」「しない」(言語に応じた表示)に、
 			preferredLanguageは、ja-JPを「日本語」、en-USを「English」に変換します。
 			行が見つからなければ、「未設定」(downloadBaseDirなど、既定値のない項目)または「デフォルト値」を返します。
+
+		.NOTES
+			表示した文字列をそのまま保存(ConvertTo-UserSettingLine)したときに、元の行と同じ値になるように変換します。
+			- 文字列を囲む引用符は、単一引用符・二重引用符のどちらも除きます。ただし、除くと変数や式として保存される
+			  文字列('$abc'など)と、変数を展開する文字列("$HOME/TVer"など)は、引用符ごと表示します。
+			- PowerShellとして解釈できない行(以前の設定画面が引用符なしで書き出した行など)は、等号より後ろをそのまま表示します。
 
 		.PARAMETER Attribute
 			設定項目の変数名を指定します。例: $script:downloadBaseDir
@@ -68,8 +74,22 @@ function ConvertTo-SettingDisplayText {
 		return $script:msg.SettingDefault
 	}
 	$text = $parts[1].Trim()
-	# 単一引用符で囲まれた値は、外側の引用符を1組だけ外し、文字列中の''を'に戻す
-	if (($text.Length -ge 2) -and $text.StartsWith("'") -and $text.EndsWith("'")) { $text = $text.Substring(1, $text.Length - 2).Replace("''", "'") }
+	$statement = Get-UserSettingAssignment -Attribute $Attribute -Line $matchedLines[0]
+	if (($null -ne $statement) -and (Test-UserSettingValueAst -Value $statement.Right)) {
+		# 値が式として書かれている行は、代入する値の部分だけを取り出す(行末のコメントは、値に含めない)
+		# * 式として解釈できない値(以前の設定画面が引用符なしで書き出したパスなど)は、#より後ろも入力された値の一部なので、対象にしない
+		$text = $statement.Right.Extent.Text
+		$value = $statement.Right
+		if ($value -is [System.Management.Automation.Language.CommandExpressionAst]) { $value = $value.Expression }
+		# 引用符で囲まれた文字列(変数を展開しないもの)は、引用符を外した中身を表示する
+		# * ただし、中身をそのまま保存すると変数や式として書き出される文字列は、値が変わらないように、引用符ごと表示する
+		if (($value -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ($value.StringConstantType -in [System.Management.Automation.Language.StringConstantType]::SingleQuoted, [System.Management.Automation.Language.StringConstantType]::DoubleQuoted)) {
+			if (($value.Value -notmatch '[\r\n]') -and !(Test-UserSettingExpression -Attribute $Attribute -Text $value.Value)) { $text = $value.Value }
+		}
+	} elseif (($text.Length -ge 2) -and $text.StartsWith("'") -and $text.EndsWith("'")) {
+		# それ以外の行は、従来どおり、外側の単一引用符を1組だけ外し、文字列中の''を'に戻す
+		$text = $text.Substring(1, $text.Length - 2).Replace("''", "'")
+	}
 	if ($Attribute -eq '$script:preferredLanguage') {
 		$text = switch ($text) {
 			'ja-JP' { '日本語' }
@@ -82,6 +102,89 @@ function ConvertTo-SettingDisplayText {
 		'$false' { $text = $script:msg.SettingFalse }
 	}
 	return $text
+}
+
+#----------------------------------------------------------------------
+# user_setting.ps1の1行を、設定項目への代入文として解釈
+#----------------------------------------------------------------------
+function Get-UserSettingAssignment {
+	<#
+		.SYNOPSIS
+			user_setting.ps1の1行を解釈して、設定項目への代入文を返します。
+
+		.DESCRIPTION
+			行が、文法の誤りなく解釈でき、指定した設定項目への代入文(変数名 = 値)が1つだけのときに、その代入文を返します。
+			行末にコメントがあっても構いません。それ以外の行($null、文法の誤りがある行、複数の文がある行、
+			ほかの変数への代入、+=などの代入)は、$nullを返します。
+
+		.PARAMETER Attribute
+			設定項目の変数名を指定します。例: $script:downloadBaseDir
+
+		.PARAMETER Line
+			解釈する1行を指定します。
+
+		.OUTPUTS
+			[System.Management.Automation.Language.AssignmentStatementAst]
+			代入文。代入する値は、Rightで参照できます。該当しない行は$null。
+
+		.EXAMPLE
+			(Get-UserSettingAssignment -Attribute '$script:loopCycle' -Line '$script:loopCycle = 3600 # 1時間').Right.Extent.Text
+	#>
+	[OutputType([System.Management.Automation.Language.AssignmentStatementAst])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Attribute,
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$Line
+	)
+	if ([String]::IsNullOrWhiteSpace($Line)) { return $null }
+	$tokens = $null
+	$parseErrors = $null
+	$ast = [System.Management.Automation.Language.Parser]::ParseInput($Line, [Ref]$tokens, [Ref]$parseErrors)
+	if ($parseErrors.Count -ne 0) { return $null }
+	if (($null -eq $ast.EndBlock) -or ($ast.EndBlock.Statements.Count -ne 1)) { return $null }
+	$statement = $ast.EndBlock.Statements[0]
+	if ($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { return $null }
+	if (($statement.Operator -ne [System.Management.Automation.Language.TokenKind]::Equals) -or ($statement.Left.Extent.Text -ne $Attribute)) { return $null }
+	return $statement
+}
+
+#----------------------------------------------------------------------
+# 代入する値が、PowerShellの式やコマンドの呼び出しとして書かれているかの判定
+#----------------------------------------------------------------------
+function Test-UserSettingValueAst {
+	<#
+		.SYNOPSIS
+			代入文の値が、PowerShellの式(変数、式、コマンドレットの呼び出しなど)として書かれているかを返します。
+
+		.DESCRIPTION
+			式(変数、文字列、数値、()、@()、{}、演算など)と、if・switch・tryの文は、式として扱います。
+			コマンドの呼び出しとして解釈される値は、&や.による呼び出しか、「動詞-名詞」の形の名前を持つ、
+			実在するコマンドレット・関数の呼び出しのときだけ、式として扱います。
+			PowerShellは、式でない文字の並びを、コマンドの名前と引数として解釈するためです
+			(\\nas\video$\TVerも、文法上はコマンドの呼び出しになります)。
+
+		.PARAMETER Value
+			代入する値(代入文のRight)を指定します。
+
+		.OUTPUTS
+			[Boolean]
+			式として書かれていれば$true、それ以外は$false。
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][System.Management.Automation.Language.Ast]$Value)
+	if ($null -eq $Value) { return $false }
+	# 代入する値の、先頭の要素で判定する(パイプラインのときは、最初の要素)
+	if ($Value -is [System.Management.Automation.Language.PipelineAst]) { $Value = $Value.PipelineElements[0] }
+	# 式(変数、文字列、()、@()、{}、演算など)と、if・switch・tryの文は、式として扱う
+	if ($Value -is [System.Management.Automation.Language.CommandExpressionAst]) { return $true }
+	if (($Value -is [System.Management.Automation.Language.IfStatementAst]) -or ($Value -is [System.Management.Automation.Language.SwitchStatementAst]) -or ($Value -is [System.Management.Automation.Language.TryStatementAst])) { return $true }
+	if ($Value -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+	# コマンドの呼び出しとして解釈される値
+	# * PowerShellは、式でない文字の並びを、コマンドの名前と引数として解釈する(\\nas\video$\TVerも、文法上はコマンドの呼び出しになる)
+	#   このため、&や.で呼び出しているか、実在するコマンドレット・関数の呼び出しのときだけを、式として扱う
+	if ($Value.InvocationOperator -in [System.Management.Automation.Language.TokenKind]::Ampersand, [System.Management.Automation.Language.TokenKind]::Dot) { return $true }
+	$commandName = $Value.GetCommandName()
+	if (($null -eq $commandName) -or ($commandName -notmatch '^[A-Za-z]+-[A-Za-z0-9]+$')) { return $false }
+	return (@(Get-Command -Name $commandName -CommandType Cmdlet, Function -ErrorAction SilentlyContinue).Count -ne 0)
 }
 
 #----------------------------------------------------------------------
@@ -120,27 +223,9 @@ function Test-UserSettingExpression {
 	)
 	if ([String]::IsNullOrEmpty($Text) -or ($Text -notmatch '[${}]')) { return $false }
 	# 書き出す行そのものを解釈して、文法の誤りがなく、設定項目への代入文が1つだけであることを確かめる
-	$tokens = $null
-	$parseErrors = $null
-	$ast = [System.Management.Automation.Language.Parser]::ParseInput(('{0} = {1}' -f $Attribute, $Text), [Ref]$tokens, [Ref]$parseErrors)
-	if ($parseErrors.Count -ne 0) { return $false }
-	if (($null -eq $ast.EndBlock) -or ($ast.EndBlock.Statements.Count -ne 1)) { return $false }
-	$statement = $ast.EndBlock.Statements[0]
-	if (($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) -or ($statement.Left.Extent.Text -ne $Attribute)) { return $false }
-	# 代入する値の、先頭の要素で判定する(パイプラインのときは、最初の要素)
-	$value = $statement.Right
-	if ($value -is [System.Management.Automation.Language.PipelineAst]) { $value = $value.PipelineElements[0] }
-	# 式(変数、文字列、()、@()、{}、演算など)と、if・switch・tryの文は、式として扱う
-	if ($value -is [System.Management.Automation.Language.CommandExpressionAst]) { return $true }
-	if (($value -is [System.Management.Automation.Language.IfStatementAst]) -or ($value -is [System.Management.Automation.Language.SwitchStatementAst]) -or ($value -is [System.Management.Automation.Language.TryStatementAst])) { return $true }
-	if ($value -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
-	# コマンドの呼び出しとして解釈される値
-	# * PowerShellは、式でない文字の並びを、コマンドの名前と引数として解釈する(\\nas\video$\TVerも、文法上はコマンドの呼び出しになる)
-	#   このため、&や.で呼び出しているか、実在するコマンドレット・関数の呼び出しのときだけを、式として扱う
-	if ($value.InvocationOperator -in [System.Management.Automation.Language.TokenKind]::Ampersand, [System.Management.Automation.Language.TokenKind]::Dot) { return $true }
-	$commandName = $value.GetCommandName()
-	if (($null -eq $commandName) -or ($commandName -notmatch '^[A-Za-z]+-[A-Za-z0-9]+$')) { return $false }
-	return (@(Get-Command -Name $commandName -CommandType Cmdlet, Function -ErrorAction SilentlyContinue).Count -ne 0)
+	$statement = Get-UserSettingAssignment -Attribute $Attribute -Line ('{0} = {1}' -f $Attribute, $Text)
+	if ($null -eq $statement) { return $false }
+	return (Test-UserSettingValueAst -Value $statement.Right)
 }
 
 #----------------------------------------------------------------------
@@ -163,11 +248,18 @@ function ConvertTo-UserSettingLine {
 			また、文字列の設定項目(ディレクトリ、TVerのIDなど)は、数字だけの値でも、文字列として書き出します。
 			どちらも、そのまま書き出すと、user_setting.ps1が読み込めなくなったり、値が変わったりするためです。
 
+			ExistingContentを指定すると、$・{・}を含まない式([Environment]::GetFolderPath('MyVideos')、5 * 1024など)が
+			書かれている項目は、画面の文字列が読み込んだときのまま(=式そのまま)であれば、式として書き出します。
+			$・{・}を含まない入力は、式と文字列の区別がつかないため、画面で入力した内容は、これまでどおり文字列として書き出します。
+
 		.PARAMETER Attribute
 			設定項目の変数名を指定します。例: $script:downloadBaseDir
 
 		.PARAMETER Text
 			画面に入力されている文字列を指定します。
+
+		.PARAMETER ExistingContent
+			保存する前のuser_setting.ps1の各行を指定します。省略できます。
 
 		.OUTPUTS
 			[String]
@@ -175,11 +267,15 @@ function ConvertTo-UserSettingLine {
 
 		.EXAMPLE
 			ConvertTo-UserSettingLine -Attribute '$script:loopCycle' -Text '3600'
+
+		.EXAMPLE
+			ConvertTo-UserSettingLine -Attribute '$script:rateLimit' -Text '5 * 1024' -ExistingContent (Get-Content ./conf/user_setting.ps1)
 	#>
 	[OutputType([String])]
 	Param (
 		[Parameter(Mandatory = $true)][String]$Attribute,
-		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$Text
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$Text,
+		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyCollection()][AllowEmptyString()][String[]]$ExistingContent
 	)
 	# 言語設定はラベルから保存値に変える
 	if ($Attribute -eq '$script:preferredLanguage') {
@@ -204,6 +300,20 @@ function ConvertTo-UserSettingLine {
 	if (($Attribute -in $numericAttributes) -and [Int]::TryParse($Text, [Ref]$number)) { return ('{0} = {1}' -f $Attribute, $Text) }
 	# 式として書かれた値(変数や式)は、そのまま書き出す
 	if (Test-UserSettingExpression -Attribute $Attribute -Text $Text) { return ('{0} = {1}' -f $Attribute, $Text) }
+	# 既存の行に書かれている式を、画面がそのまま表示していて、変更されていなければ、式のまま書き出す
+	# * $・{・}を含まない式([Environment]::GetFolderPath('MyVideos')など)は、入力だけでは文字列と区別がつかない
+	#   文字列として書き出すと、式が実行されなくなって値が変わるため、既存の行と突き合わせて判定する
+	$existingLines = @(@(if ($null -ne $ExistingContent) { $ExistingContent }) -match ('^{0}' -f [RegEx]::Escape($Attribute)))
+	if ($existingLines.Count -ne 0) {
+		$statement = Get-UserSettingAssignment -Attribute $Attribute -Line $existingLines[0]
+		if (($null -ne $statement) -and (Test-UserSettingValueAst -Value $statement.Right) -and ($Text -ceq $statement.Right.Extent.Text) -and ($Text -ceq (ConvertTo-SettingDisplayText -Attribute $Attribute -Content $ExistingContent))) {
+			$value = $statement.Right
+			if ($value -is [System.Management.Automation.Language.CommandExpressionAst]) { $value = $value.Expression }
+			# 文字列の設定項目に書かれた数値だけの値は、以前の設定画面が引用符なしで書き出したものなので、文字列に直す(式として残さない)
+			$isNumber = ($value -is [System.Management.Automation.Language.ConstantExpressionAst]) -and ($value -isnot [System.Management.Automation.Language.StringConstantExpressionAst])
+			if (($Attribute -in $numericAttributes) -or !$isNumber) { return ('{0} = {1}' -f $Attribute, $Text) }
+		}
+	}
 	# 文字列中の'は、''にエスケープして書き出す
 	return ('{0} = ''{1}''' -f $Attribute, $Text.Replace("'", "''"))
 }

@@ -9,3 +9,4 @@ Invoke-Pester ./test/functions/update_youtube-dl.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/user_setting_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_label_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_main.Tests.ps1 -Output Detailed
+Invoke-Pester ./test/functions/gui_setting.Tests.ps1 -Output Detailed

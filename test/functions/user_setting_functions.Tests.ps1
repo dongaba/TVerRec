@@ -50,6 +50,49 @@ Describe 'ConvertTo-SettingDisplayText' {
 	It '値に等号が含まれていても、最初の等号で分けること' {
 		ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @('$script:ytdlOption = ''--a=b''') | Should -Be '--a=b'
 	}
+	It '行末のコメントは、値に含めないこと' {
+		# * 値に含めて表示すると、保存のときにコメントごと文字列として書き出され、値が変わる
+		ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content @('$script:loopCycle = 3600 # 1時間') | Should -Be '3600'
+		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = ''D:\TVer''	# 保存先') | Should -Be 'D:\TVer'
+		ConvertTo-SettingDisplayText -Attribute '$script:detailedProgress' -Content @('$script:detailedProgress = $true # 詳細に表示') | Should -Be $script:msg.SettingTrue
+		ConvertTo-SettingDisplayText -Attribute '$script:downloadWorkDir' -Content @('$script:downloadWorkDir = $env:TEMP # 作業用') | Should -Be '$env:TEMP'
+		ConvertTo-SettingDisplayText -Attribute '$script:preferredLanguage' -Content @('$script:preferredLanguage = ''en-US'' # English') | Should -Be 'English'
+	}
+	It '値の中の#は、コメントとして扱わないこと' {
+		ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @('$script:ytdlOption = ''--a #b''') | Should -Be '--a #b'
+		ConvertTo-SettingDisplayText -Attribute '$script:proxyUrl' -Content @('$script:proxyUrl = ''http://user:pa#ss@10.0.0.1:8080''') | Should -Be 'http://user:pa#ss@10.0.0.1:8080'
+	}
+	It '二重引用符で囲まれた文字列(変数を展開しないもの)も、引用符を除いて返すこと' {
+		# * 引用符ごと表示すると、保存のときに引用符も値の一部として書き出され、値が変わる
+		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = "D:\TVer"') | Should -Be 'D:\TVer'
+		ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @('$script:ytdlOption = "it''s"') | Should -Be "it's"
+		ConvertTo-SettingDisplayText -Attribute '$script:preferredYoutubedl' -Content @('$script:preferredYoutubedl = "yt-dlp"  # 既定') | Should -Be 'yt-dlp'
+	}
+	It '変数を展開する二重引用符の文字列は、式として、引用符ごと返すこと' {
+		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = "$HOME/TVer"') | Should -Be '"$HOME/TVer"'
+	}
+	It '引用符を除くと変数や式として保存されてしまう文字列は、引用符ごと返すこと' {
+		# * 引用符を除いて表示すると、保存のときに変数や式として書き出され、値が変わる
+		ConvertTo-SettingDisplayText -Attribute '$script:myPlatformToken' -Content @('$script:myPlatformToken = ''$abc''') | Should -Be '''$abc'''
+		ConvertTo-SettingDisplayText -Attribute '$script:ytdlNonTVerFileName' -Content @('$script:ytdlNonTVerFileName = ''{a}''') | Should -Be '''{a}'''
+		ConvertTo-SettingDisplayText -Attribute '$script:downloadWorkDir' -Content @('$script:downloadWorkDir = "{a}"') | Should -Be '"{a}"'
+	}
+	It '式として保存されない文字列は、$・{・}を含んでいても、引用符を除いて返すこと' {
+		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = ''\\nas\video$\TVer''') | Should -Be '\\nas\video$\TVer'
+		ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @('$script:ytdlOption = "--exec ''touch {}''"') | Should -Be "--exec 'touch {}'"
+	}
+	It 'PowerShellとして解釈できない行(以前の設定画面が引用符なしで書き出した行)は、等号より後ろをそのまま返すこと' {
+		# * 設定画面で保存し直せば、文字列として書き出し直せるように、値を欠かさずに表示する
+		ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @('$script:ytdlOption = --exec "touch {}"') | Should -Be '--exec "touch {}"'
+		ConvertTo-SettingDisplayText -Attribute '$script:saveBaseDir' -Content @('$script:saveBaseDir = D:\TVer$;E:\TVer$') | Should -Be 'D:\TVer$;E:\TVer$'
+		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = \\nas\video$\TVer') | Should -Be '\\nas\video$\TVer'
+		ConvertTo-SettingDisplayText -Attribute '$script:myMemberSID' -Content @('$script:myMemberSID = 0123456789') | Should -Be '0123456789'
+	}
+	It '式やコマンドの呼び出しとして解釈できない値は、#より後ろもコメントとして扱わず、等号より後ろをそのまま返すこと' {
+		# * 以前の設定画面が引用符なしで書き出した値。#より後ろを落とすと、保存し直したときに、入力した値の一部が失われる
+		ConvertTo-SettingDisplayText -Attribute '$script:ytdlNonTVerFileName' -Content @('$script:ytdlNonTVerFileName = %(title)s {x} #1.%(ext)s') | Should -Be '%(title)s {x} #1.%(ext)s'
+		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = \\nas\video$\TVer #1') | Should -Be '\\nas\video$\TVer #1'
+	}
 }
 
 #----------------------------------------------------------------------
@@ -188,6 +231,94 @@ Describe 'ConvertTo-UserSettingLine' {
 			$attribute = $line.Split(' ')[0]
 			$display = ConvertTo-SettingDisplayText -Attribute $attribute -Content $lines
 			ConvertTo-UserSettingLine -Attribute $attribute -Text $display | Should -Be $line
+		}
+	}
+	It '手書きの行(二重引用符、行末のコメント、変数や式に見える文字列)を、読み込んでそのまま書き出しても、同じ値になること' {
+		# * 設定画面を開いて、何も変えずに保存したときに、手書きの設定の値が変わらないこと
+		$lines = @(
+			'$script:downloadBaseDir = "D:\TVer"',
+			'$script:downloadWorkDir = "D:\Work Dir"	# 作業用',
+			'$script:saveBaseDir = ''D:\Save'' # 保存先',
+			'$script:loopCycle = 3600 # 1時間',
+			'$script:myPlatformToken = ''$abc''',
+			'$script:myPlatformUID = "0123456789"',
+			'$script:ytdlNonTVerFileName = ''{a}''',
+			'$script:ytdlOption = "--exec `"touch`" ''x''"',
+			'$script:ytdlHttpHeader = ''''''quoted''''''',
+			'$script:proxyUrl = "http://user:pa`$`$word@10.0.0.1:8080"'
+		)
+		foreach ($line in $lines) {
+			$attribute = $line.Split(' ')[0]
+			$display = ConvertTo-SettingDisplayText -Attribute $attribute -Content @($line)
+			$saved = ConvertTo-UserSettingLine -Attribute $attribute -Text $display
+			$expected = & ([ScriptBlock]::Create($line.Split('=', 2)[1]))
+			$actual = & ([ScriptBlock]::Create($saved.Split('=', 2)[1]))
+			$actual | Should -BeExactly $expected -Because $line
+			$actual | Should -BeOfType $expected.GetType() -Because $line
+		}
+	}
+	It '既存の行の値が、$・{・}を含まない式のときは、画面の文字列が読み込んだときのままなら、既存の代入文をそのまま書き出すこと' {
+		# * 文字列として書き出すと、式が実行されなくなり、値が変わる
+		$lines = @(
+			'$script:downloadBaseDir = [Environment]::GetFolderPath(''MyVideos'')',
+			'$script:downloadWorkDir = Join-Path ([System.IO.Path]::GetTempPath()) ''TVerRec''',
+			'$script:saveBaseDir = @(''D:\Save1'', ''E:\Save2'') -join '';''',
+			'$script:rateLimit = 5 * 1024',
+			'$script:rateLimit = 0.5',
+			'$script:minDownloadWorkDirCapacity = 10GB / 1MB   # 10GB'
+		)
+		foreach ($line in $lines) {
+			$attribute = $line.Split(' ')[0]
+			$display = ConvertTo-SettingDisplayText -Attribute $attribute -Content @($line)
+			$saved = ConvertTo-UserSettingLine -Attribute $attribute -Text $display -ExistingContent @($line)
+			$saved | Should -Be ($line.Split('#')[0].TrimEnd()) -Because $line
+		}
+	}
+	It '既存の行を指定しても、画面の文字列を変更していれば、入力した内容で書き出すこと' {
+		$existing = @('$script:downloadBaseDir = [Environment]::GetFolderPath(''MyVideos'')', '$script:rateLimit = 5 * 1024')
+		ConvertTo-UserSettingLine -Attribute '$script:downloadBaseDir' -Text 'D:\TVer' -ExistingContent $existing | Should -Be '$script:downloadBaseDir = ''D:\TVer'''
+		ConvertTo-UserSettingLine -Attribute '$script:rateLimit' -Text '100' -ExistingContent $existing | Should -Be '$script:rateLimit = 100'
+		# 既存の行がない項目
+		ConvertTo-UserSettingLine -Attribute '$script:saveBaseDir' -Text 'E:\Save' -ExistingContent $existing | Should -Be '$script:saveBaseDir = ''E:\Save'''
+		ConvertTo-UserSettingLine -Attribute '$script:saveBaseDir' -Text 'E:\Save' -ExistingContent $null | Should -Be '$script:saveBaseDir = ''E:\Save'''
+	}
+	It '既存の行を指定しても、文字列・数値・「する」「しない」の値は、指定しないときと同じ行を書き出すこと' {
+		$cases = @(
+			@{ Line = '$script:downloadBaseDir = "D:\TVer"' ; Expected = '$script:downloadBaseDir = ''D:\TVer''' }
+			@{ Line = '$script:saveBaseDir = ''D:\Save'' # 保存先' ; Expected = '$script:saveBaseDir = ''D:\Save''' }
+			@{ Line = '$script:loopCycle = 3600 # 1時間' ; Expected = '$script:loopCycle = 3600' }
+			@{ Line = '$script:detailedProgress = $true # 詳細に表示' ; Expected = '$script:detailedProgress = $true' }
+			@{ Line = '$script:downloadWorkDir = $env:TEMP # 作業用' ; Expected = '$script:downloadWorkDir = $env:TEMP' }
+			@{ Line = '$script:preferredLanguage = ''en-US'' # English' ; Expected = '$script:preferredLanguage = ''en-US''' }
+		)
+		foreach ($case in $cases) {
+			$attribute = $case.Line.Split(' ')[0]
+			$display = ConvertTo-SettingDisplayText -Attribute $attribute -Content @($case.Line)
+			ConvertTo-UserSettingLine -Attribute $attribute -Text $display -ExistingContent @($case.Line) | Should -Be $case.Expected -Because $case.Line
+			ConvertTo-UserSettingLine -Attribute $attribute -Text $display | Should -Be $case.Expected -Because $case.Line
+		}
+	}
+	It '既存の行の文字列を、引用符ごと入力し直したときは、入力した内容(引用符を含む文字列)で書き出すこと' {
+		# * 画面には、引用符を除いた中身(--foo)が表示されている。引用符ごと入力した文字列は、画面で入力した内容として扱う
+		$existing = @('$script:ytdlOption = ''--foo''')
+		ConvertTo-UserSettingLine -Attribute '$script:ytdlOption' -Text "'--foo'" -ExistingContent $existing | Should -Be "`$script:ytdlOption = '''--foo'''"
+	}
+	It '既存の行を指定しても、以前の設定画面が引用符なしで書き出した行は、文字列に直して書き出すこと' {
+		# * 設定画面で保存し直せば直る、という動作を保つ(既存の行をそのまま書き出すと、壊れた行が残り続ける)
+		$cases = @(
+			@{ Line = '$script:myMemberSID = 0123456789' ; Expected = '$script:myMemberSID = ''0123456789''' }
+			@{ Line = '$script:downloadBaseDir = 2026' ; Expected = '$script:downloadBaseDir = ''2026''' }
+			@{ Line = '$script:downloadBaseDir = \\nas\video$\TVer' ; Expected = '$script:downloadBaseDir = ''\\nas\video$\TVer''' }
+			@{ Line = '$script:proxyUrl = http://user:pa$$word@10.0.0.1:8080' ; Expected = '$script:proxyUrl = ''http://user:pa$$word@10.0.0.1:8080''' }
+			@{ Line = '$script:ytdlOption = --exec "touch {}"' ; Expected = '$script:ytdlOption = ''--exec "touch {}"''' }
+			@{ Line = '$script:saveBaseDir = D:\TVer$;E:\TVer$' ; Expected = '$script:saveBaseDir = ''D:\TVer$;E:\TVer$''' }
+			@{ Line = '$script:ytdlNonTVerFileName = %(title)s {x} #1.%(ext)s' ; Expected = '$script:ytdlNonTVerFileName = ''%(title)s {x} #1.%(ext)s''' }
+			@{ Line = '$script:preferredYoutubedl = yt-dlp' ; Expected = '$script:preferredYoutubedl = ''yt-dlp''' }
+		)
+		foreach ($case in $cases) {
+			$attribute = $case.Line.Split(' ')[0]
+			$display = ConvertTo-SettingDisplayText -Attribute $attribute -Content @($case.Line)
+			ConvertTo-UserSettingLine -Attribute $attribute -Text $display -ExistingContent @($case.Line) | Should -Be $case.Expected -Because $case.Line
 		}
 	}
 }
