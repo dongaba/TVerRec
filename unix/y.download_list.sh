@@ -7,8 +7,10 @@
 #
 ###################################################################################
 
+# どこから実行しても動くように、このスクリプトのあるフォルダへ移動
+cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" || exit 1
+. ./common.sh
+
 echo -en "\033];TVerRec List Based Video File Downloader\007"
 
-pwsh -NoProfile "../src/download_list.ps1"
-
-echo "Completed ..."
+run_pwsh "../src/download_list.ps1"

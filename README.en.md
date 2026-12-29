@@ -190,6 +190,7 @@ Directory structure is as follows.
     │  ├─ b.delete_trash.sh ................ Script to launch delete junk
     │  ├─ c.validate_video.sh .............. Script to launch integrity check
     │  ├─ d.move_video.sh .................. Script to launch move video
+    │  ├─ common.sh ........................ Common functions for shell scripts (not run directly)
     │  ├─ start_tverrec.sh ................. Script to launch loop processing
     │  ├─ stop_tverrec.sh .................. Script to stop loop processing
     │  ├─ update_tverrec.sh ................ Script to update TVerRec

@@ -7,6 +7,10 @@
 #
 ###################################################################################
 
+# どこから実行しても動くように、このスクリプトのあるフォルダへ移動
+cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" || exit 1
+. ./common.sh
+
 echo -en "\033];TVerRec\007"
 
 export HostName="$(hostname)"
@@ -14,6 +18,4 @@ export PIDFile="pid-$HostName.txt"
 
 echo $PPID > "$PIDFile"
 
-pwsh -NoProfile "../src/loop.ps1"
-
-echo "Completed ..."
+run_pwsh "../src/loop.ps1"
