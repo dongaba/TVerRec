@@ -168,9 +168,8 @@ $toastUpdateParams.Title = $script:saveBaseDir
 $toastUpdateParams.Rate = 1
 Update-ProgressToast @toastUpdateParams
 if ($script:cleanupSaveBaseDir -and $script:saveBaseDir) {
-	$script:saveDirArray = $script:saveBaseDirArray.ToArray()
-	$saveDirArray | ForEach-Object {
-		$saveDir = $_
+	# * 移動先が1つのときは$script:saveBaseDirArrayが配列ではなく文字列になるため、@()で包んで列挙する
+	foreach ($saveDir in @($script:saveBaseDirArray)) {
 		$saveDirParams = @{
 			Path    = $saveDir
 			Include = @('*.ytdl', '*.jpg', '*.webp', '*.srt', '*.vtt', '*.part*', '*.m4a-Frag*',
