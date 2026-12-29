@@ -204,6 +204,17 @@ Describe 'ConvertTo-UserSettingLine' {
 			ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @($line) | Should -Be $value
 		}
 	}
+	It '単一引用符として扱われるほかの文字(U+2018・U+2019・U+201A・U+201B)を含む値も、エスケープして書き出し、読み込むと元の値に戻ること' {
+		# * PowerShellは、これらの文字も単一引用符として扱う。エスケープしないと、user_setting.ps1が読み込めなくなる
+		foreach ($value in "John`u{2019}s Videos", "a`u{2018}b", "a`u{201A}b", "a`u{201B}b", "it's `u{2018}quoted`u{2019}") {
+			$line = ConvertTo-UserSettingLine -Attribute '$script:downloadBaseDir' -Text $value
+			$errors = $null
+			[System.Management.Automation.Language.Parser]::ParseInput($line, [Ref]$null, [Ref]$errors) | Out-Null
+			@($errors).Count | Should -Be 0 -Because $line
+			& ([ScriptBlock]::Create($line.Split('=', 2)[1])) | Should -BeExactly $value
+			ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @($line) | Should -BeExactly $value
+		}
+	}
 	It '読み込んだ表示文字列をそのまま書き出すと、元の行に戻ること(往復)' {
 		$lines = @(
 			'$script:downloadBaseDir = ''D:\Videos''',

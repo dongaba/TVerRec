@@ -241,7 +241,7 @@ function ConvertTo-UserSettingLine {
 			「する」「しない」は$true・$falseに、言語は「日本語」「English」からja-JP・en-USに変換します。
 			数値の設定項目に入力した数値と、PowerShellの式として書いた値(変数や式。Test-UserSettingExpressionで判定)は、
 			そのまま書き出し、それ以外は、単一引用符で囲んで書き出します。
-			単一引用符で囲む値に含まれる'は、''にエスケープします。
+			単一引用符で囲む値に含まれる'(PowerShellが単一引用符として扱う、ほかの引用符の文字を含む)は、2つ重ねてエスケープします。
 
 		.NOTES
 			$・{・}を含んでいても、式として解釈できない値(パス、URL、オプションなど)は、文字列として書き出します。
@@ -315,7 +315,8 @@ function ConvertTo-UserSettingLine {
 		}
 	}
 	# 文字列中の'は、''にエスケープして書き出す
-	return ('{0} = ''{1}''' -f $Attribute, $Text.Replace("'", "''"))
+	# * PowerShellは、U+2018・U+2019・U+201A・U+201Bの引用符も、単一引用符として扱うため、同じようにエスケープする
+	return ('{0} = ''{1}''' -f $Attribute, [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Text))
 }
 
 #----------------------------------------------------------------------
