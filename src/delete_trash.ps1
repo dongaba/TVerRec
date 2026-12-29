@@ -194,20 +194,19 @@ Show-ProgressToast @toastShowParams
 if ($script:forceSingleDownload) {
 	Write-Warning ($script:msg.DisclaimerForForceDownloadFlag)
 } else {
-	# ダウンロード先にディレクトリがない場合はスキップ
+	# ダウンロード先にディレクトリがない場合や、ダウンロード対象外番組が登録されていない場合は、この処理(2/3)だけをスキップ
+	# * ここでreturnすると、以降の空ディレクトリの削除(3/3)と完了処理まで実行されなくなる
 	$workDirEntities = @(Get-ChildItem -LiteralPath $script:downloadBaseDir)
-	if ($workDirEntities.Count -eq 0) { return }
-
-	# ダウンロード対象外番組が登録されていない場合はスキップ
-	$ignoreTitles = @(Read-IgnoreList)
+	$ignoreTitles = @(if ($workDirEntities.Count -ne 0) { Read-IgnoreList })
 	$ignoreDirs = New-Object System.Collections.Generic.List[Object]
-	if ($ignoreTitles.Count -eq 0) { return }
 
-	# 削除対象の特定(Test-IgnoreMatchを行数 x フォルダ数回呼ぶと数分かかるため、一括判定する)
-	$matchResult = Find-IgnoreMatchedIndex -Name $workDirEntities.Name -IgnoreTitle $ignoreTitles
-	foreach ($i in $matchResult.Index) { $ignoreDirs.Add($workDirEntities[$i]) }
-	# 使用した番組のリスト並べ替えは、タイトルごとに1回だけ行う
-	foreach ($usedTitle in $matchResult.UsedTitle) { Update-IgnoreList $usedTitle }
+	if ($ignoreTitles.Count -ne 0) {
+		# 削除対象の特定(Test-IgnoreMatchを行数 x フォルダ数回呼ぶと数分かかるため、一括判定する)
+		$matchResult = Find-IgnoreMatchedIndex -Name $workDirEntities.Name -IgnoreTitle $ignoreTitles
+		foreach ($i in $matchResult.Index) { $ignoreDirs.Add($workDirEntities[$i]) }
+		# 使用した番組のリスト並べ替えは、タイトルごとに1回だけ行う
+		foreach ($usedTitle in $matchResult.UsedTitle) { Update-IgnoreList $usedTitle }
+	}
 
 	#----------------------------------------------------------------------
 	if ($ignoreDirs.Count -ne 0) {
