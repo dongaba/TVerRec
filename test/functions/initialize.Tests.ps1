@@ -95,12 +95,12 @@ Describe '読み込み失敗時の動作とアップデータの更新' {
 			}
 			return $root
 		}
-		# 一時フォルダを対象にinitialize.ps1を読み込み、投げられた例外のメッセージを返す
+		# 一時フォルダを対象にinitialize.ps1を読み込み、投げられた例外のメッセージを返す(LaunchModeは、initialize.ps1に渡す起動モード)
 		function script:Get-InitThrownMessage {
-			Param ([String]$Root)
+			Param ([String]$Root, [String]$LaunchMode = '')
 			$script:scriptRoot = Join-Path $Root 'src'
 			Set-Location $script:scriptRoot
-			try { . $script:ldTarget *> $null } catch { return $_.Exception.Message }
+			try { if ($LaunchMode) { . $script:ldTarget $LaunchMode *> $null } else { . $script:ldTarget *> $null } } catch { return $_.Exception.Message }
 			return $null
 		}
 	}
@@ -143,6 +143,13 @@ Describe '読み込み失敗時の動作とアップデータの更新' {
 		Get-AllMessage 'UserSettingNotCompleted' | Should -Contain $lines[0]
 		$lines[1] | Should -BeLike ('*{0}' -f (Join-Path $root 'conf/user_setting.ps1'))
 		($lines -join "`n") | Should -BeLike '*$script:downloadBaseDir = *$script:downloadWorkDir = *'
+	}
+
+	It 'ブラウザー版GUIからの読み込み(webgui)では、ユーザー設定ファイルがなくても、設定未完了にせず、続きを読み込む' {
+		# 続きの関数ファイルの読み込みまで進んだことを、関数ファイルの例外で確かめる
+		$root = New-InitSandbox -UserSetting $null -Functions @{ 'common_functions.ps1' = 'throw "x"' }
+		Get-AllMessage 'LoadCommonFuncFailed' | Should -Contain (Get-InitThrownMessage $root 'webgui')
+		Test-Path -LiteralPath (Join-Path $root 'conf/user_setting.ps1') | Should -BeFalse -Because '設定ファイルは、設定画面で保存するまで作らない'
 	}
 
 	It 'スペースを含むディレクトリに置かれていたら、移す場所の説明を付けた例外にする' {

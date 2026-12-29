@@ -19,6 +19,7 @@
 		オプションのパラメータ。GUIモードで実行するかどうかを指定します。
 		- 指定なし: CUIモードで実行（コンソールでURL入力）
 		- 'gui': GUIモードで実行（ダイアログでURL入力）
+		- 'web': ブラウザー版GUIから実行（ブラウザーの画面でURL入力。URLの受け渡しに使う入れ物を、2つ目の引数で受け取ります）
 		- その他の値: CUIモードで実行
 
 	.NOTES
@@ -74,6 +75,40 @@ $script:guiMode = if ($args) { [String]$args[0] } else { '' }
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # 関数定義
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#----------------------------------------------------------------------
+# ブラウザー版GUIでのURL入力
+#----------------------------------------------------------------------
+function Read-WebGuiUrlInput {
+	<#
+		.SYNOPSIS
+			ブラウザー版GUI(gui_web.ps1)の画面で入力されたURLを受け取ります。
+
+		.DESCRIPTION
+			入力待ちであることをGUIに知らせ、画面で入力されるまで待ちます。
+			GUIとは、同じプロセスの中で共有する入れ物(入力待ちの目印と、入力を受け取る待ち行列)でやり取りします。
+			複数のURLは、改行または空白で区切って入力できます。
+
+		.PARAMETER Bridge
+			GUIと共有する入れ物。Pending(入力待ちなら$true)と、Queue(入力された文字列を受け取るConcurrentQueue)を持ちます。
+
+		.OUTPUTS
+			[String[]]
+			入力されたURLの配列。何も入力されずに終了が選ばれた場合は、空の配列。
+
+		.EXAMPLE
+			$videoPageList = Read-WebGuiUrlInput -Bridge $script:webGuiBridge
+
+		.NOTES
+			強制停止を受け付けられるよう、短い間隔で確認しながら待ちます。
+	#>
+	[OutputType([String[]])]
+	Param ([Parameter(Mandatory = $true)]$Bridge)
+	$text = ''
+	$Bridge.Pending = $true
+	while (!$Bridge.Queue.TryDequeue([Ref]$text)) { Start-Sleep -Milliseconds 200 }
+	return @(([String]$text -split '\s+').Where({ $_ -ne '' }))
+}
+
 #----------------------------------------------------------------------
 # URL入力ダイアログの表示
 #----------------------------------------------------------------------
@@ -166,6 +201,8 @@ try {
 
 # 実行モードの設定
 $script:guiMode = if ($args) { [String]$args[0] } else { '' }
+# ブラウザー版GUIとURLの入力を受け渡すための入れ物(ブラウザー版GUIから起動されたときだけ、2つ目の引数で渡される)
+$script:webGuiBridge = if ($args.Count -ge 2) { $args[1] } else { $null }
 
 # ジョブ管理の初期化
 Register-JobCleanup
@@ -207,6 +244,9 @@ try {
 		if (!$script:guiMode) {
 			# CUIモードでの入力
 			$script:videoPageList = @((Read-Host $script:msg.SingleDownloadCUIMessage).Trim().Split())
+		} elseif ($script:guiMode -eq 'web') {
+			# ブラウザー版GUIでの入力
+			$script:videoPageList = Read-WebGuiUrlInput -Bridge $script:webGuiBridge
 		} else {
 			# GUIモードでの入力
 			$script:videoPageList = Show-UrlInputDialog

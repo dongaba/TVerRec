@@ -1,0 +1,1501 @@
+Import-Module Pester -MinimumVersion 6.0
+
+# * ブラウザー版GUIは、macOS・Linux向け(WindowsのGUIはWPF版)。Windowsでは動作を確認していないため、
+#   このファイルのテストは、Windowsでは実行しない(各Describeの -Skip:$IsWindows)
+
+BeforeAll {
+	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
+	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+	$targetFile = Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1'
+	Write-Host ('　テスト対象: {0}' -f $targetFile)
+	# gui_web.ps1がinitialize.ps1から受け取る変数の代わり
+	$script:realScriptRoot = Convert-Path (Join-Path $script:repoRoot 'src')
+	$script:scriptRoot = $script:realScriptRoot
+	$script:langFile = Get-Content -Path (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json
+	$script:msg = $script:langFile.'ja-JP'
+	$script:uiCulture = 'ja-JP'
+	$script:preferredLanguage = ''
+	$script:xamlDir = Join-Path $script:repoRoot 'resources/xaml'
+	$script:appVersion = '0.0.0'
+	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
+	. $targetFile
+	Write-Host ('　テスト対象の関数を読み込みました')
+	# initialize.ps1が読み込む共通関数の代わり
+	function script:Invoke-GarbageCollection { }
+
+	# テストごとの設定フォルダを作り、ブラウザー版GUIの状態を初期化する(待ち受けは、ポート8765で開始したものとして扱う)
+	function script:Reset-TestWebGui {
+		$script:twRoot = Join-Path $TestDrive ('web{0}' -f [Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'conf', 'dev', 'db', 'sample', 'dl', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:twRoot $dir) -Force | Out-Null }
+		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'conf/system_setting.ps1') -Destination (Join-Path $script:twRoot 'conf')
+		$script:scriptRoot = $script:realScriptRoot
+		$script:confDir = Join-Path $script:twRoot 'conf'
+		$script:devDir = Join-Path $script:twRoot 'dev'
+		$script:msg = $script:langFile.'ja-JP'
+		$script:uiCulture = 'ja-JP'
+		$script:preferredLanguage = ''
+		$script:guiMaxExecLogLines = 1000
+		$script:downloadBaseDir = Join-Path $script:twRoot 'dl'
+		$script:downloadWorkDir = Join-Path $script:twRoot 'work'
+		$script:saveBaseDir = ''
+		$script:keywordFilePath = Join-Path $script:confDir 'keyword.conf'
+		$script:keywordFileSamplePath = Join-Path $script:twRoot 'sample/keyword.sample.conf'
+		$script:ignoreFilePath = Join-Path $script:confDir 'ignore.conf'
+		$script:ignoreFileSamplePath = Join-Path $script:twRoot 'sample/ignore.sample.conf'
+		$script:listFilePath = Join-Path $script:twRoot 'db/list.csv'
+		$script:ytdlPath = '/opt/tverrec/bin/yt-dlp'
+		$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
+		$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
+		Initialize-WebGuiState
+		Update-WebLanguage
+		$script:webAllowedHosts = @('127.0.0.1:8765', 'localhost:8765')
+		$script:webAllowedOrigins = @('http://127.0.0.1:8765', 'http://localhost:8765')
+		$script:webCookieName = 'tverrec_token_8765'
+	}
+
+	# 要求のオブジェクト(ConvertTo-WebRequestが返すものと同じ形)。指定しなければ、この画面からの正しい要求になる
+	function script:New-TestWebRequest {
+		Param (
+			[String]$Method = 'GET', [String]$Path = '/', [Hashtable]$Query = @{}, $Body = $null, [String]$Token = $script:webToken,
+			[String]$HostName = '127.0.0.1:8765', [String]$Origin = '', [String]$FetchSite = '', [String]$ClientHeader = '1', [Switch]$BodyTooLarge
+		)
+		$bodyText = if ($null -eq $Body) { '' } elseif ($Body -is [String]) { $Body } else { ConvertTo-Json -InputObject $Body -Depth 8 -Compress }
+		return [PSCustomObject]@{
+			Method = $Method ; Path = $Path ; Query = $Query ; Host = $HostName ; Origin = $Origin ; FetchSite = $FetchSite
+			ClientHeader = $ClientHeader ; Token = $Token ; Body = $bodyText ; BodyTooLarge = [Boolean]$BodyTooLarge
+		}
+	}
+
+	# 応答の本文(JSON)を読み取る
+	function script:Get-TestWebJson {
+		Param ($Response)
+		return ([System.Text.Encoding]::UTF8.GetString($Response.Bytes) | ConvertFrom-Json)
+	}
+
+	# 要求を処理して、応答の状態コードと本文(JSON)を返す
+	function script:Invoke-TestWebApi {
+		Param ([String]$Method = 'GET', [String]$Path, [Hashtable]$Query = @{}, $Body = $null)
+		$response = Invoke-WebRequestHandler -Request (New-TestWebRequest -Method $Method -Path $Path -Query $Query -Body $Body)
+		return [PSCustomObject]@{ Status = $response.Status ; Data = if ($response.ContentType -like 'application/json*') { Get-TestWebJson $response } else { $null } }
+	}
+
+	# user_setting.ps1を別の実行空間で読み込み、設定の値(TVerRecの実行時に有効になる値)を返す
+	function script:Get-TestEffectiveSetting {
+		Param ([String]$Path, [String[]]$Name)
+		$powershell = [PowerShell]::Create()
+		try {
+			$null = $powershell.AddScript('Param ($path, $names) . $path ; $values = @{} ; foreach ($n in $names) { $values[$n] = Get-Variable -Name $n -ValueOnly } ; $values').AddArgument($Path).AddArgument($Name)
+			$values = @($powershell.Invoke())[0]
+			if ($powershell.HadErrors) { throw ('user_setting.ps1の読み込みでエラー: {0}' -f ($powershell.Streams.Error -join ' / ')) }
+			return $values
+		} finally { $powershell.Dispose() }
+	}
+
+	# スクリプトから、関数の定義や代入文を取り出すための構文木
+	function script:Get-TestScriptAst {
+		Param ([String]$RelativePath)
+		$tokens = $null ; $parseErrors = $null
+		return [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:repoRoot $RelativePath), [ref]$tokens, [ref]$parseErrors)
+	}
+}
+
+#----------------------------------------------------------------------
+# 処理ボタンの定義(WPF版とのずれの検出)
+#----------------------------------------------------------------------
+Describe 'Get-WebJobDefinition' -Skip:$IsWindows {
+	It '処理ボタンのそれぞれに、存在するスクリプトと、両言語にあるメッセージ・ラベルが対応していること' {
+		Set-StrictMode -Version Latest
+		$definition = Get-WebJobDefinition
+		$definition.Keys.Count | Should -Be 8
+		foreach ($name in $definition.Keys) {
+			Join-Path $script:repoRoot 'src' $definition[$name].Script | Should -Exist -Because $name
+			foreach ($language in 'ja-JP', 'en-US') {
+				$script:langFile.$language.PSObject.Properties.Name | Should -Contain $definition[$name].Message -Because ('{0} {1}' -f $language, $name)
+				$script:langFile.$language.PSObject.Properties.Name | Should -Contain $name -Because ('{0} {1}' -f $language, $name)
+			}
+		}
+	}
+
+	It 'ボタン・実行するスクリプト・表示するメッセージの対応が、WPF版(gui_main.ps1)と同じであること' {
+		Set-StrictMode -Version Latest
+		$mainText = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/gui/gui_main.ps1') -Raw
+		$mainAst = Get-TestScriptAst 'src/gui/gui_main.ps1'
+		$parts = @{}
+		foreach ($name in 'btns', 'scriptBlocks', 'threadNames') {
+			$assignAst = $mainAst.Find({ param ($a) $a -is [System.Management.Automation.Language.AssignmentStatementAst] -and $a.Left.Extent.Text -eq ('${0}' -f $name) }, $false)
+			$assignAst | Should -Not -BeNullOrEmpty -Because ('gui_main.ps1に ${0} の定義があること' -f $name)
+			$parts[$name] = $assignAst.Right.Extent.Text
+		}
+		$mainText | Should -Not -BeNullOrEmpty
+		$buttons = @([RegEx]::Matches($parts.btns, "FindName\('(\w+)'\)").ForEach({ $_.Groups[1].Value }))
+		$scripts = @{} ; [RegEx]::Matches($parts.scriptBlocks, "\`$btns\[(\d+)\]\s*=\s*\{\s*&\s*'\./([\w\-]+\.ps1)'").ForEach({ $scripts[[Int]$_.Groups[1].Value] = $_.Groups[2].Value })
+		$messages = @{} ; [RegEx]::Matches($parts.threadNames, '\$btns\[(\d+)\]\s*=\s*\{\s*(\w+)\s*\}').ForEach({ $messages[[Int]$_.Groups[1].Value] = $_.Groups[2].Value })
+		$buttons.Count | Should -Be 8
+		$definition = Get-WebJobDefinition
+		@($definition.Keys | Sort-Object) | Should -Be @($buttons | Sort-Object)
+		for ($i = 0 ; $i -lt $buttons.Count ; $i++) {
+			$definition[$buttons[$i]].Script | Should -Be $scripts[$i] -Because $buttons[$i]
+			$definition[$buttons[$i]].Message | Should -Be $messages[$i] -Because $buttons[$i]
+		}
+	}
+}
+
+#----------------------------------------------------------------------
+# 設定画面の定義(WPF版とのずれの検出)
+#----------------------------------------------------------------------
+Describe 'Get-WebSettingDefinition' -Skip:$IsWindows {
+	BeforeAll {
+		$script:sdAst = Get-TestScriptAst 'src/gui/gui_setting.ps1'
+		$script:sdXaml = [Xml](Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/xaml/TVerRecSetting.xaml') -Raw -Encoding UTF8)
+		$script:sdDefinition = Get-WebSettingDefinition
+		# gui_setting.ps1の、変数への代入文の右辺を取り出す
+		function script:Get-TestSettingAssignment {
+			Param ([String]$Name)
+			$assignAst = $script:sdAst.Find({ param ($a) $a -is [System.Management.Automation.Language.AssignmentStatementAst] -and $a.Left.Extent.Text -eq ('${0}' -f $Name) }, $false)
+			if (-not $assignAst) { throw ('gui_setting.ps1に ${0} の定義が見つかりません' -f $Name) }
+			return $assignAst.Right
+		}
+	}
+
+	It '項目の一覧と並びが、WPF版(gui_setting.ps1の$settingAttributes)と同じであること' {
+		Set-StrictMode -Version Latest
+		$wpfAttributes = @(& ([ScriptBlock]::Create((Get-TestSettingAssignment 'settingAttributes').Extent.Text))).ForEach({ $_.Replace('$script:', '') })
+		$wpfAttributes.Count | Should -BeGreaterThan 50
+		$script:sdDefinition.Attributes | Should -Be $wpfAttributes
+	}
+
+	It '曜日の一覧が、WPF版(gui_setting.ps1の$days)と同じであること' {
+		Set-StrictMode -Version Latest
+		$script:sdDefinition.Days | Should -Be @(& ([ScriptBlock]::Create((Get-TestSettingAssignment 'days').Extent.Text)))
+	}
+
+	It '選択肢が、WPF版がコンボボックスに登録する選択肢と同じであること' {
+		Set-StrictMode -Version Latest
+		# 「$名前.Items.Add('値')」の形の呼び出しを集める(先頭の「デフォルト値」は、文字列の定数ではないので含まれない)
+		$addCalls = $script:sdAst.FindAll({
+				param ($a)
+				$a -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $a.Member.Extent.Text -eq 'Add' -and
+				$a.Expression -is [System.Management.Automation.Language.MemberExpressionAst] -and $a.Expression.Member.Extent.Text -eq 'Items' -and
+				$a.Expression.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
+				$a.Arguments.Count -eq 1 -and $a.Arguments[0] -is [System.Management.Automation.Language.StringConstantExpressionAst]
+			}, $true)
+		$wpfOptions = [Ordered]@{}
+		foreach ($call in $addCalls) {
+			$name = $call.Expression.Expression.VariablePath.UserPath
+			if (!$wpfOptions.Contains($name)) { $wpfOptions[$name] = @() }
+			$wpfOptions[$name] += $call.Arguments[0].Value
+		}
+		$wpfOptions.Keys.Count | Should -BeGreaterThan 3
+		@($script:sdDefinition.Options.Keys | Sort-Object) | Should -Be @($wpfOptions.Keys | Sort-Object)
+		foreach ($name in $wpfOptions.Keys) { $script:sdDefinition.Options[$name] | Should -Be $wpfOptions[$name] -Because $name }
+	}
+
+	It '「する」「しない」から選ぶ項目が、WPF版(gui_setting.ps1の$trueFalseControls)と同じであること' {
+		Set-StrictMode -Version Latest
+		$wpfTrueFalse = @(@((Get-TestSettingAssignment 'trueFalseControls').FindAll({ param ($a) $a -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)).ForEach({ $_.VariablePath.UserPath }))
+		$comboNames = @($script:sdXaml.SelectNodes("//*[local-name()='ComboBox'][@Name]").ForEach({ $_.GetAttribute('Name') }).Where({ $_ -in $script:sdDefinition.Attributes }))
+		$webTrueFalse = @($comboNames.Where({ !$script:sdDefinition.Options.ContainsKey($_) }))
+		$wpfTrueFalse.Count | Should -BeGreaterThan 20
+		@($webTrueFalse | Sort-Object) | Should -Be @($wpfTrueFalse | Sort-Object)
+	}
+
+	It '入力例のボタンと、入力される値が、WPF版のボタンの処理と同じであること' {
+		Set-StrictMode -Version Latest
+		$clickCalls = $script:sdAst.FindAll({
+				param ($a)
+				$a -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $a.Member.Extent.Text -eq 'Add_Click' -and
+				$a.Expression -is [System.Management.Automation.Language.VariableExpressionAst]
+			}, $true)
+		# youtube-dlのオプションは、gui_setting.ps1の関数(Set-YtdlOption)が入力欄に設定する値を、実際に呼び出して求める
+		$funcAst = $script:sdAst.Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Set-YtdlOption' }, $true)
+		$funcAst | Should -Not -BeNullOrEmpty
+		. ([ScriptBlock]::Create($funcAst.Extent.Text))
+		$ytdlOption = [PSCustomObject]@{ Text = 'unset' }
+		$ytdlOption.Text | Should -Be 'unset'
+		$wpfPresets = @{ ffmpegDecodeOption = @() ; ytdlOption = @() }
+		foreach ($call in $clickCalls) {
+			$button = $call.Expression.VariablePath.UserPath
+			$handler = $call.Arguments[0].Extent.Text
+			if ($button -like 'btnFfmpegDecodeOption*') {
+				$handler -match "\`$ffmpegDecodeOption\.Text\s*=\s*'([^']*)'" | Should -BeTrue -Because $button
+				$wpfPresets.ffmpegDecodeOption += ('{0}={1}' -f $button, $Matches[1])
+			} elseif ($button -like 'btnYtdlOption*') {
+				$handler -match "Set-YtdlOption\s+'?(\w+)'?" | Should -BeTrue -Because $button
+				Set-YtdlOption $Matches[1]
+				$wpfPresets.ytdlOption += ('{0}={1}' -f $button, $ytdlOption.Text)
+			}
+		}
+		$wpfPresets.ffmpegDecodeOption.Count | Should -BeGreaterThan 3
+		$wpfPresets.ytdlOption.Count | Should -BeGreaterThan 3
+		@($script:sdDefinition.Presets.Keys | Sort-Object) | Should -Be @('ffmpegDecodeOption', 'ytdlOption')
+		foreach ($name in $wpfPresets.Keys) {
+			@($script:sdDefinition.Presets[$name].ForEach({ '{0}={1}' -f $_.Label, $_.Value })) | Should -Be $wpfPresets[$name] -Because $name
+		}
+	}
+
+	It 'すべての項目が、設定画面のXAMLに入力欄としてあり、フォルダを選ぶ項目と入力例の項目が、項目の一覧にあること' {
+		Set-StrictMode -Version Latest
+		$inputNames = @($script:sdXaml.SelectNodes("//*[local-name()='TextBox' or local-name()='ComboBox'][@Name]").ForEach({ $_.GetAttribute('Name') }))
+		foreach ($name in $script:sdDefinition.Attributes) { $inputNames | Should -Contain $name }
+		foreach ($name in @($script:sdDefinition.FolderItems) + @($script:sdDefinition.Presets.Keys) + @($script:sdDefinition.Options.Keys)) { $script:sdDefinition.Attributes | Should -Contain $name }
+	}
+}
+
+#----------------------------------------------------------------------
+# 状態と実行ログ
+#----------------------------------------------------------------------
+Describe '状態と実行ログ' -Skip:$IsWindows {
+	BeforeEach { Reset-TestWebGui }
+
+	It '起動ごとに、推測できない長さの合言葉を作ること' {
+		Set-StrictMode -Version Latest
+		$first = $script:webToken
+		Initialize-WebGuiState
+		$script:webToken | Should -Match '^[0-9a-f]{64}$'
+		$script:webToken | Should -Not -Be $first
+	}
+
+	It '実行ログに、追加した順の通し番号と種類を付けること' {
+		Set-StrictMode -Version Latest
+		Add-WebLog -Text '1行目'
+		Add-WebLog -Text '' -Type 'Warning'
+		Add-WebLog
+		$script:webLog.Count | Should -Be 3
+		@(@($script:webLog).ForEach({ '{0}:{1}:{2}' -f $_.s, $_.t, $_.m })) | Should -Be @('1:Output:1行目', '2:Warning:', '3:Output:')
+	}
+
+	It '最大行数(guiMaxExecLogLines)を超えた分は、古いものから捨てること。0なら捨てないこと' {
+		Set-StrictMode -Version Latest
+		$script:guiMaxExecLogLines = 3
+		1..5 | ForEach-Object { Add-WebLog -Text ('line{0}' -f $_) }
+		@(@($script:webLog).ForEach({ $_.s })) | Should -Be @(3, 4, 5)
+		$script:guiMaxExecLogLines = 0
+		6..20 | ForEach-Object { Add-WebLog -Text ('line{0}' -f $_) }
+		$script:webLog.Count | Should -Be 18
+	}
+
+	It '実行ログを消去すると、空になり、ログの世代が進むこと' {
+		Set-StrictMode -Version Latest
+		Add-WebLog -Text 'a'
+		Clear-WebLog
+		$script:webLog.Count | Should -Be 0
+		$script:webLogGeneration | Should -Be 1
+	}
+
+	It '処理の出力の種類を、オブジェクトの型から判定すること' {
+		Set-StrictMode -Version Latest
+		$records = @(& { Write-Output 'o' ; Write-Error 'e' ; Write-Warning 'w' ; Write-Verbose 'v' -Verbose ; Write-Debug 'd' -Debug ; Write-Information 'i' } *>&1)
+		@($records.ForEach({ Get-WebLogType -Record $_ })) | Should -Be @('Output', 'Error', 'Warning', 'Verbose', 'Debug', 'Information')
+		Get-WebLogType -Record $null | Should -Be 'Output'
+		Get-WebLogType -Record 123 | Should -Be 'Output'
+	}
+
+	It '表示する言語を、設定(preferredLanguage)、OSの言語の順で選び、メッセージに無い言語は英語にすること' {
+		Set-StrictMode -Version Latest
+		foreach ($case in @(@('', 'ja-JP', 'ja-JP'), @('', 'en-US', 'en-US'), @('', 'fr-FR', 'en-US'), @('en-US', 'ja-JP', 'en-US'), @('ja-JP', 'en-US', 'ja-JP'), @('xx-XX', 'ja-JP', 'en-US'))) {
+			$script:preferredLanguage = $case[0]
+			$script:uiCulture = $case[1]
+			Update-WebLanguage
+			$script:webLanguage | Should -Be $case[2] -Because ('設定={0} OS={1}' -f $case[0], $case[1])
+			$script:msg.btnExit | Should -Be $script:langFile.($case[2]).btnExit
+		}
+	}
+}
+
+#----------------------------------------------------------------------
+# 画面に定期的に返す状態と、新しい実行ログ
+#----------------------------------------------------------------------
+Describe 'Get-WebStateData' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		1..5 | ForEach-Object { Add-WebLog -Text ('line{0}' -f $_) }
+	}
+
+	It '画面が受け取り済みの行より後の行だけを返すこと' {
+		Set-StrictMode -Version Latest
+		$state = Get-WebStateData -Since 3 -Generation 0
+		@($state.logs.ForEach({ $_.m })) | Should -Be @('line4', 'line5')
+		$state.seq | Should -Be 5
+		$state.more | Should -BeFalse
+		(Get-WebStateData -Since 5 -Generation 0).logs.Count | Should -Be 0
+	}
+
+	It 'ログの世代が違う(消去された)場合と、受け取り済みの番号がおかしい場合は、最初から返すこと' {
+		Set-StrictMode -Version Latest
+		(Get-WebStateData -Since 4 -Generation 7).logs.Count | Should -Be 5
+		(Get-WebStateData -Since 99 -Generation 0).logs.Count | Should -Be 5
+		(Get-WebStateData -Since -1 -Generation 0).logs.Count | Should -Be 5
+	}
+
+	It '古い行が捨てられていても、残っている行を、番号を飛ばさずに返すこと' {
+		Set-StrictMode -Version Latest
+		$script:guiMaxExecLogLines = 3
+		6..8 | ForEach-Object { Add-WebLog -Text ('line{0}' -f $_) }
+		@((Get-WebStateData -Since 2 -Generation 0).logs.ForEach({ $_.s })) | Should -Be @(6, 7, 8)
+		@((Get-WebStateData -Since 7 -Generation 0).logs.ForEach({ $_.s })) | Should -Be @(8)
+	}
+
+	It '1回に返す行数を超える分は、次の要求で続きを返せるよう、返した最後の番号とmoreを返すこと' {
+		Set-StrictMode -Version Latest
+		$first = Get-WebStateData -Since 0 -Generation 0 -MaxLogs 2
+		@($first.logs.ForEach({ $_.s })) | Should -Be @(1, 2)
+		$first.seq | Should -Be 2
+		$first.more | Should -BeTrue
+		$rest = Get-WebStateData -Since $first.seq -Generation 0 -MaxLogs 10
+		@($rest.logs.ForEach({ $_.s })) | Should -Be @(3, 4, 5)
+		$rest.more | Should -BeFalse
+	}
+
+	It '状態の文言を、その時点の言語のメッセージで返すこと' {
+		Set-StrictMode -Version Latest
+		(Get-WebStateData).status | Should -Be ''
+		(Get-WebStateData).statusKind | Should -Be 'idle'
+		$script:webStatusKey = 'WebProcessFailed'
+		$script:webStatusKind = 'failed'
+		(Get-WebStateData).status | Should -Be $script:langFile.'ja-JP'.WebProcessFailed
+		$script:preferredLanguage = 'en-US'
+		Update-WebLanguage
+		(Get-WebStateData).status | Should -Be $script:langFile.'en-US'.WebProcessFailed
+		(Get-WebStateData).statusKind | Should -Be 'failed'
+	}
+}
+
+#----------------------------------------------------------------------
+# 処理(スレッドジョブ)の起動・監視・停止
+#----------------------------------------------------------------------
+Describe '処理の起動・監視・停止' -Skip:$IsWindows {
+	BeforeAll {
+		# 処理が終了して片付けられるまで、出力の取り込みを繰り返す
+		function script:Wait-TestWebJob {
+			Param ([Int]$TimeoutSec = 30)
+			$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
+			while ($script:webRunning -and ([DateTime]::UtcNow -lt $deadline)) { Update-WebJobState ; Start-Sleep -Milliseconds 20 }
+			$script:webRunning | Should -BeNullOrEmpty -Because '処理が、時間内に終了して片付けられること'
+		}
+	}
+	BeforeEach {
+		Reset-TestWebGui
+		# 実行するスクリプトは、テスト用のフォルダに置く
+		$script:scriptRoot = $script:twRoot
+		Set-Content -LiteralPath (Join-Path $script:twRoot 'ok.ps1') -Value @(
+			'Write-Output ("mode={0}" -f $args[0])'
+			'Write-Output ("bridge={0}" -f ($args[1].Queue -is [System.Collections.Concurrent.ConcurrentQueue[String]]))'
+			'Write-Warning "注意"'
+			'Write-Output "done"'
+		)
+		Set-Content -LiteralPath (Join-Path $script:twRoot 'fail.ps1') -Value @('Write-Output "before"', 'throw "テスト用のエラー"')
+		Set-Content -LiteralPath (Join-Path $script:twRoot 'slow.ps1') -Value @('Write-Output "started"', 'while ($true) { Start-Sleep -Milliseconds 50 }')
+		Set-Content -LiteralPath (Join-Path $script:twRoot 'gate.ps1') -Value @('Write-Output "line1"', '$null = $args[1].Gate.Wait(20000)', 'Write-Output "line2"', 'Write-Output "line3"')
+		Set-Content -LiteralPath (Join-Path $script:twRoot 'input.ps1') -Value @(
+			'$bridge = $args[1]'
+			'$text = ""'
+			'$bridge.Pending = $true'
+			'while (!$bridge.Queue.TryDequeue([Ref]$text)) { Start-Sleep -Milliseconds 20 }'
+			'Write-Output ("got={0}" -f $text)'
+		)
+		Mock Get-WebJobDefinition {
+			return [Ordered]@{
+				btnOk    = @{ Script = 'ok.ps1' ; Message = 'ProcessLoop' }
+				btnFail  = @{ Script = 'fail.ps1' ; Message = 'ProcessDelete' }
+				btnSlow  = @{ Script = 'slow.ps1' ; Message = 'ProcessMove' }
+				btnGate  = @{ Script = 'gate.ps1' ; Message = 'ProcessMove' }
+				btnInput = @{ Script = 'input.ps1' ; Message = 'ProcessBulkDownload' }
+			}
+		}
+		# テストを実行しているプロセスの子プロセスを巻き込まないよう、子プロセスの終了は行わない
+		Mock Stop-WebJobChildProcess { }
+	}
+	AfterEach {
+		if ($null -ne $script:webJob) { Remove-Job -Job $script:webJob -Force -ErrorAction SilentlyContinue ; $script:webJob = $null }
+		$script:scriptRoot = $script:realScriptRoot
+	}
+
+	It '知らない名前の処理は起動しないこと' {
+		Set-StrictMode -Version Latest
+		Start-WebJob -Name 'btnUnknown' | Should -Be 'unknown'
+		Start-WebJob -Name '' | Should -Be 'unknown'
+		$script:webJob | Should -BeNullOrEmpty
+		$script:webRunning | Should -Be ''
+	}
+
+	It '処理を起動すると、実行中の状態になり、スクリプトに、webと、URL入力の受け渡し用の入れ物を渡すこと' {
+		Set-StrictMode -Version Latest
+		Start-WebJob -Name 'btnOk' | Should -Be 'started'
+		$script:webRunning | Should -Be 'btnOk'
+		$script:webStatusKey | Should -Be 'ProcessLoop'
+		$script:webStatusKind | Should -Be 'running'
+		Wait-TestWebJob
+		# * 種類の違う出力(通常の出力と警告)の間の順序は、PowerShellのジョブでは保証されないので、種類ごとに確かめる
+		@($script:webLog.Where({ $_.t -eq 'Output' }).ForEach({ $_.m })) | Should -Be @('mode=web', 'bridge=True', 'done')
+		@($script:webLog.Where({ $_.t -eq 'Warning' }).ForEach({ $_.m })) | Should -Be @('注意')
+		$script:webLog.Count | Should -Be 4
+	}
+
+	It '処理が終了したら、片付けて、終了の状態にすること' {
+		Set-StrictMode -Version Latest
+		Start-WebJob -Name 'btnOk' | Out-Null
+		$jobId = $script:webJob.Id
+		Wait-TestWebJob
+		$script:webJob | Should -BeNullOrEmpty
+		Get-Job -Id $jobId -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+		$script:webStatusKey | Should -Be 'ProcessCompleted'
+		$script:webStatusKind | Should -Be 'completed'
+	}
+
+	It '実行中は、ほかの処理を起動しないこと。終了したあとは、起動できること' {
+		Set-StrictMode -Version Latest
+		Start-WebJob -Name 'btnOk' | Should -Be 'started'
+		Start-WebJob -Name 'btnFail' | Should -Be 'busy'
+		$script:webRunning | Should -Be 'btnOk'
+		Wait-TestWebJob
+		Start-WebJob -Name 'btnOk' | Should -Be 'started'
+		Wait-TestWebJob
+	}
+
+	It '処理の出力を取り込んでいる間に、処理が残りを出力して終了しても、最後の出力まで取り込むこと' {
+		Set-StrictMode -Version Latest
+		$script:webBridge['Gate'] = [System.Threading.ManualResetEventSlim]::new($false)
+		# 1行目を取り込んだところで、処理に続きを出力させ、終了するまで待つ(出力の取り込みと、終了の確認の間に、処理が終了した状況を作る)
+		Mock Add-WebLog {
+			$script:webLogSeq++
+			$script:webLog.Add([PSCustomObject]@{ s = $script:webLogSeq ; t = $Type ; m = $Text })
+			if ($Text -eq 'line1') { $script:webBridge.Gate.Set() ; Wait-Job -Job $script:webJob -Timeout 20 | Out-Null }
+		}
+		Start-WebJob -Name 'btnGate' | Out-Null
+		Wait-TestWebJob
+		@(@($script:webLog).ForEach({ $_.m })) | Should -Be @('line1', 'line2', 'line3')
+		$script:webStatusKind | Should -Be 'completed'
+	}
+
+	It '例外で終了した処理は、エラーを実行ログに残して、エラーで終了の状態にすること' {
+		Set-StrictMode -Version Latest
+		Start-WebJob -Name 'btnFail' | Out-Null
+		Wait-TestWebJob
+		$script:webStatusKey | Should -Be 'WebProcessFailed'
+		$script:webStatusKind | Should -Be 'failed'
+		$script:webLog[0].m | Should -Be 'before'
+		@($script:webLog.Where({ $_.t -eq 'Error' }).ForEach({ $_.m })) | Should -Be @('テスト用のエラー')
+	}
+
+	It '強制停止を要求した処理は、停止したら片付けて、強制停止の状態にすること' {
+		Set-StrictMode -Version Latest
+		Stop-WebJob | Should -BeFalse -Because '実行中の処理がなければ、何もしない'
+		Start-WebJob -Name 'btnSlow' | Out-Null
+		$deadline = [DateTime]::UtcNow.AddSeconds(20)
+		while (($script:webLog.Count -eq 0) -and ([DateTime]::UtcNow -lt $deadline)) { Update-WebJobState ; Start-Sleep -Milliseconds 20 }
+		Stop-WebJob | Should -BeTrue
+		$script:webStatusKey | Should -Be 'ProcessForceStopped'
+		Should -Invoke Stop-WebJobChildProcess -Times 1 -Exactly
+		Wait-TestWebJob
+		$script:webJob | Should -BeNullOrEmpty
+		$script:webStatusKey | Should -Be 'ProcessForceStopped'
+		$script:webStatusKind | Should -Be 'stopped'
+		$script:webForceStopRequested | Should -BeFalse
+	}
+
+	It '個別ダウンロードのURL入力: 入力待ちを画面に知らせ、画面からの入力を処理に渡すこと' {
+		Set-StrictMode -Version Latest
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/input' -Body @{ text = '早すぎる入力' }).Status | Should -Be 409 -Because '入力待ちでないときの入力は、受け取らない'
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/run' -Body @{ name = 'btnInput' }).Status | Should -Be 200
+		$deadline = [DateTime]::UtcNow.AddSeconds(20)
+		while (!$script:webBridge.Pending -and ([DateTime]::UtcNow -lt $deadline)) { Update-WebJobState ; Start-Sleep -Milliseconds 20 }
+		(Get-WebStateData).input | Should -BeTrue
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/input' -Body @{ text = 'https://tver.jp/episodes/abc' }).Status | Should -Be 200
+		(Get-WebStateData).input | Should -BeFalse
+		Wait-TestWebJob
+		@(@($script:webLog).ForEach({ $_.m })) | Should -Be @('got=https://tver.jp/episodes/abc')
+	}
+
+	It '画面からの要求: 知らない処理は400、実行中の起動は409、実行中の終了は409で断ること' {
+		Set-StrictMode -Version Latest
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/run' -Body @{ name = 'btnUnknown' }).Status | Should -Be 400
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/run' -Body @{ name = 'btnSlow' }).Status | Should -Be 200
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/run' -Body @{ name = 'btnOk' }).Status | Should -Be 409
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/exit').Status | Should -Be 409
+		$script:webExitRequested | Should -BeFalse
+		(Invoke-TestWebApi -Path '/api/state').Data.running | Should -Be 'btnSlow'
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/stop').Status | Should -Be 200
+		Wait-TestWebJob
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/exit').Status | Should -Be 200
+		$script:webExitRequested | Should -BeTrue
+	}
+
+	It '終了処理で、実行中の処理を止めて片付けること' {
+		Set-StrictMode -Version Latest
+		Start-WebJob -Name 'btnSlow' | Out-Null
+		$jobId = $script:webJob.Id
+		Stop-WebGui -Listener $null
+		Should -Invoke Stop-WebJobChildProcess -Times 1 -Exactly
+		$script:webJob | Should -BeNullOrEmpty
+		$script:webRunning | Should -Be ''
+		Get-Job -Id $jobId -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+	}
+}
+
+#----------------------------------------------------------------------
+# 処理が起動した子プロセスの強制終了
+#----------------------------------------------------------------------
+Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
+	BeforeAll {
+		# プロセスの代わりのオブジェクト(終了させられたプロセスのIDと、Killの引数を記録する)
+		function script:New-TestProcess {
+			Param ([String]$Name, $ParentId, [Int]$Id = 0)
+			$parent = if ($null -ne $ParentId) { [PSCustomObject]@{ Id = $ParentId } } else { $null }
+			$process = [PSCustomObject]@{ Name = $Name ; Id = $Id ; Parent = $parent }
+			$process | Add-Member -MemberType ScriptMethod -Name Kill -Value { Param ($entireProcessTree) $script:wcKilled.Add(('{0}#{1}:{2}' -f $this.Name, $this.Id, $entireProcessTree)) }
+			return $process
+		}
+		# Get-Processの代わりが返すプロセスを選ぶ(本物と同じく、-Name が指定されたら、その名前のプロセスだけを返す)
+		function script:Select-TestProcess {
+			Param ($Process, $Name)
+			if ($Name) { return @(@($Process).Where({ $_.Name -in $Name })) }
+			return @($Process)
+		}
+		# 実際のプロセスを起動する。スクリプト形式のツール(Pythonのスクリプトであるyt-dlpなど)と同じく、
+		# プロセスの名前が、ファイルの名前ではなく、インタープリターの名前(shなど)になる
+		function script:Start-TestScriptProcess {
+			Param ([String]$Path)
+			New-Item -ItemType Directory -Path (Split-Path -Parent $Path) -Force | Out-Null
+			[System.IO.File]::WriteAllText($Path, "#!/usr/bin/env sh`nwhile :; do sleep 1; done`n")
+			& chmod +x $Path
+			$process = Start-Process -FilePath $Path -PassThru -RedirectStandardOutput ($Path + '.out') -RedirectStandardError ($Path + '.err')
+			$process.Handle | Out-Null
+			$script:wcStarted.Add($process)
+			# インタープリターに切り替わる(コマンドラインが「sh <スクリプトのパス>」の形になる)まで待つ
+			$limit = [DateTime]::Now.AddSeconds(10)
+			while ([DateTime]::Now -lt $limit) {
+				$commandLine = [String](Get-WebProcessCommandLine -Id @($process.Id))[$process.Id]
+				if ($commandLine -match ('^\S*sh\s+' + [Regex]::Escape($Path))) { break }
+				Start-Sleep -Milliseconds 50
+			}
+			return $process
+		}
+	}
+	BeforeEach {
+		Reset-TestWebGui
+		$script:wcKilled = [System.Collections.Generic.List[String]]::new()
+		$script:wcStarted = [System.Collections.Generic.List[System.Diagnostics.Process]]::new()
+	}
+	AfterEach {
+		# このテストが起動したプロセスだけを片付ける
+		foreach ($process in @($script:wcStarted)) {
+			try { if (!$process.HasExited) { $process.Kill($true) } } catch { Write-Verbose $_.Exception.Message }
+		}
+	}
+
+	It 'GUIのプロセスから起動された、youtube-dl・ffmpeg・ffprobe・pwshだけを、プロセスツリーごと終了すること' {
+		Set-StrictMode -Version Latest
+		# * 親プロセスがすでに終了しているプロセスは、Parentが$nullになる
+		Mock Get-Process { Select-TestProcess -Name $Name -Process @((New-TestProcess 'yt-dlp' $PID 101), (New-TestProcess 'ffmpeg' 1 102), (New-TestProcess 'pwsh' $null 103), (New-TestProcess 'pwsh' $PID 104), (New-TestProcess 'ffprobe' $PID 105)) }
+		Mock Get-WebProcessCommandLine { @{} }
+		{ Stop-WebJobChildProcess } | Should -Not -Throw
+		$script:wcKilled | Should -Be @('yt-dlp#101:True', 'pwsh#104:True', 'ffprobe#105:True')
+	}
+
+	It 'プロセスの名前がインタープリターの名前になるツール(macOSのyt-dlpは「Python」)を、コマンドラインのパスで見分けて終了すること' {
+		Set-StrictMode -Version Latest
+		Mock Get-Process {
+			Select-TestProcess -Name $Name -Process @(
+				(New-TestProcess 'Python' $PID 201),	# このGUIが起動したyt-dlp
+				(New-TestProcess 'python3' $PID 202),	# このGUIの子プロセスだが、ツールではないスクリプト
+				(New-TestProcess 'Python' 1 203),	# ほかのプロセスが起動したyt-dlp(このGUIの子プロセスではない)
+				(New-TestProcess 'xdg-open' $PID 204),	# 画面から開いたフォルダ(ツールのパスで始まる、別のパス)
+				(New-TestProcess 'ffmpeg' $PID 205)
+			)
+		}
+		Mock Get-WebProcessCommandLine {
+			@{
+				201 = '/Library/Frameworks/Python.framework/Versions/3.13/Resources/Python.app/Contents/MacOS/Python /opt/tverrec/bin/yt-dlp --format (bv*+ba/b)'
+				202 = 'python3 /home/user/other.py'
+				203 = '/usr/bin/python3 /opt/tverrec/bin/yt-dlp --version'
+				204 = 'xdg-open /opt/tverrec/bin/yt-dlp-downloads'
+			}
+		}
+		{ Stop-WebJobChildProcess } | Should -Not -Throw
+		$script:wcKilled | Should -Be @('Python#201:True', 'ffmpeg#205:True')
+		# コマンドラインを調べるのは、このGUIの子プロセスのうち、名前で見分けられなかったものだけ
+		Should -Invoke Get-WebProcessCommandLine -Times 1 -Exactly -ParameterFilter { (@($Id) -join ',') -eq '201,202,204' }
+	}
+
+	It '親プロセスを調べられないプロセスがあっても、止まらずに、ほかの子プロセスを終了すること' {
+		Set-StrictMode -Version Latest
+		$unreadable = [PSCustomObject]@{ Name = 'yt-dlp' ; Id = 301 }
+		$unreadable | Add-Member -MemberType ScriptProperty -Name Parent -Value { throw 'access denied' }
+		$unreadable | Add-Member -MemberType ScriptMethod -Name Kill -Value { Param ($entireProcessTree) $script:wcKilled.Add('unreadable') }
+		Mock Get-Process { Select-TestProcess -Name $Name -Process @($unreadable, (New-TestProcess 'yt-dlp' $PID 302)) }
+		Mock Get-WebProcessCommandLine { @{} }
+		{ Stop-WebJobChildProcess } | Should -Not -Throw
+		$script:wcKilled | Should -Be @('yt-dlp#302:True')
+	}
+
+	It '実際のプロセスで、スクリプト形式のyt-dlpを終了し、ツールではないスクリプトは終了しないこと' {
+		Set-StrictMode -Version Latest
+		$script:ytdlPath = Join-Path $script:twRoot 'bin/yt-dlp'
+		$tool = Start-TestScriptProcess -Path $script:ytdlPath
+		$other = Start-TestScriptProcess -Path ($script:ytdlPath + '-viewer')
+		# このテストの前提: プロセスの名前では、ツールと見分けられない(名前で見分けられるなら、このテストは不具合を再現しない)
+		$names = @([System.Diagnostics.Process]::GetProcessById($tool.Id).ProcessName, [System.Diagnostics.Process]::GetProcessById($other.Id).ProcessName)
+		$names | Should -Not -Contain 'yt-dlp' -Because 'スクリプト形式のツールは、プロセスの名前がインタープリターの名前になるはず'
+		# * 終了させる対象を、このテストが起動したプロセスに限る(テストを実行しているpwshの、ほかの子プロセスを巻き込まないため)
+		# * Pesterは、モジュール名を付けたGet-Processの呼び出しも差し替えるため、代わりの中では.NETから取得する
+		$testProcessIds = @($tool.Id, $other.Id)
+		Mock Get-Process { Select-TestProcess -Name $Name -Process @($testProcessIds.ForEach({ [System.Diagnostics.Process]::GetProcessById($_) })) }
+		Stop-WebJobChildProcess
+		$tool.WaitForExit(5000) | Should -BeTrue -Because 'スクリプト形式のyt-dlpも、強制停止で終了するはず'
+		Start-Sleep -Milliseconds 300
+		$other.HasExited | Should -BeFalse -Because 'パスがツールのパスで始まるだけの、別のスクリプトは終了させない'
+	}
+}
+
+#----------------------------------------------------------------------
+# プロセスのコマンドラインの取得と、ツールかどうかの判定
+#----------------------------------------------------------------------
+Describe 'Get-WebProcessCommandLine / Test-WebToolCommandLine' -Skip:$IsWindows {
+	BeforeEach { Reset-TestWebGui }
+
+	It '実際のプロセスのコマンドラインを、プロセスIDごとに返すこと' {
+		Set-StrictMode -Version Latest
+		$scriptPath = Join-Path $script:twRoot 'bin/sleeper'
+		New-Item -ItemType Directory -Path (Split-Path -Parent $scriptPath) -Force | Out-Null
+		[System.IO.File]::WriteAllText($scriptPath, "#!/usr/bin/env sh`nwhile :; do sleep 1; done`n")
+		& chmod +x $scriptPath
+		$process = Start-Process -FilePath $scriptPath -ArgumentList 'first second' -PassThru -RedirectStandardOutput ($scriptPath + '.out') -RedirectStandardError ($scriptPath + '.err')
+		try {
+			$commandLine = ''
+			$limit = [DateTime]::Now.AddSeconds(10)
+			while ([DateTime]::Now -lt $limit) {
+				$commandLines = Get-WebProcessCommandLine -Id @($process.Id, $PID)
+				$commandLine = [String]$commandLines[$process.Id]
+				if ($commandLine -match '^\S*sh\s') { break }
+				Start-Sleep -Milliseconds 50
+			}
+			$commandLine | Should -Match ('^\S*sh\s+' + [Regex]::Escape($scriptPath) + '\s+first\s+second$')
+			[String]$commandLines[$PID] | Should -Match 'pwsh'
+			$commandLines.Count | Should -Be 2
+		} finally {
+			try { $process.Kill($true) } catch { Write-Verbose $_.Exception.Message }
+		}
+	}
+
+	It 'プロセスIDの指定がないときと、存在しないプロセスのときは、空の結果を返すこと' {
+		Set-StrictMode -Version Latest
+		(Get-WebProcessCommandLine -Id @()).Count | Should -Be 0
+		# 終了したプロセスのIDを使う(すでに存在しない)
+		$finished = Start-Process -FilePath 'sh' -ArgumentList '-c', 'exit 0' -PassThru -Wait
+		{ Get-WebProcessCommandLine -Id @($finished.Id) } | Should -Not -Throw
+		(Get-WebProcessCommandLine -Id @($finished.Id)).ContainsKey($finished.Id) | Should -BeFalse
+	}
+
+	It 'コマンドラインに、ツールのパスが1つの引数として含まれるときだけ、ツールと判定すること: <Name>' -ForEach @(
+		@{ Name = 'インタープリターが実行するスクリプト' ; Line = 'python3 /opt/tverrec/bin/yt-dlp --format best' ; Expected = $true }
+		@{ Name = '実行ファイルそのもの' ; Line = '/opt/tverrec/bin/ffmpeg -i in.mp4 out.mp4' ; Expected = $true }
+		@{ Name = '行末にあるパス' ; Line = 'nohup /opt/tverrec/bin/ffprobe' ; Expected = $true }
+		@{ Name = 'ツールのパスで始まる、別のパス' ; Line = 'xdg-open /opt/tverrec/bin/yt-dlp-downloads' ; Expected = $false }
+		@{ Name = 'ツールのパスで終わる、別のパス' ; Line = 'vi /home/user/opt/tverrec/bin/yt-dlp' ; Expected = $false }
+		@{ Name = 'ツールを含まないコマンドライン' ; Line = 'python3 /home/user/other.py' ; Expected = $false }
+		@{ Name = '空のコマンドライン' ; Line = '' ; Expected = $false }
+	) {
+		Set-StrictMode -Version Latest
+		Test-WebToolCommandLine -CommandLine $Line -ToolPath @($script:ytdlPath, $script:ffmpegPath, $script:ffprobePath) | Should -Be $Expected
+	}
+
+	It 'ツールのパスに空白や記号が含まれていても、文字どおりに照合すること' {
+		Set-StrictMode -Version Latest
+		$toolPath = '/Users/me/My Apps (v3.5)/TVerRec/bin/yt-dlp'
+		Test-WebToolCommandLine -CommandLine ('/usr/bin/python3 {0} --version' -f $toolPath) -ToolPath @($toolPath) | Should -BeTrue
+		Test-WebToolCommandLine -CommandLine '/usr/bin/python3 /Users/me/My Apps (v3x5)/TVerRec/bin/yt-dlp --version' -ToolPath @($toolPath) | Should -BeFalse -Because '「.」は、任意の1文字ではなく、「.」そのものとして照合する'
+		Test-WebToolCommandLine -CommandLine 'python3 /opt/tverrec/bin/yt-dlp' -ToolPath @('', $null) | Should -BeFalse -Because '空のパスは、照合に使わない'
+	}
+}
+
+#----------------------------------------------------------------------
+# 要求の確認(このGUIの画面から来たものだけを受け付ける)
+#----------------------------------------------------------------------
+Describe '要求の確認' -Skip:$IsWindows {
+	BeforeEach { Reset-TestWebGui }
+
+	It '合言葉付きのURLを開くと、合言葉をCookieに移して、合言葉のないURLへ移動させること' {
+		Set-StrictMode -Version Latest
+		$response = Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/' -Query @{ token = $script:webToken } -Token '')
+		$response.Status | Should -Be 302
+		$response.Headers['Location'] | Should -Be '/'
+		$response.Headers['Set-Cookie'] | Should -Be ('tverrec_token_8765={0}; Path=/; HttpOnly; SameSite=Strict' -f $script:webToken)
+	}
+
+	It '合言葉が違うURLは、断ること' {
+		Set-StrictMode -Version Latest
+		$response = Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/' -Query @{ token = ('0' * 64) } -Token '')
+		$response.Status | Should -Be 403
+		$response.Headers.ContainsKey('Set-Cookie') | Should -BeFalse
+		# 大文字と小文字の違いも、一致とは見なさない
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/' -Query @{ token = $script:webToken.ToUpperInvariant() } -Token '')).Status | Should -Be 403
+	}
+
+	It 'Cookieの合言葉が無い・違う要求は、<Path>でも401で断り、何も行わないこと' -ForEach @(
+		@{ Method = 'GET' ; Path = '/' }
+		@{ Method = 'GET' ; Path = '/app.js' }
+		@{ Method = 'GET' ; Path = '/api/init' }
+		@{ Method = 'GET' ; Path = '/api/settings' }
+		@{ Method = 'POST' ; Path = '/api/exit' }
+		@{ Method = 'POST' ; Path = '/api/log/clear' }
+	) {
+		Set-StrictMode -Version Latest
+		Add-WebLog -Text 'keep'
+		# * 大文字と小文字の違いも、一致とは見なさない
+		foreach ($token in '', ('f' * 64), $script:webToken.Substring(1), $script:webToken.ToUpperInvariant()) {
+			$response = Invoke-WebRequestHandler -Request (New-TestWebRequest -Method $Method -Path $Path -Token $token)
+			$response.Status | Should -Be 401
+			[System.Text.Encoding]::UTF8.GetString($response.Bytes) | Should -Not -Match $script:webToken
+		}
+		$script:webExitRequested | Should -BeFalse
+		$script:webLog.Count | Should -Be 1
+	}
+
+	It 'このGUIのアドレス宛てでない要求(Host)は、合言葉が正しくても断ること' {
+		Set-StrictMode -Version Latest
+		foreach ($hostName in 'evil.example:8765', '127.0.0.1:9999', '127.0.0.1', '') {
+			(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/api/init' -HostName $hostName)).Status | Should -Be 403 -Because $hostName
+		}
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/api/init' -HostName 'localhost:8765')).Status | Should -Be 200
+	}
+
+	It '別のサイトのページからの要求(Origin)は、合言葉が正しくても断ること' {
+		Set-StrictMode -Version Latest
+		foreach ($origin in 'https://evil.example', 'http://127.0.0.1:3000', 'null') {
+			(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'POST' -Path '/api/exit' -Origin $origin)).Status | Should -Be 403 -Because $origin
+		}
+		$script:webExitRequested | Should -BeFalse
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'POST' -Path '/api/log/clear' -Origin 'http://127.0.0.1:8765')).Status | Should -Be 200
+	}
+
+	It 'ブラウザーが「別のサイトから」と知らせてきた操作の要求(Sec-Fetch-Site)は断ること。画面を開く要求は断らないこと' {
+		Set-StrictMode -Version Latest
+		foreach ($fetchSite in 'cross-site', 'same-site', 'none') {
+			(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/api/file' -Query @{ name = 'btnKeywordOpen' } -FetchSite $fetchSite)).Status | Should -Be 403 -Because $fetchSite
+		}
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/api/init' -FetchSite 'same-origin')).Status | Should -Be 200
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/' -FetchSite 'none')).Status | Should -Be 200
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/' -Query @{ token = $script:webToken } -Token '' -FetchSite 'cross-site')).Status | Should -Be 302
+	}
+
+	It '表示以外の要求で、画面が付けるヘッダー(X-TVerRec)が無いものは断ること' {
+		Set-StrictMode -Version Latest
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'POST' -Path '/api/exit' -ClientHeader '')).Status | Should -Be 403
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'DELETE' -Path '/api/exit' -ClientHeader '')).Status | Should -Be 403
+		$script:webExitRequested | Should -BeFalse
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/api/init' -ClientHeader '')).Status | Should -Be 200
+	}
+
+	It '大きすぎる本文は413、JSONのオブジェクトとして読めない本文は400で断ること' {
+		Set-StrictMode -Version Latest
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'POST' -Path '/api/exit' -BodyTooLarge)).Status | Should -Be 413
+		foreach ($body in '{"name":', '[1,2]', '"text"', 'name=btnLoop') {
+			(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'POST' -Path '/api/exit' -Body $body)).Status | Should -Be 400 -Because $body
+		}
+		$script:webExitRequested | Should -BeFalse
+	}
+
+	It '知らないパスや、フォルダをさかのぼるパスは、404にすること' {
+		Set-StrictMode -Version Latest
+		foreach ($path in '/api/unknown', '/index.html', '/../conf/user_setting.ps1', '/app.js/../../conf/user_setting.ps1', '/api/init/', '/API/INIT') {
+			(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path $path)).Status | Should -Be 404 -Because $path
+		}
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'POST' -Path '/api/init')).Status | Should -Be 404
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Method 'POST' -Path '/')).Status | Should -Be 404
+	}
+
+	It '画面のファイルを、内容の種類を付けて返すこと' {
+		Set-StrictMode -Version Latest
+		foreach ($case in @(@('/', 'text/html; charset=utf-8'), @('/app.css', 'text/css; charset=utf-8'), @('/app.js', 'text/javascript; charset=utf-8'), @('/logo.png', 'image/png'), @('/icon.png', 'image/png'))) {
+			$response = Invoke-WebRequestHandler -Request (New-TestWebRequest -Path $case[0])
+			$response.Status | Should -Be 200 -Because $case[0]
+			$response.ContentType | Should -Be $case[1]
+			$response.Bytes.Length | Should -BeGreaterThan 100
+		}
+	}
+}
+
+#----------------------------------------------------------------------
+# 待ち受け(実際にHttpListenerで待ち受けて、要求を送る)
+#----------------------------------------------------------------------
+Describe '待ち受け' -Skip:$IsWindows {
+	BeforeAll {
+		# 要求を送り、応答が返るまで待ち受け側の処理を繰り返して、応答と、待ち受け側で処理した件数を返す
+		function script:Invoke-TestHttp {
+			Param ([String]$Method = 'GET', [String]$Path, [Hashtable]$Headers = @{}, [String]$Body)
+			$message = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::new($Method), ('http://127.0.0.1:{0}{1}' -f $script:twWeb.Port, $Path))
+			foreach ($name in $Headers.Keys) { $message.Headers.TryAddWithoutValidation($name, [String]$Headers[$name]) | Out-Null }
+			if ($PSBoundParameters.ContainsKey('Body')) { $message.Content = [System.Net.Http.StringContent]::new($Body, [System.Text.Encoding]::UTF8, 'application/json') }
+			$task = $script:twClient.SendAsync($message)
+			$deadline = [DateTime]::UtcNow.AddSeconds(20)
+			$handled = 0
+			while (!$task.IsCompleted -and ([DateTime]::UtcNow -lt $deadline)) { $handled += Invoke-WebPendingRequest -Listener $script:twWeb.Listener -WaitMs 100 }
+			$task.IsCompleted | Should -BeTrue -Because '送った要求に、応答が返ること'
+			$response = $task.GetAwaiter().GetResult()
+			$headers = @{}
+			foreach ($header in @($response.Headers) + @($response.Content.Headers)) { $headers[$header.Key] = ($header.Value -join ', ') }
+			return [PSCustomObject]@{ Status = [Int]$response.StatusCode ; Headers = $headers ; Content = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() ; Handled = $handled }
+		}
+	}
+	BeforeEach {
+		Reset-TestWebGui
+		$script:twWeb = Start-WebListener -Port (Get-Random -Minimum 20000 -Maximum 50000)
+		$script:twCookie = '{0}={1}' -f $script:webCookieName, $script:webToken
+		# * 環境変数のプロキシを使わず、Cookieと移動(リダイレクト)は自分で扱う
+		$handler = [System.Net.Http.HttpClientHandler]::new()
+		$handler.UseProxy = $false
+		$handler.UseCookies = $false
+		$handler.AllowAutoRedirect = $false
+		$script:twClient = [System.Net.Http.HttpClient]::new($handler)
+		$script:twClient.Timeout = [TimeSpan]::FromSeconds(30)
+	}
+	AfterEach {
+		$script:twClient.Dispose()
+		Stop-WebGui -Listener $script:twWeb.Listener
+	}
+
+	It '待ち受けを開始すると、合言葉付きのURLを返し、そのポート番号だけを宛先・送り元・Cookieの名前に使うこと' {
+		Set-StrictMode -Version Latest
+		$script:twWeb.Listener.IsListening | Should -BeTrue
+		@($script:twWeb.Listener.Prefixes) | Should -Be @('http://127.0.0.1:{0}/' -f $script:twWeb.Port) -Because 'このPCの中からだけ開けるアドレスで待ち受ける'
+		$script:twWeb.Url | Should -Be ('http://127.0.0.1:{0}/?token={1}' -f $script:twWeb.Port, $script:webToken)
+		$script:webAllowedHosts | Should -Be @(('127.0.0.1:{0}' -f $script:twWeb.Port), ('localhost:{0}' -f $script:twWeb.Port))
+		$script:webAllowedOrigins | Should -Be @(('http://127.0.0.1:{0}' -f $script:twWeb.Port), ('http://localhost:{0}' -f $script:twWeb.Port))
+		$script:webCookieName | Should -Be ('tverrec_token_{0}' -f $script:twWeb.Port)
+	}
+
+	It '指定したポート番号が使用中なら、次の番号で待ち受けること。空きが無ければ、例外にすること' {
+		Set-StrictMode -Version Latest
+		$usedPort = $script:twWeb.Port
+		$second = Start-WebListener -Port $usedPort -MaxTry 3
+		try { $second.Port | Should -Be ($usedPort + 1) }
+		finally { $second.Listener.Stop() ; $second.Listener.Close() }
+		{ Start-WebListener -Port $usedPort -MaxTry 1 } | Should -Throw ('*{0}*' -f $usedPort)
+	}
+
+	It '合言葉付きのURLでCookieを受け取り、そのCookieで画面と状態を取得できること' {
+		Set-StrictMode -Version Latest
+		$first = Invoke-TestHttp -Path ('/?token={0}' -f $script:webToken)
+		$first.Status | Should -Be 302
+		$first.Headers['Location'] | Should -BeLike '*/'
+		$first.Headers['Set-Cookie'] | Should -Be ('{0}; Path=/; HttpOnly; SameSite=Strict' -f $script:twCookie)
+		$page = Invoke-TestHttp -Path '/' -Headers @{ Cookie = $script:twCookie }
+		$page.Status | Should -Be 200
+		$page.Headers['Content-Type'] | Should -Be 'text/html; charset=utf-8'
+		$page.Content | Should -BeLike '*<script src="/app.js"></script>*'
+		Add-WebLog -Text '日本語の行'
+		$state = Invoke-TestHttp -Path '/api/state?since=0&gen=0' -Headers @{ Cookie = $script:twCookie }
+		$state.Status | Should -Be 200
+		($state.Content | ConvertFrom-Json).logs[0].m | Should -Be '日本語の行'
+	}
+
+	It 'すべての応答に、キャッシュさせない指定と、ほかのサイトに埋め込ませない・読み込む先を限る指定を付けること' {
+		Set-StrictMode -Version Latest
+		foreach ($response in @((Invoke-TestHttp -Path '/api/init'), (Invoke-TestHttp -Path '/api/init' -Headers @{ Cookie = $script:twCookie }))) {
+			$response.Headers['Cache-Control'] | Should -Be 'no-store'
+			$response.Headers['X-Content-Type-Options'] | Should -Be 'nosniff'
+			$response.Headers['X-Frame-Options'] | Should -Be 'DENY'
+			$response.Headers['Referrer-Policy'] | Should -Be 'no-referrer'
+			$response.Headers['Content-Security-Policy'] | Should -BeLike "default-src 'self';*frame-ancestors 'none'*"
+		}
+	}
+
+	It 'Cookieが無い要求、宛先が違う要求、ヘッダーの無いPOSTは、実際の待ち受けでも断ること' {
+		Set-StrictMode -Version Latest
+		(Invoke-TestHttp -Path '/api/init').Status | Should -Be 401
+		# 宛先(Host)が違う要求は、待ち受け(HttpListener)が、このGUIの処理に渡す前に断る(OSによって400か404)。渡された場合も、403で断る
+		(Invoke-TestHttp -Path '/api/init' -Headers @{ Cookie = $script:twCookie ; Host = 'evil.example' }).Status | Should -BeIn @(400, 403, 404)
+		(Invoke-TestHttp -Method 'POST' -Path '/api/exit' -Headers @{ Cookie = $script:twCookie } -Body '{}').Status | Should -Be 403
+		(Invoke-TestHttp -Method 'POST' -Path '/api/exit' -Headers @{ Cookie = $script:twCookie ; 'X-TVerRec' = '1' ; Origin = 'https://evil.example' } -Body '{}').Status | Should -Be 403
+		$script:webExitRequested | Should -BeFalse
+		(Invoke-TestHttp -Method 'POST' -Path '/api/exit' -Headers @{ Cookie = $script:twCookie ; 'X-TVerRec' = '1' ; Origin = ('http://127.0.0.1:{0}' -f $script:twWeb.Port) } -Body '{}').Status | Should -Be 200
+		$script:webExitRequested | Should -BeTrue
+	}
+
+	It '要求の本文(日本語を含むJSON)を受け取れること。上限を超える本文は、受け取らないこと' {
+		Set-StrictMode -Version Latest
+		$message = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, ('http://127.0.0.1:{0}/api/input?a=1&b=%E3%81%82' -f $script:twWeb.Port))
+		$message.Headers.TryAddWithoutValidation('Cookie', $script:twCookie) | Out-Null
+		$message.Headers.TryAddWithoutValidation('X-TVerRec', '1') | Out-Null
+		$message.Headers.TryAddWithoutValidation('Sec-Fetch-Site', 'same-origin') | Out-Null
+		$message.Content = [System.Net.Http.StringContent]::new('{"text":"番組のURL"}', [System.Text.Encoding]::UTF8, 'application/json')
+		$task = $script:twClient.SendAsync($message)
+		$contextTask = $script:twWeb.Listener.GetContextAsync()
+		$contextTask.Wait(20000) | Should -BeTrue
+		$request = ConvertTo-WebRequest -Context $contextTask.Result
+		$request.Method | Should -Be 'POST'
+		$request.Path | Should -Be '/api/input'
+		$request.Query['a'] | Should -Be '1'
+		$request.Query['b'] | Should -Be 'あ'
+		$request.Host | Should -Be ('127.0.0.1:{0}' -f $script:twWeb.Port)
+		$request.Token | Should -Be $script:webToken
+		$request.ClientHeader | Should -Be '1'
+		$request.FetchSite | Should -Be 'same-origin'
+		$request.Origin | Should -Be ''
+		$request.Body | Should -Be '{"text":"番組のURL"}'
+		$request.BodyTooLarge | Should -BeFalse
+		Send-WebResponse -Context $contextTask.Result -Response (New-WebTextResponse -Text 'ok')
+		$task.GetAwaiter().GetResult().StatusCode | Should -Be 200
+
+		$message = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Post, ('http://127.0.0.1:{0}/api/input' -f $script:twWeb.Port))
+		$message.Content = [System.Net.Http.StringContent]::new(('x' * 200), [System.Text.Encoding]::UTF8, 'application/json')
+		$task = $script:twClient.SendAsync($message)
+		$contextTask = $script:twWeb.Listener.GetContextAsync()
+		$contextTask.Wait(20000) | Should -BeTrue
+		$request = ConvertTo-WebRequest -Context $contextTask.Result -MaxBodyBytes 100
+		$request.BodyTooLarge | Should -BeTrue
+		$request.Body | Should -Be ''
+		$request.Token | Should -Be ''
+		Send-WebResponse -Context $contextTask.Result -Response (New-WebTextResponse -Status 413 -Text 'too large')
+		[Int]$task.GetAwaiter().GetResult().StatusCode | Should -Be 413
+	}
+
+	It '1件の処理で例外が起きても、その要求にエラーを返して、待ち受けを続けること' {
+		Set-StrictMode -Version Latest
+		Mock Write-Warning { }
+		Mock Get-WebInitData { throw 'テスト用の例外' }
+		$failed = Invoke-TestHttp -Path '/api/init' -Headers @{ Cookie = $script:twCookie }
+		$failed.Status | Should -Be 500
+		($failed.Content | ConvertFrom-Json).error | Should -Be 'テスト用の例外'
+		Should -Invoke Write-Warning -Times 1 -Exactly
+		(Invoke-TestHttp -Path '/api/state' -Headers @{ Cookie = $script:twCookie }).Status | Should -Be 200
+	}
+
+	It '要求が届いていなければ、少し待って、0件として戻ること' {
+		Set-StrictMode -Version Latest
+		Invoke-WebPendingRequest -Listener $script:twWeb.Listener -WaitMs 10 | Should -Be 0
+		Invoke-WebPendingRequest -Listener $script:twWeb.Listener -WaitMs 10 | Should -Be 0
+	}
+}
+
+#----------------------------------------------------------------------
+# 画面の初期表示に必要な情報
+#----------------------------------------------------------------------
+Describe 'Get-WebInitData' -Skip:$IsWindows {
+	BeforeEach { Reset-TestWebGui }
+
+	It 'バージョン・言語・ラベル・処理ボタンの名前・実行ログの最大行数を返すこと' {
+		Set-StrictMode -Version Latest
+		$init = (Invoke-TestWebApi -Path '/api/init').Data
+		$init.version | Should -Be '0.0.0'
+		$init.lang | Should -Be 'ja-JP'
+		$init.labels.btnLoop | Should -Be $script:langFile.'ja-JP'.btnLoop
+		$init.labels.WebExited | Should -Be $script:langFile.'ja-JP'.WebExited
+		$init.jobs | Should -Be @('btnLoop', 'btnSingle', 'btnBulk', 'btnListGen', 'btnList', 'btnDelete', 'btnValidate', 'btnMove')
+		$init.logLimit | Should -Be 1000
+		$init.os | Should -BeIn @('windows', 'macos', 'linux')
+		$init.needSetting | Should -BeFalse
+	}
+
+	It 'ダウンロード先か作業フォルダが未設定なら、最初の設定が必要と知らせること' {
+		Set-StrictMode -Version Latest
+		$script:downloadWorkDir = ''
+		Test-WebSettingRequired | Should -BeTrue
+		$script:downloadWorkDir = '/tmp/work'
+		$script:downloadBaseDir = '  '
+		Test-WebSettingRequired | Should -BeTrue
+		Remove-Variable -Name downloadBaseDir -Scope Script
+		Test-WebSettingRequired | Should -BeTrue
+		$script:downloadBaseDir = '/tmp/dl'
+		Test-WebSettingRequired | Should -BeFalse
+	}
+}
+
+#----------------------------------------------------------------------
+# 設定画面の構成と、現在の設定
+#----------------------------------------------------------------------
+Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
+	BeforeEach { Reset-TestWebGui }
+
+	It '設定ファイルが無くても、すべての項目を、未設定として返すこと' {
+		Set-StrictMode -Version Latest
+		Test-Path -LiteralPath $script:webUserSettingFile | Should -BeFalse
+		$schema = Get-WebSettingSchema
+		@($schema.items.ForEach({ $_.name }) | Sort-Object) | Should -Be @((Get-WebSettingDefinition).Attributes | Sort-Object)
+		@($schema.items.Where({ $_.value -ne '' })).Count | Should -Be 0
+		($schema.items.Where({ $_.name -eq 'downloadBaseDir' }))[0].placeholder | Should -Be $script:msg.SettingUndefined
+		($schema.items.Where({ $_.name -eq 'loopCycle' }))[0].placeholder | Should -Be $script:msg.SettingDefault
+		$schema.file | Should -Be $script:webUserSettingFile
+		Test-Path -LiteralPath $script:webUserSettingFile | Should -BeFalse -Because '読み取るだけで、ファイルは作らない'
+	}
+
+	It '<Language>: すべての項目に見出しと説明があり、分類(タブ)に名前があること' -ForEach @(@{ Language = 'ja-JP' }, @{ Language = 'en-US' }) {
+		Set-StrictMode -Version Latest
+		$script:preferredLanguage = $Language
+		Update-WebLanguage
+		$schema = Get-WebSettingSchema
+		foreach ($item in $schema.items) {
+			$item.label | Should -Not -Be $item.name -Because ('{0}の見出し' -f $item.name)
+			$item.label | Should -Not -BeNullOrEmpty
+			$item.desc | Should -Not -BeNullOrEmpty -Because ('{0}の説明' -f $item.name)
+		}
+		$schema.tabs.Count | Should -BeGreaterThan 5
+		foreach ($tab in $schema.tabs) { $tab.label | Should -Not -Be $tab.name }
+		# 分類に入っていない項目(基本的な設定)は、フォルダの3項目
+		@($schema.items.Where({ $_.tab -eq '' }).ForEach({ $_.name })) | Should -Be @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
+		@($schema.items.Where({ $_.tab -ne '' }).ForEach({ $_.tab }) | Sort-Object -Unique) | Should -Be @($schema.tabs.ForEach({ $_.name }) | Sort-Object)
+	}
+
+	It '項目の種類に応じて、選択肢・入力例・フォルダを選ぶ印を返すこと' {
+		Set-StrictMode -Version Latest
+		$items = @{} ; (Get-WebSettingSchema).items.ForEach({ $items[$_.name] = $_ })
+		$items['loopCycle'].kind | Should -Be 'text'
+		@($items['loopCycle'].options).Count | Should -Be 0
+		$items['enableMultithread'].kind | Should -Be 'combo'
+		$items['enableMultithread'].options | Should -Be @($script:msg.SettingTrue, $script:msg.SettingFalse)
+		$items['updateChannel'].options | Should -Be @('release', 'prerelease', 'master', 'beta', 'dev')
+		$items['downloadBaseDir'].folder | Should -BeTrue
+		$items['loopCycle'].folder | Should -BeFalse
+		@($items['ytdlOption'].presets.ForEach({ $_.label })) | Should -Contain $script:msg.btnYtdlOption720
+		($items['ytdlOption'].presets.Where({ $_.label -eq $script:msg.btnYtdlOption720 }))[0].value | Should -Be '-f "bv[height<=720]+ba/b[height<=720]"'
+		@($items['loopCycle'].presets).Count | Should -Be 0
+	}
+
+	It 'user_setting.ps1に書かれた値、手で書かれた式、動作停止スケジュールを返すこと' {
+		Set-StrictMode -Version Latest
+		Set-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 -Value @(
+			'##Start Setting Generated from GUI'
+			'$script:downloadBaseDir = ''/Volumes/TVer'''
+			'$script:downloadWorkDir = $(if ($IsMacOS) { ''/tmp/mac'' } else { ''/tmp/linux'' })'
+			'$script:loopCycle = 7200'
+			'$script:enableMultithread = $false'
+			'$script:preferredLanguage = ''en-US'''
+			'$script:stopSchedule = @{'
+			'	''Mon'' = @(1, 2)'
+			'	''Tue'' = @()'
+			'	''Wed'' = @()'
+			'	''Thu'' = @()'
+			'	''Fri'' = @()'
+			'	''Sat'' = @()'
+			'	''Sun'' = @(23)'
+			'}'
+			'##End Setting Generated from GUI'
+		)
+		$schema = Get-WebSettingSchema
+		$items = @{} ; $schema.items.ForEach({ $items[$_.name] = $_ })
+		$items['downloadBaseDir'].value | Should -Be '/Volumes/TVer'
+		$items['downloadWorkDir'].value | Should -Be '$(if ($IsMacOS) { ''/tmp/mac'' } else { ''/tmp/linux'' })'
+		$items['loopCycle'].value | Should -Be '7200'
+		$items['enableMultithread'].value | Should -Be $script:msg.SettingFalse
+		$items['preferredLanguage'].value | Should -Be 'English'
+		$items['saveBaseDir'].value | Should -Be ''
+		$schema.schedule['Mon'] | Should -Be @(1, 2)
+		@($schema.schedule['Tue']).Count | Should -Be 0
+		$schema.schedule['Sun'] | Should -Be @(23)
+	}
+}
+
+#----------------------------------------------------------------------
+# 設定の保存と、読み込み直し
+#----------------------------------------------------------------------
+Describe 'Save-WebUserSetting' -Skip:$IsWindows {
+	BeforeAll {
+		# 画面が、開いた設定を何も変えずに送ってくる内容
+		function script:Get-TestSettingPost {
+			$schema = Get-WebSettingSchema
+			$values = @{} ; $schema.items.ForEach({ $values[$_.name] = $_.value })
+			$schedule = @{} ; foreach ($day in $schema.days) { $schedule[$day] = @($schema.schedule[$day]) }
+			return @{ values = $values ; schedule = $schedule }
+		}
+	}
+	BeforeEach {
+		Reset-TestWebGui
+		# 手で書き換えたuser_setting.ps1(OSで分岐する1行の式、自動生成の区間の外の行)
+		$script:svOriginal = @(
+			'# 先頭のコメント'
+			'$script:myNote = ''区間の外の行'''
+			'##Start Setting Generated from GUI'
+			'$script:downloadBaseDir = switch ($true) { $IsWindows { ''D:\TVer'' } default { ''/Volumes/TVer'' } }'
+			'$script:downloadWorkDir = $(if ($IsMacOS) { ''/tmp/mac'' } else { ''/tmp/linux'' })'
+			'$script:saveBaseDir = ''/Volumes/Save1;/Volumes/Save2'''
+			'$script:loopCycle = 7200'
+			'$script:myPlatformUID = ''abcdefgh'''
+			'$script:enableMultithread = $false'
+			'$script:updateChannel = ''beta'''
+			'$script:stopSchedule = @{'
+			'	''Mon'' = @(1, 2)'
+			'	''Tue'' = @()'
+			'	''Wed'' = @()'
+			'	''Thu'' = @()'
+			'	''Fri'' = @()'
+			'	''Sat'' = @()'
+			'	''Sun'' = @(23)'
+			'}'
+			'##End Setting Generated from GUI'
+			'$script:afterNote = 1'
+		)
+		$script:svOriginal.ForEach({ "{0}`n" -f $_ }) | Out-File -LiteralPath $script:webUserSettingFile -Encoding UTF8 -NoNewline
+	}
+
+	It '設定画面を開いて、何も変えずに保存しても、TVerRecの実行時に有効になる値が変わらないこと' {
+		Set-StrictMode -Version Latest
+		$names = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'loopCycle', 'myPlatformUID', 'enableMultithread', 'updateChannel', 'stopSchedule', 'myNote', 'afterNote')
+		$before = Get-TestEffectiveSetting -Path $script:webUserSettingFile -Name $names
+		$post = Get-TestSettingPost
+		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+		$after = Get-TestEffectiveSetting -Path $script:webUserSettingFile -Name $names
+		foreach ($name in $names) { ($after[$name] | ConvertTo-Json -Compress) | Should -Be ($before[$name] | ConvertTo-Json -Compress) -Because $name }
+		# 自動生成の区間の外の行も、区間の中の行(手で書いた式を含む)も、そのまま残る
+		$saved = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+		$saved[0..1] | Should -Be $script:svOriginal[0..1]
+		$saved[-1] | Should -Be '$script:afterNote = 1'
+		@($saved | Sort-Object) | Should -Be @($script:svOriginal | Sort-Object)
+		# 2回目の保存では、内容が1バイトも変わらない
+		$firstBytes = [System.IO.File]::ReadAllBytes($script:webUserSettingFile)
+		$post = Get-TestSettingPost
+		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+		[Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:webUserSettingFile)) | Should -Be ([Convert]::ToBase64String($firstBytes))
+	}
+
+	It '変えた項目だけが変わり、ほかの行は変わらないこと' {
+		Set-StrictMode -Version Latest
+		$post = Get-TestSettingPost
+		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+		$before = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+		$post = Get-TestSettingPost
+		$post.values['loopCycle'] = '3600'
+		$post.values['enableMultithread'] = $script:msg.SettingTrue
+		$post.values['updateChannel'] = ''
+		$post.schedule['Tue'] = @(5)
+		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+		$after = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+		$changed = @(Compare-Object -ReferenceObject $before -DifferenceObject $after | ForEach-Object { '{0} {1}' -f $_.SideIndicator, $_.InputObject.Trim() } | Sort-Object)
+		$changed | Should -Be @(
+			'<= ''Tue'' = @()'
+			'<= $script:enableMultithread = $false'
+			'<= $script:loopCycle = 7200'
+			'<= $script:updateChannel = ''beta'''
+			'=> ''Tue'' = @(5)'
+			'=> $script:enableMultithread = $true'
+			'=> $script:loopCycle = 3600'
+		)
+	}
+
+	It '設定ファイルが無ければ、新しく作ること(最初の設定)' {
+		Set-StrictMode -Version Latest
+		Remove-Item -LiteralPath $script:webUserSettingFile
+		Save-WebUserSetting -Values @{ downloadBaseDir = '/Volumes/TVer' ; downloadWorkDir = '/tmp/work' ; loopCycle = '' } -Schedule $null | Should -Be ''
+		$saved = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+		$saved[0] | Should -Be '##Start Setting Generated from GUI'
+		$saved[-1] | Should -Be '##End Setting Generated from GUI'
+		$saved | Should -Contain '$script:downloadBaseDir = ''/Volumes/TVer'''
+		@($saved -match 'loopCycle').Count | Should -Be 0 -Because '未設定の項目は書き出さない'
+		$effective = Get-TestEffectiveSetting -Path $script:webUserSettingFile -Name @('downloadBaseDir', 'downloadWorkDir', 'stopSchedule')
+		$effective['downloadBaseDir'] | Should -Be '/Volumes/TVer'
+		$effective['downloadWorkDir'] | Should -Be '/tmp/work'
+		$effective['stopSchedule'].Keys.Count | Should -Be 7
+	}
+
+	It '知らない項目は書き出さず、動作停止スケジュールは0～23だけを、小さい順に重複なく書き出すこと' {
+		Set-StrictMode -Version Latest
+		Remove-Item -LiteralPath $script:webUserSettingFile
+		Save-WebUserSetting -Values @{ downloadBaseDir = '/a' ; evil = 'Remove-Item /' ; '$script:x = 1 ; $script:y' = '2' } -Schedule @{ Mon = @(5, 1, 5, 24, -1, '3') ; Xxx = @(1) } | Should -Be ''
+		$text = Get-Content -LiteralPath $script:webUserSettingFile -Raw -Encoding UTF8
+		$text | Should -Not -Match 'evil|Remove-Item|Xxx|script:x'
+		(Get-TestEffectiveSetting -Path $script:webUserSettingFile -Name @('stopSchedule'))['stopSchedule']['Mon'] | Should -Be @(1, 3, 5)
+	}
+
+	It '改行を含む値と、項目の一覧でない内容は、保存しないこと' {
+		Set-StrictMode -Version Latest
+		$before = [System.IO.File]::ReadAllBytes($script:webUserSettingFile)
+		Save-WebUserSetting -Values @{ downloadBaseDir = "/a`n`$script:x = 1" } -Schedule $null | Should -Be 'downloadBaseDir'
+		Save-WebUserSetting -Values 'text' -Schedule $null | Should -Not -BeNullOrEmpty
+		Save-WebUserSetting -Values $null -Schedule $null | Should -Not -BeNullOrEmpty
+		[Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:webUserSettingFile)) | Should -Be ([Convert]::ToBase64String($before))
+	}
+
+	It '保存する内容がスクリプトとして正しくないとき(区間の外に文法の誤りがあるとき)は、保存せずに、理由と行を返すこと' {
+		Set-StrictMode -Version Latest
+		Add-Content -LiteralPath $script:webUserSettingFile -Value '$script:broken = @{'
+		$before = [System.IO.File]::ReadAllBytes($script:webUserSettingFile)
+		$post = Get-TestSettingPost
+		$post.values['loopCycle'] = '3600'
+		$reason = Save-WebUserSetting -Values $post.values -Schedule $post.schedule
+		$reason | Should -Match '\(line \d+\)$'
+		[Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:webUserSettingFile)) | Should -Be ([Convert]::ToBase64String($before))
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/settings' -Body $post
+		$response.Status | Should -Be 400
+		$response.Data.error | Should -BeLike ($script:msg.WebSettingNotSaved -f '*')
+	}
+
+	It '画面からの保存の要求で、設定を読み込み直し、言語の切り替えと、既定値に戻した項目を、再起動なしで反映すること' {
+		Set-StrictMode -Version Latest
+		Update-WebSetting
+		$script:loopCycle | Should -Be 7200
+		$script:webLanguage | Should -Be 'ja-JP'
+		$post = Get-TestSettingPost
+		$post.values['preferredLanguage'] = 'English'
+		$post.values['loopCycle'] = ''
+		$post.values['saveBaseDir'] = ''
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/settings' -Body $post).Status | Should -Be 200
+		$script:webLanguage | Should -Be 'en-US'
+		$script:msg.btnExit | Should -Be $script:langFile.'en-US'.btnExit
+		$script:loopCycle | Should -Be 3600 -Because '画面で空にした項目は、system_setting.ps1の既定値に戻る'
+		$script:saveBaseDir | Should -Be ''
+		$script:myNote | Should -Be '区間の外の行'
+		(Invoke-TestWebApi -Path '/api/init').Data.lang | Should -Be 'en-US'
+		Get-Location | Select-Object -ExpandProperty Path | Should -Not -Be $script:twRoot
+	}
+
+	It '保存した設定の読み込みで例外になったら、その内容を返すこと' {
+		Set-StrictMode -Version Latest
+		Add-Content -LiteralPath $script:webUserSettingFile -Value 'throw "読み込みのエラー"'
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/settings' -Body (Get-TestSettingPost)
+		$response.Status | Should -Be 500
+		$response.Data.error | Should -BeLike '*読み込みのエラー*'
+	}
+}
+
+#----------------------------------------------------------------------
+# キーワード・ダウンロード対象外・ダウンロードリストのファイル
+#----------------------------------------------------------------------
+Describe 'Get-WebFileContent / Save-WebFileContent' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		[System.IO.File]::WriteAllText($script:keywordFileSamplePath, "#見本`nseries/sample`n")
+	}
+
+	It 'ファイルがまだ無ければ、見本の内容を返し、保存すると、その内容でファイルを作ること(改行はLF、BOMなし)' {
+		Set-StrictMode -Version Latest
+		$content = Get-WebFileContent -Name 'btnKeywordOpen'
+		$content.exists | Should -BeFalse
+		$content.editable | Should -BeTrue
+		$content.text | Should -Be "#見本`nseries/sample`n"
+		$content.stamp | Should -Be ''
+		$content.path | Should -Be $script:keywordFilePath
+		Save-WebFileContent -Name 'btnKeywordOpen' -Text "series/a`r`nseries/b`n" -Stamp $content.stamp | Should -Be 'saved'
+		[Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:keywordFilePath)) | Should -Be ([Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("series/a`nseries/b`n")))
+		(Get-WebFileContent -Name 'btnKeywordOpen').exists | Should -BeTrue
+	}
+
+	It '見本も無ければ、空の内容を返すこと' {
+		Set-StrictMode -Version Latest
+		$content = Get-WebFileContent -Name 'btnIgnoreOpen'
+		$content.exists | Should -BeFalse
+		$content.text | Should -Be ''
+	}
+
+	It '何も変えずに保存しても、ファイルが1バイトも変わらないこと(<Case>)' -ForEach @(
+		@{ Case = 'LF・BOMなし' ; Bytes = [Byte[]](0x23, 0xE3, 0x81, 0x82, 0x0A, 0x61, 0x0A) }
+		@{ Case = 'CRLF・BOMなし' ; Bytes = [Byte[]](0x23, 0xE3, 0x81, 0x82, 0x0D, 0x0A, 0x61, 0x0D, 0x0A) }
+		@{ Case = 'CRLF・BOMあり' ; Bytes = [Byte[]](0xEF, 0xBB, 0xBF, 0x23, 0xE3, 0x81, 0x82, 0x0D, 0x0A, 0x61, 0x0D, 0x0A) }
+		@{ Case = '最後に改行なし' ; Bytes = [Byte[]](0x61, 0x0A, 0x62) }
+	) {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllBytes($script:keywordFilePath, $Bytes)
+		$content = Get-WebFileContent -Name 'btnKeywordOpen'
+		# ブラウザーの入力欄は、改行をLFにして返す
+		Save-WebFileContent -Name 'btnKeywordOpen' -Text $content.text.Replace("`r`n", "`n") -Stamp $content.stamp | Should -Be 'saved'
+		[Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:keywordFilePath)) | Should -Be ([Convert]::ToBase64String($Bytes))
+	}
+
+	It '画面で開いたあとに、ファイルが書き換えられていたら、保存しないこと' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:ignoreFilePath, "a`n")
+		$content = Get-WebFileContent -Name 'btnIgnoreOpen'
+		[System.IO.File]::WriteAllText($script:ignoreFilePath, "a`n処理が書き足した行`n")
+		(Get-Item -LiteralPath $script:ignoreFilePath).LastWriteTimeUtc = [DateTime]::UtcNow.AddSeconds(5)
+		Save-WebFileContent -Name 'btnIgnoreOpen' -Text "画面で編集した内容`n" -Stamp $content.stamp | Should -Be 'changed'
+		[System.IO.File]::ReadAllText($script:ignoreFilePath) | Should -Be "a`n処理が書き足した行`n"
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnIgnoreOpen' ; text = 'x' ; stamp = $content.stamp }
+		$response.Status | Should -Be 409
+		$response.Data.error | Should -Be $script:msg.WebFileChanged
+		# 開いたあとに作られたファイル(開いたときは無かった)にも、上書きしない
+		Save-WebFileContent -Name 'btnIgnoreOpen' -Text 'x' -Stamp '' | Should -Be 'changed'
+	}
+
+	It 'ダウンロードリストは表示だけで、保存できないこと。知らない名前のファイルは、読み書きできないこと' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:listFilePath, "episodeID`n")
+		$content = Get-WebFileContent -Name 'btnListOpen'
+		$content.editable | Should -BeFalse
+		$content.text | Should -Be "episodeID`n"
+		Save-WebFileContent -Name 'btnListOpen' -Text 'x' -Stamp $content.stamp | Should -Be 'unknown'
+		[System.IO.File]::ReadAllText($script:listFilePath) | Should -Be "episodeID`n"
+		Get-WebFileContent -Name '../user_setting.ps1' | Should -BeNullOrEmpty
+		Get-WebFileContent -Name 'BTNKEYWORDOPEN' | Should -BeNullOrEmpty
+		Save-WebFileContent -Name $script:webUserSettingFile -Text 'x' | Should -Be 'unknown'
+		(Invoke-TestWebApi -Path '/api/file' -Query @{ name = 'user_setting.ps1' }).Status | Should -Be 400
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = 'x' ; stamp = '' }).Status | Should -Be 400
+	}
+}
+
+#----------------------------------------------------------------------
+# フォルダを開く、フォルダの一覧
+#----------------------------------------------------------------------
+Describe 'Open-WebFolder / Get-WebFolderList' -Skip:$IsWindows {
+	BeforeEach { Reset-TestWebGui }
+
+	It 'このPCに画面があれば、フォルダを開くこと。保存先は、「;」で区切られたすべてを開くこと' {
+		Set-StrictMode -Version Latest
+		Mock Test-WebDesktopAvailable { $true }
+		Mock Invoke-Item { }
+		$script:saveBaseDir = ' /Volumes/Save1 ; /Volumes/Save2;'
+		$result = Open-WebFolder -Target 'btnSaveOpen'
+		$result.opened | Should -BeTrue
+		$result.paths | Should -Be @('/Volumes/Save1', '/Volumes/Save2')
+		Should -Invoke Invoke-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq '/Volumes/Save1' }
+		Should -Invoke Invoke-Item -Times 1 -Exactly -ParameterFilter { $LiteralPath -eq '/Volumes/Save2' }
+		(Open-WebFolder -Target 'btnWorkOpen').paths | Should -Be @($script:downloadWorkDir)
+		(Open-WebFolder -Target 'btnDownloadOpen').paths | Should -Be @($script:downloadBaseDir)
+	}
+
+	It 'このPCに画面が無いときと、開けなかったときは、開かずに、フォルダの場所を返すこと' {
+		Set-StrictMode -Version Latest
+		Mock Invoke-Item { throw '開けません' }
+		Mock Test-WebDesktopAvailable { $false }
+		$result = Open-WebFolder -Target 'btnDownloadOpen'
+		$result.opened | Should -BeFalse
+		$result.error | Should -Be ''
+		$result.paths | Should -Be @($script:downloadBaseDir)
+		Should -Invoke Invoke-Item -Times 0 -Exactly
+		Mock Test-WebDesktopAvailable { $true }
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/open' -Body @{ target = 'btnDownloadOpen' }
+		$response.Status | Should -Be 200
+		$response.Data.opened | Should -BeFalse
+		$response.Data.error | Should -Be '開けません'
+		$response.Data.paths | Should -Be @($script:downloadBaseDir)
+	}
+
+	It 'フォルダが設定されていなければ、その旨を返すこと。知らない名前や、パスの指定は、受け付けないこと' {
+		Set-StrictMode -Version Latest
+		Mock Invoke-Item { }
+		Mock Test-WebDesktopAvailable { $true }
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/open' -Body @{ target = 'btnSaveOpen' }
+		$response.Status | Should -Be 400
+		$response.Data.error | Should -Be $script:msg.SaveDirNotSpecified
+		Open-WebFolder -Target '/etc' | Should -BeNullOrEmpty
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/open' -Body @{ target = '/etc' }).Status | Should -Be 400
+		Should -Invoke Invoke-Item -Times 0 -Exactly
+	}
+
+	It '指定したフォルダの中にあるフォルダの一覧を、名前の順に返すこと' {
+		Set-StrictMode -Version Latest
+		$base = Join-Path $script:twRoot 'browse'
+		foreach ($name in 'b', 'a', 'c') { New-Item -ItemType Directory -Path (Join-Path $base $name) -Force | Out-Null }
+		Set-Content -LiteralPath (Join-Path $base 'file.txt') -Value 'x'
+		$list = Get-WebFolderList -Path $base
+		$list.path | Should -Be (Get-Item -LiteralPath $base).FullName
+		$list.parent | Should -Be (Get-Item -LiteralPath $script:twRoot).FullName
+		$list.dirs | Should -Be @('a', 'b', 'c')
+		$list.sep | Should -Be ([String][System.IO.Path]::DirectorySeparatorChar)
+		@($list.roots).Count | Should -BeGreaterThan 0
+		@((Get-WebFolderList -Path (Join-Path $base 'a')).dirs).Count | Should -Be 0
+	}
+
+	It 'フォルダの指定が空のときや、存在しないときは、ホームフォルダの一覧を返すこと' {
+		Set-StrictMode -Version Latest
+		$homePath = (Get-Item -LiteralPath ([Environment]::GetFolderPath('UserProfile')) -Force).FullName
+		(Get-WebFolderList -Path '').path | Should -Be $homePath
+		(Get-WebFolderList -Path (Join-Path $script:twRoot 'not-exist')).path | Should -Be $homePath
+		(Invoke-TestWebApi -Path '/api/browse').Data.path | Should -Be $homePath
+	}
+}
+
+#----------------------------------------------------------------------
+# 画面のファイル(resources/web)と、メッセージの対応
+#----------------------------------------------------------------------
+Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows {
+	BeforeAll {
+		$script:pgHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/index.html') -Raw -Encoding UTF8
+		$script:pgScript = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/app.js') -Raw -Encoding UTF8
+		$script:pgServer = @('src/gui/gui_web_functions.ps1', 'src/gui/gui_web.ps1').ForEach({ Get-Content -LiteralPath (Join-Path $script:repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
+	}
+
+	It '画面が使うメッセージのキーが、すべて、両言語のメッセージにあること' {
+		Set-StrictMode -Version Latest
+		$keys = @()
+		$keys += [RegEx]::Matches($script:pgHtml, 'data-(?:label|job|open|file|aria-label)="(\w+)"').ForEach({ $_.Groups[1].Value })
+		$keys += [RegEx]::Matches($script:pgScript, "label\('(\w+)'").ForEach({ $_.Groups[1].Value })
+		# 曜日は、画面で「scheduleStopText」に曜日の名前を続けてキーにしている
+		$script:pgScript | Should -Match 'scheduleStopText\$\{day\}'
+		$keys += (Get-WebSettingDefinition).Days.ForEach({ 'scheduleStopText{0}' -f $_ })
+		$keys = @($keys | Sort-Object -Unique)
+		$keys.Count | Should -BeGreaterThan 40
+		foreach ($language in 'ja-JP', 'en-US') {
+			$missing = @($keys.Where({ $_ -notin $script:langFile.$language.PSObject.Properties.Name }))
+			$missing | Should -BeNullOrEmpty -Because ('{0}のメッセージにキーがあること' -f $language)
+		}
+	}
+
+	It 'サーバー側が使うメッセージのキーが、すべて、両言語のメッセージにあること' {
+		Set-StrictMode -Version Latest
+		$keys = @([RegEx]::Matches($script:pgServer, '\$script:msg\.(\w+)').ForEach({ $_.Groups[1].Value }).Where({ $_ -ne 'PSObject' }))
+		$keys += [RegEx]::Matches($script:pgServer, "webStatusKey = '(\w+)'").ForEach({ $_.Groups[1].Value })
+		$keys = @($keys | Sort-Object -Unique)
+		$keys | Should -Contain 'WebProcessFailed'
+		$keys | Should -Contain 'LoadWebGuiFuncFailed'
+		foreach ($language in 'ja-JP', 'en-US') {
+			$missing = @($keys.Where({ $_ -notin $script:langFile.$language.PSObject.Properties.Name }))
+			$missing | Should -BeNullOrEmpty -Because ('{0}のメッセージにキーがあること' -f $language)
+		}
+	}
+
+	It 'ブラウザー版GUIのメッセージ(Web～)は、日本語と英語で、同じキーと、同じ差し込み位置({0})を持つこと' {
+		Set-StrictMode -Version Latest
+		$japanese = @($script:langFile.'ja-JP'.PSObject.Properties.Where({ $_.Name -like 'Web*' -or $_.Name -eq 'LoadWebGuiFuncFailed' }))
+		$japanese.Count | Should -BeGreaterThan 20
+		foreach ($property in $japanese) {
+			$english = $script:langFile.'en-US'.PSObject.Properties[$property.Name]
+			$english | Should -Not -BeNullOrEmpty -Because $property.Name
+			$english.Value | Should -Not -BeNullOrEmpty
+			([RegEx]::Matches($english.Value, '\{\d\}').Count) | Should -Be ([RegEx]::Matches($property.Value, '\{\d\}').Count) -Because $property.Name
+		}
+	}
+
+	It '画面のファイルに、応答に付けている読み込みの制限(CSP)で止められる書き方が無いこと' {
+		Set-StrictMode -Version Latest
+		# スクリプトとスタイルは、このGUIが返すファイルだけを読み込む(ページの中に直接書かない)
+		@([RegEx]::Matches($script:pgHtml, '<script\b[^>]*>').ForEach({ $_.Value })) | Should -Be @('<script src="/app.js">')
+		$script:pgHtml | Should -Not -Match '<style\b'
+		$script:pgHtml | Should -Not -Match '\sstyle='
+		$script:pgHtml | Should -Not -Match '\son\w+='
+		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
+		$external | Should -Be @('https://github.com/dongaba/TVerRec/wiki') -Because '外部へのリンクは、Wikiだけ'
+		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
+	}
+}
+
+#----------------------------------------------------------------------
+# 個別ダウンロード(download_single.ps1)の、ブラウザー版GUIでのURL入力
+#----------------------------------------------------------------------
+Describe 'Read-WebGuiUrlInput' -Skip:$IsWindows {
+	BeforeAll {
+		# download_single.ps1は読み込むと処理を開始するスクリプトのため、dot-sourceせず、関数の定義だけを取り出して使う
+		$funcAst = (Get-TestScriptAst 'src/download_single.ps1').Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Read-WebGuiUrlInput' }, $true)
+		if (-not $funcAst) { throw 'Read-WebGuiUrlInput の定義が見つかりません' }
+		. ([ScriptBlock]::Create($funcAst.Extent.Text))
+	}
+	BeforeEach { Reset-TestWebGui }
+
+	It '入力待ちであることを知らせ、入力された文字列を、空白と改行で区切ったURLの配列にして返すこと' {
+		Set-StrictMode -Version Latest
+		$script:webBridge.Queue.Enqueue("  https://tver.jp/episodes/a`nhttps://tver.jp/episodes/b`r`n`thttps://example.com/c  ")
+		$urls = Read-WebGuiUrlInput -Bridge $script:webBridge
+		$script:webBridge.Pending | Should -BeTrue
+		$urls | Should -Be @('https://tver.jp/episodes/a', 'https://tver.jp/episodes/b', 'https://example.com/c')
+	}
+
+	It '何も入力されずに終了が選ばれたら、空の配列を返すこと' {
+		Set-StrictMode -Version Latest
+		$script:webBridge.Queue.Enqueue('')
+		@(Read-WebGuiUrlInput -Bridge $script:webBridge).Count | Should -Be 0
+		$script:webBridge.Queue.Enqueue("  `n ")
+		@(Read-WebGuiUrlInput -Bridge $script:webBridge).Count | Should -Be 0
+	}
+
+	It '入力されるまで待つこと' {
+		Set-StrictMode -Version Latest
+		# 入力待ちになったことを確かめてから、別のスレッドで入力する
+		$job = Start-ThreadJob -ArgumentList $script:webBridge -ScriptBlock {
+			while (!$args[0].Pending) { Start-Sleep -Milliseconds 20 }
+			Start-Sleep -Milliseconds 500
+			$args[0].Queue.Enqueue('https://tver.jp/episodes/late')
+		}
+		try {
+			$watch = [System.Diagnostics.Stopwatch]::StartNew()
+			Read-WebGuiUrlInput -Bridge $script:webBridge | Should -Be @('https://tver.jp/episodes/late')
+			$watch.ElapsedMilliseconds | Should -BeGreaterThan 400
+		} finally { Remove-Job -Job $job -Force }
+	}
+}

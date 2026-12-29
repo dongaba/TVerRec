@@ -86,7 +86,7 @@ Refer to [this page on the Wiki](https://github.com/dongaba/TVerRec/wiki/) for m
 10. **Automatically download the latest required components** (such as youtube-dl and ffmpeg).
 11. Toast notifications to keep you informed of the status.
 12. Update notification when stable version of TVerRec is updated.
-13. GUI is available for Windows.
+13. GUI is available. It is a native window on Windows, and runs in your web browser on Mac and Linux (start it with `unix/TVerRec.sh`).
 14. Specify whether or not downloading is available for each day of the week and time.
 15. Proxy server can be specified to bypass Geo IP checks; the Proxy is only used for Geo IP checks.
 
@@ -151,6 +151,7 @@ Directory structure is as follows.
     │  │  ├─ ignore.sample.conf ............ Empty exclusion list file
     │  │  ├─ keyword.sample.conf ........... Empty keyword list file with examples
     │  │  └─ list.sample.csv ............... Empty download list file
+    │  ├─ web/ ........................... Pages of the browser GUI (for Mac/Linux)
     │  ├─ wsb/ ........................... Sample of Windows SandBox
     │  └─ xaml/ .......................... XAML definition for GUI
     │
@@ -180,6 +181,8 @@ Directory structure is as follows.
     │     ├─ gui_main.ps1 .................... GUI version of TVerRec
     │     ├─ gui_setting.ps1 ................. GUI version of setting tool
     │     ├─ gui_label_functions.ps1 ......... Functions to set GUI labels from XAML and messages
+    │     ├─ gui_web.ps1 ..................... Browser GUI version of TVerRec (for Mac/Linux)
+    │     ├─ gui_web_functions.ps1 ........... Functions for the browser GUI
     │     ├─ gui_wpf_functions.ps1 ........... Common GUI (WPF) functions
     │     └─ user_setting_functions.ps1 ...... Read/write functions for user_setting.ps1 (for the settings GUI)
     │
@@ -194,6 +197,7 @@ Directory structure is as follows.
     │  ├─ diagnose.sh ...................... Diagnosis shell script
     │  ├─ start_tverrec.sh ................. Script to launch loop processing
     │  ├─ stop_tverrec.sh .................. Script to stop loop processing
+    │  ├─ TVerRec.sh ....................... Script to launch the browser GUI version of TVerRec
     │  ├─ update_tverrec.sh ................ Script to update TVerRec
     │  ├─ x.generate_list.sh ............... Script to update download list
     │  ├─ y.download_list.sh ............... Script to launch list download

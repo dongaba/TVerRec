@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVerRec</title>
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="brand">
+	<img src="/logo.png" alt="TVerRec" width="173" height="62">
+	<div class="brand-meta"><span id="hostName"></span><span id="lblVersion"></span></div>
+</header>
+
+<main id="viewMain" class="main">
+	<div class="controls">
+		<section class="panel">
+			<h2 class="bar" data-label="lblTool"></h2>
+			<div class="panel-body">
+				<div class="tools">
+					<button type="button" class="btn job job-loop" data-job="btnLoop"></button>
+					<button type="button" class="btn job" data-job="btnSingle"></button>
+					<button type="button" class="btn job" data-job="btnBulk"></button>
+					<button type="button" class="btn job" data-job="btnListGen"></button>
+					<button type="button" class="btn job" data-job="btnList"></button>
+					<button type="button" class="btn job" data-job="btnDelete"></button>
+					<button type="button" class="btn job" data-job="btnValidate"></button>
+					<button type="button" class="btn job" data-job="btnMove"></button>
+				</div>
+				<div class="status-row">
+					<button type="button" class="btn" id="btnKillAll" data-label="btnKillAll" disabled></button>
+					<p id="lblStatus" class="status" role="status" aria-live="polite"></p>
+				</div>
+			</div>
+		</section>
+		<section class="panel">
+			<h2 class="bar" data-label="lblLink"></h2>
+			<div class="panel-body links">
+				<button type="button" class="btn" data-open="btnWorkOpen" data-label="btnWorkOpen"></button>
+				<button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button>
+				<button type="button" class="btn" data-open="btnSaveOpen" data-label="btnSaveOpen"></button>
+				<button type="button" class="btn" data-file="btnKeywordOpen" data-label="btnKeywordOpen"></button>
+				<button type="button" class="btn" data-file="btnIgnoreOpen" data-label="btnIgnoreOpen"></button>
+				<button type="button" class="btn" data-file="btnListOpen" data-label="btnListOpen"></button>
+			</div>
+		</section>
+		<div class="footer-buttons">
+			<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
+			<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
+			<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
+		</div>
+	</div>
+	<section class="panel log-panel">
+		<h2 class="bar"><span data-label="lblLog"></span><button type="button" class="btn btn-small" id="btnClearLog" data-label="btnClearLog"></button></h2>
+		<form id="inputPanel" class="input-panel" hidden>
+			<label for="inputUrls" data-label="SingleDownloadGUIMessage"></label>
+			<textarea id="inputUrls" rows="3" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/episodes/..."></textarea>
+			<div class="input-buttons">
+				<button type="button" class="btn" id="inputFinish" data-label="WebInputFinish"></button>
+				<button type="submit" class="btn btn-primary" id="inputOk" data-label="SingleDownloadGUIOkButton"></button>
+			</div>
+		</form>
+		<div id="tbOutText" class="log" tabindex="0" role="log" aria-live="off"></div>
+	</section>
+</main>
+
+<main id="viewSetting" class="setting" hidden>
+	<nav class="setting-tabs" id="settingTabs" data-aria-label="WebSettingCategory"></nav>
+	<div class="setting-body">
+		<p class="setting-file" id="settingFile"></p>
+		<div id="settingItems"></div>
+	</div>
+	<div class="setting-footer">
+		<a class="btn" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
+		<span class="spacer"></span>
+		<button type="button" class="btn" id="btnCancel" data-label="btnCancel"></button>
+		<button type="button" class="btn btn-primary" id="btnSave" data-label="btnSave"></button>
+	</div>
+</main>
+
+<dialog id="dlgFile" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 id="fileTitle"></h3>
+		<p class="path" id="filePath"></p>
+		<textarea id="fileText" rows="20" spellcheck="false" wrap="off"></textarea>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="fileCancel" data-label="btnCancel"></button>
+			<button type="button" class="btn btn-primary" id="fileSave" data-label="btnSave"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgFolder" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 id="folderTitle"></h3>
+		<p class="path" id="folderPath"></p>
+		<div class="folder-roots" id="folderRoots"></div>
+		<ul class="folder-list" id="folderList"></ul>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="folderCancel" data-label="btnCancel"></button>
+			<button type="button" class="btn btn-primary" id="folderOk" data-label="WebFolderChoose"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgMessage" class="dialog">
+	<form method="dialog">
+		<p id="messageText"></p>
+		<div class="dialog-buttons"><button type="submit" class="btn btn-primary">OK</button></div>
+	</form>
+</dialog>
+
+<div id="overlay" class="overlay" hidden><p id="overlayText"></p></div>
+<script src="/app.js"></script>
+</body>
+</html>

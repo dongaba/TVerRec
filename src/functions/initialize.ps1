@@ -110,6 +110,9 @@ if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
 		Write-Error $_.ScriptStackTrace
 		throw ($script:msg.LoadUserSettingFailed)
 	}
+} elseif ($launchMode -eq 'webgui') {
+	# ブラウザー版GUI(gui_web.ps1)は、ユーザ設定ファイルがなくても起動する(起動後に表示する設定画面で作成する)
+	Write-Debug ('User setting file not found. Continue for web GUI.')
 } elseif ($IsWindows) {
 	Write-Output ($script:msg.UserSettingNeedsToBeCreated)
 	try { & 'gui/gui_setting.ps1' }
