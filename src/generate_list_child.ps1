@@ -70,7 +70,6 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 try {
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize_child.ps1'))
 } catch { throw ('❌️ 関数の読み込みに失敗しました。Failed to load function.') }

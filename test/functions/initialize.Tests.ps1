@@ -152,13 +152,12 @@ Describe '読み込み失敗時の動作とアップデータの更新' {
 		Test-Path -LiteralPath (Join-Path $root 'conf/user_setting.ps1') | Should -BeFalse -Because '設定ファイルは、設定画面で保存するまで作らない'
 	}
 
-	It 'スペースを含むディレクトリに置かれていたら、移す場所の説明を付けた例外にする' {
-		$root = New-InitSandbox
+	It '空白を含むディレクトリに置かれていても、設定と関数を読み込む' {
+		# * 関数の読み込みまで進んだことを、その例外で確かめる
+		$root = New-InitSandbox -Functions @{ 'common_functions.ps1' = 'throw "x"' }
 		$spaced = Join-Path (Split-Path -Parent $root) ('my app {0}' -f [Guid]::NewGuid().ToString('N'))
 		Move-Item -LiteralPath $root -Destination $spaced
-		$lines = (Get-InitThrownMessage $spaced) -split "`n"
-		Get-AllMessage 'SpaceInPath' | Should -Contain $lines[0]
-		$lines[1] | Should -BeLike ('*{0}' -f $spaced)
+		Get-AllMessage 'LoadCommonFuncFailed' | Should -Contain (Get-InitThrownMessage $spaced)
 	}
 
 	It '言語設定(preferredLanguage)に従った言語のメッセージで例外にし、未対応の言語は英語にする' {

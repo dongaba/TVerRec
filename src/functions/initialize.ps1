@@ -88,9 +88,8 @@ else { $defaultLang = 'en-US'; $script:langFile.$defaultLang }
 Write-Debug "Message Table Loaded: $script:uiCulture"
 
 #----------------------------------------------------------------------
-# 直し方つきのエラーを出す関数の読み込みと、配置場所の確認
+# 直し方つきのエラーを出す関数の読み込み
 . (Convert-Path (Join-Path $script:scriptRoot 'functions/common_error_functions.ps1'))
-if ($script:scriptRoot.Contains(' ')) { throw (New-GuidedError -Message $script:msg.SpaceInPath -Location (Split-Path -Parent $script:scriptRoot.TrimEnd('\', '/')) -Fix $script:msg.FixSpaceInPath) }
 
 #----------------------------------------------------------------------
 # 設定ファイル読み込み

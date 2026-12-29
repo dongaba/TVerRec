@@ -206,7 +206,6 @@ function Test-DiagnosisInstallDir {
 	[OutputType([PSCustomObject])]
 	Param ([Parameter(Mandatory = $true)][String]$RootDir)
 	$param = @{ Id = 'InstallDir' ; Name = $script:msg.DiagInstallDir ; Location = $RootDir }
-	if ($RootDir.Contains(' ')) { return (New-DiagnosisResult @param -Status 'Error' -Detail $script:msg.DiagSpaceInPath -Fix $script:msg.FixSpaceInPath) }
 	foreach ($name in @('bin', 'conf', 'db', 'log', 'resources/lock')) {
 		$dir = Join-Path $RootDir $name
 		if (!(Test-Path -LiteralPath $dir -PathType Container)) {

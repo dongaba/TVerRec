@@ -546,10 +546,11 @@ Describe 'update_ffmpeg.ps1をスクリプトとして実行したとき' {
 		# * ネットワークに出られないため、最新バージョンを特定できないという警告が出れば、更新処理まで到達している
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*ffmpeg*' }
 	}
-	It 'スペースを含むディレクトリに置かれていたら、例外にすること' {
+	It '空白を含むディレクトリに置かれていても、更新処理を実行すること' {
 		$spaced = Join-Path $TestDrive ('with space{0}' -f [Guid]::NewGuid().ToString('N'))
 		Copy-Item -LiteralPath $script:sbRoot -Destination $spaced -Recurse
-		{ & (Join-Path $spaced 'src/functions/update_ffmpeg.ps1') } | Should -Throw -ExpectedMessage '*スペースを含むディレクトリ*'
+		& (Join-Path $spaced 'src/functions/update_ffmpeg.ps1') | Out-Null
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*ffmpeg*' }
 	}
 	It 'system_setting.ps1がなければ、例外にすること' {
 		Remove-Item -LiteralPath (Join-Path $script:sbRoot 'conf/system_setting.ps1') -Force

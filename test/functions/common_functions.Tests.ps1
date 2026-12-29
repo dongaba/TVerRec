@@ -1386,7 +1386,7 @@ Describe '直し方つきのエラー' {
 	}
 	It 'メッセージが全言語にそろっていること' {
 		$langs = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../resources/lang/messages.json') -Raw | ConvertFrom-Json
-		foreach ($key in 'GuideLocation', 'GuideFix', 'GuideWiki', 'SpaceInPath', 'FixSpaceInPath', 'FixUserSettingWindows', 'FixUserSettingUnix', 'FixDirNotSpecified', 'FixDirNotExist', 'FixToolNotExist', 'FixTokenRetrieval', 'KeywordListEmpty', 'FixKeywordListEmpty') {
+		foreach ($key in 'GuideLocation', 'GuideFix', 'GuideWiki', 'FixUserSettingWindows', 'FixUserSettingUnix', 'FixDirNotSpecified', 'FixDirNotExist', 'FixToolNotExist', 'FixTokenRetrieval', 'KeywordListEmpty', 'FixKeywordListEmpty') {
 			foreach ($lang in $langs.PSObject.Properties) { $lang.Value.$key | Should -Not -BeNullOrEmpty -Because ('{0} {1}' -f $lang.Name, $key) }
 		}
 	}

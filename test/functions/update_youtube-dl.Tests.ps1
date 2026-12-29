@@ -316,10 +316,11 @@ Describe 'update_youtube-dl.ps1をスクリプトとして実行したとき' {
 		& $script:sbScript | Out-Null
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*sandbox-unknown*' }
 	}
-	It 'スペースを含むディレクトリに置かれていたら、例外にすること' {
+	It '空白を含むディレクトリに置かれていても、更新処理を実行すること' {
 		$spaced = Join-Path $TestDrive ('with space{0}' -f [Guid]::NewGuid().ToString('N'))
 		Copy-Item -LiteralPath $script:sbRoot -Destination $spaced -Recurse
-		{ & (Join-Path $spaced 'src/functions/update_youtube-dl.ps1') } | Should -Throw -ExpectedMessage '*スペースを含むディレクトリ*'
+		& (Join-Path $spaced 'src/functions/update_youtube-dl.ps1') | Out-Null
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*sandbox-unknown*' }
 	}
 	It 'system_setting.ps1がなければ、例外にすること' {
 		Remove-Item -LiteralPath (Join-Path $script:sbRoot 'conf/system_setting.ps1') -Force

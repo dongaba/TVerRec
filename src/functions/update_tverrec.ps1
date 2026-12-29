@@ -271,7 +271,6 @@ try {
 	else { $scriptRoot = Convert-Path .. }
 	Set-Location $scriptRoot
 } catch { throw ('❌️ ディレクトリ設定に失敗しました') }
-if ($script:scriptRoot.Contains(' ')) { throw ('❌️ TVerRecはスペースを含むディレクトリに配置できません') }
 try {
 	$script:confDir = Convert-Path (Join-Path $script:scriptRoot '../conf')
 	. (Convert-Path (Join-Path $script:scriptRoot '../conf/system_setting.ps1'))

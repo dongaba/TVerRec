@@ -53,10 +53,10 @@ Describe 'Test-DiagnosisInstallDir' {
 		(Test-DiagnosisInstallDir -RootDir $script:root).Status | Should -Be 'OK'
 		Get-ChildItem -LiteralPath $script:root -Recurse -File -Force | Should -BeNullOrEmpty
 	}
-	It 'パスにスペースがあればError' {
-		$r = Test-DiagnosisInstallDir -RootDir '/a b/TVerRec'
-		$r.Status | Should -Be 'Error'
-		$r.Fix | Should -Be $script:msg.FixSpaceInPath
+	It 'パスに空白があっても、必要なフォルダがそろっていればOK' {
+		$spaced = Join-Path $TestDrive ('my app {0}' -f [Guid]::NewGuid().ToString('N'))
+		Move-Item -LiteralPath $script:root -Destination $spaced
+		(Test-DiagnosisInstallDir -RootDir $spaced).Status | Should -Be 'OK'
 	}
 	It 'フォルダが足りなければ、その場所を示す' {
 		Remove-Item -LiteralPath (Join-Path $script:root 'db') -Recurse
