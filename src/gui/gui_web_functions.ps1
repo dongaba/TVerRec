@@ -178,6 +178,9 @@ function Initialize-WebGuiState {
 	$script:webExitRequested = $false
 	$script:webContextTask = $null
 	$script:webLanguage = ''
+	$script:webDiagnosisJob = $null
+	$script:webDiagnosis = $null
+	$script:webTrial = $null
 	# 個別ダウンロードのURL入力を、処理(スレッドジョブ)と画面の間で受け渡すための入れ物(同じプロセスの中で共有する)
 	$script:webBridge = [Hashtable]::Synchronized(@{
 			Pending = $false
@@ -1205,6 +1208,241 @@ function Get-WebFolderList {
 #endregion 画面に返す内容
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#region 初期設定の案内
+
+#----------------------------------------------------------------------
+# 初期設定の案内で指定するフォルダの現在の値
+#----------------------------------------------------------------------
+function Get-WebWizardFolder {
+	<#
+		.SYNOPSIS
+			番組の保存先と作業用のフォルダについて、現在の設定と、おすすめの場所を返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			downloadBaseDir、downloadWorkDir(設定ファイルに書かれている内容。未設定なら空)と、suggestedBaseDir、suggestedWorkDir。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$values = @{}
+	foreach ($item in (Get-WebSettingSchema).items) { $values[$item.name] = $item.value }
+	$userHome = [Environment]::GetFolderPath('UserProfile')
+	return [Ordered]@{
+		downloadBaseDir  = [String]$values['downloadBaseDir']
+		downloadWorkDir  = [String]$values['downloadWorkDir']
+		suggestedBaseDir = Join-Path $userHome 'TVer'
+		suggestedWorkDir = Join-Path $userHome 'TVer-work'
+	}
+}
+
+#----------------------------------------------------------------------
+# 初期設定の案内で指定されたフォルダの確認と保存
+#----------------------------------------------------------------------
+function Set-WebWizardFolder {
+	<#
+		.SYNOPSIS
+			番組の保存先と作業用のフォルダを確認し、問題がなければ設定ファイルに保存します。
+
+		.DESCRIPTION
+			フォルダがまだ無い場合は、保存せずに、無いフォルダの一覧を返します。Createを指定すると、作ってから保存します。
+			ほかの設定は変更しません。設定ファイルに書かれている式を変更していない場合は、式を実行した結果のフォルダを確認します。
+
+		.PARAMETER BaseDir
+			番組の保存先。
+
+		.PARAMETER WorkDir
+			作業用のフォルダ。
+
+		.PARAMETER Create
+			フォルダが無ければ作る場合に指定します。
+
+		.OUTPUTS
+			[Hashtable]
+			error(保存できない理由。無ければ空)、missing(無いフォルダの一覧)、saved(保存したかどうか)。
+
+		.NOTES
+			外付けディスクやNASがつながっていないときに、本体のディスクに作ってしまわないよう、1つ上のフォルダが無ければ作りません。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面で確認を取ってから呼び出す')]
+	[OutputType([Hashtable])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$BaseDir,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$WorkDir,
+		[Parameter(Mandatory = $false)][Switch]$Create
+	)
+	$result = @{ error = '' ; missing = @() ; saved = $false }
+	$schema = Get-WebSettingSchema
+	$values = @{}
+	foreach ($item in $schema.items) { $values[$item.name] = $item.value }
+
+	$texts = [Ordered]@{ downloadBaseDir = $BaseDir.Trim() ; downloadWorkDir = $WorkDir.Trim() }
+	$paths = @{}
+	foreach ($name in $texts.Keys) {
+		# 設定ファイルに書かれているままなら、読み込み済みの値(式の場合は、式を実行した結果)を使う
+		$path = $texts[$name]
+		if ($path -and ($path -ceq $values[$name])) { $path = [String](Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
+		if (![System.IO.Path]::IsPathFullyQualified($path)) { $result.error = $script:msg.WebWizardNotAbsolute -f $(if ($texts[$name]) { $texts[$name] } elseif ($name -eq 'downloadBaseDir') { $script:msg.WebWizardDownloadDir } else { $script:msg.WebWizardWorkDir }) ; return $result }
+		$paths[$name] = $path
+	}
+	if (Test-WorkDirOverlap -BaseDir $paths.downloadBaseDir -WorkDir $paths.downloadWorkDir) { $result.error = [String]$script:msg.WebWizardOverlap ; return $result }
+
+	$missing = @(@($paths.downloadBaseDir, $paths.downloadWorkDir).Where({ !(Test-Path -LiteralPath $_ -PathType Container) }))
+	foreach ($path in $missing) {
+		$parent = [System.IO.Path]::GetDirectoryName([System.IO.Path]::TrimEndingDirectorySeparator($path))
+		# 作業用のフォルダを、これから作る保存先の中に置く場合もある
+		if (!$parent -or (!(Test-Path -LiteralPath $parent -PathType Container) -and ($parent -notin $missing))) { $result.error = $script:msg.WebWizardParentNotFound -f $path ; return $result }
+	}
+	if (($missing.Count -gt 0) -and !$Create) { $result.missing = $missing ; return $result }
+	foreach ($path in $missing) {
+		try { [System.IO.Directory]::CreateDirectory($path) | Out-Null }
+		catch { $result.error = $script:msg.WebWizardCreateFailed -f $_.Exception.GetBaseException().Message ; return $result }
+	}
+
+	if (($texts.downloadBaseDir -cne $values['downloadBaseDir']) -or ($texts.downloadWorkDir -cne $values['downloadWorkDir'])) {
+		foreach ($name in $texts.Keys) { $values[$name] = $texts[$name] }
+		$reason = Save-WebUserSetting -Values $values -Schedule $schema.schedule
+		if ($reason) { $result.error = $script:msg.WebSettingNotSaved -f $reason ; return $result }
+		try { Update-WebSetting }
+		catch { $result.error = $script:msg.WebSettingLoadFailed -f $_.Exception.Message ; return $result }
+	}
+	$result.saved = $true
+	return $result
+}
+
+#----------------------------------------------------------------------
+# 診断の開始
+#----------------------------------------------------------------------
+function Start-WebDiagnosis {
+	<#
+		.SYNOPSIS
+			診断(diagnose.ps1)を、画面の応答を止めないよう、別のスレッドで始めます。実行中なら何もしません。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '診断は確認だけを行い、設定やファイルを変更しない')]
+	[OutputType([Void])]
+	Param ()
+	if ($null -ne $script:webDiagnosisJob) { return }
+	$script:webDiagnosis = $null
+	$script:webDiagnosisJob = Start-ThreadJob -Name 'diagnosis' -ArgumentList (Join-Path $script:scriptRoot 'diagnose.ps1') -ScriptBlock { & $args[0] 'object' }
+}
+
+#----------------------------------------------------------------------
+# 診断の状態と結果
+#----------------------------------------------------------------------
+function Get-WebDiagnosis {
+	<#
+		.SYNOPSIS
+			診断の状態と、終わっていれば結果を返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			running、items(id、name、status、detail、location、fix、wiki)、summary、report、error。
+
+		.NOTES
+			まだ入っていないツールや、まだ書かれていないキーワードは、初回には必ずそうなるため、
+			問題(Warning)ではなく、あとで用意されるもの(Later)として返します。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$job = $script:webDiagnosisJob
+	if (($null -ne $job) -and ([String]$job.State -in 'Completed', 'Failed', 'Stopped')) {
+		$jobError = $null
+		$output = @(Receive-Job -Job $job -ErrorAction SilentlyContinue -ErrorVariable jobError).Where({ ($null -ne $_) -and $_.PSObject.Properties['Result'] })
+		$script:webDiagnosis = if ($output.Count -gt 0) { @{ Output = $output[-1] ; Error = '' } } else { @{ Output = $null ; Error = [String](@($jobError) + $job.State)[0] } }
+		Remove-Job -Job $job -Force
+		$script:webDiagnosisJob = $null
+	}
+	$data = [Ordered]@{ running = ($null -ne $script:webDiagnosisJob) ; items = @() ; summary = '' ; report = '' ; error = '' }
+	if ($data.running -or ($null -eq $script:webDiagnosis)) { return $data }
+	if ($script:webDiagnosis.Error) { $data.error = $script:msg.WebDiagnosisFailed -f $script:webDiagnosis.Error ; return $data }
+	$laterDetails = @($script:msg.DiagToolNotYet, $script:msg.DiagKeywordFileNotYet, $script:msg.DiagKeywordEmpty)
+	$data.items = @(foreach ($item in $script:webDiagnosis.Output.Result) {
+			$isLater = ($item.Status -eq 'Warning') -and ($item.Detail -in $laterDetails)
+			[Ordered]@{
+				id       = [String]$item.Id
+				name     = [String]$item.Name
+				status   = if ($isLater) { 'Later' } else { [String]$item.Status }
+				detail   = [String]$item.Detail
+				location = [String]$item.Location
+				fix      = if ($isLater) { [String]$script:msg.WebDiagnosisLater } else { [String]$item.Fix }
+				wiki     = if ($item.WikiPage -and !$isLater) { 'https://github.com/dongaba/TVerRec/wiki/{0}' -f [Uri]::EscapeDataString($item.WikiPage) } else { '' }
+			}
+		})
+	$errorCount = @($data.items.Where({ $_.status -eq 'Error' })).Count
+	$warningCount = @($data.items.Where({ $_.status -eq 'Warning' })).Count
+	$data.summary = if ($errorCount -gt 0) { $script:msg.DiagSummaryError -f $errorCount } elseif ($warningCount -gt 0) { $script:msg.DiagSummaryWarning -f $warningCount } else { [String]$script:msg.DiagSummaryOK }
+	$data.report = @($script:webDiagnosis.Output.Report) -join "`n"
+	return $data
+}
+
+#----------------------------------------------------------------------
+# 試しに1本ダウンロード
+#----------------------------------------------------------------------
+function Start-WebTrial {
+	<#
+		.SYNOPSIS
+			指定された番組を1本だけ、個別ダウンロードで取得し始めます。
+
+		.PARAMETER Url
+			TVerの番組のURL。
+
+		.OUTPUTS
+			[String]
+			始めたら'started'、URLが正しくなければ'invalid'、ほかの処理の実行中なら'busy'。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面のボタンからのみ呼び出す')]
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Url)
+	$Url = $Url.Trim()
+	if ($Url -notmatch '^https?://(?:www\.)?tver\.jp/episodes/\w+\S*$') { return 'invalid' }
+	# 履歴の日時は秒単位なので、開始の日時も秒単位にそろえる
+	$startedAt = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+	$status = Start-WebJob -Name 'btnSingle'
+	if ($status -ne 'started') { return $status }
+	$script:webTrial = @{ StartedAt = $startedAt ; Result = $null }
+	# URLに続けて空の入力を渡し、1本だけで終わらせる
+	$script:webBridge.Queue.Enqueue($Url)
+	$script:webBridge.Queue.Enqueue('')
+	return 'started'
+}
+
+#----------------------------------------------------------------------
+# 試しのダウンロードの結果
+#----------------------------------------------------------------------
+function Get-WebTrial {
+	<#
+		.SYNOPSIS
+			試しのダウンロードの状態と結果を返します。
+
+		.OUTPUTS
+			[Hashtable]
+			state(none、running、done、notfound、failed、stopped)と、file(ダウンロードした番組のファイル)。
+
+		.NOTES
+			ダウンロードに失敗しても、個別ダウンロードの処理は正常に終わるため、
+			開始後に履歴に書かれた番組のファイルが、実際にあるかどうかで確かめます。
+	#>
+	[OutputType([Hashtable])]
+	Param ()
+	if ($null -eq $script:webTrial) { return @{ state = 'none' ; file = '' } }
+	if ($null -ne $script:webTrial.Result) { return $script:webTrial.Result }
+	if ($script:webRunning) { return @{ state = 'running' ; file = '' } }
+	$result = @{ state = 'notfound' ; file = '' }
+	if ($script:webStatusKind -in 'failed', 'stopped') { $result.state = [String]$script:webStatusKind }
+	elseif (Test-Path -LiteralPath $script:histFilePath -PathType Leaf) {
+		try {
+			foreach ($record in (Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Where({ ($_.downloadDate -ge $script:webTrial.StartedAt) -and $_.videoPath })) {
+				$file = Join-Path $script:downloadBaseDir $record.videoPath
+				if (Test-Path -LiteralPath $file -PathType Leaf) { $result = @{ state = 'done' ; file = $file } }
+			}
+		} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	}
+	$script:webTrial.Result = $result
+	return $result
+}
+
+#endregion 初期設定の案内
+
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #region 要求の振り分け
 
 #----------------------------------------------------------------------
@@ -1325,6 +1563,25 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'GET /api/browse' { return (New-WebJsonResponse -Data (Get-WebFolderList -Path ([String]$Request.Query['path']))) }
+		'GET /api/wizard/folder' { return (New-WebJsonResponse -Data (Get-WebWizardFolder)) }
+		'POST /api/wizard/folder' {
+			$result = Set-WebWizardFolder -BaseDir ([String]$body['downloadBaseDir']) -WorkDir ([String]$body['downloadWorkDir']) -Create:($body['create'] -eq $true)
+			if ($result.error) { return (New-WebJsonResponse -Status 400 -Data @{ error = $result.error }) }
+			return (New-WebJsonResponse -Data $result)
+		}
+		'GET /api/diagnosis' { return (New-WebJsonResponse -Data (Get-WebDiagnosis)) }
+		'POST /api/diagnosis' {
+			Start-WebDiagnosis
+			return (New-WebJsonResponse -Data @{ ok = $true })
+		}
+		'GET /api/trial' { return (New-WebJsonResponse -Data (Get-WebTrial)) }
+		'POST /api/trial' {
+			switch (Start-WebTrial -Url ([String]$body['url'])) {
+				'invalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebTrialUrlInvalid }) }
+				'busy' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebTrialBusy }) }
+			}
+			return (New-WebJsonResponse -Data @{ ok = $true })
+		}
 		'POST /api/exit' {
 			if ($script:webRunning) { return (New-WebJsonResponse -Status 409 -Data @{ error = 'busy' }) }
 			$script:webExitRequested = $true
@@ -1505,6 +1762,10 @@ function Stop-WebGui {
 		Remove-Job -Job $script:webJob -Force -ErrorAction SilentlyContinue
 		$script:webJob = $null
 		$script:webRunning = ''
+	}
+	if ($null -ne $script:webDiagnosisJob) {
+		Remove-Job -Job $script:webDiagnosisJob -Force -ErrorAction SilentlyContinue
+		$script:webDiagnosisJob = $null
 	}
 	if ($null -ne $Listener) {
 		try { $Listener.Stop() ; $Listener.Close() } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }

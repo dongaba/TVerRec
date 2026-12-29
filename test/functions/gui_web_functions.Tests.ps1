@@ -97,6 +97,10 @@ BeforeAll {
 		$tokens = $null ; $parseErrors = $null
 		return [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:repoRoot $RelativePath), [ref]$tokens, [ref]$parseErrors)
 	}
+	# 作業用のフォルダと保存先の重なりの確認は、TVerRecの処理と同じ関数を使う
+	$overlapAst = (Get-TestScriptAst 'src/functions/tverrec_startup_functions.ps1').Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Test-WorkDirOverlap' }, $true)
+	. ([ScriptBlock]::Create(('function script:Test-WorkDirOverlap {0}' -f $overlapAst.Body.Extent.Text)))
+
 }
 
 #----------------------------------------------------------------------
@@ -1457,6 +1461,219 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 }
 
 #----------------------------------------------------------------------
+# 初期設定の案内
+#----------------------------------------------------------------------
+Describe '初期設定の案内: フォルダ' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		$script:twSetting = Join-Path $script:confDir 'user_setting.ps1'
+		$script:twBase = Join-Path $script:twRoot 'new-dl'
+		$script:twWork = Join-Path $script:twRoot 'new-work'
+	}
+
+	It '現在の設定と、おすすめの場所を返すこと' {
+		Set-StrictMode -Version Latest
+		$folder = (Invoke-TestWebApi -Path '/api/wizard/folder').Data
+		$folder.downloadBaseDir | Should -Be ''
+		$folder.suggestedBaseDir | Should -Be (Join-Path ([Environment]::GetFolderPath('UserProfile')) 'TVer')
+		$folder.suggestedWorkDir | Should -Not -Be $folder.suggestedBaseDir
+		Set-Content -LiteralPath $script:twSetting -Value ("`$script:downloadBaseDir = '{0}'" -f $script:downloadBaseDir)
+		(Invoke-TestWebApi -Path '/api/wizard/folder').Data.downloadBaseDir | Should -Be $script:downloadBaseDir
+	}
+
+	It 'まだ無いフォルダは、作らず、保存もせずに知らせること。作ると答えたら、作って保存し、読み込み直すこと' {
+		Set-StrictMode -Version Latest
+		$body = @{ downloadBaseDir = $script:twBase ; downloadWorkDir = $script:twWork }
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/wizard/folder' -Body $body
+		$response.Data.saved | Should -BeFalse
+		$response.Data.missing | Should -Be @($script:twBase, $script:twWork)
+		Test-Path -LiteralPath $script:twBase | Should -BeFalse
+		Test-Path -LiteralPath $script:twSetting | Should -BeFalse
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/wizard/folder' -Body ($body + @{ create = $true })
+		$response.Data.saved | Should -BeTrue
+		Test-Path -LiteralPath $script:twBase -PathType Container | Should -BeTrue
+		Test-Path -LiteralPath $script:twWork -PathType Container | Should -BeTrue
+		$script:downloadBaseDir | Should -Be $script:twBase
+		(Get-TestEffectiveSetting -Path $script:twSetting -Name 'downloadWorkDir').downloadWorkDir | Should -Be $script:twWork
+	}
+
+	It 'ほかの設定、停止時間、手書きの行を変えないこと。フォルダを変えなければ、ファイルを書き換えないこと' {
+		Set-StrictMode -Version Latest
+		Save-WebUserSetting -Values @{ downloadBaseDir = $script:downloadBaseDir ; downloadWorkDir = $script:downloadWorkDir ; loopCycle = '1234' ; addSeriesName = 'しない' } -Schedule @{ Mon = @(3, 4) } | Should -Be ''
+		Add-Content -LiteralPath $script:twSetting -Value '$script:handWritten = 1'
+		$before = Get-Content -LiteralPath $script:twSetting -Raw
+		(Set-WebWizardFolder -BaseDir $script:downloadBaseDir -WorkDir $script:downloadWorkDir).saved | Should -BeTrue
+		Get-Content -LiteralPath $script:twSetting -Raw | Should -BeExactly $before
+		(Set-WebWizardFolder -BaseDir $script:twBase -WorkDir $script:downloadWorkDir -Create).saved | Should -BeTrue
+		(Get-Content -LiteralPath $script:twSetting -Raw).TrimEnd() | Should -BeExactly $before.Replace("'$(Join-Path $script:twRoot 'dl')'", "'$($script:twBase)'").TrimEnd()
+	}
+
+	It '設定に書かれている式を変えていなければ、式の結果のフォルダを確認し、式のまま残すこと' {
+		Set-StrictMode -Version Latest
+		$expression = '$(if ($true) { ''{0}'' } else { ''/nowhere'' })'.Replace('{0}', $script:downloadBaseDir)
+		Set-Content -LiteralPath $script:twSetting -Value @('##Start Setting Generated from GUI', "`$script:downloadBaseDir = $expression", "`$script:downloadWorkDir = '$($script:downloadWorkDir)'", '##End Setting Generated from GUI')
+		Update-WebSetting
+		$text = (Get-WebWizardFolder).downloadBaseDir
+		$text | Should -BeExactly $expression
+		(Set-WebWizardFolder -BaseDir $text -WorkDir $script:twWork -Create).error | Should -Be ''
+		Get-Content -LiteralPath $script:twSetting -Raw | Should -BeLike ('*{0}*' -f [WildcardPattern]::Escape($expression))
+		$script:downloadWorkDir | Should -Be $script:twWork
+	}
+
+	It '使えない指定は、理由を返して、フォルダも設定ファイルも作らないこと: <Case>' -ForEach @(
+		@{ Case = '空' ; Base = '' ; Work = '{0}/new-work' ; Key = 'WebWizardNotAbsolute' }
+		@{ Case = '相対パス' ; Base = '{0}/new-dl' ; Work = 'work' ; Key = 'WebWizardNotAbsolute' }
+		@{ Case = '~で始まる' ; Base = '~/TVer' ; Work = '{0}/new-work' ; Key = 'WebWizardNotAbsolute' }
+		@{ Case = '同じフォルダ' ; Base = '{0}/new-dl' ; Work = '{0}/new-dl/' ; Key = 'WebWizardOverlap' }
+		@{ Case = '作業用が保存先を含む' ; Base = '{0}/new-work/dl' ; Work = '{0}/new-work' ; Key = 'WebWizardOverlap' }
+		@{ Case = '1つ上のフォルダが無い(つながっていないディスク)' ; Base = '{0}/disk/TVer' ; Work = '{0}/new-work' ; Key = 'WebWizardParentNotFound' }
+	) {
+		Set-StrictMode -Version Latest
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/wizard/folder' -Body @{ downloadBaseDir = $Base.Replace('{0}', $script:twRoot) ; downloadWorkDir = $Work.Replace('{0}', $script:twRoot) ; create = $true }
+		$response.Status | Should -Be 400
+		$response.Data.error | Should -BeLike ('{0}*' -f [WildcardPattern]::Escape(($script:msg.$Key -split '\{0\}')[0]))
+		Test-Path -LiteralPath $script:twSetting | Should -BeFalse
+		@('new-dl', 'new-work', 'disk').ForEach({ Test-Path -LiteralPath (Join-Path $script:twRoot $_) }) | Should -Not -Contain $true
+	}
+
+	It '作業用のフォルダを、これから作る保存先の中に置けること' {
+		Set-StrictMode -Version Latest
+		(Set-WebWizardFolder -BaseDir $script:twBase -WorkDir (Join-Path $script:twBase 'work') -Create).saved | Should -BeTrue
+	}
+}
+
+Describe '初期設定の案内: 診断' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		$script:scriptRoot = $script:twRoot
+		$script:twDiagnose = Join-Path $script:twRoot 'diagnose.ps1'
+		function script:Wait-TestDiagnosis {
+			$limit = (Get-Date).AddSeconds(20)
+			do { Start-Sleep -Milliseconds 50 ; $data = (Invoke-TestWebApi -Path '/api/diagnosis').Data } while ($data.running -and (Get-Date) -lt $limit)
+			return $data
+		}
+	}
+	AfterEach { Stop-WebGui }
+
+	It '別のスレッドで診断し、結果を返すこと。あとで用意されるものは、問題として数えないこと' {
+		Set-StrictMode -Version Latest
+		Set-Content -LiteralPath $script:twDiagnose -Encoding UTF8 -Value @"
+if (`$args[0] -ne 'object') { throw 'mode' }
+Start-Sleep -Milliseconds 500
+function New-R { Param (`$Id, `$Status, `$Detail, `$Wiki) ; [PSCustomObject]@{ Id = `$Id ; Name = `$Id ; Status = `$Status ; Detail = `$Detail ; Location = '/x' ; Fix = 'fix' ; WikiPage = `$Wiki ; ReportDetail = '' } }
+[PSCustomObject]@{ Result = @((New-R 'A' 'OK' '' ''), (New-R 'yt-dlp' 'Warning' '$($script:msg.DiagToolNotYet)' 'CUI版'), (New-R 'Keyword' 'Warning' '$($script:msg.DiagKeywordEmpty)' ''), (New-R 'Python' 'Warning' 'x' '基本 設定')) ; Report = @('line1', 'line2') }
+"@
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/diagnosis' -Body @{}).Status | Should -Be 200
+		(Invoke-TestWebApi -Path '/api/diagnosis').Data.running | Should -BeTrue
+		$data = Wait-TestDiagnosis
+		$data.items.status | Should -Be @('OK', 'Later', 'Later', 'Warning')
+		$data.items[1].fix | Should -Be $script:msg.WebDiagnosisLater
+		$data.items[1].wiki | Should -Be ''
+		$data.items[3].wiki | Should -Be ('https://github.com/dongaba/TVerRec/wiki/{0}' -f [Uri]::EscapeDataString('基本 設定'))
+		$data.summary | Should -Be ($script:msg.DiagSummaryWarning -f 1)
+		$data.report | Should -Be "line1`nline2"
+		$data.error | Should -Be ''
+		# 結果は、もう一度取りに来ても返す
+		(Invoke-TestWebApi -Path '/api/diagnosis').Data.items.Count | Should -Be 4
+	}
+
+	It '診断がエラーで終わったら、理由を返すこと' {
+		Set-StrictMode -Version Latest
+		Set-Content -LiteralPath $script:twDiagnose -Value "throw 'broken'"
+		Start-WebDiagnosis
+		$data = Wait-TestDiagnosis
+		$data.error | Should -BeLike '*broken*'
+		@($data.items).Count | Should -Be 0
+	}
+
+	It '診断の途中で終了しても、診断のジョブを残さないこと' {
+		Set-StrictMode -Version Latest
+		Set-Content -LiteralPath $script:twDiagnose -Value 'Start-Sleep -Seconds 60'
+		Start-WebDiagnosis
+		$id = $script:webDiagnosisJob.Id
+		Start-WebDiagnosis
+		$script:webDiagnosisJob.Id | Should -Be $id
+		Stop-WebGui
+		Get-Job -Id $id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+	}
+}
+
+Describe '初期設定の案内: 試しに1本ダウンロード' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		$script:histFilePath = Join-Path $script:twRoot 'db/history.csv'
+		$script:scriptRoot = $script:twRoot
+		# 受け取ったURLを、履歴とファイルに書く、個別ダウンロードの代わり
+		$script:twSingle = Join-Path $script:twRoot 'download_single.ps1'
+		Set-Content -LiteralPath $script:twSingle -Value 'while ($true) { $text = "" ; while (!$args[1].Queue.TryDequeue([ref]$text)) { Start-Sleep -Milliseconds 20 } ; if (!$text) { break } ; "URL:$text" }'
+		function script:Wait-TestTrial {
+			$limit = (Get-Date).AddSeconds(20)
+			while ($script:webRunning -and (Get-Date) -lt $limit) { Update-WebJobState ; Start-Sleep -Milliseconds 50 }
+			return (Invoke-TestWebApi -Path '/api/trial').Data
+		}
+		function script:Add-TestHistory {
+			Param ([String]$Date, [String]$VideoPath)
+			[PSCustomObject]@{ videoPage = 'x' ; downloadDate = $Date ; videoPath = $VideoPath } | Export-Csv -LiteralPath $script:histFilePath -Append -Encoding UTF8
+		}
+	}
+	AfterEach { Stop-WebGui }
+
+	It '指定した番組を1本だけ渡して終わり、新しく履歴に載ったファイルがあれば、ダウンロードできたと返すこと' {
+		Set-StrictMode -Version Latest
+		(Invoke-TestWebApi -Path '/api/trial').Data.state | Should -Be 'none'
+		Add-TestHistory -Date '2020-01-01 00:00:00' -VideoPath 'old.mp4'
+		Set-Content -LiteralPath (Join-Path $script:downloadBaseDir 'old.mp4') -Value 'x'
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/trial' -Body @{ url = ' https://tver.jp/episodes/epabc?p=0 ' }).Status | Should -Be 200
+		(Invoke-TestWebApi -Path '/api/trial').Data.state | Should -Be 'running'
+		Add-TestHistory -Date (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') -VideoPath 'new[1].mp4'
+		Set-Content -LiteralPath (Join-Path $script:downloadBaseDir 'new[1].mp4') -Value 'x'
+		$result = Wait-TestTrial
+		$result.state | Should -Be 'done'
+		$result.file | Should -Be (Join-Path $script:downloadBaseDir 'new[1].mp4')
+		@($script:webLog.Where({ $_.m -like 'URL:*' })).m | Should -Be 'URL:https://tver.jp/episodes/epabc?p=0'
+	}
+
+	It '履歴に載ってもファイルが無いときと、以前の履歴しか無いときは、確認できないと返すこと' {
+		Set-StrictMode -Version Latest
+		Add-TestHistory -Date '2020-01-01 00:00:00' -VideoPath 'old.mp4'
+		Set-Content -LiteralPath (Join-Path $script:downloadBaseDir 'old.mp4') -Value 'x'
+		Start-WebTrial -Url 'https://tver.jp/episodes/epabc' | Should -Be 'started'
+		Add-TestHistory -Date (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') -VideoPath 'failed.mp4'
+		(Wait-TestTrial).state | Should -Be 'notfound'
+	}
+
+	It '処理がエラーで終わったときと、強制停止したときは、そのとおりに返すこと' {
+		Set-StrictMode -Version Latest
+		Set-Content -LiteralPath $script:twSingle -Value "throw 'broken'"
+		Start-WebTrial -Url 'https://tver.jp/episodes/epabc' | Should -Be 'started'
+		(Wait-TestTrial).state | Should -Be 'failed'
+		Set-Content -LiteralPath $script:twSingle -Value 'Start-Sleep -Seconds 60'
+		Start-WebTrial -Url 'https://tver.jp/episodes/epabc' | Should -Be 'started'
+		Stop-WebJob | Out-Null
+		(Wait-TestTrial).state | Should -Be 'stopped'
+	}
+
+	It '番組のURLでなければ始めないこと: <Url>' -ForEach @(
+		@{ Url = '' } ; @{ Url = 'https://tver.jp/series/srabc' } ; @{ Url = 'https://example.com/episodes/ep1' }
+		@{ Url = 'https://tver.jp/episodes/ep1 https://tver.jp/episodes/ep2' }
+	) {
+		Set-StrictMode -Version Latest
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/trial' -Body @{ url = $Url }).Status | Should -Be 400
+		$script:webRunning | Should -Be ''
+	}
+
+	It 'ほかの処理の実行中は、始めずに知らせること' {
+		Set-StrictMode -Version Latest
+		$script:webRunning = 'btnLoop'
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/trial' -Body @{ url = 'https://tver.jp/episodes/ep1' }
+		$response.Status | Should -Be 409
+		$response.Data.error | Should -Be $script:msg.WebTrialBusy
+		$script:webBridge.Queue.Count | Should -Be 0
+		$script:webRunning = ''
+	}
+}
+
+#----------------------------------------------------------------------
 # 個別ダウンロード(download_single.ps1)の、ブラウザー版GUIでのURL入力
 #----------------------------------------------------------------------
 Describe 'Read-WebGuiUrlInput' -Skip:$IsWindows {
@@ -1468,11 +1685,12 @@ Describe 'Read-WebGuiUrlInput' -Skip:$IsWindows {
 	}
 	BeforeEach { Reset-TestWebGui }
 
-	It '入力待ちであることを知らせ、入力された文字列を、空白と改行で区切ったURLの配列にして返すこと' {
+	It '入力された文字列を、空白と改行で区切ったURLの配列にして返すこと' {
 		Set-StrictMode -Version Latest
 		$script:webBridge.Queue.Enqueue("  https://tver.jp/episodes/a`nhttps://tver.jp/episodes/b`r`n`thttps://example.com/c  ")
 		$urls = Read-WebGuiUrlInput -Bridge $script:webBridge
-		$script:webBridge.Pending | Should -BeTrue
+		# 受け取ったあとは、入力待ちではない(ダウンロード中に、URLの入力欄を出さない)
+		$script:webBridge.Pending | Should -BeFalse
 		$urls | Should -Be @('https://tver.jp/episodes/a', 'https://tver.jp/episodes/b', 'https://example.com/c')
 	}
 

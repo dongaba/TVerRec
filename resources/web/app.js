@@ -42,8 +42,7 @@ function applyLabels() {
 }
 
 // ---------------------------------------------------------------- 実行ログと状態
-function appendLogs(logs) {
-	const box = $('tbOutText');
+function appendLogs(logs, box) {
 	const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
 	const fragment = document.createDocumentFragment();
 	for (const log of logs) {
@@ -60,7 +59,8 @@ function applyState(data) {
 	if (data.gen !== state.gen) { $('tbOutText').replaceChildren(); state.gen = data.gen; state.seq = 0; }
 	// 定期確認と、操作の直後の確認が重なっても、同じ行を2回表示しないよう、受け取り済みの行は除く
 	const logs = data.logs.filter((log) => log.s > state.seq);
-	if (logs.length) appendLogs(logs);
+	if (logs.length) appendLogs(logs, $('tbOutText'));
+	if (logs.length && wizard.trial) appendLogs(logs, $('trialLog'));
 	state.seq = Math.max(state.seq, data.seq);
 	state.running = data.running;
 	const busy = Boolean(data.running);
@@ -78,6 +78,7 @@ function applyState(data) {
 	const waiting = data.input && !state.sendingInput;
 	if (waiting && panel.hidden) { $('inputUrls').value = ''; panel.hidden = false; $('inputUrls').focus(); }
 	if (!waiting && !panel.hidden) panel.hidden = true;
+	updateTrial();
 }
 
 async function refresh() { applyState(await api('GET', `/api/state?since=${state.seq}&gen=${state.gen}`)); }
@@ -265,12 +266,11 @@ async function openSetting() {
 	});
 	$('settingItems').replaceChildren(...sections);
 	$('settingFile').textContent = label('WebSettingFile', setting.file);
-	$('viewMain').hidden = true;
-	$('viewSetting').hidden = false;
+	showView('viewSetting');
 	showSettingTab('');
 }
 
-function closeSetting() { $('viewSetting').hidden = true; $('viewMain').hidden = false; }
+function closeSetting() { showView('viewMain'); }
 
 async function saveSetting() {
 	const values = {};
@@ -286,6 +286,161 @@ async function saveSetting() {
 	} catch (error) { showMessage(error.message); }
 }
 
+// ---------------------------------------------------------------- 初期設定の案内(フォルダ、診断、試しに1本ダウンロード)
+const wizard = { step: 1, ready: false, creating: false, diagnosing: false, trial: false, starting: false };
+
+function showView(id) { for (const view of ['viewMain', 'viewSetting', 'viewWizard']) $(view).hidden = view !== id; }
+
+function showWizardStep(step) {
+	wizard.step = step;
+	for (const page of document.querySelectorAll('[data-page]')) page.hidden = Number(page.dataset.page) !== step;
+	updateWizardButtons();
+	document.querySelector('.wizard-body').scrollTop = 0;
+	if (step === 2) startDiagnosis();
+}
+
+function updateWizardButtons() {
+	for (const button of $('wizardSteps').children) {
+		const step = Number(button.dataset.step);
+		if (step === wizard.step) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
+		// フォルダが決まるまでは、先の手順に進めない
+		button.disabled = step > 1 && !wizard.ready;
+	}
+	$('wizLater').textContent = label(wizard.ready ? 'WebWizardClose' : 'WebWizardLater');
+	$('wizBack').hidden = wizard.step === 1;
+	if (wizard.step === 1) $('wizNext').textContent = label(wizard.creating ? 'WebWizardCreate' : 'WebWizardNext');
+	else $('wizNext').textContent = label(wizard.step === 2 ? 'WebWizardNext' : 'WebWizardFinish');
+}
+
+function resetFolderNotice() {
+	wizard.creating = false;
+	$('wizCreate').hidden = true;
+	$('wizFolderError').hidden = true;
+	updateWizardButtons();
+}
+
+async function openWizard(ready) {
+	let folder;
+	try { folder = await api('GET', '/api/wizard/folder'); } catch (error) { showMessage(error.message); return; }
+	wizard.ready = ready;
+	$('wizBaseDir').value = folder.downloadBaseDir;
+	$('wizWorkDir').value = folder.downloadWorkDir;
+	$('wizSuggest').onclick = () => {
+		$('wizBaseDir').value = folder.suggestedBaseDir;
+		$('wizWorkDir').value = folder.suggestedWorkDir;
+		resetFolderNotice();
+	};
+	resetFolderNotice();
+	showWizardStep(1);
+	showView('viewWizard');
+}
+
+async function saveWizardFolder() {
+	const create = wizard.creating;
+	resetFolderNotice();
+	$('wizNext').disabled = true;
+	try {
+		const result = await api('POST', '/api/wizard/folder', { downloadBaseDir: $('wizBaseDir').value, downloadWorkDir: $('wizWorkDir').value, create });
+		if (result.saved) { wizard.ready = true; showWizardStep(2); }
+		else {
+			// まだ無いフォルダは、作ってよいかを確かめてから作る
+			$('wizMissing').replaceChildren(...result.missing.map((path) => el('li', { textContent: path })));
+			$('wizCreate').hidden = false;
+			wizard.creating = true;
+			updateWizardButtons();
+		}
+	} catch (error) { $('wizFolderError').textContent = error.message; $('wizFolderError').hidden = false; }
+	$('wizNext').disabled = false;
+}
+
+function buildDiagnosisItem(item) {
+	const mark = { OK: '✅', Warning: '⚠️', Error: '❌️', Later: 'ℹ️', Skipped: '➖' }[item.status];
+	const row = el('li', { className: `d-${item.status}` }, el('strong', { textContent: `${mark} ${item.name}${item.detail ? `: ${item.detail}` : ''}` }));
+	if (item.status === 'Warning' || item.status === 'Error') {
+		if (item.location) row.append(el('p', { className: 'path', textContent: `${label('GuideLocation')}: ${item.location}` }));
+		if (item.fix) row.append(el('p', { textContent: `${label('GuideFix')}: ${item.fix}` }));
+		if (item.wiki) row.append(el('a', { href: item.wiki, target: '_blank', rel: 'noopener noreferrer', textContent: label('GuideWiki') }));
+	} else if (item.status === 'Later') row.append(el('p', { textContent: item.fix }));
+	return row;
+}
+
+async function startDiagnosis() {
+	if (wizard.diagnosing) return;
+	wizard.diagnosing = true;
+	$('diagRetry').disabled = true;
+	$('diagItems').replaceChildren();
+	$('diagReportBox').hidden = true;
+	$('diagSummary').textContent = label('WebDiagnosisRunning');
+	try {
+		await api('POST', '/api/diagnosis', {});
+		let data;
+		do {
+			await new Promise((resolve) => { setTimeout(resolve, 500); });
+			data = await api('GET', '/api/diagnosis');
+		} while (data.running);
+		$('diagSummary').textContent = data.error || data.summary;
+		$('diagItems').replaceChildren(...data.items.map(buildDiagnosisItem));
+		$('diagReport').value = data.report;
+		$('diagReportBox').hidden = !data.report;
+	} catch (error) { $('diagSummary').textContent = error.message; }
+	$('diagRetry').disabled = false;
+	wizard.diagnosing = false;
+}
+
+async function copyReport() {
+	$('diagReport').select();
+	try { await navigator.clipboard.writeText($('diagReport').value); $('diagCopy').textContent = label('WebDiagnosisCopied'); }
+	catch (error) { /* コピーできない環境では、選択した状態にしておく */ }
+	setTimeout(() => { $('diagCopy').textContent = label('WebDiagnosisCopy'); }, 2000);
+}
+
+function showTrialResult(text) { $('trialResult').textContent = text; $('trialResult').hidden = !text; }
+
+async function startTrial() {
+	showTrialResult('');
+	$('trialOpen').hidden = true;
+	// 試しのダウンロードより前の実行ログが混ざらないよう、ここまでの実行ログを受け取ってから始める
+	wizard.starting = true;
+	try {
+		await refresh();
+		$('trialLog').replaceChildren();
+		wizard.trial = true;
+		await api('POST', '/api/trial', { url: $('trialUrl').value });
+		$('trialLog').hidden = false;
+	} catch (error) { wizard.trial = false; showTrialResult(error.message); }
+	wizard.starting = false;
+	if (!wizard.trial) return;
+	try { await refresh(); } catch (error) { /* 定期確認に任せる */ }
+}
+
+// 状態が届くたびに呼び出し、試しのダウンロードが終わっていれば、結果を表示する
+async function updateTrial() {
+	$('trialStart').disabled = Boolean(state.running);
+	$('trialStop').hidden = !(wizard.trial && state.running);
+	if (!wizard.trial || wizard.starting) return;
+	if (state.running) { showTrialResult($('lblStatus').textContent); return; }
+	wizard.trial = false;
+	try {
+		const result = await api('GET', '/api/trial');
+		// 始める前の状態が遅れて届いたときは、次の定期確認で確かめ直す
+		if (result.state === 'running') { wizard.trial = true; return; }
+		const keys = { done: 'WebTrialDone', notfound: 'WebTrialNotFound', failed: 'WebTrialFailed', stopped: 'WebTrialStopped' };
+		showTrialResult(label(keys[result.state], result.file));
+		$('trialOpen').hidden = result.state !== 'done';
+	} catch (error) { showTrialResult(error.message); }
+}
+
+function nextWizardStep() {
+	if (wizard.step === 1) saveWizardFolder();
+	else if (wizard.step === 2) showWizardStep(3);
+	else showView('viewMain');
+}
+
+async function stopJob() {
+	$('btnKillAll').disabled = true;
+	try { await api('POST', '/api/stop', {}); await refresh(); } catch (error) { showMessage(error.message); }
+}
+
 // ---------------------------------------------------------------- 起動
 async function loadInit() {
 	const init = await api('GET', '/api/init');
@@ -298,22 +453,27 @@ async function loadInit() {
 	return init;
 }
 
-// 最初の設定が済んでいないときの案内(設定画面を開いて、設定が必要なことを知らせる)
-async function showFirstRun() {
-	await openSetting();
-	showMessage(label('WebSettingNeeded'));
-}
-
 async function start() {
 	let init;
 	try { init = await loadInit(); } catch (error) { showOverlay(CONNECT_FAILED); return; }
 	for (const button of document.querySelectorAll('[data-job]')) button.addEventListener('click', () => runJob(button.dataset.job));
 	for (const button of document.querySelectorAll('[data-open]')) button.addEventListener('click', () => openFolder(button.dataset.open));
 	for (const button of document.querySelectorAll('[data-file]')) button.addEventListener('click', () => openFile(button.dataset.file));
-	$('btnKillAll').addEventListener('click', async () => {
-		$('btnKillAll').disabled = true;
-		try { await api('POST', '/api/stop', {}); await refresh(); } catch (error) { showMessage(error.message); }
+	$('btnKillAll').addEventListener('click', stopJob);
+	$('trialStop').addEventListener('click', stopJob);
+	$('btnWizard').addEventListener('click', async () => {
+		try { await openWizard(!(await api('GET', '/api/init')).needSetting); } catch (error) { showMessage(error.message); }
 	});
+	for (const button of $('wizardSteps').children) button.addEventListener('click', () => showWizardStep(Number(button.dataset.step)));
+	for (const id of ['wizBaseDir', 'wizWorkDir']) $(id).addEventListener('input', resetFolderNotice);
+	$('wizBaseChoose').addEventListener('click', () => chooseFolder($('wizBaseDir'), label('WebWizardDownloadDir')));
+	$('wizWorkChoose').addEventListener('click', () => chooseFolder($('wizWorkDir'), label('WebWizardWorkDir')));
+	$('wizLater').addEventListener('click', () => showView('viewMain'));
+	$('wizBack').addEventListener('click', () => showWizardStep(wizard.step - 1));
+	$('wizNext').addEventListener('click', nextWizardStep);
+	$('diagRetry').addEventListener('click', startDiagnosis);
+	$('diagCopy').addEventListener('click', copyReport);
+	$('trialForm').addEventListener('submit', (event) => { event.preventDefault(); startTrial(); });
 	$('btnClearLog').addEventListener('click', async () => { try { await api('POST', '/api/log/clear', {}); await refresh(); } catch (error) { showMessage(error.message); } });
 	$('btnSetting').addEventListener('click', openSetting);
 	$('btnCancel').addEventListener('click', closeSetting);
@@ -329,7 +489,7 @@ async function start() {
 	$('fileCancel').addEventListener('click', () => $('dlgFile').close());
 	$('folderCancel').addEventListener('click', () => $('dlgFolder').close());
 	poll();
-	if (init.needSetting) await showFirstRun();
+	if (init.needSetting) await openWizard(false);
 }
 
 start();

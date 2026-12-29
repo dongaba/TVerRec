@@ -47,6 +47,7 @@
 		</section>
 		<div class="footer-buttons">
 			<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
+			<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
 			<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
 			<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
 		</div>
@@ -76,6 +77,64 @@
 		<span class="spacer"></span>
 		<button type="button" class="btn" id="btnCancel" data-label="btnCancel"></button>
 		<button type="button" class="btn btn-primary" id="btnSave" data-label="btnSave"></button>
+	</div>
+</main>
+
+<main id="viewWizard" class="wizard" hidden>
+	<nav class="wizard-steps" id="wizardSteps" data-aria-label="WebWizardSteps">
+		<button type="button" data-step="1" data-label="WebWizardStepFolder"></button>
+		<button type="button" data-step="2" data-label="WebWizardStepDiagnosis"></button>
+		<button type="button" data-step="3" data-label="WebWizardStepTrial"></button>
+	</nav>
+	<div class="wizard-body">
+		<section data-page="1">
+			<h2 data-label="WebWizardFolderTitle"></h2>
+			<p class="lead" data-label="WebWizardFolderIntro"></p>
+			<div class="wizard-field">
+				<label for="wizBaseDir" data-label="WebWizardDownloadDir"></label>
+				<p data-label="WebWizardDownloadDirText"></p>
+				<div class="field"><input type="text" id="wizBaseDir" spellcheck="false" autocomplete="off"><button type="button" class="btn" id="wizBaseChoose">…</button></div>
+			</div>
+			<div class="wizard-field">
+				<label for="wizWorkDir" data-label="WebWizardWorkDir"></label>
+				<p data-label="WebWizardWorkDirText"></p>
+				<div class="field"><input type="text" id="wizWorkDir" spellcheck="false" autocomplete="off"><button type="button" class="btn" id="wizWorkChoose">…</button></div>
+			</div>
+			<button type="button" class="btn" id="wizSuggest" data-label="WebWizardSuggest"></button>
+			<p class="notice is-error" id="wizFolderError" role="alert" hidden></p>
+			<div class="notice" id="wizCreate" role="alert" hidden><p data-label="WebWizardCreateAsk"></p><ul id="wizMissing"></ul></div>
+		</section>
+		<section data-page="2" hidden>
+			<h2 data-label="WebDiagnosisTitle"></h2>
+			<p class="lead" id="diagSummary" role="status"></p>
+			<ul class="diag-list" id="diagItems"></ul>
+			<button type="button" class="btn" id="diagRetry" data-label="WebDiagnosisRetry"></button>
+			<details id="diagReportBox" hidden>
+				<summary data-label="WebDiagnosisReport"></summary>
+				<p data-label="DiagReportGuide"></p>
+				<textarea id="diagReport" rows="10" readonly wrap="off" data-aria-label="WebDiagnosisReport"></textarea>
+				<button type="button" class="btn" id="diagCopy" data-label="WebDiagnosisCopy"></button>
+			</details>
+		</section>
+		<section data-page="3" hidden>
+			<h2 data-label="WebTrialTitle"></h2>
+			<p class="lead" data-label="WebTrialIntro"></p>
+			<form id="trialForm" class="field">
+				<input type="text" id="trialUrl" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/episodes/..." data-aria-label="WebTrialTitle">
+				<button type="submit" class="btn btn-primary" id="trialStart" data-label="WebTrialStart"></button>
+				<button type="button" class="btn" id="trialStop" data-label="btnKillAll" hidden></button>
+			</form>
+			<p class="notice" id="trialResult" role="status" hidden></p>
+			<div class="trial-open" id="trialOpen" hidden><button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button></div>
+			<div id="trialLog" class="log" tabindex="0" hidden></div>
+			<div class="wizard-next"><p data-label="WebTrialNext"></p><button type="button" class="btn" data-file="btnKeywordOpen" data-label="btnKeywordOpen"></button></div>
+		</section>
+	</div>
+	<div class="setting-footer">
+		<button type="button" class="btn" id="wizLater"></button>
+		<span class="spacer"></span>
+		<button type="button" class="btn" id="wizBack" data-label="WebWizardBack"></button>
+		<button type="button" class="btn btn-primary" id="wizNext"></button>
 	</div>
 </main>
 

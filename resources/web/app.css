@@ -98,6 +98,38 @@ body { margin: 0; display: flex; flex-direction: column; background: var(--bg); 
 .setting-footer { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padding: 14px 0; }
 .spacer { flex: 1; }
 
+/* 初期設定の案内 */
+.wizard { flex: 1; min-height: 0; display: flex; flex-direction: column; width: min(860px, 100%); margin: 0 auto; padding: 20px 20px 0; }
+.wizard-steps { display: flex; gap: 2px; }
+.wizard-steps button { appearance: none; flex: 1; border: 0; border-bottom: 4px solid var(--line); padding: 9px 12px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.wizard-steps button:disabled { color: var(--muted); cursor: default; }
+.wizard-steps button[aria-current] { border-bottom-color: var(--brand); background: var(--panel); font-weight: 600; }
+.wizard-body { flex: 1; min-height: 0; overflow-y: auto; background: var(--panel); padding: 20px 24px 24px; }
+.wizard h2 { margin: 0 0 8px; font-size: 20px; }
+.wizard p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.wizard .lead { margin-bottom: 18px; }
+.wizard .field { display: flex; gap: 6px; }
+.wizard .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 3px; background: #fff; color: var(--ink); font: inherit; }
+.wizard-field { margin-bottom: 18px; }
+.wizard-field label { font-weight: 600; }
+.wizard-field p { margin-bottom: 6px; color: var(--muted); font-size: 13px; }
+.notice { margin-top: 16px !important; padding: 10px 12px; border: 1px solid var(--line); border-left-width: 4px; }
+.notice.is-error { border-color: #b3261e; color: #b3261e; }
+.notice ul { margin: 6px 0 0; padding-left: 20px; word-break: break-all; }
+.diag-list { margin: 0 0 16px; padding: 0; list-style: none; }
+.diag-list li { padding: 8px 0; border-bottom: 1px solid #e4e4e4; }
+.diag-list strong { font-weight: 500; overflow-wrap: anywhere; }
+.diag-list .d-Error strong, .diag-list .d-Warning strong { font-weight: 600; }
+.diag-list p, .diag-list a { margin-left: 26px; font-size: 13px; }
+.diag-list .path, .diag-list .d-Later p { color: var(--muted); }
+#diagReportBox { margin-top: 16px; }
+#diagReportBox summary { cursor: pointer; }
+#diagReport { width: 100%; margin: 8px 0; padding: 8px; border: 1px solid var(--line); font: 13px/1.4 var(--mono); }
+.wizard .log { margin: 14px 0 0; height: 240px; min-height: 0; }
+.trial-open { margin-top: 10px; }
+.wizard-next { margin-top: 24px; padding-top: 16px; border-top: 1px solid #e4e4e4; }
+.wizard-next .btn { margin-top: 8px; }
+
 /* ダイアログ */
 .dialog { width: min(520px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
 .dialog-wide { width: min(760px, calc(100vw - 40px)); }

@@ -106,6 +106,7 @@ function Read-WebGuiUrlInput {
 	$text = ''
 	$Bridge.Pending = $true
 	while (!$Bridge.Queue.TryDequeue([Ref]$text)) { Start-Sleep -Milliseconds 200 }
+	$Bridge.Pending = $false
 	return @(([String]$text -split '\s+').Where({ $_ -ne '' }))
 }
 
