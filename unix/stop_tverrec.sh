@@ -35,11 +35,26 @@ fi
 # 候補のうち、周回(loop.ps1)を実行しているPowerShellを起動しているものだけを、止める対象にする
 # (PIDファイルは、このスクリプトを使わずに終了すると残る。そのあと番号が別のプロセスに使い回されていても、そのプロセスを止めないように)
 targetPID=""
+loopPIDs=""
 for startPID in $startPIDs ; do
 	loopPID=$(pgrep -P "$startPID" -f 'pwsh.*loop\.ps1')
 	if [ -n "$loopPID" ] ; then
 		targetPID="$targetPID $startPID $loopPID"
+		loopPIDs="$loopPIDs $loopPID"
 	fi
+done
+
+# 周回のPowerShellが起動したプロセス(ダウンロード中の yt-dlp や ffmpeg など)と、その子孫も、止める対象にする
+# (調べている間に新しいプロセスを起動されると、止めそこなうので、親を一時停止させてから、その子を調べる)
+parentPIDs=$loopPIDs
+while [ -n "$parentPIDs" ] ; do
+	childPIDs=""
+	for parentPID in $parentPIDs ; do
+		kill -STOP "$parentPID" 2> /dev/null
+		childPIDs="$childPIDs $(pgrep -P "$parentPID")"
+	done
+	parentPIDs=$(echo $childPIDs)
+	targetPID="$targetPID $parentPIDs"
 done
 
 if [ -n "$targetPID" ] ; then

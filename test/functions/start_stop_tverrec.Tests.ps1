@@ -2,6 +2,7 @@ Import-Module Pester -MinimumVersion 6.0
 
 # * unix/start_tverrec.sh と unix/stop_tverrec.sh は、TVerRecと同じ並びの一時フォルダにコピーし、周回(loop.ps1)の代わりに
 #   「止められるまで待つだけ」のスクリプトを置いて、実際に起動・停止して確認する。Windowsでは実行しない(-Skip:$IsWindows)
+#   周回が起動するダウンロード(yt-dlp や ffmpeg)の代わりには、待つだけのシェルスクリプトを起動させる
 # * win/stop_tverrec.cmd が止める対象を決める src/find_loop_process.ps1 は、プロセスの一覧を渡して確認する(どのOSでも実行できる)。
 #   Windowsでは、さらに、実際に起動したプロセスを stop_tverrec.cmd で停止して確認する(-Skip:(-not $IsWindows))
 # * win/start_tverrec.cmd は、タイトルを付けたコンソールのウィンドウがないと動かせないため、
@@ -37,8 +38,17 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 			foreach ($file in 'start_tverrec.sh', 'stop_tverrec.sh', 'common.sh') {
 				Copy-Item -LiteralPath (Join-Path $script:repoRoot ('unix/{0}' -f $file)) -Destination (Join-Path $root 'unix')
 			}
-			# 周回(loop.ps1)の代わり。PowerShellのプロセスIDを書き出して、止められるまで待つ
-			[System.IO.File]::WriteAllText((Join-Path $root 'src/loop.ps1'), "Set-Content -LiteralPath (Join-Path `$PSScriptRoot '../pwsh.pid') -Value `$PID`nStart-Sleep -Seconds 300`n")
+			# 周回(loop.ps1)の代わり。children.txt に名前のある bin のスクリプトを、TVerRecが yt-dlp を起動するのと同じ Start-Process で起動してから、
+			# PowerShellのプロセスIDを書き出して、止められるまで待つ
+			$loopScript = @(
+				'$root = Split-Path $PSScriptRoot -Parent'
+				'foreach ($name in @(Get-Content -LiteralPath (Join-Path $root ''children.txt'') -ErrorAction SilentlyContinue)) {'
+				'	Start-Process -FilePath ''/bin/bash'' -ArgumentList (''"{0}"'' -f (Join-Path $root (''bin/{0}'' -f $name))), (''"{0}"'' -f $root)'
+				'}'
+				'Set-Content -LiteralPath (Join-Path $root ''pwsh.pid'') -Value $PID'
+				'Start-Sleep -Seconds 300'
+			)
+			[System.IO.File]::WriteAllText((Join-Path $root 'src/loop.ps1'), (($loopScript -join "`n") + "`n"))
 			# テスト用のシェルスクリプトを bin に作る。出力は、スクリプト自身がファイルに書く
 			# (PowerShellに出力を受け取らせると、起動したシェルが終了したあとの出力で、テストを実行しているPowerShellが異常終了するため)
 			$writeScript = {
@@ -53,6 +63,10 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 			& $writeScript 'terminal_with_job.sh' "cd / || exit 1`nsleep 300 &`necho `$! > `"`$1/job.pid`"`nbash `"`$1/unix/start_tverrec.sh`"`nexit 0`n"
 			# TVerRecとは無関係なプロセスの代わり。子と孫を1つずつ持ち、止められるまで待つ
 			& $writeScript 'bystander.sh' "bash -c 'sleep 300 & echo `"`$`$ `$!`" > `"`$0/bystander.pid`" ; wait' `"`$1`"`nexit 0`n"
+			# ダウンロード(yt-dlp)の代わり。子(ffmpeg の代わり)を1つ起動して、止められるまで待つ
+			& $writeScript 'downloader.sh' "sleep 300 &`necho `"`$`$ `$!`" > `"`$1/downloader.pid`"`nwait`nexit 0`n"
+			# 動いている間、子を次々に起動するダウンロードの代わり(止めている途中で起動されたプロセスが残らないことの確認用)
+			& $writeScript 'spawner.sh' "echo `$`$ > `"`$1/spawner.pid`"`nfor ((i = 0; i < 200; i++)) ; do`n`tsleep 300 &`n`techo `$! >> `"`$1/spawner.pid`"`n`tsleep 0.05`ndone`nwait`nexit 0`n"
 			return $root
 		}
 
@@ -61,6 +75,13 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 			Param ([Int32]$Id)
 			$state = (@(& ps -o stat= -p $Id 2>$null) -join '').Trim()
 			return ($state -ne '' -and -not $state.StartsWith('Z'))
+		}
+
+		# プロセスが動いていて、一時停止もさせられていないか
+		function script:Test-TestProcessRunning {
+			Param ([Int32]$Id)
+			$state = (@(& ps -o stat= -p $Id 2>$null) -join '').Trim()
+			return ($state -ne '' -and $state -notmatch '^[ZT]')
 		}
 
 		# 一時フォルダの bin のスクリプトを起動する
@@ -73,7 +94,9 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 
 		# start_tverrec.sh を起動し、周回の代わりのスクリプトをPowerShellが実行し始めるまで待つ
 		function script:Start-TestLoop {
-			Param ([String]$Root, [String]$Terminal = 'terminal.sh')
+			Param ([String]$Root, [String]$Terminal = 'terminal.sh', [String[]]$Children = @())
+			# 周回に起動させるスクリプト(ダウンロードの代わり)の名前を、周回の代わりのスクリプトに渡す
+			if ($Children.Count -gt 0) { Set-Content -LiteralPath (Join-Path $Root 'children.txt') -Value $Children }
 			$terminalProcess = Start-TestScript -Root $Root -Name $Terminal
 			$idFile = Join-Path $Root 'pwsh.pid'
 			$started = Wait-TestCondition -TimeoutSec 60 -Condition { (Test-Path -LiteralPath $idFile) -and ((Get-Content -LiteralPath $idFile -Raw) -match '^\d+\s*$') }
@@ -84,6 +107,30 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 			$script:testProcessIds.Add($pwshId)
 			$script:testProcessIds.Add($startId)
 			return [PSCustomObject]@{ TerminalId = $terminalProcess.Id; StartId = $startId; PwshId = $pwshId }
+		}
+
+		# 周回が起動したプロセス(ダウンロードの代わり)が書き出したプロセスIDを読む
+		function script:Read-TestChildId {
+			Param ([String]$Root, [String]$Name)
+			$idFile = Join-Path $Root ('{0}.pid' -f $Name)
+			if (-not (Test-Path -LiteralPath $idFile)) { return @() }
+			return @(([String](Get-Content -LiteralPath $idFile -Raw)) -split '\s+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [Int32]$_ })
+		}
+
+		# 周回が起動したプロセスと、その子のプロセスIDを、指定した数が書き出されるまで待って返す
+		function script:Get-TestChildId {
+			Param ([String]$Root, [String]$Name, [Int32]$MinimumCount)
+			$started = Wait-TestCondition -Condition { @(Read-TestChildId -Root $Root -Name $Name).Count -ge $MinimumCount }
+			if (-not $started) { throw ('周回の代わりのスクリプトが、{0} を起動しませんでした' -f $Name) }
+			$ids = @(Read-TestChildId -Root $Root -Name $Name)
+			foreach ($id in $ids) { $script:testProcessIds.Add($id) }
+			return $ids
+		}
+
+		# プロセスが、すべて止まったか
+		function script:Test-TestProcessStopped {
+			Param ([Int32[]]$Id)
+			return (Wait-TestCondition -TimeoutSec 5 -Condition { @($Id | Where-Object { Test-TestProcessAlive -Id $_ }).Count -eq 0 })
 		}
 
 		# TVerRecとは無関係なプロセス(子と孫を1つずつ持つ)を起動する
@@ -121,8 +168,14 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 
 	AfterEach {
 		# このテストが起動したプロセスが残っていれば、止める
-		foreach ($id in $script:testProcessIds) {
-			if (Test-TestProcessAlive -Id $id) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+		# (周回の代わりが起動したプロセスは、書き出されたプロセスIDからも探す。起動する側を止めたあとに増えた分のために、2回読む)
+		foreach ($pass in 1, 2) {
+			foreach ($name in 'downloader', 'spawner') {
+				foreach ($id in @(Read-TestChildId -Root $script:root -Name $name)) { $script:testProcessIds.Add($id) }
+			}
+			foreach ($id in $script:testProcessIds) {
+				if (Test-TestProcessAlive -Id $id) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+			}
 		}
 	}
 
@@ -169,7 +222,7 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 		Set-Content -LiteralPath $script:oldPidFile -Value $loop.TerminalId
 		$null = Invoke-TestStop -Root $script:root
 		Test-TestLoopStopped -Loop $loop | Should -BeTrue
-		Test-TestProcessAlive -Id $jobId | Should -BeTrue -Because '同じシェルから起動した、ほかのプロセスは止めない'
+		Test-TestProcessRunning -Id $jobId | Should -BeTrue -Because '同じシェルから起動した、ほかのプロセスは、止めも一時停止もさせない'
 	}
 
 	It 'stop_tverrec.sh は、log フォルダのPIDファイルの番号が、start_tverrec.sh を起動したシェルのものでも停止する' {
@@ -189,13 +242,47 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 		Test-Path -LiteralPath $script:pidFile | Should -BeFalse
 	}
 
+	It 'stop_tverrec.sh は、周回が起動したプロセス(yt-dlp など)と、そのプロセスが起動したプロセス(ffmpeg など)も停止する' {
+		$loop = Start-TestLoop -Root $script:root -Children 'downloader.sh'
+		$childIds = @(Get-TestChildId -Root $script:root -Name 'downloader' -MinimumCount 2)
+		$output = Invoke-TestStop -Root $script:root
+		Test-TestLoopStopped -Loop $loop | Should -BeTrue
+		Test-TestProcessStopped -Id $childIds | Should -BeTrue -Because '周回が起動したプロセスと、その子も止める'
+		foreach ($id in $childIds) { $output | Should -Match ('kill process:.* {0}\b' -f $id) -Because '止めたプロセスのIDを表示する' }
+	}
+
+	It 'stop_tverrec.sh は、周回が起動したプロセスも停止するときに、同じシェルから起動した、ほかのプロセスは止めない' {
+		$loop = Start-TestLoop -Root $script:root -Terminal 'terminal_with_job.sh' -Children 'downloader.sh'
+		$jobId = [Int32](Get-Content -LiteralPath (Join-Path $script:root 'job.pid') -Raw).Trim()
+		$script:testProcessIds.Add($jobId)
+		$childIds = @(Get-TestChildId -Root $script:root -Name 'downloader' -MinimumCount 2)
+		# 旧バージョンで起動した状態にする(起動したシェルの子が、すべて候補になる)
+		Remove-Item -LiteralPath $script:pidFile
+		Set-Content -LiteralPath $script:oldPidFile -Value $loop.TerminalId
+		$null = Invoke-TestStop -Root $script:root
+		Test-TestLoopStopped -Loop $loop | Should -BeTrue
+		Test-TestProcessStopped -Id $childIds | Should -BeTrue
+		Test-TestProcessRunning -Id $jobId | Should -BeTrue -Because '同じシェルから起動した、ほかのプロセスは、止めも一時停止もさせない'
+	}
+
+	It 'stop_tverrec.sh は、止めている途中で新しいプロセスが起動されても、残さずに停止する' {
+		$loop = Start-TestLoop -Root $script:root -Children 'spawner.sh'
+		# 子を次々に起動するプロセスが、動き出すまで待つ(1つ目の番号が、そのプロセス自身)
+		$null = Get-TestChildId -Root $script:root -Name 'spawner' -MinimumCount 4
+		$null = Invoke-TestStop -Root $script:root
+		Test-TestLoopStopped -Loop $loop | Should -BeTrue
+		# 止めたあとに読み直す(止めている途中で起動されたプロセスがあれば、ここに含まれる)
+		$childIds = @(Get-TestChildId -Root $script:root -Name 'spawner' -MinimumCount 4)
+		Test-TestProcessStopped -Id $childIds | Should -BeTrue -Because '止めている途中で起動されたプロセスも残さない'
+	}
+
 	It 'stop_tverrec.sh は、PIDファイルが残っていて、番号が別のプロセスに使い回されていても、そのプロセスを止めない' {
 		$bystander = Start-TestBystander -Root $script:root
 		Set-Content -LiteralPath $script:pidFile -Value $bystander.Id
 		$output = Invoke-TestStop -Root $script:root
 		Start-Sleep -Milliseconds 300
-		Test-TestProcessAlive -Id $bystander.ChildId | Should -BeTrue
-		Test-TestProcessAlive -Id $bystander.GrandchildId | Should -BeTrue
+		Test-TestProcessRunning -Id $bystander.ChildId | Should -BeTrue -Because '無関係なプロセスは、止めも一時停止もさせない'
+		Test-TestProcessRunning -Id $bystander.GrandchildId | Should -BeTrue -Because '無関係なプロセスは、止めも一時停止もさせない'
 		Test-Path -LiteralPath $script:pidFile | Should -BeFalse
 		$output | Should -Match 'not running'
 	}
@@ -205,8 +292,8 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 		Set-Content -LiteralPath $script:oldPidFile -Value $bystander.Id
 		$output = Invoke-TestStop -Root $script:root
 		Start-Sleep -Milliseconds 300
-		Test-TestProcessAlive -Id $bystander.ChildId | Should -BeTrue
-		Test-TestProcessAlive -Id $bystander.GrandchildId | Should -BeTrue
+		Test-TestProcessRunning -Id $bystander.ChildId | Should -BeTrue -Because '無関係なプロセスは、止めも一時停止もさせない'
+		Test-TestProcessRunning -Id $bystander.GrandchildId | Should -BeTrue -Because '無関係なプロセスは、止めも一時停止もさせない'
 		Test-Path -LiteralPath $script:oldPidFile | Should -BeFalse
 		$output | Should -Match 'not running'
 	}
