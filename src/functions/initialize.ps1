@@ -141,11 +141,12 @@ catch { throw ($script:msg.LoadTVerRecFuncFailed) }
 
 #----------------------------------------------------------------------
 # 開発環境用に設定上書き
+# 連続実行(loop)では、読み込んだことを表示しない(loop.ps1が呼び出す各処理が、それぞれの読み込みで表示するので、ここでも表示すると、同じメッセージが2回続く)
 try {
 	$devFunctionFile = Join-Path $script:devDir 'dev_functions.ps1'
 	$devConfFile = Join-Path $script:devDir 'dev_setting.ps1'
-	if (Test-Path $devConfFile) { . $devConfFile ; Write-Output ($script:msg.DevConfLoaded) }
-	if (Test-Path $devFunctionFile) { . $devFunctionFile ; Write-Output ($script:msg.DevFuncLoaded) }
+	if (Test-Path $devConfFile) { . $devConfFile ; if ($launchMode -ne 'loop') { Write-Output ($script:msg.DevConfLoaded) } }
+	if (Test-Path $devFunctionFile) { . $devFunctionFile ; if ($launchMode -ne 'loop') { Write-Output ($script:msg.DevFuncLoaded) } }
 	Remove-Variable -Name devFunctionFile, devConfFile -ErrorAction SilentlyContinue
 } catch { throw ($script:msg.LoadDevFilesFailed) }
 

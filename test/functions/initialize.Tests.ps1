@@ -182,6 +182,33 @@ Describe '読み込み失敗時の動作とアップデータの更新' {
 		Get-AllMessage 'LoadDevFilesFailed' | Should -Contain (Get-InitThrownMessage $root)
 	}
 
+	It '連続実行からの読み込み(loop)では、開発環境用のファイルを読み込むが、読み込んだことは表示しない' {
+		# * loop.ps1が呼び出す各処理が、それぞれの読み込みで表示するので、ここでも表示すると、同じメッセージが2回続く
+		$root = New-InitSandbox
+		Set-Content -LiteralPath (Join-Path $root 'dev/dev_setting.ps1') -Value '$script:ldDevSetting = "loaded"'
+		Set-Content -LiteralPath (Join-Path $root 'dev/dev_functions.ps1') -Value '$script:ldDevFunction = "loaded"'
+		$script:ldDevSetting = '' ; $script:ldDevFunction = ''
+		$script:scriptRoot = Join-Path $root 'src'
+		Set-Location $script:scriptRoot
+		$output = @(. $script:ldTarget 'loop')
+		$script:ldDevSetting | Should -Be 'loaded'
+		$script:ldDevFunction | Should -Be 'loaded'
+		@($output | Where-Object { $_ -in @((Get-AllMessage 'DevConfLoaded') + (Get-AllMessage 'DevFuncLoaded')) }) | Should -BeNullOrEmpty
+	}
+
+	It '連続実行以外の読み込みでは、開発環境用のファイルを読み込んだことを、1回ずつ表示する' {
+		# 開発環境用のファイルの読み込みの次に呼び出す関数を例外にして、そこまでの出力を確かめる
+		$root = New-InitSandbox -Functions @{ 'tverrec_functions.ps1' = 'function Invoke-TVerRecUpdateCheck { throw "stop after dev files" }' }
+		Set-Content -LiteralPath (Join-Path $root 'dev/dev_setting.ps1') -Value '# stub'
+		Set-Content -LiteralPath (Join-Path $root 'dev/dev_functions.ps1') -Value '# stub'
+		$script:scriptRoot = Join-Path $root 'src'
+		Set-Location $script:scriptRoot
+		$output = [System.Collections.Generic.List[Object]]::new()
+		{ . $script:ldTarget | ForEach-Object { $output.Add($_) } } | Should -Throw '*stop after dev files*'
+		@($output | Where-Object { $_ -in (Get-AllMessage 'DevConfLoaded') }).Count | Should -Be 1
+		@($output | Where-Object { $_ -in (Get-AllMessage 'DevFuncLoaded') }).Count | Should -Be 1
+	}
+
 	Context 'アップデータの更新(updater_update.txt)' {
 		BeforeEach {
 			$script:ldFlag = Join-Path $script:repoRoot 'log/updater_update.txt'
