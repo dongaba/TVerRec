@@ -79,7 +79,8 @@ function Get-WebSettingDefinition {
 			[Hashtable]
 			Attributes(項目の名前。user_setting.ps1に書き出す順)、Options(選択肢を持つ項目と、その選択肢)、
 			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、
-			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)。
+			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)、
+			LegacyOnly(これまでのGUIだけが使う項目。ブラウザー版の設定画面には出さず、設定ファイルの行は残す)。
 
 		.NOTES
 			WPF版の設定画面(gui_setting.ps1)と同じ内容です。項目の並び・見出し・説明は、WPF版のXAMLから読み取るので、
@@ -133,6 +134,8 @@ function Get-WebSettingDefinition {
 		FolderItems = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 		SecretItems = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
 		Days        = @('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
+		# GUIの更新間隔は、これまでのGUI(gui_main.ps1)の画面の更新にだけ使う。ブラウザー版は、決まった間隔で動く
+		LegacyOnly  = @('guiRefreshIntervalMs')
 	}
 }
 
@@ -915,6 +918,7 @@ function Get-WebSettingSchema {
 
 		.DESCRIPTION
 			項目の並び・分類(タブ)・見出し・説明は、WPF版の設定画面のXAML(TVerRecSetting.xaml)から読み取ります。
+			これまでのGUIだけが使う項目(Get-WebSettingDefinitionのLegacyOnly)は、返しません。
 			値の読み取りは、WPF版と同じ関数(ConvertTo-SettingDisplayText)を使います。
 			未設定の項目は、値を空にし、入力欄に薄く表示する文言(「デフォルト値」「未設定」)をplaceholderで返します。
 			未設定のときに使われる値(system_setting.ps1の既定値)は、defaultTextで返します(既定値のない項目は$null)。
@@ -940,7 +944,7 @@ function Get-WebSettingSchema {
 		switch ($node.LocalName) {
 			'Expander' { if ($name -like '*Header') { $header = $name } }
 			{ $_ -in 'TextBox', 'ComboBox' } {
-				if ($name -notin $definition.Attributes) { break }
+				if (($name -notin $definition.Attributes) -or ($name -in $definition.LegacyOnly)) { break }
 				$attribute = '$script:{0}' -f $name
 				# 分類(タブ)の中に無い項目は、基本的な設定として、分類を空にする
 				$tabNode = $node.SelectSingleNode("ancestor::*[local-name()='TabItem']")
@@ -987,6 +991,38 @@ function Get-WebSettingSchema {
 }
 
 #----------------------------------------------------------------------
+# 設定ファイルの、自動生成の区間の中の行
+#----------------------------------------------------------------------
+function Get-WebGeneratedSettingContent {
+	<#
+		.SYNOPSIS
+			user_setting.ps1の、自動生成の区間の中の行(保存のときに差し替えられる行)を返します。
+
+		.DESCRIPTION
+			区間の決め方は、保存のときに使うMerge-UserSettingContentと同じです(開始・終了とも、最初に見つかった印の行。
+			開始の行が無ければ、先頭から)。終了の行が無ければ、既存の行はすべて残るので、何も返しません。
+
+		.PARAMETER Content
+			user_setting.ps1の各行。
+
+		.OUTPUTS
+			[String[]]
+			区間の中の行(印の行は含まない)。
+	#>
+	[OutputType([String[]])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][AllowEmptyString()][String[]]$Content
+	)
+	$lines = @(if ($null -ne $Content) { $Content })
+	$start = -1
+	$end = -1
+	for ($i = 0 ; $i -lt $lines.Count ; $i++) { if ($lines[$i] -match '##Start Setting Generated from GUI') { $start = $i ; break } }
+	for ($i = 0 ; $i -lt $lines.Count ; $i++) { if ($lines[$i] -match '##End Setting Generated from GUI') { $end = $i ; break } }
+	if (($end -lt 0) -or (($start + 1) -gt ($end - 1))) { return @() }
+	return $lines[($start + 1)..($end - 1)]
+}
+
+#----------------------------------------------------------------------
 # 設定の保存
 #----------------------------------------------------------------------
 function Save-WebUserSetting {
@@ -997,6 +1033,7 @@ function Save-WebUserSetting {
 		.DESCRIPTION
 			書き出す内容の組み立ては、WPF版と同じ関数(ConvertTo-UserSettingLine、ConvertTo-StopScheduleLine、
 			Merge-UserSettingContent)を使います。自動生成の区間の外に書かれた行や、手で書かれた式は、そのまま残ります。
+			画面に出さない項目(Get-WebSettingDefinitionのLegacyOnly)は、値が送られてこないので、設定ファイルの自動生成の区間に書かれている行を残します。
 			保存する内容がPowerShellのスクリプトとして正しくない場合は、保存せずに、その理由を返します
 			(TVerRecが起動できなくなる設定ファイルを作らないため)。
 
@@ -1018,13 +1055,22 @@ function Save-WebUserSetting {
 	$definition = Get-WebSettingDefinition
 	if ($Values -isnot [System.Collections.IDictionary]) { return 'values' }
 	$existingContent = @(if (Test-Path -LiteralPath $script:webUserSettingFile) { Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 })
+	$replacedContent = @(Get-WebGeneratedSettingContent -Content $existingContent)
 	$generatedLines = @()
 	foreach ($name in $definition.Attributes) {
-		if (!$Values.Contains($name)) { continue }
-		$text = [String]$Values[$name]
+		$attribute = '$script:{0}' -f $name
+		$sourceContent = $existingContent
+		if ($Values.Contains($name)) { $text = [String]$Values[$name] }
+		elseif ($name -in $definition.LegacyOnly) {
+			# 画面に出さない項目は、自動生成の区間に書かれている値を、そのまま書き出す(書かれていなければ、書き出さない)
+			# * 区間の外の行は、保存しても残るので、読まない(区間の中に書き出すと、後ろにある行が使われるため、実際に使われる値が変わることがある)
+			$sourceContent = $replacedContent
+			$text = ConvertTo-SettingDisplayText -Attribute $attribute -Content $sourceContent
+			if ($text -eq (ConvertTo-SettingDisplayText -Attribute $attribute -Content @())) { continue }
+		} else { continue }
 		# 1つの項目は1行で書き出すので、改行を含む値は受け付けない
 		if ($text -match '[\r\n]') { return $name }
-		$line = ConvertTo-UserSettingLine -Attribute ('$script:{0}' -f $name) -Text $text -ExistingContent $existingContent
+		$line = ConvertTo-UserSettingLine -Attribute $attribute -Text $text -ExistingContent $sourceContent
 		if ($line) { $generatedLines += $line }
 	}
 	$stopHours = @{}

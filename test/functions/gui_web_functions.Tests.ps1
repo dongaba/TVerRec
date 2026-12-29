@@ -169,6 +169,18 @@ Describe 'Get-WebSettingDefinition' -Skip:$IsWindows {
 		$script:sdDefinition.Attributes | Should -Be $wpfAttributes
 	}
 
+	It 'ブラウザー版の設定画面に出さない項目は、項目の一覧にあり、ブラウザー版のソースで使っていないこと' {
+		Set-StrictMode -Version Latest
+		$script:sdDefinition.LegacyOnly | Should -Be @('guiRefreshIntervalMs')
+		$webSources = @('src/gui/gui_web.ps1', 'src/gui/gui_web_functions.ps1', 'src/gui/gui_web_keyword_functions.ps1').ForEach({ Get-Content -LiteralPath (Join-Path $script:repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
+		foreach ($name in $script:sdDefinition.LegacyOnly) {
+			$script:sdDefinition.Attributes | Should -Contain $name
+			$webSources | Should -Not -Match ('\$script:{0}\b' -f $name) -Because ('{0}を使うようにしたら、設定画面に出す' -f $name)
+		}
+		# GUIの更新間隔を読む関数も、使っていない
+		$webSources | Should -Not -Match 'Get-GuiRefreshInterval'
+	}
+
 	It '曜日の一覧が、WPF版(gui_setting.ps1の$days)と同じであること' {
 		Set-StrictMode -Version Latest
 		$script:sdDefinition.Days | Should -Be @(& ([ScriptBlock]::Create((Get-TestSettingAssignment 'days').Extent.Text)))
@@ -1051,7 +1063,9 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		Test-Path -LiteralPath $script:webUserSettingFile | Should -BeFalse
 		$schema = Get-WebSettingSchema
-		@($schema.items.ForEach({ $_.name }) | Sort-Object) | Should -Be @((Get-WebSettingDefinition).Attributes | Sort-Object)
+		# これまでのGUIだけが使う項目(GUIの更新間隔)は、画面に出さない
+		$definition = Get-WebSettingDefinition
+		@($schema.items.ForEach({ $_.name }) | Sort-Object) | Should -Be @($definition.Attributes.Where({ $_ -notin $definition.LegacyOnly }) | Sort-Object)
 		@($schema.items.Where({ $_.value -ne '' })).Count | Should -Be 0
 		($schema.items.Where({ $_.name -eq 'downloadBaseDir' }))[0].placeholder | Should -Be $script:msg.SettingUndefined
 		($schema.items.Where({ $_.name -eq 'loopCycle' }))[0].placeholder | Should -Be $script:msg.SettingDefault
@@ -1127,6 +1141,14 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 		$schema.schedule['Mon'] | Should -Be @(1, 2)
 		@($schema.schedule['Tue']).Count | Should -Be 0
 		$schema.schedule['Sun'] | Should -Be @(23)
+	}
+
+	It 'これまでのGUIだけが使う項目(GUIの更新間隔)は、設定ファイルに書かれていても、返さないこと' {
+		Set-StrictMode -Version Latest
+		Set-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 -Value @('##Start Setting Generated from GUI', '$script:guiRefreshIntervalMs = 100', '$script:guiMaxExecLogLines = 500', '##End Setting Generated from GUI')
+		$items = @{} ; (Get-WebSettingSchema).items.ForEach({ $items[$_.name] = $_ })
+		$items.ContainsKey('guiRefreshIntervalMs') | Should -BeFalse
+		$items['guiMaxExecLogLines'].value | Should -Be '500'
 	}
 
 	It '未設定のときに使われる値(system_setting.ps1の既定値)を、画面に表示する形で返すこと。既定値のない項目は、$nullを返すこと' {
@@ -1216,6 +1238,49 @@ Describe 'Get-WebSettingDefaultText' -Skip:$IsWindows {
 }
 
 #----------------------------------------------------------------------
+# 設定ファイルの、自動生成の区間
+#----------------------------------------------------------------------
+Describe 'Get-WebGeneratedSettingContent' -Skip:$IsWindows {
+	It '自動生成の区間の中の行(保存のときに差し替えられる行)だけを返すこと: <Case>' -ForEach @(
+		@{ Case = '前後に行がある' ; Lines = @('$a = 1', '##Start Setting Generated from GUI', '$b = 2', '$c = 3', '##End Setting Generated from GUI', '$d = 4') ; Expected = @('$b = 2', '$c = 3') }
+		@{ Case = '区間が空' ; Lines = @('##Start Setting Generated from GUI', '##End Setting Generated from GUI') ; Expected = @() }
+		@{ Case = '開始の行が無い(先頭から、終了の行の前まで)' ; Lines = @('$a = 1', '##End Setting Generated from GUI', '$d = 4') ; Expected = @('$a = 1') }
+		@{ Case = '終了の行が無い(既存の行は、すべて残る)' ; Lines = @('$a = 1', '##Start Setting Generated from GUI', '$b = 2') ; Expected = @() }
+		@{ Case = '区間が無い' ; Lines = @('$a = 1', '$b = 2') ; Expected = @() }
+		@{ Case = '区間が2つある(最初の開始の行から、最初の終了の行まで)' ; Lines = @('##Start Setting Generated from GUI', '$b = 2', '##End Setting Generated from GUI', '##Start Setting Generated from GUI', '$c = 3', '##End Setting Generated from GUI') ; Expected = @('$b = 2') }
+		@{ Case = '終了の行が、開始の行より前にある' ; Lines = @('##End Setting Generated from GUI', '$a = 1', '##Start Setting Generated from GUI', '$b = 2') ; Expected = @() }
+		@{ Case = '空のファイル' ; Lines = @() ; Expected = @() }
+	) {
+		Set-StrictMode -Version Latest
+		$result = @(Get-WebGeneratedSettingContent -Content $Lines)
+		$result.Count | Should -Be $Expected.Count
+		if ($Expected.Count -gt 0) { $result | Should -Be $Expected }
+	}
+
+	It '返す行は、保存のとき(Merge-UserSettingContent)に差し替えられる行と同じであること: <Case>' -ForEach @(
+		@{ Case = '前後に行がある' ; Lines = @('$a = 1', '##Start Setting Generated from GUI', '$b = 2', '$c = 3', '##End Setting Generated from GUI', '$d = 4') }
+		@{ Case = '開始の行が無い' ; Lines = @('$a = 1', '##End Setting Generated from GUI', '$d = 4') }
+		@{ Case = '終了の行が無い' ; Lines = @('$a = 1', '##Start Setting Generated from GUI', '$b = 2') }
+		@{ Case = '区間が無い' ; Lines = @('$a = 1', '$b = 2') }
+	) {
+		Set-StrictMode -Version Latest
+		# 差し替えた後に残る行(印の行を除く)と、返す行を合わせると、元の行(印の行を除く)になる
+		# * 終了の行が無いときは、Merge-UserSettingContentが、開始の行より前の行を2回残すので、行の種類で比べる
+		$marker = '^##(Start|End) Setting Generated from GUI$'
+		$kept = @(@(Merge-UserSettingContent -ExistingContent $Lines -GeneratedLines @()) -notmatch $marker)
+		$replaced = @(Get-WebGeneratedSettingContent -Content $Lines)
+		@(@($kept) + @($replaced) | Sort-Object -Unique) | Should -Be @(@($Lines -notmatch $marker) | Sort-Object -Unique)
+		# 返す行は、差し替えた後には残らない
+		@($replaced.Where({ $_ -in $kept })).Count | Should -Be 0
+	}
+
+	It '行が無い($null)ときは、何も返さないこと' {
+		Set-StrictMode -Version Latest
+		@(Get-WebGeneratedSettingContent -Content $null).Count | Should -Be 0
+	}
+}
+
+#----------------------------------------------------------------------
 # 設定の保存と、読み込み直し
 #----------------------------------------------------------------------
 Describe 'Save-WebUserSetting' -Skip:$IsWindows {
@@ -1299,6 +1364,70 @@ Describe 'Save-WebUserSetting' -Skip:$IsWindows {
 			'=> $script:enableMultithread = $true'
 			'=> $script:loopCycle = 3600'
 		)
+	}
+
+	It '画面に出さない項目(GUIの更新間隔)は、送られてこなくても、設定ファイルの行をそのまま残すこと: <Case>' -ForEach @(
+		@{ Case = '数値' ; Line = '$script:guiRefreshIntervalMs = 100' }
+		@{ Case = '手で書いた式' ; Line = '$script:guiRefreshIntervalMs = $(if ($IsWindows) { 50 } else { 10 })' }
+	) {
+		Set-StrictMode -Version Latest
+		# 自動生成の区間の中(項目の並びどおりの位置)に、画面に出さない項目の行を足す
+		$original = @($script:svOriginal.ForEach({ if ($_ -eq '$script:updateChannel = ''beta''') { $Line } ; $_ }))
+		$original.ForEach({ "{0}`n" -f $_ }) | Out-File -LiteralPath $script:webUserSettingFile -Encoding UTF8 -NoNewline
+		$post = Get-TestSettingPost
+		$post.values.ContainsKey('guiRefreshIntervalMs') | Should -BeFalse -Because '画面は、この項目を送ってこない'
+		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+		$saved = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+		@($saved -match 'guiRefreshIntervalMs') | Should -Be @($Line)
+		@($saved | Sort-Object) | Should -Be @($original | Sort-Object)
+		# 初期設定の案内でフォルダを保存しても、残る
+		(Set-WebWizardFolder -BaseDir $script:downloadBaseDir -WorkDir $script:downloadWorkDir).saved | Should -BeTrue
+		(Get-TestEffectiveSetting -Path $script:webUserSettingFile -Name 'downloadBaseDir').downloadBaseDir | Should -Be $script:downloadBaseDir
+		@(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8) -match 'guiRefreshIntervalMs' | Should -Be @($Line)
+	}
+
+	It '画面に出さない項目は、自動生成の区間の外に行があっても、行と、実際に使われる値を変えないこと: <Case>' -ForEach @(
+		@{ Case = '区間の中だけ' ; Before = @() ; Inside = @('$script:guiRefreshIntervalMs = 100') ; After = @() ; Expected = 100 }
+		@{ Case = 'どこにも無い' ; Before = @() ; Inside = @() ; After = @() ; Expected = $null }
+		@{ Case = '区間の前だけ' ; Before = @('$script:guiRefreshIntervalMs = 50') ; Inside = @() ; After = @() ; Expected = 50 }
+		@{ Case = '区間の後だけ' ; Before = @() ; Inside = @() ; After = @('$script:guiRefreshIntervalMs = 50') ; Expected = 50 }
+		@{ Case = '区間の前と中(後ろにある、区間の中の値が使われる)' ; Before = @('$script:guiRefreshIntervalMs = 50') ; Inside = @('$script:guiRefreshIntervalMs = 100') ; After = @() ; Expected = 100 }
+		@{ Case = '区間の中と後(後ろにある、区間の後の値が使われる)' ; Before = @() ; Inside = @('$script:guiRefreshIntervalMs = 100') ; After = @('$script:guiRefreshIntervalMs = 50') ; Expected = 50 }
+	) {
+		Set-StrictMode -Version Latest
+		# user_setting.ps1を別の実行空間で読み込んで、実行時に有効になる値を返す(どこにも書かれていなければ$null)
+		function Get-TestRefreshInterval {
+			$powershell = [PowerShell]::Create()
+			try {
+				$values = @($powershell.AddScript('Param ($path) . $path ; Get-Variable -Name guiRefreshIntervalMs -ValueOnly -ErrorAction Ignore').AddArgument($script:webUserSettingFile).Invoke())
+				if ($values.Count -gt 0) { return $values[0] } else { return $null }
+			} finally { $powershell.Dispose() }
+		}
+		$original = @($Before) + @($script:svOriginal.ForEach({ if ($_ -eq '$script:updateChannel = ''beta''') { $Inside } ; $_ })) + @($After)
+		$original.ForEach({ "{0}`n" -f $_ }) | Out-File -LiteralPath $script:webUserSettingFile -Encoding UTF8 -NoNewline
+		Get-TestRefreshInterval | Should -Be $Expected -Because '保存する前'
+		$post = Get-TestSettingPost
+		# 保存をくり返しても、同じ
+		foreach ($round in 1, 2) {
+			Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+			$saved = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+			# 行は、増えも減りもせず、同じ並びで残る
+			@($saved -match 'guiRefreshIntervalMs').Count | Should -Be (@($Before) + @($Inside) + @($After)).Count -Because ('保存{0}回目' -f $round)
+			if ((@($Before) + @($Inside) + @($After)).Count -gt 0) { @($saved -match 'guiRefreshIntervalMs') | Should -Be (@($Before) + @($Inside) + @($After)) -Because ('保存{0}回目' -f $round) }
+			@($saved | Sort-Object) | Should -Be @($original | Sort-Object) -Because ('保存{0}回目' -f $round)
+			Get-TestRefreshInterval | Should -Be $Expected -Because ('保存{0}回目' -f $round)
+		}
+	}
+
+	It '画面に出さない項目も、値が送られてくれば、その値で保存すること(空なら、行を消して既定値に戻す)' {
+		Set-StrictMode -Version Latest
+		$post = Get-TestSettingPost
+		$post.values['guiRefreshIntervalMs'] = '50'
+		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+		@(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8) -match 'guiRefreshIntervalMs' | Should -Be @('$script:guiRefreshIntervalMs = 50')
+		$post.values['guiRefreshIntervalMs'] = ''
+		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+		@(@(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8) -match 'guiRefreshIntervalMs').Count | Should -Be 0
 	}
 
 	It '設定ファイルが無ければ、新しく作ること(最初の設定)' {
