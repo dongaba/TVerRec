@@ -2087,14 +2087,15 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 	It 'win/TVerRec.cmd がブラウザー版GUIを、win/TVerRec_Legacy.cmd がこれまでのGUIを起動すること' {
 		Set-StrictMode -Version Latest
 		$expected = @{
-			'win/TVerRec.cmd'         = 'pwsh -NoProfile -ExecutionPolicy Unrestricted -File "..\src\gui\gui_web.ps1" %*'
-			'win/TVerRec_Legacy.cmd' = 'pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\gui\gui_main.ps1"'
+			# 2つ目は、PowerShellをインストールした後に、そのまま起動する行
+			'win/TVerRec.cmd'         = @('pwsh -NoProfile -ExecutionPolicy Unrestricted -File "..\src\gui\gui_web.ps1" %*') * 2
+			'win/TVerRec_Legacy.cmd' = @('pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\gui\gui_main.ps1"')
 		}
 		foreach ($name in $expected.Keys) {
 			$text = Get-LauncherText -RelativePath $name
 			# cmd.exeが正しく読めるように、改行はすべてCRLF
 			[Regex]::Matches($text, "(?<!`r)`n").Count | Should -Be 0 -Because $name
-			@(($text -split "`r`n") -match 'gui_(web|main)\.ps1') | Should -Be @($expected[$name]) -Because $name
+			@(($text -split "`r`n") -match 'gui_(web|main)\.ps1').Trim() | Should -Be $expected[$name] -Because $name
 		}
 	}
 

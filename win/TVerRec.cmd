@@ -45,7 +45,17 @@ exit
 	echo.
 	pause
 	winget install --id Microsoft.Powershell --source winget
-	echo PowerShell Coreをインストールしました。TVerRecを再実行してください。
+	rem このウィンドウには、インストールで増えたPATHが反映されないので、インストール先(MSI版とMSIX版)を足してから探す
+	set "PATH=%PATH%;%ProgramFiles%\PowerShell\7;%LOCALAPPDATA%\Microsoft\WindowsApps"
+	where /Q pwsh
+	if %ERRORLEVEL% neq 0 (goto :RESTART)
+	pwsh -Command "Get-ChildItem ..\ -Recurse | Unblock-File"
+	pwsh -NoProfile -ExecutionPolicy Unrestricted -File "..\src\gui\gui_web.ps1" %*
+	if %ERRORLEVEL% neq 0 pause
+	exit
+
+:RESTART
+	echo PowerShell Coreが見つかりませんでした。インストールが終わっていれば、TVerRecを再実行してください。
 	echo.
 	pause
 	exit
