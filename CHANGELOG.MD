@@ -64,7 +64,7 @@
 - GitHub Actionsの`actions/checkout`、`docker/metadata-action`、`docker/setup-qemu-action`、`docker/setup-buildx-action`、`docker/login-action`、`docker/build-push-action`を更新し、DependabotのPRを`dev`ブランチに作成するように設定
 - 設定やツールの不備などで処理を終了するときに、エラーの内容に加えて、確認する場所・直し方・Wikiのリンクを表示するように変更(`New-GuidedError`)。対象は、ユーザ設定の未完了、ダウンロード先・作業ディレクトリの未指定や不在、youtube-dl・ffmpeg・ffprobeの不在、スペースを含むディレクトリへの配置、キーワードの未設定、TVerのトークンの取得失敗(場所やWikiのリンクは、案内できるものがある場合だけ表示)。これらのエラーでは、スタックトレースを表示しない
 - 無限一括ダウンロードの起動時に作成するPIDファイル(`pid-<ホスト名>.txt`)の作成先を、`win`・`unix`フォルダから`log`フォルダに変更(`start_tverrec`・`stop_tverrec`)。旧バージョンで起動したままのものも、`win`・`unix`フォルダのPIDファイルを使って`stop_tverrec`で停止できる。`win`・`unix`フォルダに残ったPIDファイルは、次に`start_tverrec`で起動したときか、`stop_tverrec`で停止に使ったときに削除する
-- youtube-dlとffmpegのウィンドウの表示方法(`$script:windowShowStyle`)の既定値を、`Minimized`から`Hidden`に変更(Windowsのみ)。`Minimized`では、ウィンドウが作成されるたびに入力中のウィンドウからフォーカスが移っていた。従来どおり最小化で表示するには、`user_setting.ps1`かGUI設定画面で`Minimized`を設定する #299
+- youtube-dlとffmpegのウィンドウの表示方法(`$script:windowShowStyle`、Windowsのみ)の説明に、既定値の`Minimized`では、ウィンドウが作成されるたびに入力中のウィンドウからフォーカスが移ることと、`Hidden`を設定すると避けられることを追記。既定値は変更なし #299
 - Windowsの`win/TVerRec.cmd`で起動するGUIを、専用のウィンドウで表示するGUIから、ブラウザーで操作するGUIに変更。これまでのGUIは、`win/TVerRec_Legacy.cmd`で起動できる(画面と動作は変更なし)。`win/TVerRec.cmd`へのショートカットは、更新後は、ブラウザーで操作するGUIを開く。ブラウザーで操作するGUIでは、起動用のウィンドウ(コンソール)が、GUIを使っている間、表示されたままになる
 - 整合性検証の設定の説明を変更。ffmpegのデコードオプション(`$script:ffmpegDecodeOption`)とソフトウェアデコードの強制(`$script:forceSoftwareDecodeFlag`)に、ハードウェアアクセラレーションで検証が速くなるか遅くなるかは環境によって異なることと、その目安を追記。番組検証の簡素化(`$script:simplifiedValidation`)に、途中のデータが壊れた番組や、末尾が欠けた番組を見逃すことがあることを追記
 
