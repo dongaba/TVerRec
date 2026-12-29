@@ -183,11 +183,7 @@ function Update-IgnoreList {
 			try {
 				$ignoreContent = (-join $ignoreListNew.ForEach({ '{0}{1}' -f $_, "`n" })).Normalize([Text.NormalizationForm]::FormC)
 				[IO.File]::WriteAllText($tempPath, $ignoreContent, [Text.UTF8Encoding]::new($false))
-				# 共有フォルダやウイルス対策ソフトによる一時的なアクセス競合に備えて、置換を数回リトライする
-				for ($retry = 1 ; $retry -le 5 ; $retry++) {
-					try { [IO.File]::Replace($tempPath, $script:ignoreFilePath, [NullString]::Value) ; break }
-					catch { if ($retry -ge 5) { throw } ; Start-Sleep -Milliseconds 200 }
-				}
+				Move-TempFileOver -TempPath $tempPath -Path $script:ignoreFilePath
 				Start-Sleep -Seconds 1
 				Write-Debug ($script:msg.IgnoreFileSortCompleted)
 			} catch { Write-Warning ($script:msg.IgnoreFileSortFailed) }

@@ -208,6 +208,92 @@ function Expand-Zip {
 }
 #endregion ファイル操作
 
+#region ファイルの置き換え
+#----------------------------------------------------------------------
+# 一時ファイルで既存のファイルを置き換え(置き換えに対応しない環境ではコピーで代替)
+#----------------------------------------------------------------------
+function Move-TempFileOver {
+	<#
+		.SYNOPSIS
+			書き出し済みの一時ファイルで、既存のファイルを置き換えます。
+
+		.DESCRIPTION
+			[IO.File]::Replaceで置き換えます。共有フォルダやウイルス対策ソフトによる一時的なアクセス競合に備えて、数回再試行します。
+			NASの共有フォルダなど、置き換えに対応しない環境では何度試しても失敗するため、その場合は内容のコピーで上書きします。
+			コピーに失敗したときは、置き換える前の内容に戻してから、例外をスローします。
+			呼び出し元で、置き換えるファイルのロックを取得した状態で使用してください。
+
+		.PARAMETER TempPath
+			置き換える内容を書き出した一時ファイルのパスを指定します。成功すると削除されます。
+
+		.PARAMETER Path
+			置き換えるファイルのパスを指定します。
+
+		.PARAMETER BackupPath
+			置き換える前の内容を残すファイルのパスを指定します。省略すると残しません。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。失敗時は例外をスローします。
+	#>
+	[CmdletBinding()]
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$TempPath,
+		[Parameter(Mandatory = $true)][String]$Path,
+		[String]$BackupPath = ''
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$isExisted = [IO.File]::Exists($Path)
+	$replaceBackup = if ($BackupPath) { $BackupPath } else { [NullString]::Value }
+	for ($retry = 1 ; $retry -le 5 ; $retry++) {
+		try { Invoke-FileReplace -TempPath $TempPath -Path $Path -BackupPath $replaceBackup ; return }
+		catch {
+			Write-Debug $_.Exception.Message
+			# * 置き換えるファイルが初めからない場合は、共有フォルダの切断などが考えられるため、コピーで新しく作らずに失敗とする
+			if (($retry -ge 5) -and !$isExisted) { throw }
+			if ($retry -lt 5) { Start-Sleep -Milliseconds 200 }
+		}
+	}
+	# コピーでの上書きは途中で失敗しうるため、必ず元の内容を退避してから行う
+	$copyBackup = if ($BackupPath) { $BackupPath } else { '{0}.{1}.bak' -f $Path, [Guid]::NewGuid().ToString('N') }
+	# * 置き換えが途中で失敗すると、元のファイルが退避先に移されたままになることがある。その場合は、退避先をそのまま使う
+	if ([IO.File]::Exists($Path)) { [IO.File]::Copy($Path, $copyBackup, $true) }
+	try { Copy-FileContent -SourcePath $TempPath -Path $Path }
+	catch {
+		$copyError = $_
+		try { if ([IO.File]::Exists($copyBackup)) { Copy-FileContent -SourcePath $copyBackup -Path $Path } }
+		catch { Write-Debug $_.Exception.Message ; throw $copyError }	# * 元に戻せなかったときは、退避したファイルを残す
+		if (!$BackupPath) { try { [IO.File]::Delete($copyBackup) } catch { Write-Debug $_.Exception.Message } }
+		throw $copyError
+	}
+	foreach ($doneFile in @($TempPath) + @(if (!$BackupPath) { $copyBackup })) {
+		try { [IO.File]::Delete($doneFile) } catch { Write-Debug $_.Exception.Message }
+	}
+}
+
+# * .NETのメソッドを直接呼ぶ処理は、失敗をテストできるように関数に分ける
+function Invoke-FileReplace {
+	<#
+		.SYNOPSIS
+			[IO.File]::Replaceを呼び出します。
+	#>
+	[OutputType([Void])]
+	Param ([String]$TempPath, [String]$Path, $BackupPath)
+	[IO.File]::Replace($TempPath, $Path, $BackupPath)
+}
+
+function Copy-FileContent {
+	<#
+		.SYNOPSIS
+			ファイルの内容をコピーして上書きします。
+	#>
+	[OutputType([Void])]
+	Param ([String]$SourcePath, [String]$Path)
+	[IO.File]::Copy($SourcePath, $Path, $true)
+}
+#endregion ファイルの置き換え
+
 #region CSV追記
 #----------------------------------------------------------------------
 # CSVへの追記(他プロセスによる一時的な保持に備えた再試行付き)

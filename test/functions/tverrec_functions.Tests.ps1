@@ -1563,6 +1563,37 @@ Describe 'ダウンロード履歴の書き込み' {
 			[IO.File]::ReadAllText($script:histFilePath) | Should -Be $before
 			@(Get-ChildItem -LiteralPath $script:wDir -Filter '*.tmp').Count | Should -Be 0
 		}
+		It 'ファイルの置き換えに対応しない環境でも保存でき、直前の履歴を.bakに退避すること' {
+			Mock Invoke-FileReplace { throw 'not supported' }
+			Mock Start-Sleep {}
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:wHeader, (Get-TestWriteRow 'epAAAAAAAA'), (Get-TestWriteRow 'epBBBBBBBB'))
+			Save-HistoryFile -Records @((Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)[0])
+			@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 1
+			@(Import-Csv -LiteralPath ($script:histFilePath + '.bak') -Encoding UTF8).Count | Should -Be 2
+			@(Get-ChildItem -LiteralPath $script:wDir -Filter '*.tmp').Count | Should -Be 0
+		}
+	}
+
+	Context 'ファイルの置き換えに対応しない環境での履歴の更新' {
+		BeforeEach { Mock Invoke-FileReplace { throw 'not supported' } ; Mock Start-Sleep {} }
+		It 'Add-HistorySubtitleColumn: 字幕の列を追加できること' {
+			$saved = if (Test-Path Variable:Script:histHasSubtitleColumn) { $script:histHasSubtitleColumn } else { $false }
+			try {
+				$script:histHasSubtitleColumn = $false
+				Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @('"videoPage","videoValidated"', '"https://tver.jp/episodes/epAAAAAAAA","1"')
+				Add-HistorySubtitleColumn | Should -Be 'Added'
+				$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+				$rows.Count | Should -Be 1
+				$rows[0].PSObject.Properties.Name | Should -Contain 'subtitle'
+			} finally { $script:histHasSubtitleColumn = $saved }
+		}
+		It 'Repair-HistoryFile: 警告を出さずに重複を削除できること' {
+			$row = (Get-TestWriteRow 'epAAAAAAAA')
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:wHeader, $row, $row)
+			$warnings = @(Repair-HistoryFile 3>&1)
+			$warnings.Count | Should -Be 0
+			@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 1
+		}
 	}
 
 	Context 'Set-HistorySubtitleStatus' {

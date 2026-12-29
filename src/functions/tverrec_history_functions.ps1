@@ -485,7 +485,7 @@ function Add-HistorySubtitleColumn {
 			if ([String]::IsNullOrWhiteSpace($header)) { throw 'History CSV header is missing.' }
 			[IO.File]::WriteAllText($tempPath, ('{0},"subtitle"{1}' -f $header, [Environment]::NewLine), [Text.UTF8Encoding]::new($false))
 		}
-		[IO.File]::Replace($tempPath, $script:histFilePath, ('{0}.bak' -f $script:histFilePath))
+		Move-TempFileOver -TempPath $tempPath -Path $script:histFilePath -BackupPath ('{0}.bak' -f $script:histFilePath)
 		$script:histHasSubtitleColumn = $true
 		return 'Added'
 	} catch { Write-Debug $_ ; return 'Failed' }
@@ -659,11 +659,7 @@ function Save-HistoryFile {
 			if ([String]::IsNullOrWhiteSpace($header)) { throw 'History CSV header is missing.' }
 			[IO.File]::WriteAllText($tempPath, $header + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 		}
-		# 共有フォルダやウイルス対策ソフトによる一時的なアクセス競合に備えて、置換を数回リトライする
-		for ($retry = 1 ; $retry -le 5 ; $retry++) {
-			try { [IO.File]::Replace($tempPath, $script:histFilePath, $script:histFilePath + '.bak') ; break }
-			catch { if ($retry -ge 5) { throw } ; Start-Sleep -Milliseconds 200 }
-		}
+		Move-TempFileOver -TempPath $tempPath -Path $script:histFilePath -BackupPath ('{0}.bak' -f $script:histFilePath)
 	} finally {
 		try { if ([IO.File]::Exists($tempPath)) { [IO.File]::Delete($tempPath) } } catch { Write-Debug $_.Exception.Message }
 	}
@@ -817,8 +813,9 @@ function Repair-HistoryFile {
 			[IO.File]::WriteAllText($tempPath, $header + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 		}
 		# 一時ファイルの保存失敗時は元履歴に触れず、置換時に直前の履歴を退避する
-		[IO.File]::Replace($tempPath, $script:histFilePath, $script:histFilePath + '.bak')
+		Move-TempFileOver -TempPath $tempPath -Path $script:histFilePath -BackupPath ('{0}.bak' -f $script:histFilePath)
 	} catch {
+		Write-Debug $_.Exception.Message
 		Write-Warning ($script:msg.DistinctHistFailed)
 	} finally {
 		try {

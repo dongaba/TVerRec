@@ -1391,3 +1391,64 @@ Describe '直し方つきのエラー' {
 		}
 	}
 }
+
+Describe 'Move-TempFileOver' {
+	BeforeEach {
+		$script:mvDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $script:mvDir -Force | Out-Null
+		$script:mvPath = Join-Path $script:mvDir 'data.csv'
+		$script:mvTemp = Join-Path $script:mvDir 'data.csv.x.tmp'
+		$script:mvBak = Join-Path $script:mvDir 'data.csv.bak'
+		[IO.File]::WriteAllText($script:mvPath, 'old')
+		[IO.File]::WriteAllText($script:mvTemp, 'new')
+		Mock Start-Sleep {}
+	}
+	It '置き換えて、元の内容を退避し、一時ファイルを残さないこと' {
+		Move-TempFileOver -TempPath $script:mvTemp -Path $script:mvPath -BackupPath $script:mvBak
+		[IO.File]::ReadAllText($script:mvPath) | Should -BeExactly 'new'
+		[IO.File]::ReadAllText($script:mvBak) | Should -BeExactly 'old'
+		Test-Path -LiteralPath $script:mvTemp | Should -BeFalse
+	}
+	It '退避先を省略すると、退避したファイルを残さないこと' {
+		Move-TempFileOver -TempPath $script:mvTemp -Path $script:mvPath
+		[IO.File]::ReadAllText($script:mvPath) | Should -BeExactly 'new'
+		@(Get-ChildItem -LiteralPath $script:mvDir -Force).Name | Should -Be @('data.csv')
+	}
+	It '一時的な失敗なら、再試行で置き換えること(コピーでは上書きしない)' {
+		$script:mvCount = 0
+		Mock Invoke-FileReplace { $script:mvCount++ ; if ($script:mvCount -lt 3) { throw 'busy' } ; [IO.File]::Replace($TempPath, $Path, $BackupPath) }
+		Mock Copy-FileContent {}
+		Move-TempFileOver -TempPath $script:mvTemp -Path $script:mvPath -BackupPath $script:mvBak
+		[IO.File]::ReadAllText($script:mvPath) | Should -BeExactly 'new'
+		Should -Invoke Copy-FileContent -Times 0 -Exactly
+	}
+	Context '置き換えに対応しない環境' {
+		BeforeEach { Mock Invoke-FileReplace { throw 'not supported' } }
+		It 'コピーで上書きし、元の内容を退避すること' {
+			Move-TempFileOver -TempPath $script:mvTemp -Path $script:mvPath -BackupPath $script:mvBak
+			[IO.File]::ReadAllText($script:mvPath) | Should -BeExactly 'new'
+			[IO.File]::ReadAllText($script:mvBak) | Should -BeExactly 'old'
+			Test-Path -LiteralPath $script:mvTemp | Should -BeFalse
+		}
+		It '退避先を省略すると、退避したファイルを残さないこと' {
+			Move-TempFileOver -TempPath $script:mvTemp -Path $script:mvPath
+			[IO.File]::ReadAllText($script:mvPath) | Should -BeExactly 'new'
+			@(Get-ChildItem -LiteralPath $script:mvDir -Force).Name | Should -Be @('data.csv')
+		}
+		It 'コピーが途中で失敗したら、元の内容に戻して例外にすること' {
+			Mock Copy-FileContent {
+				if ($SourcePath -like '*.tmp') { [IO.File]::WriteAllText($Path, 'broken') ; throw 'disk full' }
+				[IO.File]::Copy($SourcePath, $Path, $true)
+			}
+			{ Move-TempFileOver -TempPath $script:mvTemp -Path $script:mvPath -BackupPath $script:mvBak } | Should -Throw 'disk full'
+			[IO.File]::ReadAllText($script:mvPath) | Should -BeExactly 'old'
+		}
+	}
+	It '置き換えの途中で元のファイルが退避先に移されたままになっても、新しい内容で作り直すこと' {
+		Mock Invoke-FileReplace { if ([IO.File]::Exists($Path)) { [IO.File]::Move($Path, $BackupPath) } ; throw 'partial' }
+		Move-TempFileOver -TempPath $script:mvTemp -Path $script:mvPath -BackupPath $script:mvBak
+		[IO.File]::ReadAllText($script:mvPath) | Should -BeExactly 'new'
+		[IO.File]::ReadAllText($script:mvBak) | Should -BeExactly 'old'
+	}
+}
+
