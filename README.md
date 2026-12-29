@@ -52,7 +52,7 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
   - PowerShell Core (Windows環境では自動インストールされます)
   - youtube-dl (自動ダウンロードされます)
   - ffmpeg (自動ダウンロードされます)
-  - Python (Linux/Macのみ必要。Windowsでは不要)
+  - Python 3.11以上 (Linux/Macのみ必要。Windowsでは不要)
 
 - 推奨ライブラリ
   - PyCryptodome (Linux/Mac環境でダウンロードが高速化します)
@@ -61,10 +61,11 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
 コンテナはUbuntu Linuxのイメージで作成されており、必要なツールは全て設定済みの状態で起動します。
 設定ファイルを用意・修正し、ディスクのマウント・バインドを設定すればすぐに利用開始できます。
 
-## Windows GUI版の動作イメージ
+## GUI版の動作イメージ
 
-![GUIMain](https://github.com/user-attachments/assets/35d6e486-094a-4e7d-84fb-e8cdf88fbeb0)
-![GUISetting](https://github.com/user-attachments/assets/1e53fcd8-55db-4429-9064-66cb4facbe30)
+<img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Main.png" alt="メイン画面" width="800">
+
+<img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Setting.png" alt="設定画面" width="800">
 
 ## Windows CUI版の動作イメージ
 
@@ -89,10 +90,14 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
 13. GUIも利用可能です。ブラウザーで操作します(Windows環境では`win/TVerRec.cmd`、Mac・Linux環境では`unix/TVerRec.sh`で起動)。Windows環境では、これまでの専用のウィンドウで表示するGUIも、`win/TVerRec_Legacy.cmd`で起動できます。
 14. 曜日時間帯別にダウンロードの実行可否を指定可能です。
 15. Geo IPチェック回避としてProxyサーバを指定可能です。ProxyはGeo IPチェックの回避のみ使用されます。
+16. TVerRecを動かす準備ができているかを確認する**診断**ができます。問題があれば、直し方を表示します。
+17. 配信終了が近い番組から順にダウンロードします。
 
 ## 使い方
 
-使い方については[Wikiのこちらのページ](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9)を参照してください。
+はじめて使うときの手順(ダウンロードから、最初の1本を保存するまで)と、使い方については、[Wikiのこちらのページ](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9)を参照してください。
+Windowsは`win/TVerRec.cmd`、Macは`TVerRec.command`、Linuxは`unix/TVerRec.sh`で起動すると、ブラウザーで画面が開き、初期設定の案内が始まります。
+うまく動かないときは、`win/diagnose.cmd`(Mac・Linuxは`unix/diagnose.sh`)で診断できます。
 それ以外についても、ご不明点があれば[Wiki](https://github.com/dongaba/TVerRec/wiki)を確認するようにしてください。
 
 ## ダウンロード対象の設定
@@ -108,10 +113,11 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
 ディレクトリ構成は以下のようになっています。
 
     TVerRec/
-    ├─ CHANGELOG.md ...................... 変更履歴
+    ├─ CHANGELOG.MD ...................... 変更履歴
     ├─ LICENSE ........................... ライセンス
     ├─ README.md ......................... このファイル
     ├─ TODO.md ........................... 今後の改善予定
+    ├─ TVerRec.command ................... Macでブラウザー版GUIをダブルクリックで起動するファイル
     ├─ VERSION ........................... バージョンファイル
     │
     ├─ bin/ .............................. 実行ファイル格納用ディレクトリ(初期状態は空)
@@ -120,7 +126,7 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
     │  ├─ ignore.conf ...................... ダウンロード対象外設定ファイル(存在しない場合は自動作成)
     │  ├─ keyword.conf ..................... ダウンロード対象キーワードファイル(存在しない場合は自動作成)
     │  ├─ system_setting.ps1 ............... デフォルトシステム設定ファイル
-    │  └─ user_setting.ps1 ................. ユーザ設定ファイル(必要に応じて自分で作成してください)
+    │  └─ user_setting.ps1 ................. ユーザ設定ファイル(GUIで設定を保存すると自動作成)
     │
     ├─ db/ ............................... データベース
     │  ├─ history.csv ...................... ダウンロード履歴(存在しない場合は自動作成)
@@ -128,8 +134,9 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
     │
     ├─ log/ .............................. ログ
     │  ├─ ffmpeg_err_*.log ................. ffmpegのエラーログ(処理中に作成され一定時間経過後に自動削除)
-    │  ├─ ytdl_err_*.log ................... youtube-dlの実行ログ(処理中に作成され一定時間経過後に自動削除)
-    │  └─ ytdl_out_*.log ................... youtube-dlのエラーログ(処理中に作成され一定時間経過後に自動削除)
+    │  ├─ pid-*.txt ........................ 無限一括ダウンロードのプロセスID(実行中のみ)
+    │  ├─ ytdl_err_*.log ................... youtube-dlのエラーログ(処理中に作成され一定時間経過後に自動削除)
+    │  └─ ytdl_out_*.log ................... youtube-dlの実行ログ(処理中に作成され一定時間経過後に自動削除)
     │
     ├─ resources/ ........................ 各種リソース
     │  ├─ b64/ ........................... GUI用画像(配下のファイルは省略)
@@ -141,10 +148,11 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
     │  ├─ docker/ ........................ Docker用サンプル
     │  │  ├─ docker-compose.yaml ........... docker-composeファイル
     │  │  └─ Dockerfile .................... Dockerファイル
+    │  ├─ geoip/ ......................... 日本のIPアドレスの一覧(配下のファイルは省略)
     │  ├─ img/ ........................... 画像(配下のファイルは省略)
     │  ├─ lib/ ........................... ライブラリ(配下のファイルは省略)
     │  ├─ lang/ .......................... 言語ファイル
-    │  │  └─ message.json .................. メッセージ定義ファイル
+    │  │  └─ messages.json ................. メッセージ定義ファイル
     │  ├─ lock/ .......................... ファイルのロック管理(配下のファイルは省略)
     │  ├─ sample/ ........................ サンプルファイル
     │  │  ├─ history.sample.csv ............ 空のダウンロード履歴
@@ -157,17 +165,19 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
     │
     ├─ src/ .............................. 各種ソース
     │  ├─ delete_trash.ps1 ................. ダウンロード対象外番組削除ツール
+    │  ├─ diagnose.ps1 ..................... 診断ツール
     │  ├─ download_bulk.ps1 ................ 一括ダウンロードツール
     │  ├─ download_list.ps1 ................ リストダウンロードツール
     │  ├─ download_single.ps1 .............. 単体ダウンロードツール
     │  ├─ generate_list.ps1 ................ ダウンロードリスト作成ツール
     │  ├─ generate_list_child.ps1 .......... ダウンロードリスト作成ツール再帰呼び出し用
     │  ├─ loop.ps1 ......................... ループ処理ツール
-    │  ├─ move_vide.ps1 .................... 番組を移動先に移動するツール
+    │  ├─ move_video.ps1 ................... 番組を移動先に移動するツール
     │  ├─ validate_video.ps1 ............... ダウンロード済番組の整合性チェックツール
     │  ├─ functions/ ....................... 各種共通関数
     │  │  ├─ common_functions.ps1 ............ 共通関数定義(以下を読み込む)
     │  │  ├─ common_*_functions.ps1 .......... 共通関数定義(用途別に分割)
+    │  │  ├─ diagnosis_functions.ps1 ......... 診断の関数
     │  │  ├─ initialize.ps1 .................. 各ツールの初期処理定義
     │  │  ├─ initialize_child.ps1 ............ 各ツールの初期処理定義再帰呼び出し用
     │  │  ├─ tver_functions.ps1 .............. TVer共通関数定義(以下を読み込む)
@@ -183,6 +193,7 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
     │     ├─ gui_label_functions.ps1 ......... GUIのラベルをXAMLとメッセージから設定する関数
     │     ├─ gui_web.ps1 ..................... ブラウザー版GUIのTVerRecを起動するツール
     │     ├─ gui_web_functions.ps1 ........... ブラウザー版GUIの関数
+    │     ├─ gui_web_keyword_functions.ps1 ... ブラウザー版GUIの、キーワードを選ぶ画面の関数
     │     ├─ gui_wpf_functions.ps1 ........... GUI(WPF)共通関数
     │     └─ user_setting_functions.ps1 ...... user_setting.ps1の読み書き関数(設定画面用)
     │
