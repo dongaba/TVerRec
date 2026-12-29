@@ -73,8 +73,75 @@ Describe 'ConvertTo-UserSettingLine' {
 		ConvertTo-UserSettingLine -Attribute '$script:downloadWorkDir' -Text '$env:TEMP' | Should -Be '$script:downloadWorkDir = $env:TEMP'
 		ConvertTo-UserSettingLine -Attribute '$script:ytdlOption' -Text '{a}' | Should -Be '$script:ytdlOption = {a}'
 	}
+	It '式として書いた値($・{・}を含み、PowerShellの式やコマンドレットの呼び出しとして解釈できる値)は、引用符なしで書き出すこと' {
+		$cases = @(
+			@{ Attribute = '$script:downloadBaseDir' ; Text = '"$HOME/TVerRec"' ; Expected = '$script:downloadBaseDir = "$HOME/TVerRec"' }
+			@{ Attribute = '$script:downloadBaseDir' ; Text = '(Join-Path $HOME ''TVerRec'')' ; Expected = '$script:downloadBaseDir = (Join-Path $HOME ''TVerRec'')' }
+			@{ Attribute = '$script:downloadBaseDir' ; Text = 'Join-Path $HOME ''TVerRec''' ; Expected = '$script:downloadBaseDir = Join-Path $HOME ''TVerRec''' }
+			@{ Attribute = '$script:downloadBaseDir' ; Text = 'if ($IsWindows) { ''D:\TVer'' } else { ''/mnt/tver'' }' ; Expected = '$script:downloadBaseDir = if ($IsWindows) { ''D:\TVer'' } else { ''/mnt/tver'' }' }
+			@{ Attribute = '$script:saveBaseDir' ; Text = '$script:downloadBaseDir' ; Expected = '$script:saveBaseDir = $script:downloadBaseDir' }
+		)
+		foreach ($case in $cases) {
+			ConvertTo-UserSettingLine -Attribute $case.Attribute -Text $case.Text | Should -Be $case.Expected -Because $case.Text
+		}
+	}
+	It '$・{・}を含んでいても、式として解釈できない値(パス、URL、オプションなど)は、単一引用符で囲んで書き出すこと' {
+		# * 引用符なしで書き出すと、user_setting.ps1の読み込みがエラーになり、TVerRecも設定画面も起動できなくなる
+		$cases = @(
+			@{ Attribute = '$script:downloadBaseDir' ; Text = '\\nas\video$\TVer' ; Expected = '$script:downloadBaseDir = ''\\nas\video$\TVer''' }
+			@{ Attribute = '$script:downloadBaseDir' ; Text = 'D:\$RECYCLE.BIN\TVer' ; Expected = '$script:downloadBaseDir = ''D:\$RECYCLE.BIN\TVer''' }
+			@{ Attribute = '$script:downloadBaseDir' ; Text = '$env:USERPROFILE\Videos' ; Expected = '$script:downloadBaseDir = ''$env:USERPROFILE\Videos''' }
+			@{ Attribute = '$script:saveBaseDir' ; Text = '/Volumes/disk/{TVer}' ; Expected = '$script:saveBaseDir = ''/Volumes/disk/{TVer}''' }
+			@{ Attribute = '$script:saveBaseDir' ; Text = 'D:\TVer$;E:\TVer$' ; Expected = '$script:saveBaseDir = ''D:\TVer$;E:\TVer$''' }
+			@{ Attribute = '$script:saveBaseDir' ; Text = '{TVer1};{TVer2}' ; Expected = '$script:saveBaseDir = ''{TVer1};{TVer2}''' }
+			@{ Attribute = '$script:proxyUrl' ; Text = 'http://user:pa$$word@10.0.0.1:8080' ; Expected = '$script:proxyUrl = ''http://user:pa$$word@10.0.0.1:8080''' }
+			@{ Attribute = '$script:myPlatformToken' ; Text = 's:abc$def.ghi' ; Expected = '$script:myPlatformToken = ''s:abc$def.ghi''' }
+			@{ Attribute = '$script:ytdlOption' ; Text = '--exec "touch {}"' ; Expected = '$script:ytdlOption = ''--exec "touch {}"''' }
+			@{ Attribute = '$script:ytdlOption' ; Text = '--cookies $HOME/cookies.txt' ; Expected = '$script:ytdlOption = ''--cookies $HOME/cookies.txt''' }
+			@{ Attribute = '$script:ytdlNonTVerFileName' ; Text = '%(title)s {x}.%(ext)s' ; Expected = '$script:ytdlNonTVerFileName = ''%(title)s {x}.%(ext)s''' }
+			@{ Attribute = '$script:ytdlNonTVerFileName' ; Text = 'yt-dlp {x}' ; Expected = '$script:ytdlNonTVerFileName = ''yt-dlp {x}''' }
+		)
+		foreach ($case in $cases) {
+			$line = ConvertTo-UserSettingLine -Attribute $case.Attribute -Text $case.Text
+			$line | Should -Be $case.Expected -Because $case.Text
+			# 書き出した行は、PowerShellとして読み込むと、入力したとおりの文字列になる
+			& ([ScriptBlock]::Create($line.Split('=', 2)[1])) | Should -BeExactly $case.Text -Because $case.Text
+		}
+	}
 	It 'それ以外の文字列は、単一引用符で囲んで書き出すこと' {
 		ConvertTo-UserSettingLine -Attribute '$script:downloadBaseDir' -Text 'D:\Videos' | Should -Be '$script:downloadBaseDir = ''D:\Videos'''
+	}
+	It '数値の項目は、先頭に0がある値も、数値として引用符なしで書き出すこと' {
+		ConvertTo-UserSettingLine -Attribute '$script:multithreadNum' -Text '05' | Should -Be '$script:multithreadNum = 05'
+	}
+	It 'system_setting.ps1で初期値が数値の設定項目は、すべて、数値として引用符なしで書き出すこと(数値の設定項目を追加したときの、対応もれの検出)' {
+		$tokens = $null
+		$parseErrors = $null
+		$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:repoRoot 'conf/system_setting.ps1'), [Ref]$tokens, [Ref]$parseErrors)
+		$assignments = $ast.FindAll({ Param ($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] }, $false)
+		$numericAttributes = @(foreach ($assignment in $assignments) {
+				$right = $assignment.Right
+				if (($right -is [System.Management.Automation.Language.CommandExpressionAst]) -and ($right.Expression -is [System.Management.Automation.Language.ConstantExpressionAst]) -and ($right.Expression.StaticType -in [Int32], [Int64], [Double], [Decimal])) { $assignment.Left.Extent.Text }
+			})
+		# 読み取りに失敗して0件のまま成功しないよう、代表の項目が含まれることを確かめる
+		$numericAttributes | Should -Contain '$script:loopCycle'
+		foreach ($attribute in $numericAttributes) {
+			ConvertTo-UserSettingLine -Attribute $attribute -Text '5' | Should -Be ('{0} = 5' -f $attribute) -Because $attribute
+		}
+	}
+	It 'ディレクトリと、TVerのID・トークンの項目は、数字だけの値でも、文字列として単一引用符で囲んで書き出すこと' {
+		# * 数値として書き出すと、先頭の0が失われる。ディレクトリは数値になると、起動時の確認(TrimEndなど)でエラーになる
+		$cases = @(
+			@{ Attribute = '$script:downloadBaseDir' ; Text = '007' ; Expected = '$script:downloadBaseDir = ''007''' }
+			@{ Attribute = '$script:downloadWorkDir' ; Text = '2026' ; Expected = '$script:downloadWorkDir = ''2026''' }
+			@{ Attribute = '$script:saveBaseDir' ; Text = '2026' ; Expected = '$script:saveBaseDir = ''2026''' }
+			@{ Attribute = '$script:myPlatformUID' ; Text = '0123456789' ; Expected = '$script:myPlatformUID = ''0123456789''' }
+			@{ Attribute = '$script:myPlatformToken' ; Text = '0123456789' ; Expected = '$script:myPlatformToken = ''0123456789''' }
+			@{ Attribute = '$script:myMemberSID' ; Text = '0123456789' ; Expected = '$script:myMemberSID = ''0123456789''' }
+		)
+		foreach ($case in $cases) {
+			ConvertTo-UserSettingLine -Attribute $case.Attribute -Text $case.Text | Should -Be $case.Expected -Because $case.Attribute
+		}
 	}
 	It '言語は、「日本語」「English」からja-JP・en-USにし、それ以外は行を作らないこと' {
 		ConvertTo-UserSettingLine -Attribute '$script:preferredLanguage' -Text '日本語' | Should -Be '$script:preferredLanguage = ''ja-JP'''
@@ -101,6 +168,21 @@ Describe 'ConvertTo-UserSettingLine' {
 			'$script:detailedProgress = $true',
 			'$script:disableValidation = $false',
 			'$script:preferredLanguage = ''ja-JP'''
+		)
+		foreach ($line in $lines) {
+			$attribute = $line.Split(' ')[0]
+			$display = ConvertTo-SettingDisplayText -Attribute $attribute -Content $lines
+			ConvertTo-UserSettingLine -Attribute $attribute -Text $display | Should -Be $line
+		}
+	}
+	It '$・{・}を含む文字列や、数字だけの文字列の行も、読み込んでそのまま書き出すと、元の行に戻ること(設定画面で保存しても、手書きの行が壊れないこと)' {
+		$lines = @(
+			'$script:downloadBaseDir = ''\\nas\video$\TVer''',
+			'$script:saveBaseDir = ''/Volumes/disk/{TVer}''',
+			'$script:proxyUrl = ''http://user:pa$$word@10.0.0.1:8080''',
+			'$script:ytdlOption = ''--exec "touch {}"''',
+			'$script:myMemberSID = ''0123456789''',
+			'$script:downloadWorkDir = $env:TEMP'
 		)
 		foreach ($line in $lines) {
 			$attribute = $line.Split(' ')[0]

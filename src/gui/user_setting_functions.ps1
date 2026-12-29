@@ -85,6 +85,65 @@ function ConvertTo-SettingDisplayText {
 }
 
 #----------------------------------------------------------------------
+# 画面の入力が、PowerShellの式として書かれているかの判定
+#----------------------------------------------------------------------
+function Test-UserSettingExpression {
+	<#
+		.SYNOPSIS
+			設定画面の入力が、PowerShellの式(変数、式、コマンドレットの呼び出しなど)として書かれているかを返します。
+
+		.DESCRIPTION
+			$・{・}のいずれかを含み、`変数名 = 入力`の行が、PowerShellの1つの代入文として、文法の誤りなく解釈できる入力を、
+			式として扱います。
+			ただし、コマンドの呼び出しとして解釈される入力は、&や.による呼び出しか、「動詞-名詞」の形の名前を持つ、
+			実在するコマンドレット・関数の呼び出しのときだけ、式として扱います。
+			このため、$・{・}を含んでいても、パス(\\nas\video$\TVer)、URL(http://user:pa$$word@proxy:8080)、
+			オプション(--exec "touch {}")などは、式ではなく文字列として扱います。
+
+		.PARAMETER Attribute
+			設定項目の変数名を指定します。例: $script:downloadBaseDir
+
+		.PARAMETER Text
+			画面に入力されている文字列を指定します。
+
+		.OUTPUTS
+			[Boolean]
+			式として書かれていれば$true、文字列として扱う場合は$false。
+
+		.EXAMPLE
+			Test-UserSettingExpression -Attribute '$script:downloadWorkDir' -Text '$env:TEMP'
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Attribute,
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$Text
+	)
+	if ([String]::IsNullOrEmpty($Text) -or ($Text -notmatch '[${}]')) { return $false }
+	# 書き出す行そのものを解釈して、文法の誤りがなく、設定項目への代入文が1つだけであることを確かめる
+	$tokens = $null
+	$parseErrors = $null
+	$ast = [System.Management.Automation.Language.Parser]::ParseInput(('{0} = {1}' -f $Attribute, $Text), [Ref]$tokens, [Ref]$parseErrors)
+	if ($parseErrors.Count -ne 0) { return $false }
+	if (($null -eq $ast.EndBlock) -or ($ast.EndBlock.Statements.Count -ne 1)) { return $false }
+	$statement = $ast.EndBlock.Statements[0]
+	if (($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) -or ($statement.Left.Extent.Text -ne $Attribute)) { return $false }
+	# 代入する値の、先頭の要素で判定する(パイプラインのときは、最初の要素)
+	$value = $statement.Right
+	if ($value -is [System.Management.Automation.Language.PipelineAst]) { $value = $value.PipelineElements[0] }
+	# 式(変数、文字列、()、@()、{}、演算など)と、if・switch・tryの文は、式として扱う
+	if ($value -is [System.Management.Automation.Language.CommandExpressionAst]) { return $true }
+	if (($value -is [System.Management.Automation.Language.IfStatementAst]) -or ($value -is [System.Management.Automation.Language.SwitchStatementAst]) -or ($value -is [System.Management.Automation.Language.TryStatementAst])) { return $true }
+	if ($value -isnot [System.Management.Automation.Language.CommandAst]) { return $false }
+	# コマンドの呼び出しとして解釈される値
+	# * PowerShellは、式でない文字の並びを、コマンドの名前と引数として解釈する(\\nas\video$\TVerも、文法上はコマンドの呼び出しになる)
+	#   このため、&や.で呼び出しているか、実在するコマンドレット・関数の呼び出しのときだけを、式として扱う
+	if ($value.InvocationOperator -in [System.Management.Automation.Language.TokenKind]::Ampersand, [System.Management.Automation.Language.TokenKind]::Dot) { return $true }
+	$commandName = $value.GetCommandName()
+	if (($null -eq $commandName) -or ($commandName -notmatch '^[A-Za-z]+-[A-Za-z0-9]+$')) { return $false }
+	return (@(Get-Command -Name $commandName -CommandType Cmdlet, Function -ErrorAction SilentlyContinue).Count -ne 0)
+}
+
+#----------------------------------------------------------------------
 # 画面の入力を、user_setting.ps1の1行に変換
 #----------------------------------------------------------------------
 function ConvertTo-UserSettingLine {
@@ -95,8 +154,14 @@ function ConvertTo-UserSettingLine {
 		.DESCRIPTION
 			入力が空、「デフォルト値」、「未設定」のときは、行を作りません($nullを返します)。
 			「する」「しない」は$true・$falseに、言語は「日本語」「English」からja-JP・en-USに変換します。
-			数値と、$・{・}を含む値(変数や式)は、そのまま書き出し、それ以外は、単一引用符で囲んで書き出します。
+			数値の設定項目に入力した数値と、PowerShellの式として書いた値(変数や式。Test-UserSettingExpressionで判定)は、
+			そのまま書き出し、それ以外は、単一引用符で囲んで書き出します。
 			単一引用符で囲む値に含まれる'は、''にエスケープします。
+
+		.NOTES
+			$・{・}を含んでいても、式として解釈できない値(パス、URL、オプションなど)は、文字列として書き出します。
+			また、文字列の設定項目(ディレクトリ、TVerのIDなど)は、数字だけの値でも、文字列として書き出します。
+			どちらも、そのまま書き出すと、user_setting.ps1が読み込めなくなったり、値が変わったりするためです。
 
 		.PARAMETER Attribute
 			設定項目の変数名を指定します。例: $script:downloadBaseDir
@@ -127,8 +192,18 @@ function ConvertTo-UserSettingLine {
 	if ($Text -in '', $script:msg.SettingDefault, $script:msg.SettingUndefined) { return $null }
 	if ($Text -eq $script:msg.SettingTrue) { return ('{0} = $true' -f $Attribute) }
 	if ($Text -eq $script:msg.SettingFalse) { return ('{0} = $false' -f $Attribute) }
+	# 数値の設定項目(system_setting.ps1の初期値が数値の項目)。数値の入力は、この項目のときだけ、数値として書き出す
+	# * 文字列の設定項目まで数値として書き出すと、先頭の0が失われ、文字列としての処理(TrimEndなど)もエラーになる
+	$numericAttributes = @(
+		'$script:parallelDownloadFileNum', '$script:parallelDownloadNumPerFile', '$script:ytdlTimeoutSec',
+		'$script:minDownloadWorkDirCapacity', '$script:minDownloadBaseDirCapacity', '$script:loopCycle',
+		'$script:multithreadNum', '$script:guiRefreshIntervalMs', '$script:rateLimit', '$script:timeoutSec',
+		'$script:guiMaxExecLogLines', '$script:histRetentionPeriod', '$script:fileNameLengthMax'
+	)
 	$number = 0
-	if (([Int]::TryParse($Text, [Ref]$number)) -or ($Text -match '[${}]')) { return ('{0} = {1}' -f $Attribute, $Text) }
+	if (($Attribute -in $numericAttributes) -and [Int]::TryParse($Text, [Ref]$number)) { return ('{0} = {1}' -f $Attribute, $Text) }
+	# 式として書かれた値(変数や式)は、そのまま書き出す
+	if (Test-UserSettingExpression -Attribute $Attribute -Text $Text) { return ('{0} = {1}' -f $Attribute, $Text) }
 	# 文字列中の'は、''にエスケープして書き出す
 	return ('{0} = ''{1}''' -f $Attribute, $Text.Replace("'", "''"))
 }
