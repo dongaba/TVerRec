@@ -339,6 +339,7 @@ function Update-WebJobState {
 			処理が終了したかどうかは、出力を受け取る前に確かめます。受け取った後で確かめると、
 			その間に出力して終了した処理を、最後の出力を受け取らないまま片付けてしまうためです。
 			終了のしかたによって、状態を、終了(completed)・強制停止(stopped)・エラーで終了(failed)に分けます。
+			例外で終了した処理の、終了の理由のエラーは、終了を確かめた回にだけ実行ログに入れます(Receive-Jobが、呼び出すたびに返すため)。
 
 		.OUTPUTS
 			[Void]
@@ -350,7 +351,12 @@ function Update-WebJobState {
 	if ($null -eq $job) { return }
 	$jobState = [String]$job.State
 	$isJobFinished = $jobState -in 'Completed', 'Failed', 'Stopped'
-	foreach ($record in @(Receive-Job -Job $job *>&1)) { Add-WebLog -Text ([String]$record) -Type (Get-WebLogType -Record $record) }
+	foreach ($record in @(Receive-Job -Job $job *>&1)) {
+		# 例外で終了した処理では、Receive-Jobが、呼び出すたびに、終了の理由(同じ例外)をエラーとして返す。
+		# 実行中と確かめた直後に処理が終了した回の分は入れずに、終了を確かめた回の分だけを入れる(同じエラーを、実行ログに2回入れない)
+		if (!$isJobFinished -and ($record -is [System.Management.Automation.ErrorRecord]) -and ($null -ne $job.JobStateInfo.Reason) -and [Object]::ReferenceEquals($record.Exception, $job.JobStateInfo.Reason)) { continue }
+		Add-WebLog -Text ([String]$record) -Type (Get-WebLogType -Record $record)
+	}
 	if (!$isJobFinished) { return }
 	Remove-Job -Job $job -Force
 	$script:webJob = $null

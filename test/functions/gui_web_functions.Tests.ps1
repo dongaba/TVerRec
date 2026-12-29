@@ -390,6 +390,7 @@ Describe '処理の起動・監視・停止' -Skip:$IsWindows {
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'fail.ps1') -Value @('Write-Output "before"', 'throw "テスト用のエラー"')
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'slow.ps1') -Value @('Write-Output "started"', 'while ($true) { Start-Sleep -Milliseconds 50 }')
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'gate.ps1') -Value @('Write-Output "line1"', '$null = $args[1].Gate.Wait(20000)', 'Write-Output "line2"', 'Write-Output "line3"')
+		Set-Content -LiteralPath (Join-Path $script:twRoot 'gatefail.ps1') -Value @('Write-Output "before"', '$null = $args[1].Gate.Wait(20000)', 'throw "テスト用のエラー"')
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'input.ps1') -Value @(
 			'$bridge = $args[1]'
 			'$text = ""'
@@ -403,6 +404,7 @@ Describe '処理の起動・監視・停止' -Skip:$IsWindows {
 				btnFail  = @{ Script = 'fail.ps1' ; Message = 'ProcessDelete' }
 				btnSlow  = @{ Script = 'slow.ps1' ; Message = 'ProcessMove' }
 				btnGate  = @{ Script = 'gate.ps1' ; Message = 'ProcessMove' }
+				btnGateFail = @{ Script = 'gatefail.ps1' ; Message = 'ProcessMove' }
 				btnInput = @{ Script = 'input.ps1' ; Message = 'ProcessBulkDownload' }
 			}
 		}
@@ -479,6 +481,25 @@ Describe '処理の起動・監視・停止' -Skip:$IsWindows {
 		$script:webStatusKind | Should -Be 'failed'
 		$script:webLog[0].m | Should -Be 'before'
 		@($script:webLog.Where({ $_.t -eq 'Error' }).ForEach({ $_.m })) | Should -Be @('テスト用のエラー')
+	}
+
+	It '実行中と確かめてから出力を受け取るまでの間に、処理が例外で終了しても、エラーを実行ログに2回入れないこと' {
+		Set-StrictMode -Version Latest
+		$script:webBridge['Gate'] = [System.Threading.ManualResetEventSlim]::new($false)
+		# Receive-Jobは、例外で終了した処理では、呼び出すたびに、終了の理由(同じ例外)をエラーとして返す。
+		# 実行中と確かめた直後に処理が終了すると、その回と、終了を確かめた次の回の2回、同じエラーを受け取る。この状況を作る
+		$script:realReceiveJob = Get-Command -Name 'Receive-Job' -CommandType Cmdlet
+		Mock Receive-Job {
+			if (!$script:webBridge.Gate.IsSet) { $script:webBridge.Gate.Set() ; Wait-Job -Job $Job -Timeout 20 | Out-Null }
+			& $script:realReceiveJob -Job $Job *>&1
+		}
+		Start-WebJob -Name 'btnGateFail' | Out-Null
+		Update-WebJobState
+		$script:webRunning | Should -Be 'btnGateFail' -Because '1回目は、実行中と確かめたあとに終了しているので、まだ片付けない'
+		[String]$script:webJob.State | Should -Be 'Failed'
+		Wait-TestWebJob
+		$script:webStatusKind | Should -Be 'failed'
+		@(@($script:webLog).ForEach({ '{0}:{1}' -f $_.t, $_.m })) | Should -Be @('Output:before', 'Error:テスト用のエラー')
 	}
 
 	It '強制停止を要求した処理は、停止したら片付けて、強制停止の状態にすること' {
