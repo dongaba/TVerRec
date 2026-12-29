@@ -5,7 +5,7 @@
 ###################################################################################
 <#
 	.SYNOPSIS
-		TVerRecのGUIを、ブラウザーで表示します(macOS・Linux向け)。
+		TVerRecのGUIを、ブラウザーで表示します。
 
 	.DESCRIPTION
 		このPCの中だけで待ち受ける小さなWebサーバーを起動し、ブラウザーにGUIを表示します。
@@ -36,6 +36,8 @@
 	.NOTES
 		前提条件:
 		- PowerShell 7.0以上が必要です(追加のモジュールは使いません)
+		- Windowsでは win/TVerRec.cmd、macOS・Linuxでは unix/TVerRec.sh から起動します
+		  (Windowsでは、これまでの専用のウィンドウで表示するGUI(gui_main.ps1)も、win/TVerRec_Legacy.cmd から使えます)
 		- 画面は、同じPCのブラウザーで開きます。ほかのPCからは開けません
 		- ユーザー設定ファイル(user_setting.ps1)が無くても起動します。その場合は、最初に設定画面を表示します
 

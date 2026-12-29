@@ -86,7 +86,7 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
 10. 動作に必要なyoutube-dlやffmpegなどの必要コンポーネントは**自動的に最新版がダウンロード**されます。
 11. トースト通知により動作状況を通知します。
 12. TVerRecの安定版が更新されるとアップデートが通知されます。
-13. GUIも利用可能です。Windows環境では専用のウィンドウで、Mac・Linux環境ではブラウザーで操作します(`unix/TVerRec.sh`で起動)。
+13. GUIも利用可能です。ブラウザーで操作します(Windows環境では`win/TVerRec.cmd`、Mac・Linux環境では`unix/TVerRec.sh`で起動)。Windows環境では、これまでの専用のウィンドウで表示するGUIも、`win/TVerRec_Legacy.cmd`で起動できます。
 14. 曜日時間帯別にダウンロードの実行可否を指定可能です。
 15. Geo IPチェック回避としてProxyサーバを指定可能です。ProxyはGeo IPチェックの回避のみ使用されます。
 
@@ -151,7 +151,7 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
     │  │  ├─ ignore.sample.conf ............ サンプルダウンロード対象外設定ファイル
     │  │  ├─ keyword.sample.conf ........... サンプルダウンロード対象キーワードファイル
     │  │  └─ list.sample.csv ............... 空のダウンロードリスト
-    │  ├─ web/ ........................... ブラウザー版GUI(Mac/Linux用)の画面(配下のファイルは省略)
+    │  ├─ web/ ........................... ブラウザー版GUIの画面(配下のファイルは省略)
     │  ├─ wsb/ ........................... Windows SandBox用サンプル(配下のファイルは省略)
     │  └─ xaml/ .......................... GUI版のXAML定義(配下のファイルは省略)
     │
@@ -181,7 +181,7 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
     │     ├─ gui_main.ps1 .................... GUI版のTVerRecを起動するツール
     │     ├─ gui_setting.ps1 ................. TVerRecの設定用画面を起動するツール
     │     ├─ gui_label_functions.ps1 ......... GUIのラベルをXAMLとメッセージから設定する関数
-    │     ├─ gui_web.ps1 ..................... ブラウザー版GUI(Mac/Linux用)のTVerRecを起動するツール
+    │     ├─ gui_web.ps1 ..................... ブラウザー版GUIのTVerRecを起動するツール
     │     ├─ gui_web_functions.ps1 ........... ブラウザー版GUIの関数
     │     ├─ gui_wpf_functions.ps1 ........... GUI(WPF)共通関数
     │     └─ user_setting_functions.ps1 ...... user_setting.ps1の読み書き関数(設定画面用)
@@ -212,7 +212,8 @@ TVerRecの名前を使った紹介サイトなどがあっても、作者(dongab
        ├─ Setting.cmd ...................... TVerRecの設定用画面を起動するCMD
        ├─ start_tverrec.cmd ................ キーワードを元に無限一括ダウンロード起動CMD
        ├─ stop_tverrec.cmd ................. 無限一括ダウンロード終了CMD
-       ├─ TVerRec.cmd ...................... GUI版のTVerRecを起動するCMD
+       ├─ TVerRec.cmd ...................... ブラウザー版GUIのTVerRecを起動するCMD
+       ├─ TVerRec_Legacy.cmd ............... これまでのGUI版(専用のウィンドウ)のTVerRecを起動するCMD
        ├─ update_tverrec.cmd ............... TVerRecのアップデートをするCMD
        ├─ x.generate_list.cmd .............. ダウンロードリストを生成するCMD
        ├─ y.download_list.cmd .............. ダウンロードリストを元にダンロードするCMD

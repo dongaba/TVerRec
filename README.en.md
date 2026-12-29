@@ -86,7 +86,7 @@ Refer to [this page on the Wiki](https://github.com/dongaba/TVerRec/wiki/) for m
 10. **Automatically download the latest required components** (such as youtube-dl and ffmpeg).
 11. Toast notifications to keep you informed of the status.
 12. Update notification when stable version of TVerRec is updated.
-13. GUI is available. It is a native window on Windows, and runs in your web browser on Mac and Linux (start it with `unix/TVerRec.sh`).
+13. GUI is available. It runs in your web browser (start it with `win/TVerRec.cmd` on Windows, or `unix/TVerRec.sh` on Mac and Linux). On Windows, the previous GUI that opens in its own window is still available with `win/TVerRec_Legacy.cmd`.
 14. Specify whether or not downloading is available for each day of the week and time.
 15. Proxy server can be specified to bypass Geo IP checks; the Proxy is only used for Geo IP checks.
 
@@ -151,7 +151,7 @@ Directory structure is as follows.
     │  │  ├─ ignore.sample.conf ............ Empty exclusion list file
     │  │  ├─ keyword.sample.conf ........... Empty keyword list file with examples
     │  │  └─ list.sample.csv ............... Empty download list file
-    │  ├─ web/ ........................... Pages of the browser GUI (for Mac/Linux)
+    │  ├─ web/ ........................... Pages of the browser GUI
     │  ├─ wsb/ ........................... Sample of Windows SandBox
     │  └─ xaml/ .......................... XAML definition for GUI
     │
@@ -181,7 +181,7 @@ Directory structure is as follows.
     │     ├─ gui_main.ps1 .................... GUI version of TVerRec
     │     ├─ gui_setting.ps1 ................. GUI version of setting tool
     │     ├─ gui_label_functions.ps1 ......... Functions to set GUI labels from XAML and messages
-    │     ├─ gui_web.ps1 ..................... Browser GUI version of TVerRec (for Mac/Linux)
+    │     ├─ gui_web.ps1 ..................... Browser GUI version of TVerRec
     │     ├─ gui_web_functions.ps1 ........... Functions for the browser GUI
     │     ├─ gui_wpf_functions.ps1 ........... Common GUI (WPF) functions
     │     └─ user_setting_functions.ps1 ...... Read/write functions for user_setting.ps1 (for the settings GUI)
@@ -212,7 +212,8 @@ Directory structure is as follows.
        ├─ Setting.cmd ...................... Script to launch GUI version of setting tool
        ├─ start_tverrec.cmd ................ Script to launch loop processing
        ├─ stop_tverrec.cmd ................. Script to stop loop processing
-       ├─ TVerRec.cmd ...................... Script to launch GUI version of TVerRec
+       ├─ TVerRec.cmd ...................... Script to launch the browser GUI version of TVerRec
+       ├─ TVerRec_Legacy.cmd ............... Script to launch the previous GUI version of TVerRec (its own window)
        ├─ update_tverrec.cmd ............... Script to update TVerRec
        ├─ x.generate_list.cmd .............. Script to update download list
        ├─ y.download_list.cmd .............. Script to launch list download

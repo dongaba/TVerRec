@@ -1,7 +1,7 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ブラウザー版GUIは、macOS・Linux向け(WindowsのGUIはWPF版)。Windowsでは動作を確認していないため、
-#   このファイルのテストは、Windowsでは実行しない(各Describeの -Skip:$IsWindows)
+# * ブラウザー版GUIは、Windowsでも標準の起動ファイル(win/TVerRec.cmd)から起動するが、Windowsの実機では、まだ動作を確認していない。
+#   このため、このファイルのテストは、Windowsでは実行しない(各Describeの -Skip:$IsWindows)。実機で確認できたら外す
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
@@ -1715,5 +1715,58 @@ Describe 'Read-WebGuiUrlInput' -Skip:$IsWindows {
 			Read-WebGuiUrlInput -Bridge $script:webBridge | Should -Be @('https://tver.jp/episodes/late')
 			$watch.ElapsedMilliseconds | Should -BeGreaterThan 400
 		} finally { Remove-Job -Job $job -Force }
+	}
+}
+
+Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
+	BeforeAll {
+		# 改行の種類も確かめるので、行に分けずに読む
+		function script:Get-LauncherText {
+			param ([Parameter(Mandatory = $true)][String]$RelativePath)
+			return [System.IO.File]::ReadAllText((Join-Path $script:repoRoot $RelativePath))
+		}
+	}
+
+	It 'win/TVerRec.cmd がブラウザー版GUIを、win/TVerRec_Legacy.cmd がこれまでのGUIを起動すること' {
+		Set-StrictMode -Version Latest
+		$expected = @{
+			'win/TVerRec.cmd'         = 'pwsh -NoProfile -ExecutionPolicy Unrestricted -File "..\src\gui\gui_web.ps1" %*'
+			'win/TVerRec_Legacy.cmd' = 'pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\gui\gui_main.ps1"'
+		}
+		foreach ($name in $expected.Keys) {
+			$text = Get-LauncherText -RelativePath $name
+			# cmd.exeが正しく読めるように、改行はすべてCRLF
+			[Regex]::Matches($text, "(?<!`r)`n").Count | Should -Be 0 -Because $name
+			@(($text -split "`r`n") -match 'gui_(web|main)\.ps1') | Should -Be @($expected[$name]) -Because $name
+		}
+	}
+
+	It 'ブラウザー版GUIのウィンドウの名前が、start_tverrec.cmd が探す名前(TVerRec)と同じでないこと' {
+		Set-StrictMode -Version Latest
+		# start_tverrec.cmd は、名前が「TVerRec」のウィンドウを探して、stop_tverrec.cmd が止める相手として記録する。
+		# ブラウザー版GUIのウィンドウは、開いている間ずっと表示されるので、同じ名前にすると、GUIのほうを止めてしまう
+		Get-LauncherText -RelativePath 'win/start_tverrec.cmd' | Should -Match 'WINDOWTITLE eq TVerRec"'
+		$titles = @(((Get-LauncherText -RelativePath 'win/TVerRec.cmd') -split "`r`n") -match '^title ')
+		$titles | Should -Be @('title TVerRec GUI')
+	}
+
+	It 'v3.4.x以前のTVerRec.cmdで開いたGUIを、更新後に閉じても、ブラウザー版GUIを起動せずに終了すること' {
+		Set-StrictMode -Version Latest
+		# cmd.exeは、バッチファイルを1行実行するたびに開き直して、覚えておいたバイト位置から続きを読む。
+		# v3.4.x以前のTVerRec.cmd(今のTVerRec_Legacy.cmdと同じ内容)は、GUIを起動する行が602バイト目で終わるので、
+		# GUIを開いたままTVerRecを更新して閉じると、新しいTVerRec.cmdの602バイトの後から実行される。そこを「終了」にしておく
+		$utf8 = [System.Text.UTF8Encoding]::new($false)
+		$legacy = [System.IO.File]::ReadAllBytes((Join-Path $script:repoRoot 'win/TVerRec_Legacy.cmd'))
+		$launchLine = 'pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\gui\gui_main.ps1"' + "`r`n"
+		$utf8.GetString($legacy, 0, 602).EndsWith($launchLine) | Should -BeTrue -Because 'TVerRec_Legacy.cmdは、v3.4.xのTVerRec.cmdから変えない'
+		$web = [System.IO.File]::ReadAllBytes((Join-Path $script:repoRoot 'win/TVerRec.cmd'))
+		$before = $utf8.GetString($web, 0, 602)
+		$after = $utf8.GetString($web, 602, $web.Length - 602)
+		$before.EndsWith("`r`n") | Should -BeTrue -Because '602バイトの後が、行の先頭であること'
+		($after -split "`r`n")[0] | Should -Be 'if not defined tverrecWebGui exit'
+		# 新しく起動したときは、目印の変数があるので、そのまま先へ進んでブラウザー版GUIを起動する
+		@(($before -split "`r`n") -eq 'set tverrecWebGui=1').Count | Should -Be 1
+		$before | Should -Not -Match 'gui_web\.ps1'
+		$after | Should -Match 'gui_web\.ps1'
 	}
 }
