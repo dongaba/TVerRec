@@ -468,18 +468,23 @@ if ((Test-Path -LiteralPath $testToolsDir) -and !(Get-ChildItem -LiteralPath $te
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/debug_console.cmd')
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../unix/debug_console.sh')
 
-# 処理を1つずつ実行する起動ファイルを、cuiフォルダに移動(v3.4.9→v3.5.0)
+# コマンドで使う起動ファイルを、cuiフォルダに移動。専用のウィンドウの設定画面の起動ファイルは、名前を変更(v3.4.9→v3.5.0)
 # * 新しい場所にファイルがあるときだけ削除する(移動する前の版を配置したときに、起動ファイルがなくならないようにするため)
 $movedLaunchers = @(
-	foreach ($name in 'a.download_bulk', 'b.delete_trash', 'c.validate_video', 'd.move_video', 'x.generate_list', 'y.download_list', 'z.download_single') {
-		foreach ($launcher in @{ dir = 'win' ; ext = 'cmd' }, @{ dir = 'unix' ; ext = 'sh' }) {
-			$oldLauncher = '{0}/{1}.{2}' -f $launcher.dir, $name, $launcher.ext
-			$newLauncher = '{0}/cui/{1}.{2}' -f $launcher.dir, $name, $launcher.ext
-			if ((Test-Path -LiteralPath (Join-Path $script:scriptRoot '../' $oldLauncher)) -and (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../' $newLauncher))) {
-				Remove-Item -LiteralPath (Join-Path $script:scriptRoot '../' $oldLauncher) -Force
-				# 案内には、いま使っているOSのものだけを表示する
-				if (($launcher.dir -eq 'win') -eq $IsWindows) { '{0} → {1}' -f $oldLauncher, $newLauncher }
-			}
+	$launchers = @(
+		foreach ($name in 'start_tverrec', 'stop_tverrec', 'a.download_bulk', 'b.delete_trash', 'c.validate_video', 'd.move_video', 'x.generate_list', 'y.download_list', 'z.download_single') {
+			@{ dir = 'win' ; old = ('{0}.cmd' -f $name) ; new = ('cui/{0}.cmd' -f $name) }
+			@{ dir = 'unix' ; old = ('{0}.sh' -f $name) ; new = ('cui/{0}.sh' -f $name) }
+		}
+		@{ dir = 'win' ; old = 'Setting.cmd' ; new = 'Setting_Legacy.cmd' }
+	)
+	foreach ($launcher in $launchers) {
+		$oldLauncher = '{0}/{1}' -f $launcher.dir, $launcher.old
+		$newLauncher = '{0}/{1}' -f $launcher.dir, $launcher.new
+		if ((Test-Path -LiteralPath (Join-Path $script:scriptRoot '../' $oldLauncher)) -and (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../' $newLauncher))) {
+			Remove-Item -LiteralPath (Join-Path $script:scriptRoot '../' $oldLauncher) -Force
+			# 案内には、いま使っているOSのものだけを表示する
+			if (($launcher.dir -eq 'win') -eq $IsWindows) { '{0} → {1}' -f $oldLauncher, $newLauncher }
 		}
 	}
 )
@@ -521,7 +526,7 @@ New-Item (Join-Path $script:scriptRoot '../log/updater_update.txt') -Type file -
 # 起動ファイルの場所が変わったことの案内(ほかの表示に埋もれないように、最後に表示する)
 if ($movedLaunchers.Count -gt 0) {
 	Write-Output ('')
-	Write-Warning ('⚠️ 次の起動ファイルの場所が変わりました。ショートカット、タスクスケジューラ、cronなどに登録しているときは、新しい場所に変えてください')
+	Write-Warning ('⚠️ 次の起動ファイルの場所か名前が変わりました。ショートカット、タスクスケジューラ、cronなどに登録しているときは、新しいものに変えてください')
 	$movedLaunchers | ForEach-Object { Write-Output ('　　{0}' -f $_) }
 }
 

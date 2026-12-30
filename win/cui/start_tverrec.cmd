@@ -1,10 +1,10 @@
 @echo off
-rem ##############################################################################
+rem ########################################################################
 rem TVerRec : start the endless bulk download (*1)
 
 chcp 65001 > nul
 setlocal enabledelayedexpansion
-cd /d %~dp0
+cd /d %~dp0..
 title TVerRec
 
 where /Q pwsh
@@ -14,7 +14,7 @@ for /f %%i in ('hostname') do set HostName=%%i
 set PIDFile=..\log\pid-%HostName%.txt
 
 rem Do not start twice (*2)
-for /f %%i in ('pwsh -NoProfile -ExecutionPolicy Bypass -File "..\src\find_loop_process.ps1" "%PIDFile%" "%CD%\start_tverrec.cmd" -ExcludeOtherFolder') do echo Already running (PID %%i). Run stop_tverrec.cmd to stop it.& pause & exit
+for /f %%i in ('pwsh -NoProfile -ExecutionPolicy Bypass -File "..\src\find_loop_process.ps1" "%PIDFile%" "%CD%\cui\start_tverrec.cmd" -ExcludeOtherFolder') do echo Already running (PID %%i). Run stop_tverrec.cmd to stop it.& pause & exit
 pwsh -Command "Get-ChildItem ..\ -Recurse | Unblock-File"
 
 for /f "tokens=2" %%i in ('tasklist /FI "WINDOWTITLE eq TVerRec" /NH') do set myPID=%%i

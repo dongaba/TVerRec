@@ -2666,12 +2666,12 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		# start_tverrec.cmd は、名前が「TVerRec」のウィンドウを探して、stop_tverrec.cmd が止める相手として記録する。
 		# ブラウザー版GUIのウィンドウは、開いている間ずっと表示されるので、同じ名前にすると、GUIのほうを止めてしまう
-		Get-LauncherText -RelativePath 'win/start_tverrec.cmd' | Should -Match 'WINDOWTITLE eq TVerRec"'
+		Get-LauncherText -RelativePath 'win/cui/start_tverrec.cmd' | Should -Match 'WINDOWTITLE eq TVerRec"'
 		$titles = @(((Get-LauncherText -RelativePath 'win/TVerRec.cmd') -split "`r`n") -match '^title ')
 		$titles | Should -Be @('title TVerRec GUI')
 	}
 
-	It '<name> の、文字コードをUTF8にした後の、実行される範囲のコメントに、日本語を書かないこと' -ForEach @(@{ name = 'win/TVerRec.cmd' }, @{ name = 'win/stop_tverrec.cmd' }) {
+	It '<name> の、文字コードをUTF8にした後の、実行される範囲のコメントに、日本語を書かないこと' -ForEach @(@{ name = 'win/TVerRec.cmd' }, @{ name = 'win/cui/stop_tverrec.cmd' }) {
 		Set-StrictMode -Version Latest
 		# cmd.exeは、UTF8の日本語の行のあとで読む位置を間違えて、コメントの途中からコマンドとして実行することがある(Windowsの実機で発生)。
 		# 日本語の説明は、最後の exit より後ろ(実行されない範囲)に書く

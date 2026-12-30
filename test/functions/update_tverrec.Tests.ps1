@@ -364,32 +364,36 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Test-UtPath 'test/tools/check_tags.ps1' | Should -BeFalse
 		Get-UtText 'test/tools/mine.ps1' | Should -Be 'old'
 	}
-	It 'cuiフォルダに移した起動ファイルは、元の場所から削除し、新しい場所を最後に案内すること' {
+	It 'cuiフォルダに移した起動ファイルと、名前を変えた起動ファイルは、元のものを削除し、新しいものを最後に案内すること' {
 		Initialize-UtInstall
-		$names = 'a.download_bulk', 'b.delete_trash', 'c.validate_video', 'd.move_video', 'x.generate_list', 'y.download_list', 'z.download_single'
+		$names = 'start_tverrec', 'stop_tverrec', 'a.download_bulk', 'b.delete_trash', 'c.validate_video', 'd.move_video', 'x.generate_list', 'y.download_list', 'z.download_single'
 		$old = @(foreach ($name in $names) { "win/$name.cmd" ; "unix/$name.sh" })
-		foreach ($file in $old + 'win/start_tverrec.cmd', 'unix/start_tverrec.sh', 'win/mine.cmd') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
+		foreach ($file in $old + 'win/Setting.cmd', 'win/mine.cmd') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
 		# 配布物の代わりに、新しい場所のファイルを先に置いておく
 		foreach ($file in $old) { Set-UtText (Join-Path $script:utRoot ($file -replace '/', '/cui/')) 'new' }
+		Set-UtText (Join-Path $script:utRoot 'win/Setting_Legacy.cmd') 'new'
 		$out = @(Invoke-UtUpdater)
 		foreach ($file in $old) {
 			Test-UtPath $file | Should -BeFalse -Because $file
 			Get-UtText ($file -replace '/', '/cui/') | Should -Be 'new'
 		}
-		foreach ($file in 'win/start_tverrec.cmd', 'unix/start_tverrec.sh', 'win/mine.cmd') { Test-UtPath $file | Should -BeTrue -Because $file }
+		Test-UtPath 'win/Setting.cmd' | Should -BeFalse
+		Get-UtText 'win/Setting_Legacy.cmd' | Should -Be 'new'
+		Test-UtPath 'win/mine.cmd' | Should -BeTrue
 		$current = if ($IsWindows) { 'win/{0}.cmd → win/cui/{0}.cmd' } else { 'unix/{0}.sh → unix/cui/{0}.sh' }
-		@($out.Where({ $_ -match '→ (win|unix)/cui/' })).Trim() | Should -Be @($names.ForEach({ $current -f $_ }))
-		$notice = $out.IndexOf(@($out.Where({ $_ -match '起動ファイルの場所が変わりました' }))[0])
+		$expected = @($names.ForEach({ $current -f $_ })) + @(if ($IsWindows) { 'win/Setting.cmd → win/Setting_Legacy.cmd' })
+		@($out.Where({ $_ -match '→ (win|unix)/' })).Trim() | Should -Be $expected
+		$notice = $out.IndexOf(@($out.Where({ $_ -match '起動ファイルの場所か名前が変わりました' }))[0])
 		$notice | Should -BeGreaterThan $out.IndexOf(@($out.Where({ $_ -match '過去のバージョンで使用していたファイル' }))[0])
 		# 2回目の更新では、案内しない
-		@(Invoke-UtUpdater).Where({ $_ -match '起動ファイルの場所が変わりました' }).Count | Should -Be 0
+		@(Invoke-UtUpdater).Where({ $_ -match '起動ファイルの場所か名前が変わりました' }).Count | Should -Be 0
 	}
 	It '配置した版にcuiフォルダがなければ、元の場所の起動ファイルを残し、案内もしないこと' {
 		Initialize-UtInstall
 		foreach ($file in 'win/a.download_bulk.cmd', 'unix/a.download_bulk.sh') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
 		$out = @(Invoke-UtUpdater)
 		foreach ($file in 'win/a.download_bulk.cmd', 'unix/a.download_bulk.sh') { Test-UtPath $file | Should -BeTrue -Because $file }
-		$out.Where({ $_ -match '起動ファイルの場所が変わりました' }).Count | Should -Be 0
+		$out.Where({ $_ -match '起動ファイルの場所か名前が変わりました' }).Count | Should -Be 0
 	}
 	It 'アップデータのテスト(update_tverrec.Tests.ps1)は、ほかのファイルと同じく置き換えること' {
 		Initialize-UtInstall

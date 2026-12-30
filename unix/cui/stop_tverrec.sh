@@ -7,15 +7,15 @@
 #
 ###################################################################################
 
-# どこから実行しても動くように、このスクリプトのあるフォルダへ移動
-cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")" || exit 1
+# どこから実行しても動くように、このスクリプトのあるフォルダの1つ上(unix)へ移動
+cd "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/.." || exit 1
 . ./common.sh
 
 echo -en "\033];TVerRec\007"
 
 export HostName="$(hostname)"
 export PIDFile="../log/pid-$HostName.txt"
-# 旧バージョンで起動したものは、PIDファイルがこのフォルダにあるので、そちらを使う
+# 旧バージョンで起動したものは、PIDファイルが unix フォルダにあるので、そちらを使う
 if [ ! -e "$PIDFile" ] && [ -e "pid-$HostName.txt" ] ; then
 	export PIDFile="pid-$HostName.txt"
 fi

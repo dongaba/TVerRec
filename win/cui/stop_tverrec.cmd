@@ -10,11 +10,11 @@ rem 文字コードをUTF8に
 chcp 65001 > nul
 
 setlocal enabledelayedexpansion
-cd /d %~dp0
+cd /d %~dp0..
 
 for /f %%i in ('hostname') do set HostName=%%i
 set PIDFile=..\log\pid-%HostName%.txt
-rem Older versions put the PID file in this folder
+rem Older versions put the PID file in the win folder
 if not exist %PIDFile% if exist pid-%HostName%.txt set PIDFile=pid-%HostName%.txt
 
 if not exist %PIDFile% goto :NOT_RUNNING
@@ -22,7 +22,7 @@ if not exist %PIDFile% goto :NOT_RUNNING
 rem Find the loop process to stop (*1)
 set targetPID=
 set killOption=
-for /f %%i in ('pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "..\src\find_loop_process.ps1" "%PIDFile%" "%CD%\start_tverrec.cmd"') do (
+for /f %%i in ('pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "..\src\find_loop_process.ps1" "%PIDFile%" "%CD%\cui\start_tverrec.cmd"') do (
 	set targetPID=!targetPID! %%i
 	set killOption=!killOption! /PID %%i
 )

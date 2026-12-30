@@ -58,7 +58,7 @@ Describe 'cuiフォルダの起動ファイル' {
 	It 'winとunixに、同じ名前の起動ファイルがそろっていて、元の場所には残っていないこと' {
 		$win = @(Get-ChildItem -LiteralPath (Join-Path $script:repoRoot 'win/cui') -File).BaseName | Sort-Object
 		$unix = @(Get-ChildItem -LiteralPath (Join-Path $script:repoRoot 'unix/cui') -File).BaseName | Sort-Object
-		$win.Count | Should -Be 7
+		$win.Count | Should -Be 9
 		$unix | Should -Be $win
 		foreach ($name in $win) {
 			Join-Path $script:repoRoot ('win/{0}.cmd' -f $name) | Should -Not -Exist

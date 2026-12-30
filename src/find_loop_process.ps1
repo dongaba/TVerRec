@@ -8,11 +8,11 @@
 		動いている無限一括ダウンロードを探し、止める対象のプロセスIDを出力するスクリプト
 
 	.DESCRIPTION
-		win/stop_tverrec.cmd(停止するとき)と、win/start_tverrec.cmd(二重に起動しないための確認)から呼び出されます(Windows用)。
+		win/cui/stop_tverrec.cmd(停止するとき)と、win/cui/start_tverrec.cmd(二重に起動しないための確認)から呼び出されます(Windows用)。
 		無限一括ダウンロード(周回。loop.ps1 を実行しているPowerShell)を探し、それを起動した cmd のプロセスIDを出力します。
 		周回は、次の順に探します。
-		1. このTVerRecの win/start_tverrec.cmd を実行している cmd が起動したもの
-		2. 1が見つからなければ、win/start_tverrec.cmd が記録したPIDファイルの番号のプロセスか、その子孫
+		1. このTVerRecの win/cui/start_tverrec.cmd を実行している cmd が起動したもの
+		2. 1が見つからなければ、win/cui/start_tverrec.cmd が記録したPIDファイルの番号のプロセスか、その子孫
 		PIDファイルは、stop_tverrec.cmd を使わずに終了すると残ります。そのあと同じ番号が別のプロセスに
 		使い回されていても、そのプロセスを止めないための確認です。
 		PIDファイルの番号は、タイトルが「TVerRec」のウィンドウを持つプロセスのものなので、複数の画面をまとめる
@@ -23,7 +23,8 @@
 		PIDファイルのパス。
 
 	.PARAMETER StartScript
-		このTVerRecの win/start_tverrec.cmd のフルパス。指定しなければ、PIDファイルの番号だけで探します。
+		このTVerRecの win/cui/start_tverrec.cmd のフルパス。指定しなければ、PIDファイルの番号だけで探します。
+		cuiフォルダに移す前の場所(win/start_tverrec.cmd)で起動したものも、同じTVerRecのものとして探します。
 
 	.PARAMETER ExcludeOtherFolder
 		ほかのフォルダのTVerRecの start_tverrec.cmd が起動したものを、PIDファイルの番号の子孫でも、対象から外します。
@@ -38,7 +39,7 @@
 		止める対象のプロセスID(1行に1つ)。無限一括ダウンロードが見つからなければ、何も出力しません。
 
 	.EXAMPLE
-		pwsh -NoProfile -File .\find_loop_process.ps1 ..\log\pid-MYPC.txt C:\TVerRec\win\start_tverrec.cmd
+		pwsh -NoProfile -File .\find_loop_process.ps1 ..\log\pid-MYPC.txt C:\TVerRec\win\cui\start_tverrec.cmd
 
 	.LINK
 		https://github.com/dongaba/TVerRec
@@ -87,6 +88,10 @@ for ($i = 0; $i -lt $familyIds.Count; $i++) {
 # start_tverrec.cmd のフルパス(引用符で囲まれたものか、空白で区切られたもの)。相対パスは、どのフォルダのものか分からないので含めない
 $startScriptPathPattern = '"([A-Za-z]:|\\\\)[^"]*\\start_tverrec\.cmd|\s([A-Za-z]:|\\\\)[^"\s]*\\start_tverrec\.cmd'
 
+# このTVerRecの start_tverrec.cmd のフルパス。起動したまま更新されたものも見つけられるように、
+# cuiフォルダに移す前の場所(v3.4.9以前)も含める
+$startScripts = @($StartScript, ($StartScript -replace '\\cui(\\start_tverrec\.cmd)$', '$1')).Where({ $_ -ne '' })
+
 # 周回(loop.ps1)を実行しているPowerShellを探し、それを起動した cmd を止める対象にする
 $startScriptTargetIds = [System.Collections.Generic.List[Int64]]::new()
 $familyTargetIds = [System.Collections.Generic.List[Int64]]::new()
@@ -95,7 +100,7 @@ foreach ($process in $ProcessList) {
 	$id = [Int64]$process.ProcessId
 	$parent = Get-ParentProcess -Process $process
 	$isParentCmd = ($null -ne $parent) -and ($parent.Name -eq 'cmd.exe')
-	if ($isParentCmd -and ($StartScript -ne '') -and (([String]$parent.CommandLine).IndexOf($StartScript, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+	if ($isParentCmd -and $startScripts.Where({ ([String]$parent.CommandLine).IndexOf($_, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })) {
 		# このTVerRecの start_tverrec.cmd を実行している cmd が起動したもの
 		if (-not $startScriptTargetIds.Contains([Int64]$parent.ProcessId)) { $startScriptTargetIds.Add([Int64]$parent.ProcessId) }
 	} elseif ($ExcludeOtherFolder -and $isParentCmd -and ([String]$parent.CommandLine -match $startScriptPathPattern)) {
