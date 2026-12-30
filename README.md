@@ -111,6 +111,7 @@ Windowsは`win/TVerRec.cmd`、Macは`TVerRec.command`、Linuxは`unix/TVerRec.sh
 
 ## ディレクトリ構成
 
+TVerRecの動作のしくみと、各ソースファイルの担当・呼び出し関係については、[Wikiのこちらのページ](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E5%8B%95%E4%BD%9C%E3%81%A8%E4%BD%9C%E3%82%8A)を参照してください。
 ディレクトリ構成は以下のようになっています。
 
     TVerRec/

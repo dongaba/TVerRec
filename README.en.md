@@ -109,6 +109,7 @@ Please refer to [this page on the Wiki](https://github.com/dongaba/TVerRec/wiki/
 
 ## Directory structure
 
+Please refer to [this page on the Wiki](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E5%8B%95%E4%BD%9C%E3%81%A8%E4%BD%9C%E3%82%8A) (in Japanese) for how TVerRec works, what each source file does, and how the files call each other.
 Directory structure is as follows.
 
     TVerRec/
