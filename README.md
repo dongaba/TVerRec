@@ -189,6 +189,8 @@ TVerのIDやトークン、保存先のフォルダやファイルのパス、�
     │  ├─ user_setting.ps1 .. 自分の設定(画面で設定を保存すると自動で作成)
     │  └─ system_setting.ps1  設定の初期値(変更しない)
     ├─ db/ ............... 記録
+    │  ├─ video_index.json.gz 番組の一覧の控え(消しても、作り直される)
+    │  ├─ video_detail.tsv .. 番組の長さと説明文の控え(消しても、作り直される)
     │  ├─ history.csv ....... ダウンロードの履歴
     │  ├─ download_stats.csv  統計の記録
     │  ├─ watch_history.csv . 番組を見た記録

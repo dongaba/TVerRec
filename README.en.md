@@ -190,6 +190,8 @@ You normally use only the files that start TVerRec, and the `conf`, `db` and `lo
     │  ├─ user_setting.ps1 .. Your settings (created when you save the settings on the screen)
     │  └─ system_setting.ps1  Default settings (do not change)
     ├─ db/ ............... Records
+    │  ├─ video_index.json.gz Cached list of programs (rebuilt if deleted)
+    │  ├─ video_detail.tsv .. Cached lengths and descriptions (rebuilt if deleted)
     │  ├─ history.csv ....... Download history
     │  ├─ download_stats.csv  Statistics records
     │  ├─ watch_history.csv . Watch records
