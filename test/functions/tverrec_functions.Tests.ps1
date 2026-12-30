@@ -1103,7 +1103,7 @@ Describe '字幕の有無の記録と再ダウンロード(#312)' {
 	}
 	AfterAll {
 		foreach ($n in $script:subSaved.Keys) {
-			if ($script:subSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:subSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:subSaved[$n] }
 		}
 		Remove-Item -LiteralPath $script:subDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -1278,7 +1278,7 @@ Describe 'Invoke-VideoDownloadの字幕の分岐(#312)' {
 	}
 	AfterAll {
 		foreach ($n in $script:vdSaved.Keys) {
-			if ($script:vdSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:vdSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:vdSaved[$n] }
 		}
 		Remove-Item -LiteralPath $script:vdDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -1408,7 +1408,7 @@ Describe '一括ダウンロード用のキャッシュ' {
 	AfterAll {
 		Remove-TestCacheVariable
 		foreach ($n in $script:cacheSaved.Keys) {
-			if ($script:cacheSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:cacheSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:cacheSaved[$n] }
 		}
 	}
@@ -1586,7 +1586,7 @@ Describe 'ダウンロード履歴の書き込み' {
 	}
 	AfterAll {
 		foreach ($n in $script:wSaved.Keys) {
-			if ($script:wSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:wSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:wSaved[$n] }
 		}
 	}
@@ -1773,7 +1773,7 @@ Describe 'Update-VideoList' {
 	}
 	AfterAll {
 		foreach ($n in $script:ulSaved.Keys) {
-			if ($script:ulSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:ulSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:ulSaved[$n] }
 		}
 	}
@@ -1916,7 +1916,7 @@ Describe 'ダウンロード履歴ファイルの整理' {
 	}
 	AfterAll {
 		foreach ($n in $script:histSaved.Keys) {
-			if ($script:histSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:histSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:histSaved[$n] }
 		}
 	}
@@ -2088,7 +2088,7 @@ Describe 'ダウンロードリストとキーワードリスト' {
 	}
 	AfterAll {
 		foreach ($n in $script:listSaved.Keys) {
-			if ($script:listSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:listSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:listSaved[$n] }
 		}
 	}
@@ -2246,7 +2246,7 @@ Describe 'ダウンロード済み・リスト登録済みの番組の除外' {
 	}
 	AfterAll {
 		foreach ($n in $script:matchSaved.Keys) {
-			if ($script:matchSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:matchSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:matchSaved[$n] }
 		}
 	}
@@ -2396,7 +2396,7 @@ Describe 'Remove-UnRenamedTempFile(#297)' {
 	}
 	AfterAll {
 		foreach ($n in $script:unrenSaved.Keys) {
-			if ($script:unrenSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:unrenSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:unrenSaved[$n] }
 		}
 	}
@@ -2455,7 +2455,7 @@ Describe 'Suspend-Process' {
 	}
 	AfterAll {
 		foreach ($n in $script:spSaved.Keys) {
-			if ($script:spSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:spSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:spSaved[$n] }
 		}
 	}
@@ -2619,7 +2619,7 @@ Describe 'Remove-UnMovedTempFile' {
 		$script:unmSaved = if (Test-Path Variable:Script:downloadWorkDir) { $script:downloadWorkDir } else { '__unset__' }
 	}
 	AfterAll {
-		if ($script:unmSaved -eq '__unset__') { Remove-Variable -Name downloadWorkDir -Scope Script -ErrorAction SilentlyContinue }
+		if ('__unset__' -eq $script:unmSaved) { Remove-Variable -Name downloadWorkDir -Scope Script -ErrorAction SilentlyContinue }
 		else { $script:downloadWorkDir = $script:unmSaved }
 	}
 	BeforeEach {
@@ -2727,7 +2727,7 @@ Describe 'Invoke-RequiredFileCheck' {
 	}
 	AfterAll {
 		foreach ($n in $script:rfSaved.Keys) {
-			if ($script:rfSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:rfSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:rfSaved[$n] }
 		}
 	}
@@ -2858,7 +2858,7 @@ Describe 'Invoke-FFmpegProcess' {
 	}
 	AfterAll {
 		foreach ($n in $script:ffSaved.Keys) {
-			if ($script:ffSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:ffSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:ffSaved[$n] }
 		}
 	}
@@ -2940,7 +2940,7 @@ Describe 'Repair-SubtitleTiming' {
 	}
 	AfterAll {
 		foreach ($n in $script:rsSaved.Keys) {
-			if ($script:rsSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:rsSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:rsSaved[$n] }
 		}
 	}
@@ -3086,7 +3086,7 @@ Describe 'Invoke-IntegrityCheck' {
 	}
 	AfterAll {
 		foreach ($n in $script:icSaved.Keys) {
-			if ($script:icSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:icSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:icSaved[$n] }
 		}
 	}
@@ -3324,7 +3324,7 @@ Describe 'Update-MissingVideoHistory' {
 	}
 	AfterAll {
 		foreach ($n in $script:umSaved.Keys) {
-			if ($script:umSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:umSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:umSaved[$n] }
 		}
 	}
@@ -3476,7 +3476,7 @@ Describe 'Reset-StalledValidation' {
 	}
 	AfterAll {
 		foreach ($n in $script:rsvSaved.Keys) {
-			if ($script:rsvSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:rsvSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:rsvSaved[$n] }
 		}
 	}
@@ -3625,7 +3625,7 @@ Describe 'Read-IgnoreList' {
 	}
 	AfterAll {
 		foreach ($n in $script:ril.Keys) {
-			if ($script:ril[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:ril[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:ril[$n] }
 		}
 	}
@@ -3696,7 +3696,7 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 	}
 	AfterAll {
 		foreach ($n in $script:vbSaved.Keys) {
-			if ($script:vbSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:vbSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:vbSaved[$n] }
 		}
 		Remove-Item -LiteralPath $script:vbDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -3909,7 +3909,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 	}
 	AfterAll {
 		foreach ($n in $script:ysSaved.Keys) {
-			if ($script:ysSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:ysSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:ysSaved[$n] }
 		}
 	}
@@ -4293,7 +4293,7 @@ Describe 'Test-YtdlCryptoModule(Windows)' -Skip:(-not $IsWindows) {
 	}
 	AfterAll {
 		foreach ($n in $script:tycSaved.Keys) {
-			if ($script:tycSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:tycSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:tycSaved[$n] }
 		}
 	}
@@ -4317,7 +4317,7 @@ Describe 'Get-VideoSubtitleStatus(OS非依存)' {
 	}
 	AfterAll {
 		foreach ($n in $script:gvsSaved.Keys) {
-			if ($script:gvsSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:gvsSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:gvsSaved[$n] }
 		}
 	}
@@ -4378,7 +4378,7 @@ Describe 'Get-ProcessCountByPath / Get-YtdlProcessCount / Get-FfmpegProcessCount
 	}
 	AfterAll {
 		foreach ($n in $script:pcSaved.Keys) {
-			if ($script:pcSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:pcSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:pcSaved[$n] }
 		}
 	}
@@ -4487,7 +4487,7 @@ Describe 'Invoke-TVerRecUpdateCheck' {
 	}
 	AfterAll {
 		foreach ($n in $script:utc.Keys) {
-			if ($script:utc[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:utc[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:utc[$n] }
 		}
 		if ($script:utcDefinedUnblock) { Remove-Item Function:\Unblock-File -ErrorAction SilentlyContinue }
@@ -4572,7 +4572,7 @@ Describe 'Invoke-ToolUpdateCheck' {
 		$script:tuc = if (Test-Path 'Variable:Script:scriptRoot') { $script:scriptRoot } else { '__unset__' }
 	}
 	AfterAll {
-		if ($script:tuc -eq '__unset__') { Remove-Variable -Name scriptRoot -Scope Script -ErrorAction SilentlyContinue }
+		if ('__unset__' -eq $script:tuc) { Remove-Variable -Name scriptRoot -Scope Script -ErrorAction SilentlyContinue }
 		else { $script:scriptRoot = $script:tuc }
 	}
 	BeforeEach {
@@ -4597,7 +4597,7 @@ Describe 'Test-VideoFileHasSubtitle' {
 		$script:tvs = if (Test-Path 'Variable:Script:ffprobePath') { $script:ffprobePath } else { '__unset__' }
 	}
 	AfterAll {
-		if ($script:tvs -eq '__unset__') { Remove-Variable -Name ffprobePath -Scope Script -ErrorAction SilentlyContinue }
+		if ('__unset__' -eq $script:tvs) { Remove-Variable -Name ffprobePath -Scope Script -ErrorAction SilentlyContinue }
 		else { $script:ffprobePath = $script:tvs }
 	}
 	BeforeEach {
@@ -4844,7 +4844,7 @@ Describe '異常系の分岐' {
 	}
 	AfterAll {
 		foreach ($n in $script:abSaved.Keys) {
-			if ($script:abSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:abSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:abSaved[$n] }
 		}
 	}
@@ -4906,7 +4906,7 @@ Describe 'Remove-UnMovedTempFile(削除失敗)' {
 		$script:unfSaved = if (Test-Path Variable:Script:downloadWorkDir) { $script:downloadWorkDir } else { '__unset__' }
 	}
 	AfterAll {
-		if ($script:unfSaved -eq '__unset__') { Remove-Variable -Name downloadWorkDir -Scope Script -ErrorAction SilentlyContinue }
+		if ('__unset__' -eq $script:unfSaved) { Remove-Variable -Name downloadWorkDir -Scope Script -ErrorAction SilentlyContinue }
 		else { $script:downloadWorkDir = $script:unfSaved }
 	}
 	It '削除に失敗しても例外にせず、ファイルごとに警告を出すこと' {
@@ -4932,7 +4932,7 @@ Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 	}
 	AfterAll {
 		foreach ($n in $script:fviSaved.Keys) {
-			if ($script:fviSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:fviSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:fviSaved[$n] }
 		}
 	}
@@ -5036,7 +5036,7 @@ Describe '履歴・プロセス数・Pythonの確認の異常系' {
 	}
 	AfterAll {
 		foreach ($n in $script:hxSaved.Keys) {
-			if ($script:hxSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:hxSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:hxSaved[$n] }
 		}
 	}
@@ -5086,7 +5086,7 @@ Describe 'Update-IgnoreList(並べ替えの失敗)' {
 	}
 	AfterAll {
 		foreach ($n in $script:uiSaved.Keys) {
-			if ($script:uiSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:uiSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:uiSaved[$n] }
 		}
 	}
@@ -5116,7 +5116,7 @@ Describe 'Register-JobCleanup' {
 		$script:rjcSavedJobList = if (Test-Path Variable:Script:jobList) { $script:jobList } else { '__unset__' }
 	}
 	AfterAll {
-		if ($script:rjcSavedJobList -eq '__unset__') { Remove-Variable -Name jobList -Scope Script -ErrorAction SilentlyContinue }
+		if ('__unset__' -eq $script:rjcSavedJobList) { Remove-Variable -Name jobList -Scope Script -ErrorAction SilentlyContinue }
 		else { $script:jobList = $script:rjcSavedJobList }
 	}
 	AfterEach {
@@ -5155,7 +5155,7 @@ Describe 'Receive-YtdlMonitorJob' {
 		}
 	}
 	AfterAll {
-		if ($script:rymSavedJobList -eq '__unset__') { Remove-Variable -Name jobList -Scope Script -ErrorAction SilentlyContinue }
+		if ('__unset__' -eq $script:rymSavedJobList) { Remove-Variable -Name jobList -Scope Script -ErrorAction SilentlyContinue }
 		else { $script:jobList = $script:rymSavedJobList }
 	}
 	BeforeEach {
@@ -5484,7 +5484,7 @@ Describe 'Add-ListRecordToHistory' {
 	}
 	AfterAll {
 		foreach ($n in $script:lhSaved.Keys) {
-			if ($script:lhSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:lhSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:lhSaved[$n] }
 		}
 	}

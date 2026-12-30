@@ -39,7 +39,7 @@ Describe 'Stop-JobChildProcess' {
 	}
 	AfterAll {
 		foreach ($n in $script:jcSaved.Keys) {
-			if ($script:jcSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:jcSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:jcSaved[$n] }
 		}
 	}
@@ -133,7 +133,7 @@ Describe 'ウィンドウ表示後のループ処理' {
 	}
 	AfterAll {
 		foreach ($n in $script:loopSaved.Keys) {
-			if ($script:loopSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			if ('__unset__' -eq $script:loopSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
 			else { Set-Variable -Name $n -Scope Script -Value $script:loopSaved[$n] }
 		}
 	}
