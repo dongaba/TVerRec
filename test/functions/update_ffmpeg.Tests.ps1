@@ -547,6 +547,9 @@ Describe 'update_ffmpeg.ps1をスクリプトとして実行したとき' {
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*ffmpeg*' }
 	}
 	It '空白を含むディレクトリに置かれていても、更新処理を実行すること' {
+		# * 差し替えないと、本物の配布元からダウンロードしようとして、時間内に終わらなかったときだけ警告が2回になり、失敗する
+		Mock Invoke-RestMethod { throw 'network down' }
+		Mock Invoke-WebRequest { throw 'network down' }
 		$spaced = Join-Path $TestDrive ('with space{0}' -f [Guid]::NewGuid().ToString('N'))
 		Copy-Item -LiteralPath $script:sbRoot -Destination $spaced -Recurse
 		& (Join-Path $spaced 'src/functions/update_ffmpeg.ps1') | Out-Null
