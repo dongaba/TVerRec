@@ -42,7 +42,8 @@ function Remove-UnMovedTempFile {
 	Param ()
 	begin {
 		Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-		$targetFiles = (Get-ChildItem -LiteralPath $script:downloadWorkDir -File).Where({ $_.Name -match '^ep[a-z0-9]{8}\..*(\.)*(mp4|ts)$' })
+		# * エピソードIDは10文字または11文字。「episode001.mp4」のような通常のファイルを誤って削除しないよう、長さを限り、episodeで始まる名前を除く
+		$targetFiles = (Get-ChildItem -LiteralPath $script:downloadWorkDir -File).Where({ $_.Name -match '^ep(?!isode)[a-z0-9]{8,9}\..*(\.)*(mp4|ts)$' })
 	}
 	process {
 		foreach ($file in $targetFiles) {
@@ -87,10 +88,11 @@ function Remove-UnRenamedTempFile {
 		$enumOptions = [IO.EnumerationOptions]::new()
 		$enumOptions.RecurseSubdirectories = $true
 		$enumOptions.IgnoreInaccessible = $true
+		# * エピソードIDは10文字または11文字。「episode001.mp4」のような通常のファイルを誤って削除しないよう、長さを限り、episodeで始まる名前を除く
 		$targetFiles = @()
 		try {
 			$foundFiles = @(@('ep*.mp4', 'ep*.ts').ForEach({ [IO.Directory]::EnumerateFiles($script:downloadBaseDir, $_, $enumOptions) }))
-			$targetFiles = @($foundFiles.Where({ [IO.Path]::GetFileName($_) -cmatch '^ep[a-z0-9]{8}\.(mp4|ts)$' }))
+			$targetFiles = @($foundFiles.Where({ [IO.Path]::GetFileName($_) -cmatch '^ep(?!isode)[a-z0-9]{8,9}\.(mp4|ts)$' }))
 		} catch { Write-Warning ('{0} : {1}' -f $script:downloadBaseDir, $_.Exception.Message) }
 	}
 	process {

@@ -2406,8 +2406,8 @@ Describe 'Remove-UnRenamedTempFile(#297)' {
 		$script:unrenSub = Join-Path $script:unrenDir $(if ($IsWindows) { 'drama' } else { 'ドラマ' })
 		New-Item -ItemType Directory -Path $script:unrenSub -Force | Out-Null
 		$script:downloadBaseDir = $script:unrenDir
-		$script:unrenTargets = @((Join-Path $script:unrenSub 'epa1b2c3d4.mp4'), (Join-Path $script:unrenDir 'epz9y8x7w6.ts'))
-		$script:unrenKeeps = @((Join-Path $script:unrenSub '番組 第1話.mp4'), (Join-Path $script:unrenDir 'episode.mp4'), (Join-Path $script:unrenSub 'epshort.mp4'))
+		$script:unrenTargets = @((Join-Path $script:unrenSub 'epa1b2c3d4.mp4'), (Join-Path $script:unrenDir 'epz9y8x7w6.ts'), (Join-Path $script:unrenSub 'epa1b2c3d4e.mp4'))	# IDは10文字と11文字がある
+		$script:unrenKeeps = @((Join-Path $script:unrenSub '番組 第1話.mp4'), (Join-Path $script:unrenDir 'episode.mp4'), (Join-Path $script:unrenSub 'epshort.mp4'), (Join-Path $script:unrenSub 'epa1b2c3d4e5.mp4'), (Join-Path $script:unrenSub 'episode001.mp4'), (Join-Path $script:unrenSub 'episode0001.mp4'))
 		foreach ($f in ($script:unrenTargets + $script:unrenKeeps)) { Set-Content -LiteralPath $f -Value 'x' -NoNewline }
 	}
 
@@ -2423,7 +2423,7 @@ Describe 'Remove-UnRenamedTempFile(#297)' {
 		$out = @(Remove-UnRenamedTempFile 3>&1)
 		foreach ($f in ($script:unrenTargets + $script:unrenKeeps)) { Test-Path -LiteralPath $f | Should -BeTrue }
 		$warnings = @($out.Where({ $_ -is [Management.Automation.WarningRecord] }))
-		$warnings.Count | Should -Be 2
+		$warnings.Count | Should -Be 3
 		foreach ($f in $script:unrenTargets) { ($warnings.Message -join "`n") | Should -Match ([regex]::Escape((Split-Path -Leaf $f))) }
 	}
 	It '削除しない設定では、「削除しています」というメッセージを出さない' {
@@ -2626,8 +2626,8 @@ Describe 'Remove-UnMovedTempFile' {
 		Mock Write-Information {}
 		$script:downloadWorkDir = Join-Path $TestDrive ('unm{0}' -f [Guid]::NewGuid().ToString('N'))
 		New-Item -ItemType Directory -Path (Join-Path $script:downloadWorkDir 'sub') -Force | Out-Null
-		$script:unmTargets = @('epa1b2c3d4.mp4', 'epa1b2c3d4.ts', 'epa1b2c3d4.f137.mp4', 'epz9y8x7w6.temp.ts')
-		$script:unmKeeps = @('番組 第1話.mp4', 'episode.mp4', 'epshort.mp4', 'epa1b2c3d4.mp4.part', 'epa1b2c3d4.jpg', 'epa1b2c3d4.mkv')
+		$script:unmTargets = @('epa1b2c3d4.mp4', 'epa1b2c3d4.ts', 'epa1b2c3d4.f137.mp4', 'epz9y8x7w6.temp.ts', 'epa1b2c3d4e.mp4', 'epa1b2c3d4e.f137.mp4')	# IDは10文字と11文字がある
+		$script:unmKeeps = @('番組 第1話.mp4', 'episode.mp4', 'epshort.mp4', 'epa1b2c3d4.mp4.part', 'epa1b2c3d4.jpg', 'epa1b2c3d4.mkv', 'epa1b2c3d4e5.mp4', 'episode001.mp4', 'episode0001.mp4')
 		foreach ($f in ($script:unmTargets + $script:unmKeeps)) { Set-Content -LiteralPath (Join-Path $script:downloadWorkDir $f) -Value 'x' -NoNewline }
 		Set-Content -LiteralPath (Join-Path $script:downloadWorkDir 'sub/epa1b2c3d4.mp4') -Value 'x' -NoNewline	# サブフォルダは対象外
 	}
@@ -2635,7 +2635,7 @@ Describe 'Remove-UnMovedTempFile' {
 		Remove-UnMovedTempFile
 		foreach ($f in $script:unmTargets) { Test-Path -LiteralPath (Join-Path $script:downloadWorkDir $f) | Should -BeFalse -Because $f }
 		foreach ($f in $script:unmKeeps) { Test-Path -LiteralPath (Join-Path $script:downloadWorkDir $f) | Should -BeTrue -Because $f }
-		Should -Invoke Write-Information -Times 4 -Exactly
+		Should -Invoke Write-Information -Times 6 -Exactly
 	}
 	It 'サブフォルダの中のファイルは削除しないこと' {
 		Remove-UnMovedTempFile
