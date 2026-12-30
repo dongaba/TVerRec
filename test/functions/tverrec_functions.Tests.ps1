@@ -4051,7 +4051,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			Mock Start-Job { $script:capturedJobScript = $ScriptBlock ; $script:capturedJobArgs = $ArgumentList ; [PSCustomObject]@{ Id = 77 } }
 			$script:ytdlTimeoutSec = 2
 			Invoke-YtdlVariant -Name $Name 6>$null
-			$script:capturedJobArgs.Count | Should -Be 4
+			$script:capturedJobArgs.Count | Should -Be 5
 			$script:capturedJobArgs[0] | Should -Be 1
 			$script:capturedJobArgs[1] | Should -Be 2
 			$script:capturedJobArgs[2] | Should -Be ($script:msg.TerminateDueToTimeout -f 'youtube-dl', 2)
@@ -4062,7 +4062,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			$ps = $null
 			try {
 				$ps = [PowerShell]::Create()
-				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks) | Out-Null
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks).AddArgument($script:capturedJobArgs[4]) | Out-Null
 				$async = $ps.BeginInvoke()
 				$async.AsyncWaitHandle.WaitOne(30000) | Out-Null
 				$target.WaitForExit(5000) | Out-Null
@@ -4097,7 +4097,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 				}
 				@($descendantIds | Where-Object { & $testAlive $_ }).Count | Should -Be 2
 				$ps = [PowerShell]::Create()
-				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks) | Out-Null
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks).AddArgument($script:capturedJobArgs[4]) | Out-Null
 				$async = $ps.BeginInvoke()
 				$async.AsyncWaitHandle.WaitOne(30000) | Out-Null
 				$target.WaitForExit(5000) | Out-Null
@@ -4137,7 +4137,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 						}
 					}.ToString(), $false).AddArgument($target.Id).Invoke() | Out-Null
 				$ps.Commands.Clear()
-				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks) | Out-Null
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks).AddArgument($script:capturedJobArgs[4]) | Out-Null
 				$async = $ps.BeginInvoke()
 				$async.AsyncWaitHandle.WaitOne(30000) | Should -BeTrue
 				$ps.Commands.Clear()
@@ -4190,7 +4190,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			$ps = $null
 			try {
 				$ps = [PowerShell]::Create()
-				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(30).AddArgument('msg').AddArgument($script:ysStartTime.Ticks) | Out-Null
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(30).AddArgument('msg').AddArgument($script:ysStartTime.Ticks).AddArgument($script:capturedJobArgs[4]) | Out-Null
 				$async = $ps.BeginInvoke()
 				$async.AsyncWaitHandle.WaitOne(20000) | Should -BeTrue
 				$ps.Streams.Warning.Count | Should -Be 0
@@ -4212,7 +4212,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 				# * 起動したyt-dlpの開始時刻として、1時間前を渡す(このPIDは、別のプロセスに再利用されたものとみなされる)
 				$otherTicks = $target.StartTime.ToUniversalTime().AddHours(-1).Ticks
 				$ps = [PowerShell]::Create()
-				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(1).AddArgument('msg').AddArgument($otherTicks) | Out-Null
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(1).AddArgument('msg').AddArgument($otherTicks).AddArgument($script:capturedJobArgs[4]) | Out-Null
 				$async = $ps.BeginInvoke()
 				$async.AsyncWaitHandle.WaitOne(20000) | Should -BeTrue
 				$target.HasExited | Should -BeFalse

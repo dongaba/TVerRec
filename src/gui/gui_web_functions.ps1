@@ -507,13 +507,19 @@ function Stop-WebJobChildProcess {
 	# 名前で見分けられなかった子プロセスは、コマンドラインにツールのパスが含まれるかどうかで見分ける
 	$unnamedProcessIds = [Int[]]@($childProcesses.Where({ $_.Name -notin $targetNames }).ForEach({ $_.Id }))
 	$commandLines = if ($unnamedProcessIds.Count -gt 0) { Get-WebProcessCommandLine -Id $unnamedProcessIds } else { @{} }
+	$ytdlName = [System.IO.Path]::GetFileNameWithoutExtension($script:ytdlPath)
+	$ytdlIds = [System.Collections.Generic.List[Int]]::new()
 	foreach ($childProcess in $childProcesses) {
 		$isTarget = ($childProcess.Name -in $targetNames) -or
 			($commandLines.ContainsKey($childProcess.Id) -and (Test-WebToolCommandLine -CommandLine $commandLines[$childProcess.Id] -ToolPath $toolPaths))
 		if (!$isTarget) { continue }
+		# macOS・Linuxのyt-dlpは、強制終了すると一時ファイルが残るので、ほかのプロセスを止めた後に、片付けさせてから終わらせる
+		if (!$IsWindows -and (($childProcess.Name -eq $ytdlName) -or
+				($commandLines.ContainsKey($childProcess.Id) -and (Test-WebToolCommandLine -CommandLine $commandLines[$childProcess.Id] -ToolPath @($script:ytdlPath))))) { $ytdlIds.Add($childProcess.Id) ; continue }
 		try { $childProcess.Kill($true) }	# 孫プロセス(youtube-dlが起動したffmpegなど)もまとめて終了
 		catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
 	}
+	if ($ytdlIds.Count -gt 0) { Stop-ProcessTree -Id $ytdlIds.ToArray() }
 }
 
 #endregion 処理の起動・監視・停止

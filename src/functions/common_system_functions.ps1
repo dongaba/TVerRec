@@ -666,3 +666,50 @@ function Remove-StaleToolTempFile {
 	}
 }
 #endregion ツールの更新の作業
+
+#region プロセスの終了
+#----------------------------------------------------------------------
+# プロセスを、子孫ごと、後片付けさせてから終了
+#----------------------------------------------------------------------
+function Stop-ProcessTree {
+	<#
+		.SYNOPSIS
+			macOS・Linuxで、プロセスを子孫ごと終了します。終了の合図を送って待ち、終わらなければ強制終了します。
+
+		.DESCRIPTION
+			Pythonを内蔵したyt-dlpは、起動のたびに、一時フォルダに約85MBのファイルを展開します。
+			強制終了すると、そのファイルが残るため、自分で片付けて終わらせます。
+
+		.PARAMETER Id
+			終了するプロセスのIDを指定します。
+
+		.PARAMETER TimeoutSec
+			強制終了するまでに待つ秒数を指定します。
+
+		.OUTPUTS
+			[Void]
+
+		.NOTES
+			タイムアウトの監視ジョブは、この関数の中身だけを渡されて実行します。ほかの関数や、$script:の変数を使わないでください。
+			Windowsでは使えません。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '停止ボタンとタイムアウトの処理からのみ呼び出す')]
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][Int[]]$Id,
+		[Parameter(Mandatory = $false)][Int]$TimeoutSec = 5
+	)
+	# 親が先に終わると、子孫をたどれなくなるので、先にすべて調べる(コンテナなど、psやkillのコマンドがない環境でも動くようにする)
+	$parentIds = @{}
+	foreach ($process in Get-Process) { $parentProcess = $process.Parent ; if ($null -ne $parentProcess) { $parentIds[$process.Id] = $parentProcess.Id } }
+	$targetIds = [System.Collections.Generic.List[Int]]::new([Int[]]$Id)
+	for ($i = 0 ; $i -lt $targetIds.Count ; $i++) {
+		foreach ($childId in @($parentIds.Keys)) { if (($parentIds[$childId] -eq $targetIds[$i]) -and !$targetIds.Contains($childId)) { $targetIds.Add($childId) } }
+	}
+	$processes = @(foreach ($targetId in $targetIds) { try { [System.Diagnostics.Process]::GetProcessById($targetId) } catch { Write-Debug $_ } })
+	& /bin/sh -c 'kill -TERM "$@" 2> /dev/null' sh @targetIds
+	$limit = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
+	while (([DateTime]::UtcNow -lt $limit) -and (@($processes.Where({ !$_.HasExited })).Count -gt 0)) { Start-Sleep -Milliseconds 100 }
+	foreach ($process in $processes) { try { if (!$process.HasExited) { $process.Kill($true) } } catch { Write-Debug $_ } }
+}
+#endregion プロセスの終了

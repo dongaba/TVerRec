@@ -206,7 +206,7 @@ function Start-YtdlProcess {
 			catch { Write-Debug ('youtube-dl StartTime unavailable: {0}' -f $_.Exception.Message) ; return }
 			# タイムアウト監視ジョブを開始
 			$monitorJob = Start-Job -ScriptBlock {
-				Param ($processId, $timeoutSeconds, $timeoutMessage, $processStartTicks)
+				Param ($processId, $timeoutSeconds, $timeoutMessage, $processStartTicks, $stopProcessTree)
 				# PIDが存在し、かつ開始時刻が起動したyt-dlpと同じ間だけ、監視対象とみなす(PIDが別のプロセスに再利用されたら対象外)
 				# * 開始時刻はOSによってプロセスごとに計算され、わずかにずれることがあるため、1秒未満の差は同じとみなす
 				function Test-TargetProcess {
@@ -226,8 +226,8 @@ function Start-YtdlProcess {
 							if ($IsWindows) { Start-Process -FilePath 'taskkill' -ArgumentList "/F /T /PID $processId" -NoNewWindow -Wait }
 							else {
 								# * Stop-Processでは、yt-dlpだけが終了し、yt-dlpが起動したプロセス(後処理中のffmpegなど)は残って動き続けるため、子孫もまとめて終了する
-								$targetProcess = Get-Process -Id $processId -ErrorAction SilentlyContinue
-								if ($targetProcess) { $targetProcess.Kill($true) }
+								#   ジョブからは本体の関数を呼べないので、関数の中身を受け取って実行する
+								& ([ScriptBlock]::Create($stopProcessTree)) -Id $processId
 							}
 						}
 						break
@@ -235,7 +235,7 @@ function Start-YtdlProcess {
 					Start-Sleep -Seconds 1
 				}
 				exit
-			} -ArgumentList $processId, $script:ytdlTimeoutSec, ($script:msg.TerminateDueToTimeout -f 'youtube-dl', $script:ytdlTimeoutSec), $processStartTicks
+			} -ArgumentList $processId, $script:ytdlTimeoutSec, ($script:msg.TerminateDueToTimeout -f 'youtube-dl', $script:ytdlTimeoutSec), $processStartTicks, ${function:Stop-ProcessTree}.ToString()
 			# ジョブIDを変数に追加
 			$script:jobList += $monitorJob.Id
 		} catch { Write-Warning ($script:msg.ExecFailed -f 'youtube-dl') ; return }

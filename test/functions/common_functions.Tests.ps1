@@ -1459,3 +1459,40 @@ Describe '各処理の開始・終了日時の表示' {
 		$source | Should -Match 'ProcessEndedAt -f \(Get-TimeStamp\)'
 	}
 }
+
+#----------------------------------------------------------------------
+# プロセスを、子孫ごと、後片付けさせてから終了
+#----------------------------------------------------------------------
+Describe 'Stop-ProcessTree' -Skip:$IsWindows {
+	BeforeAll {
+		function script:Start-TestTree {
+			Param ([String]$Script)
+			$root = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+			New-Item -ItemType Directory -Path $root | Out-Null
+			[System.IO.File]::WriteAllText("$root/run.sh", $Script)
+			$process = Start-Process -FilePath '/bin/bash' -ArgumentList "$root/run.sh", $root -PassThru -RedirectStandardOutput "$root/out" -RedirectStandardError "$root/err"
+			$limit = [DateTime]::Now.AddSeconds(10)
+			while (([DateTime]::Now -lt $limit) -and !(Test-Path -LiteralPath "$root/ready")) { Start-Sleep -Milliseconds 50 }
+			return [PSCustomObject]@{ Root = $root ; Process = $process ; ChildId = [Int](Get-Content -LiteralPath "$root/ready") }
+		}
+		function script:Test-TestAlive { Param ([Int]$Id) $state = (@(& ps -o stat= -p $Id 2>$null) -join '').Trim() ; return ($state -ne '') -and !$state.StartsWith('Z') }
+	}
+	It '後片付けをさせてから、子も含めて終了すること' {
+		$tree = Start-TestTree "touch `"`$1/extracted`"`ntrap 'rm -f `"`$1/extracted`" ; exit' TERM`nsleep 60 &`necho `$! > `"`$1/tmp`" ; mv `"`$1/tmp`" `"`$1/ready`"`nwait`n"
+		Stop-ProcessTree -Id $tree.Process.Id
+		$tree.Process.WaitForExit(3000) | Should -BeTrue
+		"$($tree.Root)/extracted" | Should -Not -Exist
+		Test-TestAlive $tree.ChildId | Should -BeFalse
+	}
+	It '終了の合図を無視するプロセスは、待った後に強制終了すること' {
+		$tree = Start-TestTree "trap '' TERM`nsleep 60 &`necho `$! > `"`$1/tmp`" ; mv `"`$1/tmp`" `"`$1/ready`"`nwhile true ; do sleep 1 ; done`n"
+		Stop-ProcessTree -Id $tree.Process.Id -TimeoutSec 1
+		$tree.Process.WaitForExit(3000) | Should -BeTrue
+		Start-Sleep -Milliseconds 300
+		Test-TestAlive $tree.ChildId | Should -BeFalse
+	}
+	It 'すでに終了しているプロセスを指定しても、エラーにならないこと' {
+		$process = Start-Process -FilePath 'true' -PassThru -Wait
+		{ Stop-ProcessTree -Id $process.Id } | Should -Not -Throw
+	}
+}

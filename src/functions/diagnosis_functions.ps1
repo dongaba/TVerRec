@@ -157,7 +157,7 @@ function Invoke-DiagnosisCommand {
 		$stdOut = $process.StandardOutput.ReadToEndAsync()
 		$stdErr = $process.StandardError.ReadToEndAsync()
 		if (!$process.WaitForExit($TimeoutSec * 1000)) {
-			$process.Kill($true)
+			if ($IsWindows) { $process.Kill($true) } else { Stop-ProcessTree -Id $process.Id }
 			$result.ErrorText = $script:msg.DiagTimeout -f $TimeoutSec
 			return $result
 		}

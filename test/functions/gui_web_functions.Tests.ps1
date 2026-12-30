@@ -22,6 +22,8 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
 	# ダウンロードリストの保存で使う、ファイルのロックと置き換えの関数(本番では、initialize.ps1が読み込む)
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
+	# 強制停止で使う、プロセスを終了する関数
+	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	Write-Host ('　テスト対象の関数を読み込みました')
 	# initialize.ps1が読み込む共通関数の代わり
 	function script:Invoke-GarbageCollection { }
@@ -634,8 +636,9 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 		# * 親プロセスがすでに終了しているプロセスは、Parentが$nullになる
 		Mock Get-Process { Select-TestProcess -Name $Name -Process @((New-TestProcess 'yt-dlp' $PID 101), (New-TestProcess 'ffmpeg' 1 102), (New-TestProcess 'pwsh' $null 103), (New-TestProcess 'pwsh' $PID 104), (New-TestProcess 'ffprobe' $PID 105)) }
 		Mock Get-WebProcessCommandLine { @{} }
+		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('yt-dlp#101:True', 'pwsh#104:True', 'ffprobe#105:True')
+		$script:wcKilled | Should -Be @('pwsh#104:True', 'ffprobe#105:True', 'tree:101')
 	}
 
 	It 'プロセスの名前がインタープリターの名前になるツール(macOSのyt-dlpは「Python」)を、コマンドラインのパスで見分けて終了すること' {
@@ -657,8 +660,9 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 				204 = 'xdg-open /opt/tverrec/bin/yt-dlp-downloads'
 			}
 		}
+		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('Python#201:True', 'ffmpeg#205:True')
+		$script:wcKilled | Should -Be @('ffmpeg#205:True', 'tree:201')
 		# コマンドラインを調べるのは、このGUIの子プロセスのうち、名前で見分けられなかったものだけ
 		Should -Invoke Get-WebProcessCommandLine -Times 1 -Exactly -ParameterFilter { (@($Id) -join ',') -eq '201,202,204' }
 	}
@@ -670,8 +674,9 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 		$unreadable | Add-Member -MemberType ScriptMethod -Name Kill -Value { Param ($entireProcessTree) $script:wcKilled.Add('unreadable') }
 		Mock Get-Process { Select-TestProcess -Name $Name -Process @($unreadable, (New-TestProcess 'yt-dlp' $PID 302)) }
 		Mock Get-WebProcessCommandLine { @{} }
+		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('yt-dlp#302:True')
+		$script:wcKilled | Should -Be @('tree:302')
 	}
 
 	It '実際のプロセスで、スクリプト形式のyt-dlpを終了し、ツールではないスクリプトは終了しないこと' {
