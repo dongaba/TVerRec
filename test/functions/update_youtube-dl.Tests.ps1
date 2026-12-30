@@ -40,33 +40,6 @@ AfterAll {
 }
 
 #----------------------------------------------------------------------
-# Zipファイルを解凍
-#----------------------------------------------------------------------
-Describe 'Expand-Zip' {
-	BeforeEach {
-		$script:zRoot = Join-Path $TestDrive ('z{0}' -f [Guid]::NewGuid().ToString('N'))
-		$script:zSrc = Join-Path $script:zRoot 'src'
-		$script:zDst = Join-Path $script:zRoot 'dst'
-		New-Item -ItemType Directory -Path $script:zSrc, $script:zDst -Force | Out-Null
-		Set-Content -LiteralPath (Join-Path $script:zSrc 'a.txt') -Value 'new' -NoNewline
-		$script:zZip = Join-Path $script:zRoot 'test.zip'
-		[IO.Compression.ZipFile]::CreateFromDirectory($script:zSrc, $script:zZip)
-	}
-	It 'Zipファイルの中身を、解凍先に展開すること' {
-		Expand-Zip -Path $script:zZip -Destination $script:zDst
-		[IO.File]::ReadAllText((Join-Path $script:zDst 'a.txt')) | Should -Be 'new'
-	}
-	It '解凍先に同名のファイルがあれば、上書きすること' {
-		Set-Content -LiteralPath (Join-Path $script:zDst 'a.txt') -Value 'old' -NoNewline
-		Expand-Zip -Path $script:zZip -Destination $script:zDst
-		[IO.File]::ReadAllText((Join-Path $script:zDst 'a.txt')) | Should -Be 'new'
-	}
-	It 'Zipファイルがなければ、ファイルが見つからないという例外にすること' {
-		{ Expand-Zip -Path (Join-Path $script:zRoot 'nothing.zip') -Destination $script:zDst } | Should -Throw -ExpectedMessage ($script:msg.FileNotFound -f (Join-Path $script:zRoot 'nothing.zip'))
-	}
-}
-
-#----------------------------------------------------------------------
 # youtube-dlの更新
 #----------------------------------------------------------------------
 Describe 'Update-Ytdl' {
@@ -356,6 +329,8 @@ Describe 'update_youtube-dl.ps1をスクリプトとして実行したとき' {
 		Copy-Item -LiteralPath $targetFile -Destination (Join-Path $script:sbRoot 'src/functions/update_youtube-dl.ps1')
 		# * 単体で実行したときは、yt-dlpの配置先を決める関数をcommon_system_functions.ps1から読み込む
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1') -Destination (Join-Path $script:sbRoot 'src/functions/common_system_functions.ps1')
+		# * 環境設定は、update_ffmpeg.ps1とupdate_youtube-dl.ps1で共通
+		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'src/functions/tool_update_setup.ps1') -Destination (Join-Path $script:sbRoot 'src/functions/tool_update_setup.ps1')
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Destination (Join-Path $script:sbRoot 'resources/lang/messages.json')
 		Set-Content -LiteralPath (Join-Path $script:sbRoot 'conf/system_setting.ps1') -Value "`$script:preferredLanguage = ''`n" -NoNewline
 		$script:sbBin = (Join-Path $script:sbRoot 'bin').Replace("'", "''")

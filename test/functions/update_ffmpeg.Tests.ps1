@@ -530,6 +530,9 @@ Describe 'update_ffmpeg.ps1をスクリプトとして実行したとき' {
 		Copy-Item -LiteralPath $targetFile -Destination (Join-Path $script:sbRoot 'src/functions/update_ffmpeg.ps1')
 		# * 単体で実行したときは、ffmpegの配置先を決める関数をcommon_system_functions.ps1から読み込む
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1') -Destination (Join-Path $script:sbRoot 'src/functions/common_system_functions.ps1')
+		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1') -Destination (Join-Path $script:sbRoot 'src/functions/common_file_functions.ps1')
+		# * 環境設定は、update_ffmpeg.ps1とupdate_youtube-dl.ps1で共通
+		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'src/functions/tool_update_setup.ps1') -Destination (Join-Path $script:sbRoot 'src/functions/tool_update_setup.ps1')
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Destination (Join-Path $script:sbRoot 'resources/lang/messages.json')
 		Set-Content -LiteralPath (Join-Path $script:sbRoot 'conf/system_setting.ps1') -Value "`$script:preferredLanguage = ''`n" -NoNewline
 		$script:sbBin = (Join-Path $script:sbRoot 'bin').Replace("'", "''")

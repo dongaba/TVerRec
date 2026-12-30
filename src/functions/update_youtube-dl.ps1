@@ -1,6 +1,6 @@
 ###################################################################################
 #
-#		Windows用youtube-dl最新化処理スクリプト
+#		youtube-dl最新化処理スクリプト
 #
 ###################################################################################
 <#
@@ -64,51 +64,8 @@
 #>
 
 Set-StrictMode -Version Latest
-Add-Type -AssemblyName System.IO.Compression.FileSystem | Out-Null
 # 単体で実行したときのために、yt-dlpの配置先を決める関数(Get-YtdlBinDir・Initialize-YtdlBinDir)を読み込む
 if (!(Get-Command -Name 'Initialize-YtdlBinDir' -CommandType Function -ErrorAction Ignore)) { . (Join-Path $PSScriptRoot 'common_system_functions.ps1') }
-
-#----------------------------------------------------------------------
-# Zipファイルを解凍
-#----------------------------------------------------------------------
-function Expand-Zip {
-	<#
-		.SYNOPSIS
-			Zipファイルを解凍します。
-
-		.DESCRIPTION
-			指定したZipファイルを、指定したディレクトリに解凍します。
-			解凍先に同名のファイルがある場合は上書きします。
-
-		.PARAMETER path
-			解凍するZipファイルのパスを指定します。
-
-		.PARAMETER destination
-			解凍先のディレクトリのパスを指定します。
-
-		.OUTPUTS
-			[Void]
-
-		.EXAMPLE
-			Expand-Zip -Path "./ffmpeg.zip" -Destination "./bin"
-
-		.NOTES
-			Zipファイルが存在しない場合は例外を発生させます。
-	#>
-	[CmdletBinding()]
-	[OutputType([Void])]
-	Param (
-		[Parameter(Mandatory = $true)][String]$path,
-		[Parameter(Mandatory = $true)][String]$destination
-	)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
-	if (Test-Path -Path $path) {
-		Write-Verbose ('Extracting {0} into {1}' -f $path, $destination)
-		[System.IO.Compression.ZipFile]::ExtractToDirectory($path, $destination, $true)
-		Write-Verbose ('Extracted {0}' -f $path)
-	} else { throw ($script:msg.FileNotFound -f $path) }
-	Remove-Variable -Name path, destination -ErrorAction SilentlyContinue
-}
 
 #----------------------------------------------------------------------
 # youtube-dl(yt-dlp)を最新版に更新します。
@@ -246,45 +203,6 @@ function Update-Ytdl {
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # ドット読み込み(テストなど)のときは、関数の定義だけを行い、更新処理は実行しない
 if ($MyInvocation.InvocationName -ne '.') {
-	try {
-		if ($myInvocation.MyCommand.CommandType -eq 'ExternalScript') { $scriptRoot = Split-Path -Parent -Path (Split-Path -Parent -Path $myInvocation.MyCommand.Definition) }
-		else { $scriptRoot = Convert-Path .. }
-		Set-Location $script:scriptRoot
-	} catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-
-	#----------------------------------------------------------------------
-	# メッセージファイル読み込み
-	$script:langDir = Convert-Path (Join-Path $scriptRoot '../resources/lang')
-	$script:uiCulture = [System.Globalization.CultureInfo]::CurrentUICulture.Name
-	Write-Debug "Current Language: $script:uiCulture"
-	$script:langFile = Get-Content -Path (Join-Path $script:langDir 'messages.json') | ConvertFrom-Json
-	$script:msg = if (($script:langFile | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name).Contains($script:uiCulture)) { $script:langFile.$script:uiCulture }
-	else { $defaultLang = 'en-US'; $script:langFile.$defaultLang }
-	Write-Debug "Message Table Loaded: $script:uiCulture"
-
-	#----------------------------------------------------------------------
-	# 設定ファイル読み込み
-	$script:confDir = Convert-Path (Join-Path $script:scriptRoot '../conf')
-	if ( Test-Path (Join-Path $script:confDir 'system_setting.ps1') ) {
-		try { . (Convert-Path (Join-Path $script:confDir 'system_setting.ps1')) }
-		catch { throw ($script:msg.LoadSystemSettingFailed) }
-	} else { throw ($script:msg.SystemSettingNotFound) }
-	if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
-		try { . (Convert-Path (Join-Path $script:confDir 'user_setting.ps1')) }
-		catch { throw ($script:msg.LoadUserSettingFailed) }
-	} elseif ($IsWindows) {
-		Write-Output ($script:msg.UserSettingNeedsToBeCreated)
-		try { & 'gui/gui_setting.ps1' }
-		catch { throw ($script:msg.LoadSettingGUIFailed) }
-		if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
-			try { . (Convert-Path (Join-Path $script:confDir 'user_setting.ps1')) }
-			catch { throw ($script:msg.LoadUserSettingFailed) }
-		} else { throw ($script:msg.UserSettingNotCompleted) }
-	} else { throw ($script:msg.UserSettingNotCompleted) }
-	if ($script:preferredLanguage) {
-		$script:msg = if (($script:langFile | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name).Contains($script:preferredLanguage)) { $script:langFile.$script:preferredLanguage }
-		else { $defaultLang = 'en-US'; $script:langFile.$defaultLang }
-	}
-
+	. (Join-Path $PSScriptRoot 'tool_update_setup.ps1')
 	Update-Ytdl
 }
