@@ -34,9 +34,20 @@
 	.PARAMETER NoBrowser
 		ブラウザーを自動で開きません(URLを表示するだけにします)。
 
+	.PARAMETER StartLoop
+		起動したら、無限一括ダウンロードを自動で始めます(PCの起動時に、自動で処理を始めたいときに使います)。
+		エラーで止まったときは、1分後に始め直します。画面で強制停止したときは、始め直しません。
+		ダウンロード先などがまだ設定されていないときと、すでに起動しているときは、始めません。
+
+	.PARAMETER Container
+		Dockerのコンテナの中で動かすときに指定します(resources/docker/start_container.sh が指定します)。
+		-StartLoop と -NoBrowser の動きに加えて、コンテナの外からの接続を受け付け、処理の出力を標準出力にも出します。
+		コンテナの外では、指定しないでください(ほかのPCからの接続を受け付けてしまいます)。
+
 	.EXAMPLE
 		pwsh -NoProfile ./gui_web.ps1
 		pwsh -NoProfile ./gui_web.ps1 -Port 8800 -NoBrowser
+		pwsh -NoProfile ./gui_web.ps1 -StartLoop
 
 	.NOTES
 		前提条件:
@@ -51,7 +62,9 @@
 #>
 Param (
 	[Int]$Port = 8765,
-	[Switch]$NoBrowser
+	[Switch]$NoBrowser,
+	[Switch]$StartLoop,
+	[Switch]$Container
 )
 
 Set-StrictMode -Version Latest
@@ -104,16 +117,37 @@ try {
 
 Initialize-WebGuiState
 Update-WebLanguage
-$webGui = Start-WebListener -Port $Port
+$script:webContainer = [Boolean]$Container
+if ($Container) {
+	Show-Logo
+	Initialize-WebContainerToken -Path (Join-Path $script:containerDir 'gui_token.txt')
+}
+try { $webGui = Start-WebListener -Port $Port }
+catch {
+	# コンテナでは、画面を使えなくても、ダウンロードは続ける
+	if (!$Container) { throw }
+	Write-Warning $_.Exception.Message
+	$webGui = $null
+}
+if ($StartLoop -or $Container) {
+	$script:webKeepLoop = $true
+	if (Test-WebSettingRequired) { Write-Warning ($script:msg.WebGuiLoopNotStarted) }
+	else { $script:webLoopStartAt = [DateTime]::UtcNow }
+}
 # もう一度起動されたときに、この画面を開き直せるよう、待ち受けの情報を残す(このPCのユーザー専用のフォルダに置く)
-$canReopen = Save-WebInstanceInfo -Port $webGui.Port -Token $script:webToken -Language $script:webLanguage
+$canReopen = ($null -ne $webGui) -and (Save-WebInstanceInfo -Port $webGui.Port -Token $script:webToken -Language $script:webLanguage)
 
 Write-Output ('')
-Write-Output ('TVerRec GUI: {0}' -f $webGui.Url)
-Write-Output ($script:msg.WebGuiHowToExit)
-if ($canReopen) { Write-Output ($script:msg.WebGuiHowToReopen) }
-# ブラウザーを開けないとき(画面の無いLinuxなど)は、表示したURLを開いてもらう
-if ($NoBrowser -or !(Open-WebBrowser -Url $webGui.Url)) { Write-Output ($script:msg.WebGuiOpenManually) }
+if ($null -ne $webGui) {
+	Write-Output ('TVerRec GUI: {0}' -f $webGui.Url)
+	if ($Container) { Write-Output ($script:msg.WebGuiOpenContainer) }
+	else {
+		Write-Output ($script:msg.WebGuiHowToExit)
+		if ($canReopen) { Write-Output ($script:msg.WebGuiHowToReopen) }
+		# ブラウザーを開けないとき(画面の無いLinuxなど)は、表示したURLを開いてもらう
+		if ($NoBrowser -or !(Open-WebBrowser -Url $webGui.Url)) { Write-Output ($script:msg.WebGuiOpenManually) }
+	}
+}
 
 #endregion 待ち受けの開始
 
@@ -124,14 +158,17 @@ try {
 	while (!$script:webExitRequested) {
 		# 実行中の処理の出力を取り込み、終了していれば片付ける
 		Update-WebJobState
+		# 無限一括ダウンロードを自動で始める予定があれば、始める
+		Start-WebLoopIfDue
 		# 届いている要求を処理する(届いていなければ、少しだけ待つ)
-		Invoke-WebPendingRequest -Listener $webGui.Listener | Out-Null
+		if ($null -ne $webGui) { Invoke-WebPendingRequest -Listener $webGui.Listener | Out-Null }
+		else { Start-Sleep -Milliseconds 500 }
 	}
 } finally {
 	# 終了処理(画面の終了ボタン・Ctrl+C・ターミナルを閉じたとき、のどれでも実行する)
 	# * 先に、待ち受けの情報を消す(終了の途中で、もう一度起動されたときに、終了するほうの画面を開こうとしないため)
 	Remove-WebInstanceInfo -Token $script:webToken
-	Stop-WebGui -Listener $webGui.Listener
+	Stop-WebGui -Listener $(if ($null -ne $webGui) { $webGui.Listener })
 	Write-Output ($script:msg.WebGuiExited)
 }
 

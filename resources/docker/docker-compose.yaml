@@ -16,6 +16,10 @@ services:
       TZ: Asia/Tokyo
       LANG: ja_JP.UTF-8
 
+    # ブラウザーの画面。このPCからだけ開けるように、「127.0.0.1:」を消さない
+    ports:
+      - "127.0.0.1:8765:8765"
+
     volumes:
       - temp:/mnt/Temp
       - work:/mnt/Work

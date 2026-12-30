@@ -77,14 +77,16 @@ RUN sed -i -e "s|'TVerRec'|'TVerRecContainer'|g" ./conf/system_setting.ps1 \
 	&& cp ./resources/sample/ignore.sample.conf ./container-data/ignore.conf \
 	&& cp ./resources/sample/history.sample.csv ./container-data/history.csv \
 	&& cp ./resources/sample/list.sample.csv ./container-data/list.csv \
+	&& echo '##Start Setting Generated from GUI' > ./container-data/user_setting.ps1 \
 	&& echo '$script:downloadBaseDir = '\''/mnt/Work'\''' >> ./container-data/user_setting.ps1 \
 	&& echo '$script:downloadWorkDir = '\''/mnt/Temp'\''' >> ./container-data/user_setting.ps1 \
-	&& echo '$script:saveBaseDir = '\''/mnt/Save'\''' >> ./container-data/user_setting.ps1
+	&& echo '$script:saveBaseDir = '\''/mnt/Save'\''' >> ./container-data/user_setting.ps1 \
+	&& echo '##End Setting Generated from GUI' >> ./container-data/user_setting.ps1
 
 RUN chmod a+x ./unix/*.sh
 
 ENV APP_TMP_DATA=/tmp
 
 WORKDIR /app/TVerRec/unix
-ENTRYPOINT ["/bin/bash", "start_tverrec.sh"]
+ENTRYPOINT ["/bin/bash", "../resources/docker/start_container.sh"]
 #CMD ["/bin/bash"]

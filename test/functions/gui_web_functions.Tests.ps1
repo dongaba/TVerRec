@@ -886,6 +886,145 @@ Describe '要求の確認' -Skip:$IsWindows {
 }
 
 #----------------------------------------------------------------------
+# 無限一括ダウンロードの自動開始(-StartLoop、-Container)
+#----------------------------------------------------------------------
+Describe '無限一括ダウンロードの自動開始' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		# loop.ps1の代わりに、内容を差し替えたスクリプトを動かす
+		$script:scriptRoot = Join-Path $script:twRoot 'src'
+		New-Item -ItemType Directory -Path $script:scriptRoot -Force | Out-Null
+		$script:taLoop = Join-Path $script:scriptRoot 'loop.ps1'
+		Set-Content -LiteralPath $script:taLoop -Value 'Start-Sleep -Seconds 60'
+	}
+	AfterEach { Stop-WebGui }
+
+	It '予定がなければ始めず、予定の時刻を過ぎていれば始めて、予定を消すこと' {
+		Set-StrictMode -Version Latest
+		Start-WebLoopIfDue
+		$script:webRunning | Should -Be ''
+		$script:webLoopStartAt = [DateTime]::UtcNow.AddMinutes(1)
+		Start-WebLoopIfDue
+		$script:webRunning | Should -Be ''
+		$script:webLoopStartAt = [DateTime]::UtcNow
+		Start-WebLoopIfDue
+		$script:webRunning | Should -Be 'btnLoop'
+		$script:webLoopStartAt | Should -BeNullOrEmpty
+	}
+
+	It 'ほかの処理が動いている間は、始めずに待つこと' {
+		Set-StrictMode -Version Latest
+		$script:webRunning = 'btnSingle'
+		$script:webLoopStartAt = [DateTime]::UtcNow
+		Start-WebLoopIfDue
+		$script:webRunning | Should -Be 'btnSingle'
+		$script:webLoopStartAt | Should -Not -BeNullOrEmpty
+		$script:webRunning = ''
+	}
+
+	It '<name>' -ForEach @(
+		@{ name = '自動で始める指定があれば、エラーで止まったときに、1分後の予定を入れること' ; keep = $true ; stop = $false ; body = 'throw "x"' ; expected = $true }
+		@{ name = '強制停止したときは、始め直さないこと' ; keep = $true ; stop = $true ; body = 'Start-Sleep -Seconds 60' ; expected = $false }
+		@{ name = '自動で始める指定がなければ、始め直さないこと' ; keep = $false ; stop = $false ; body = 'throw "x"' ; expected = $false }
+	) {
+		Set-StrictMode -Version Latest
+		Set-Content -LiteralPath $script:taLoop -Value $body
+		$script:webKeepLoop = $keep
+		Start-WebJob -Name 'btnLoop' | Should -Be 'started'
+		if ($stop) { Stop-WebJob | Should -BeTrue }
+		$deadline = [DateTime]::UtcNow.AddSeconds(30)
+		while ($script:webRunning -and ([DateTime]::UtcNow -lt $deadline)) { Update-WebJobState ; Start-Sleep -Milliseconds 20 }
+		$script:webRunning | Should -Be ''
+		($null -ne $script:webLoopStartAt) | Should -Be $expected
+		if ($expected) { ($script:webLoopStartAt - [DateTime]::UtcNow).TotalSeconds | Should -BeGreaterThan 30 }
+	}
+}
+
+#----------------------------------------------------------------------
+# コンテナの中で動かすとき(-Container)
+#----------------------------------------------------------------------
+Describe 'コンテナの中で動かすとき' -Skip:$IsWindows {
+	BeforeEach { Reset-TestWebGui ; $script:webContainer = $true }
+
+	It '宛先 <hostName>、送り元「<origin>」の要求を、許可するかどうか: <expected>' -ForEach @(
+		@{ hostName = '127.0.0.1:9000' ; origin = '' ; expected = $true }
+		@{ hostName = 'localhost:9000' ; origin = 'http://localhost:9000' ; expected = $true }
+		@{ hostName = 'localhost' ; origin = '' ; expected = $true }
+		@{ hostName = '127.0.0.1:9000' ; origin = 'http://127.0.0.1:3000' ; expected = $false }
+		@{ hostName = '192.168.1.5:8765' ; origin = '' ; expected = $false }
+		@{ hostName = 'evil.example:8765' ; origin = 'http://evil.example:8765' ; expected = $false }
+		@{ hostName = '127.0.0.1.evil.example' ; origin = '' ; expected = $false }
+	) {
+		Set-StrictMode -Version Latest
+		Test-WebRequestAllowed -Request (New-TestWebRequest -HostName $hostName -Origin $origin) | Should -Be $expected
+	}
+
+	It '終了の要求を断り、画面に、終了ボタンを出さないと知らせること' {
+		Set-StrictMode -Version Latest
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/exit' -Body @{}).Status | Should -Be 403
+		$script:webExitRequested | Should -BeFalse
+		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeFalse
+		$script:webContainer = $false
+		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeTrue
+	}
+
+	It '合言葉を保存し、次の起動でも同じ合言葉を使うこと。壊れていれば、作り直すこと' {
+		Set-StrictMode -Version Latest
+		$path = Join-Path $script:twRoot 'gui_token.txt'
+		$first = $script:webToken
+		Initialize-WebContainerToken -Path $path
+		$script:webToken | Should -Be $first
+		(Get-Item -LiteralPath $path).UnixMode | Should -Be '-rw-------'
+		Initialize-WebGuiState
+		$script:webToken | Should -Not -Be $first
+		Initialize-WebContainerToken -Path $path
+		$script:webToken | Should -Be $first
+		Set-Content -LiteralPath $path -Value 'broken'
+		Initialize-WebGuiState
+		$second = $script:webToken
+		Initialize-WebContainerToken -Path $path
+		$script:webToken | Should -Be $second
+		[System.IO.File]::ReadAllText($path) | Should -Be $second
+	}
+
+	It 'すべてのアドレスで待ち受け、Cookieの名前を、コンテナごとに分けること' {
+		Set-StrictMode -Version Latest
+		$web = Start-WebListener -Port (Get-Random -Minimum 20000 -Maximum 50000)
+		try {
+			@($web.Listener.Prefixes) | Should -Be @('http://*:{0}/' -f $web.Port)
+			$script:webCookieName | Should -Match '^tverrec_token_[0-9a-f]{8}$'
+			$script:webToken | Should -Not -BeLike ('*{0}*' -f $script:webCookieName.Substring(14))
+		} finally { Stop-WebGui -Listener $web.Listener }
+	}
+
+	It '処理の出力を、標準出力にも出すこと。コンテナでなければ、出さないこと' {
+		Set-StrictMode -Version Latest
+		Mock Write-WebConsoleLog { }
+		foreach ($container in $true, $false) {
+			$script:webContainer = $container
+			$script:webRunning = 'btnBulk'
+			$script:webJob = Start-ThreadJob -ScriptBlock { 'line' }
+			$script:webJob | Wait-Job -Timeout 30 | Out-Null
+			Update-WebJobState
+		}
+		Should -Invoke Write-WebConsoleLog -Times 1 -Exactly
+	}
+
+	It 'docker-compose.yamlのサンプルは、画面を、Dockerを動かしているPCからだけ開けるようにすること' {
+		Set-StrictMode -Version Latest
+		$compose = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/docker/docker-compose.yaml') -Raw
+		@([Regex]::Matches($compose, '(?m)^\s+- "?([\d.:]+:8765)"?\s*$').ForEach({ $_.Groups[1].Value })) | Should -Be @('127.0.0.1:8765:8765')
+	}
+
+	It '<_> は、コンテナ用のスクリプトで起動すること' -ForEach @('Dockerfile', 'beta/Dockerfile', 'dev/Dockerfile') {
+		Set-StrictMode -Version Latest
+		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot ('resources/docker/{0}' -f $_)) -Raw
+		$text | Should -Match '(?m)^ENTRYPOINT \["/bin/bash", "\.\./resources/docker/start_container\.sh"\]'
+		Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/docker/start_container.sh') -Raw | Should -Match 'gui_web\.ps1" -Container'
+	}
+}
+
+#----------------------------------------------------------------------
 # 待ち受け(実際にHttpListenerで待ち受けて、要求を送る)
 #----------------------------------------------------------------------
 Describe '待ち受け' -Skip:$IsWindows {

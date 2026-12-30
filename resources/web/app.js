@@ -1334,6 +1334,7 @@ async function loadInit() {
 	document.documentElement.lang = init.lang.split('-')[0];
 	$('lblVersion').textContent = `Version ${init.version}`;
 	$('hostName').textContent = init.hostName;
+	$('btnExit').hidden = !init.canExit;
 	applyLabels();
 	return init;
 }

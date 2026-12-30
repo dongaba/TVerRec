@@ -185,6 +185,11 @@ function Initialize-WebGuiState {
 	$script:webDiagnosisJob = $null
 	$script:webDiagnosis = $null
 	$script:webTrial = $null
+	# 無限一括ダウンロードを自動で始めるとき(gui_web.ps1の-StartLoop、-Container)に使う。KeepLoopは、エラーで止まっても始め直すかどうか、LoopStartAtは、次に始める時刻(予定がなければ$null)
+	$script:webKeepLoop = $false
+	$script:webLoopStartAt = $null
+	# コンテナの中で動いているかどうか(gui_web.ps1の-Container)
+	$script:webContainer = $false
 	# 個別ダウンロードのURL入力を、処理(スレッドジョブ)と画面の間で受け渡すための入れ物(同じプロセスの中で共有する)
 	$script:webBridge = [Hashtable]::Synchronized(@{
 			Pending = $false
@@ -288,6 +293,40 @@ function Get-WebLogType {
 	return 'Output'
 }
 
+#----------------------------------------------------------------------
+# 処理の出力を、標準出力にも出す
+#----------------------------------------------------------------------
+function Write-WebConsoleLog {
+	<#
+		.SYNOPSIS
+			処理(スレッドジョブ)から受け取った出力を、コンソールで直接実行したときと同じように、コンソールに表示します。
+
+		.PARAMETER Record
+			Receive-Jobで受け取った出力。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'コンソールに表示するための関数')]
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()]$Record)
+	switch (Get-WebLogType -Record $Record) {
+		'Warning' { Write-Warning ([String]$Record) -WarningAction Continue }
+		'Error' { [Console]::Out.WriteLine(($Record | Out-String).TrimEnd()) }
+		'Verbose' { [Console]::Out.WriteLine(('VERBOSE: {0}' -f $Record)) }
+		'Debug' { [Console]::Out.WriteLine(('DEBUG: {0}' -f $Record)) }
+		'Information' {
+			# Write-Hostの出力は、文字の色と、改行の有無を引き継ぐ。Write-Informationの出力は、詳細な進捗を表示する設定のときだけ表示する
+			if ($Record.MessageData -is [System.Management.Automation.HostInformationMessage]) {
+				$hostParameter = @{ Object = $Record.MessageData.Message ; NoNewline = [Boolean]$Record.MessageData.NoNewLine }
+				foreach ($name in 'ForegroundColor', 'BackgroundColor') { if ($null -ne $Record.MessageData.$name) { $hostParameter[$name] = $Record.MessageData.$name } }
+				Write-Host @hostParameter
+			} elseif ($InformationPreference -eq 'Continue') { [Console]::Out.WriteLine([String]$Record) }
+		}
+		default { [Console]::Out.WriteLine([String]$Record) }
+	}
+}
+
 #endregion 状態と実行ログ
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -319,6 +358,8 @@ function Start-WebJob {
 	if (!$definition.Contains($Name)) { return 'unknown' }
 	if ($script:webRunning) { return 'busy' }
 	$script:webRunning = $Name
+	# 画面から先に始めたときは、自動開始の予定を取り消す
+	if ($Name -eq 'btnLoop') { $script:webLoopStartAt = $null }
 	$script:webForceStopRequested = $false
 	$script:webBridge.Pending = $false
 	$script:webBridge.Queue.Clear()
@@ -360,8 +401,18 @@ function Update-WebJobState {
 		# 実行中と確かめた直後に処理が終了した回の分は入れずに、終了を確かめた回の分だけを入れる(同じエラーを、実行ログに2回入れない)
 		if (!$isJobFinished -and ($record -is [System.Management.Automation.ErrorRecord]) -and ($null -ne $job.JobStateInfo.Reason) -and [Object]::ReferenceEquals($record.Exception, $job.JobStateInfo.Reason)) { continue }
 		Add-WebLog -Text ([String]$record) -Type (Get-WebLogType -Record $record)
+		# コンテナでは、docker logs でも見られるように、標準出力にも出す
+		if ($script:webContainer) { Write-WebConsoleLog -Record $record }
 	}
 	if (!$isJobFinished) { return }
+	# 自動で始めた無限一括ダウンロードが、強制停止していないのに止まったら、少し待って始め直す
+	if ($script:webKeepLoop -and ($script:webRunning -eq 'btnLoop') -and !$script:webForceStopRequested) {
+		$waitSec = 60
+		$script:webLoopStartAt = [DateTime]::UtcNow.AddSeconds($waitSec)
+		$retryMessage = [String]$script:msg.WebGuiLoopRetry -f $waitSec
+		Add-WebLog -Text $retryMessage -Type 'Warning'
+		if ($script:webContainer) { Write-Warning $retryMessage }
+	}
 	Remove-Job -Job $job -Force
 	$script:webJob = $null
 	$script:webRunning = ''
@@ -371,6 +422,28 @@ function Update-WebJobState {
 	else { $script:webStatusKey = 'ProcessCompleted' ; $script:webStatusKind = 'completed' }
 	$script:webForceStopRequested = $false
 	Invoke-GarbageCollection
+}
+
+#----------------------------------------------------------------------
+# 無限一括ダウンロードの自動開始
+#----------------------------------------------------------------------
+function Start-WebLoopIfDue {
+	<#
+		.SYNOPSIS
+			無限一括ダウンロードを始める時刻($script:webLoopStartAt)を過ぎていて、ほかの処理が動いていなければ、始めます。
+
+		.DESCRIPTION
+			待ち受けのループから、繰り返し呼び出します。
+			起動時の自動開始と、エラーで止まったあとの始め直しに使います。ほかの処理が動いている間は、終わるのを待ちます。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '待ち受けのループからのみ呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	if (($null -eq $script:webLoopStartAt) -or ([DateTime]::UtcNow -lt $script:webLoopStartAt) -or $script:webRunning) { return }
+	Start-WebJob -Name 'btnLoop' | Out-Null
 }
 
 #----------------------------------------------------------------------
@@ -601,8 +674,14 @@ function Test-WebRequestAllowed {
 	#>
 	[OutputType([Boolean])]
 	Param ([Parameter(Mandatory = $true)]$Request)
-	if ([String]$Request.Host -notin $script:webAllowedHosts) { return $false }
-	if ($Request.Origin -and ([String]$Request.Origin -notin $script:webAllowedOrigins)) { return $false }
+	if ($script:webContainer) {
+		# コンテナでは、PC側のポート番号が、docker-compose.yamlの設定で変わるので、番号は問わない。送り元は、宛先と同じかどうかで確かめる
+		if ([String]$Request.Host -notmatch '\A(127\.0\.0\.1|localhost)(:\d{1,5})?\z') { return $false }
+		if ($Request.Origin -and ([String]$Request.Origin -ne ('http://{0}' -f $Request.Host))) { return $false }
+	} else {
+		if ([String]$Request.Host -notin $script:webAllowedHosts) { return $false }
+		if ($Request.Origin -and ([String]$Request.Origin -notin $script:webAllowedOrigins)) { return $false }
+	}
 	if (([String]$Request.Path).StartsWith('/api/') -and $Request.FetchSite -and ([String]$Request.FetchSite -ne 'same-origin')) { return $false }
 	return $true
 }
@@ -799,7 +878,7 @@ function Get-WebInitData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			version、lang、labels、jobs、os、canOpen、hostName、logLimit、needSetting。
+			version、lang、labels、jobs、os、canOpen、canExit、hostName、logLimit、needSetting。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
@@ -812,6 +891,8 @@ function Get-WebInitData {
 		jobs        = @((Get-WebJobDefinition).Keys)
 		os          = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
 		canOpen     = Test-WebDesktopAvailable
+		# コンテナは、docker stop で止める(画面から終了しても、再起動の設定ですぐに起動し直すため、終了ボタンを出さない)
+		canExit     = !$script:webContainer
 		hostName    = [System.Net.Dns]::GetHostName()
 		logLimit    = if ((Test-Path Variable:Script:guiMaxExecLogLines) -and ([Int]$script:guiMaxExecLogLines -gt 0)) { [Int]$script:guiMaxExecLogLines } else { 0 }
 		needSetting = Test-WebSettingRequired
@@ -1754,7 +1835,7 @@ function Invoke-WebRequestHandler {
 	if (($method -eq 'GET') -and $publicFiles.ContainsKey($path)) {
 		return (New-WebResponse -ContentType $publicFiles[$path][1] -Bytes ([System.IO.File]::ReadAllBytes((Join-Path $script:webDir $publicFiles[$path][0]))))
 	}
-	if (!(Test-WebRequestAuthorized -Request $Request)) { return (New-WebTextResponse -Status 401 -Text ('TVerRec: {0}' -f $script:msg.WebGuiUnauthorized)) }
+	if (!(Test-WebRequestAuthorized -Request $Request)) { return (New-WebTextResponse -Status 401 -Text ('TVerRec: {0}' -f $(if ($script:webContainer) { $script:msg.WebGuiUnauthorizedContainer } else { $script:msg.WebGuiUnauthorized }))) }
 	if (($method -ne 'GET') -and ([String]$Request.ClientHeader -ne '1')) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
 	if ($Request.BodyTooLarge) { return (New-WebJsonResponse -Status 413 -Data @{ error = 'too large' }) }
 
@@ -1900,6 +1981,7 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'POST /api/exit' {
+			if ($script:webContainer) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'container' }) }
 			if ($script:webRunning) { return (New-WebJsonResponse -Status 409 -Data @{ error = 'busy' }) }
 			$script:webExitRequested = $true
 			return (New-WebJsonResponse -Data @{ ok = $true })
@@ -1914,6 +1996,41 @@ function Invoke-WebRequestHandler {
 #region 待ち受け
 
 #----------------------------------------------------------------------
+# コンテナで使う合言葉
+#----------------------------------------------------------------------
+function Initialize-WebContainerToken {
+	<#
+		.SYNOPSIS
+			コンテナで使う合言葉を、ファイルから読み込みます。なければ、いまの合言葉を保存します。
+
+		.DESCRIPTION
+			コンテナは、PCの再起動や更新のたびに起動し直します。そのたびに合言葉が変わると、開くURLをログから探し直すことになるので、
+			設定と同じ場所(container-data)に保存して、同じURLを使い続けられるようにします。
+			合言葉を変えたいときは、ファイルを削除して、コンテナを再起動します。
+			保存できなくても、起動は止めません(起動ごとに、合言葉が変わるだけです)。
+
+		.PARAMETER Path
+			合言葉を保存するファイル。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	try {
+		if (Test-Path -LiteralPath $Path -PathType Leaf) {
+			$savedToken = [System.IO.File]::ReadAllText($Path).Trim()
+			if ($savedToken -cmatch '\A[0-9a-f]{64}\z') { $script:webToken = $savedToken ; return }
+		}
+		# 先に、空のファイルを自分だけが読み書きできるようにしてから、合言葉を書く
+		[System.IO.File]::WriteAllText($Path, '')
+		& chmod 600 $Path 2>$null
+		if ($LASTEXITCODE -ne 0) { throw ('chmod failed: {0}' -f $Path) }
+		[System.IO.File]::WriteAllText($Path, $script:webToken)
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+}
+
+#----------------------------------------------------------------------
 # 待ち受けの開始
 #----------------------------------------------------------------------
 function Start-WebListener {
@@ -1922,6 +2039,8 @@ function Start-WebListener {
 			このPCの中だけ(127.0.0.1)で待ち受けを開始し、合言葉付きの、最初に開くURLを返します。
 
 		.DESCRIPTION
+			コンテナの中($script:webContainer)では、コンテナの外からの接続を受けられるように、すべてのアドレスで待ち受けます。
+			どこから開けるかは、コンテナを起動するときのポートの設定(127.0.0.1:8765:8765)で決まります。
 			指定したポート番号が使用中の場合は、番号を1つずつ増やして、空いている番号を探します。
 			待ち受けるアドレスに合わせて、要求を受け付ける宛先(Host)・送り元(Origin)と、Cookieの名前を決めます。
 			Cookieはポート番号で分かれないので、同じPCで複数のTVerRecを起動しても混ざらないよう、名前にポート番号を入れます。
@@ -1948,7 +2067,7 @@ function Start-WebListener {
 		if (($candidatePort -lt 1) -or ($candidatePort -gt 65535)) { continue }
 		$candidate = [System.Net.HttpListener]::new()
 		try {
-			$candidate.Prefixes.Add(('http://127.0.0.1:{0}/' -f $candidatePort))
+			$candidate.Prefixes.Add(('http://{0}:{1}/' -f $(if ($script:webContainer) { '*' } else { '127.0.0.1' }), $candidatePort))
 			$candidate.Start()
 			$listener = $candidate
 			$listenPort = $candidatePort
@@ -1961,7 +2080,14 @@ function Start-WebListener {
 	if ($null -eq $listener) { throw ($script:msg.WebGuiListenFailed -f $Port) }
 	$script:webAllowedHosts = @(('127.0.0.1:{0}' -f $listenPort), ('localhost:{0}' -f $listenPort))
 	$script:webAllowedOrigins = @($script:webAllowedHosts.ForEach({ 'http://{0}' -f $_ }))
-	$script:webCookieName = 'tverrec_token_{0}' -f $listenPort
+	# コンテナの中のポート番号は、どのコンテナでも同じなので、合言葉から作った名前にする
+	$cookieSuffix = [String]$listenPort
+	if ($script:webContainer) {
+		$sha256 = [System.Security.Cryptography.SHA256]::Create()
+		try { $cookieSuffix = -join $sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($script:webToken))[0..3].ForEach({ $_.ToString('x2') }) }
+		finally { $sha256.Dispose() }
+	}
+	$script:webCookieName = 'tverrec_token_{0}' -f $cookieSuffix
 	$script:webContextTask = $null
 	return [PSCustomObject]@{
 		Listener = $listener
