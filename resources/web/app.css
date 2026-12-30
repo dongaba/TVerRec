@@ -397,7 +397,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .overlay p { max-width: 40ch; padding: 20px; font-size: 16px; text-align: center; white-space: pre-line; }
 
 /* 上の帯が1段に収まらない幅(iPadの横向きなど)。メニューを2段目に送る */
-@media (max-width: 1160px) {
+@media (max-width: 1240px) {
 	.brand { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
 	.top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
 }
