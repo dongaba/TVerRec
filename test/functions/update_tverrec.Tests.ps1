@@ -102,6 +102,14 @@ Describe '廃止したファイルの削除' {
 		@{ file = 'test/functions/initialize_child.Tests.ps1' }
 		@{ file = 'resources/docker/beta/Dockerfile' }
 		@{ file = 'resources/docker/dev/Dockerfile' }
+		@{ file = 'win/TVerRec_Legacy.cmd' }
+		@{ file = 'win/Setting_Legacy.cmd' }
+		@{ file = 'src/gui/gui_main.ps1' }
+		@{ file = 'src/gui/gui_setting.ps1' }
+		@{ file = 'src/gui/gui_label_functions.ps1' }
+		@{ file = 'src/gui/gui_wpf_functions.ps1' }
+		@{ file = 'resources/b64' }
+		@{ file = 'resources/xaml' }
 	) {
 		Test-Path -LiteralPath (Join-Path $script:repoRoot $file) | Should -BeFalse
 		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/functions/update_tverrec.ps1') -Raw
@@ -194,8 +202,13 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		}
 		foreach ($file in $newFiles.Keys) { Set-UtText (Join-Path $zipSource 'dongaba-TVerRec-0123abc' $file) $newFiles[$file] }
 		[IO.Compression.ZipFile]::CreateFromDirectory($zipSource, $script:utZip)
+		# 入力を受け付けられるかの判定は、テストの実行環境に左右されないように、Mockで置き換える(Mockするには、関数があらかじめ必要)
+		function script:Test-InputAvailable { $true }
 	}
 	BeforeEach {
+		$script:utAnswer = 'yes'
+		Mock Test-InputAvailable { $true }
+		Mock Read-Host { $utAnswer }
 		Push-Location
 		$script:utDownloaded = [System.Collections.Generic.List[String]]::new()
 		Mock Invoke-RestMethod { @([PSCustomObject]@{ prerelease = $true ; zipball_url = 'https://example.test/pre.zip' }, [PSCustomObject]@{ prerelease = $false ; zipball_url = 'https://example.test/release.zip' }, [PSCustomObject]@{ prerelease = $false ; zipball_url = 'https://example.test/older.zip' }) }
@@ -351,6 +364,61 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Invoke-UtUpdater | Out-Null
 		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be @('# 自分の設定', '$script:addBroadcastDate = $true', '$script:timeoutSec = 7')
 	}
+	It '3.xから4.0.0への更新では、変わることを知らせて確認し、yesのときだけ更新すること' {
+		Initialize-UtInstall
+		$out = @(Invoke-UtUpdater)
+		Should -Invoke Read-Host -Times 1 -Exactly
+		$text = $out -join "`n"
+		$text | Should -Match '3\.4\.9から4\.0\.0'
+		$text | Should -Match 'cuiフォルダ'
+		$text | Should -Match 'major update'
+		if ($IsWindows) { $text | Should -Match '専用のウィンドウで開くGUI' }
+		Get-UtText 'VERSION' | Should -Be '4.0.0'
+	}
+	It '3.xから4.0.0への更新の確認で「<answer>」と答えたら、何も変えずに終えること' -ForEach @(@{ answer = '' }, @{ answer = 'no' }, @{ answer = 'y' }, @{ answer = 'yes please' }) {
+		Initialize-UtInstall
+		Set-UtText (Join-Path $script:utRoot 'win/Setting.cmd') 'old'
+		$before = Get-UtSnapshot
+		$script:utAnswer = $answer
+		$out = @(Invoke-UtUpdater)
+		Get-UtSnapshot | Should -Be $before
+		Test-UtPath 'tverrec-update-temp' | Should -BeFalse
+		($out -join "`n") | Should -Match '更新しませんでした'
+		($out -join "`n") | Should -Not -Match 'アップデートを終了しました'
+	}
+	It '確認の入力を受け付けられない実行(タスクスケジューラなど)では、確認で止まらず、3.xのまま何も変えずに終えること' {
+		Initialize-UtInstall
+		$before = Get-UtSnapshot
+		Mock Test-InputAvailable { $false }
+		$out = @(Invoke-UtUpdater)
+		Should -Invoke Read-Host -Times 0 -Exactly
+		Get-UtSnapshot | Should -Be $before
+		($out -join "`n") | Should -Match '更新しませんでした'
+	}
+	It '確認の入力でエラーになったら(pwsh -NonInteractive)、更新しないこと' {
+		Initialize-UtInstall
+		$before = Get-UtSnapshot
+		Mock Read-Host { throw 'NonInteractive' }
+		Invoke-UtUpdater | Out-Null
+		Get-UtSnapshot | Should -Be $before
+	}
+	It '入っている版が「<version>」なら、確認の回数は<times>回であること' -ForEach @(@{ version = '2.9.9' ; times = 1 }, @{ version = '3.5.0' ; times = 1 }, @{ version = $null ; times = 1 }, @{ version = '4.0.0' ; times = 0 }, @{ version = 'v4.0.0 beta 1' ; times = 0 }, @{ version = '10.0.0' ; times = 0 }) {
+		Initialize-UtInstall
+		if ($version) { Set-UtText (Join-Path $script:utRoot 'VERSION') "$version`n" } else { Remove-Item -LiteralPath (Join-Path $script:utRoot 'VERSION') }
+		Invoke-UtUpdater | Out-Null
+		Should -Invoke Read-Host -Times $times -Exactly
+		Get-UtText 'VERSION' | Should -Be '4.0.0'
+	}
+	It '廃止した専用のウィンドウのGUIのファイルを、ブラウザー版GUIが配置されていれば<result>こと' -ForEach @(@{ hasWeb = $true ; result = '削除する' }, @{ hasWeb = $false ; result = '(配置されていないので)残す' }) {
+		Initialize-UtInstall
+		$removed = 'win/Setting.cmd', 'win/Setting_Legacy.cmd', 'win/TVerRec_Legacy.cmd', 'src/gui/gui_main.ps1', 'src/gui/gui_setting.ps1', 'src/gui/gui_label_functions.ps1', 'src/gui/gui_wpf_functions.ps1', 'resources/xaml/TVerRecMain.xaml', 'resources/xaml/TVerRecSetting.xaml', 'resources/b64/Icon.b64', 'resources/b64/Logo.b64', 'test/functions/gui_label_functions.Tests.ps1', 'test/functions/gui_main.Tests.ps1', 'test/functions/gui_setting.Tests.ps1'
+		foreach ($file in $removed + 'win/mine.cmd') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
+		if ($hasWeb) { Set-UtText (Join-Path $script:utRoot 'src/gui/gui_web.ps1') 'new' }
+		Invoke-UtUpdater | Out-Null
+		foreach ($file in $removed) { Test-UtPath $file | Should -Be (!$hasWeb) -Because $file }
+		foreach ($dir in 'resources/xaml', 'resources/b64') { Test-UtPath $dir | Should -Be (!$hasWeb) -Because $dir }
+		Test-UtPath 'win/mine.cmd' | Should -BeTrue
+	}
 	It '3.4.9で使っていて、4.0.0でなくなったファイルを削除し、test/toolsにほかのファイルがなければフォルダも削除すること' {
 		Initialize-UtInstall
 		$removed = '.github/workflows/push-to-dh-beta.yml', '.github/workflows/push-to-dh-dev.yml', 'test/functions/common_functions.Test.ps1', 'test/functions/initialize.Test.ps1', 'test/functions/tver_functions.Test.ps1', 'test/functions/tverrec_functions.Test.ps1', 'test/tools/check_tags.ps1', 'win/debug_console.cmd', 'unix/debug_console.sh'
@@ -373,17 +441,16 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		foreach ($file in $old + 'win/Setting.cmd', 'win/mine.cmd') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
 		# 配布物の代わりに、新しい場所のファイルを先に置いておく
 		foreach ($file in $old) { Set-UtText (Join-Path $script:utRoot ($file -replace '/', '/cui/')) 'new' }
-		Set-UtText (Join-Path $script:utRoot 'win/Setting_Legacy.cmd') 'new'
+		Set-UtText (Join-Path $script:utRoot 'src/gui/gui_web.ps1') 'new'
 		$out = @(Invoke-UtUpdater)
 		foreach ($file in $old) {
 			Test-UtPath $file | Should -BeFalse -Because $file
 			Get-UtText ($file -replace '/', '/cui/') | Should -Be 'new'
 		}
 		Test-UtPath 'win/Setting.cmd' | Should -BeFalse
-		Get-UtText 'win/Setting_Legacy.cmd' | Should -Be 'new'
 		Test-UtPath 'win/mine.cmd' | Should -BeTrue
 		$current = if ($IsWindows) { 'win/{0}.cmd → win/cui/{0}.cmd' } else { 'unix/{0}.sh → unix/cui/{0}.sh' }
-		$expected = @($names.ForEach({ $current -f $_ })) + @(if ($IsWindows) { 'win/Setting.cmd → win/Setting_Legacy.cmd' })
+		$expected = @($names.ForEach({ $current -f $_ })) + @(if ($IsWindows) { 'win/Setting.cmd → win/TVerRec.cmd' })
 		@($out.Where({ $_ -match '→ (win|unix)/' })).Trim() | Should -Be $expected
 		$notice = $out.IndexOf(@($out.Where({ $_ -match '起動ファイルの場所か名前が変わりました' }))[0])
 		$notice | Should -BeGreaterThan $out.IndexOf(@($out.Where({ $_ -match '過去のバージョンで使用していたファイル' }))[0])

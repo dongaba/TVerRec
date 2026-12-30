@@ -265,6 +265,96 @@ function Move-IfExist {
 	Remove-Variable -Name path, destination -ErrorAction SilentlyContinue
 }
 
+#----------------------------------------------------------------------
+# VERSIONファイルのメジャーバージョン
+#----------------------------------------------------------------------
+Function Get-MajorVersion {
+	<#
+		.SYNOPSIS
+			VERSIONファイルに書かれた番号の、先頭の区切り(4.0.0なら4)を返します。
+
+		.PARAMETER Path
+			VERSIONファイルのパスを指定します。
+
+		.OUTPUTS
+			[Int]
+			メジャーバージョン。ファイルがない場合や、番号を読み取れない場合は0。
+
+		.EXAMPLE
+			Get-MajorVersion -Path '../VERSION'
+	#>
+	[OutputType([Int])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return 0 }
+	if ([IO.File]::ReadAllText($Path) -match '^\s*v?(\d+)') { return [Int]$Matches[1] }
+	return 0
+}
+
+#----------------------------------------------------------------------
+# 入力を受け付けられるか
+#----------------------------------------------------------------------
+Function Test-InputAvailable {
+	<#
+		.SYNOPSIS
+			利用者が、画面から入力できる状態で実行しているかを返します。
+
+		.DESCRIPTION
+			タスクスケジューラやcronなどから実行している場合は、確認の入力を待つと止まったままになるため、確認の前に判定します。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param ()
+	return ([Environment]::UserInteractive -and ![Console]::IsInputRedirected)
+}
+
+#----------------------------------------------------------------------
+# 3.xから4.0.0以降への更新の確認
+#----------------------------------------------------------------------
+Function Confirm-MajorUpdate {
+	<#
+		.SYNOPSIS
+			3.xから4.0.0以降に更新すると変わることを表示し、更新してよいかを確認します。
+
+		.DESCRIPTION
+			「yes」と入力された場合だけ、$trueを返します。入力を受け付けられない場合は、確認せずに$falseを返します。
+			この更新処理は、3.xの起動ファイル(update_tverrec)からも、最新のものを取得して実行されるため、3.xの利用者にも表示されます。
+
+		.PARAMETER CurrentVersion
+			使用中のバージョンを指定します。
+
+		.PARAMETER NewVersion
+			更新後のバージョンを指定します。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$CurrentVersion,
+		[Parameter(Mandatory = $true)][String]$NewVersion
+	)
+	Write-Warning ('⚠️ {0}から{1}への更新では、使い方が大きく変わります' -f $(if ($CurrentVersion) { $CurrentVersion } else { '以前のバージョン' }), $NewVersion)
+	$notes = @(
+		if ($IsWindows) {
+			'専用のウィンドウで開くGUIは、なくなります。更新後は、win/TVerRec.cmdを実行すると、ブラウザーで操作するGUIが開きます'
+			'専用のウィンドウの設定画面(win/Setting.cmd)も、なくなります。設定は、ブラウザーで操作するGUIで変更します'
+		}
+		'コマンドで使う起動ファイル(start_tverrec、a.download_bulkなど)を、cuiフォルダに移動します。ショートカット、タスクスケジューラ、cronなどに登録しているときは、更新後に、新しい場所に変えてください'
+		'設定、キーワード、ダウンロードリスト、ダウンロード履歴は、そのまま引き継ぎます'
+		'使わなくなった古いファイルは、更新の最後に、自動で削除します'
+		'元のバージョンに自動で戻す機能はありません。戻せるようにしておきたいときは、更新する前に、TVerRecのフォルダをコピーしてください'
+		'TVerRecを使用中のときは、更新する前に終了してください'
+	)
+	foreach ($note in $notes) { Write-Warning ('　・{0}' -f $note) }
+	Write-Warning ('　詳しい内容: https://github.com/dongaba/TVerRec/blob/master/CHANGELOG.MD')
+	Write-Warning ('　This is a major update. The Windows-only GUI window is removed and replaced by a GUI in your browser, and the command launchers move to the cui folder. Type yes to update.')
+	if (!(Test-InputAvailable)) { return $false }
+	try { return ([String](Read-Host -Prompt '更新するときは「yes」と入力して、Enterキーを押してください。それ以外は、更新せずに終了します (yes/no)')).Trim() -eq 'yes' }
+	catch { return $false }
+}
+
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # 環境設定
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -322,6 +412,21 @@ try {
 	if (Test-Path (Join-Path $updateTemp 'TVerRecLatest.zip') -PathType Leaf) { Expand-Zip -Path (Join-Path $updateTemp 'TVerRecLatest.zip') -Destination $updateTemp }
 	else { throw ('❌️ ダウンロードしたファイルが見つかりません') }
 } catch { throw ('❌️ ダウンロードしたファイルの解凍に失敗しました') }
+
+# 3.xから4.0.0以降への更新は、使い方が大きく変わるので、利用者が明示的に選んだときだけ進める
+$versionPath = Join-Path $script:scriptRoot '../VERSION'
+$newVersionPath = Join-Path (Get-ChildItem -LiteralPath $updateTemp -Directory).FullName 'VERSION'
+if (((Get-MajorVersion -Path $versionPath) -lt 4) -and ((Get-MajorVersion -Path $newVersionPath) -ge 4)) {
+	$currentVersion = if (Test-Path -LiteralPath $versionPath -PathType Leaf) { [IO.File]::ReadAllText($versionPath).Trim() } else { '' }
+	Write-Output ('')
+	Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+	if (!(Confirm-MajorUpdate -CurrentVersion $currentVersion -NewVersion ([IO.File]::ReadAllText($newVersionPath).Trim()))) {
+		Remove-Item -LiteralPath $updateTemp -Force -Recurse -ErrorAction SilentlyContinue
+		Write-Output ('')
+		Write-Output ('💡 更新しませんでした。TVerRecは、今のバージョンのまま使えます。更新するときは、画面からupdate_tverrecを実行して「yes」と入力してください。')
+		exit 0
+	}
+}
 
 # ディレクトリは上書きできないので独自関数で以下のディレクトリをループ
 Write-Output ('')
@@ -476,7 +581,7 @@ foreach ($name in 'beta', 'dev') {
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/debug_console.cmd')
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../unix/debug_console.sh')
 
-# コマンドで使う起動ファイルを、cuiフォルダに移動。専用のウィンドウの設定画面の起動ファイルは、名前を変更(v3.4.9→v4.0.0)
+# コマンドで使う起動ファイルを、cuiフォルダに移動(v3.4.9→v4.0.0)
 # * 新しい場所にファイルがあるときだけ削除する(移動する前の版を配置したときに、起動ファイルがなくならないようにするため)
 $movedLaunchers = @(
 	$launchers = @(
@@ -484,7 +589,6 @@ $movedLaunchers = @(
 			@{ dir = 'win' ; old = ('{0}.cmd' -f $name) ; new = ('cui/{0}.cmd' -f $name) }
 			@{ dir = 'unix' ; old = ('{0}.sh' -f $name) ; new = ('cui/{0}.sh' -f $name) }
 		}
-		@{ dir = 'win' ; old = 'Setting.cmd' ; new = 'Setting_Legacy.cmd' }
 	)
 	foreach ($launcher in $launchers) {
 		$oldLauncher = '{0}/{1}' -f $launcher.dir, $launcher.old
@@ -495,7 +599,25 @@ $movedLaunchers = @(
 			if (($launcher.dir -eq 'win') -eq $IsWindows) { '{0} → {1}' -f $oldLauncher, $newLauncher }
 		}
 	}
+	if ($IsWindows -and (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../src/gui/gui_web.ps1')) -and (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../win/Setting.cmd'))) { 'win/Setting.cmd → win/TVerRec.cmd' }
 )
+
+# Windowsの専用のウィンドウのGUIの廃止(v3.4.9→v4.0.0)
+# * ブラウザー版GUIがあるときだけ削除する(廃止する前の版を配置したときに、GUIがなくならないようにするため)
+if (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../src/gui/gui_web.ps1')) {
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/Setting.cmd')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/Setting_Legacy.cmd')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/TVerRec_Legacy.cmd')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../src/gui/gui_main.ps1')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../src/gui/gui_setting.ps1')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../src/gui/gui_label_functions.ps1')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../src/gui/gui_wpf_functions.ps1')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../resources/b64')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../resources/xaml')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/gui_label_functions.Tests.ps1')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/gui_main.Tests.ps1')
+	Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/gui_setting.Tests.ps1')
+}
 
 # 実行権限の付与
 if (!$IsWindows) {
@@ -545,6 +667,6 @@ Write-Output ('💡 TVerRecのアップデートを終了しました。TVerRec�
 Write-Output ('')
 Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
-Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, moveErrors, testToolsDir, dockerDir, movedLaunchers, name, launcher, oldLauncher, newLauncher, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
+Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, versionPath, newVersionPath, currentVersion, moveErrors, testToolsDir, dockerDir, movedLaunchers, name, launcher, oldLauncher, newLauncher, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
 
 exit 0
