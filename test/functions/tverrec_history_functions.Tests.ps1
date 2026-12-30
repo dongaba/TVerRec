@@ -1023,3 +1023,40 @@ Describe '履歴キャッシュの索引' {
 		Test-LatestHistoryCacheActive | Should -BeFalse
 	}
 }
+
+#----------------------------------------------------------------------
+# 番組の状態を更新するレコードの追記
+#----------------------------------------------------------------------
+Describe 'Add-HistoryRecord' {
+	BeforeEach {
+		$script:ahSaved = @{}
+		foreach ($name in 'histFilePath', 'histLockFilePath') { $script:ahSaved[$name] = Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Ignore }
+		$script:histFilePath = Join-Path $TestDrive 'ah_history.csv'
+		$script:histLockFilePath = Join-Path $TestDrive 'ah_history.lock'
+		Mock Wait-FileLock {}
+		Mock Unlock-File {}
+		Mock Start-Sleep {}
+		Mock Write-Warning {}
+		Mock Get-TimeStamp { '2026-01-02 03:04:05' }
+		$script:ahRecord = [PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; downloadDate = '2025-01-01 00:00:00' ; videoValidated = '1' }
+		Set-Content -LiteralPath $script:histFilePath -Value '"videoPage","downloadDate","videoValidated"' -Encoding UTF8
+	}
+	AfterEach { foreach ($name in $script:ahSaved.Keys) { Set-Variable -Name $name -Scope Script -Value $script:ahSaved[$name] } }
+
+	It '現在の日時でレコードを追記し、$trueだけを返して、ロックを解除すること' {
+		$result = @(Add-HistoryRecord -Record $script:ahRecord)
+		$result | Should -Be @($true)
+		$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+		$rows.Count | Should -Be 1
+		$rows[0].downloadDate | Should -Be '2026-01-02 03:04:05'
+		$rows[0].videoValidated | Should -Be '1'
+		Should -Invoke Wait-FileLock -Times 1 -Exactly
+		Should -Invoke Unlock-File -Times 1 -Exactly
+	}
+	It '追記できなければ、警告を出して$falseを返し、ロックを解除すること' {
+		Mock Add-CsvRecordWithRetry { throw 'locked' }
+		Add-HistoryRecord -Record $script:ahRecord | Should -BeFalse
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.HistUpdateFailed }
+		Should -Invoke Unlock-File -Times 1 -Exactly
+	}
+}

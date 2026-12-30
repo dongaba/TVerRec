@@ -342,12 +342,8 @@ function Invoke-IntegrityCheck {
 				# 「0:未チェック」のレコードは「2:チェック中」に変更したレコードを追記。(downloadDateは現在日時)
 				'0' {
 					# 該当のレコードを複製
-					$targetHist.downloadDate = Get-TimeStamp
 					$targetHist.videoValidated = '2'
-					Wait-FileLock $script:histLockFilePath
-					try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
-					catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) ; return }
-					finally { Unlock-File $script:histLockFilePath | Out-Null }
+					if (!(Add-HistoryRecord -Record $targetHist)) { return }
 					break
 				}
 				# 「0:未チェック」以外のステータスの際はスキップして次を処理
@@ -378,12 +374,8 @@ function Invoke-IntegrityCheck {
 		$latestHists = Get-LatestHistory
 		$targetHist = $latestHists.Where({ $_.videoPage -eq $videoHist.videoPage }) | Select-Object -First 1
 		if ($targetHist -and ($targetHist.videoValidated -eq '2')) {
-			$targetHist.downloadDate = Get-TimeStamp
 			$targetHist.videoValidated = '0'
-			Wait-FileLock $script:histLockFilePath
-			try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
-			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
-			finally { Unlock-File $script:histLockFilePath | Out-Null }
+			Add-HistoryRecord -Record $targetHist | Out-Null
 		}
 		$toolPath = if ($script:simplifiedValidation) { $script:ffprobePath } else { $script:ffmpegPath }
 		Write-Error -Message ($script:msg.ValidationToolUnavailable -f $toolPath) -ErrorId 'TVerRecValidationToolUnavailable' -Category ResourceUnavailable -ErrorAction Stop
@@ -414,12 +406,8 @@ function Invoke-IntegrityCheck {
 			$isDeleted = Remove-VideoFileSafely -Path $videoFilePath
 			# 削除できたら「3:チェック失敗」、削除できなかったら「0:未チェック」に戻したレコードを追記。(downloadDateは現在日時)
 			# * 削除できなかったファイルを「3」にすると、次回以降チェックされず、壊れたファイルが残り続けるため
-			$targetHist.downloadDate = Get-TimeStamp
 			$targetHist.videoValidated = if ($isDeleted) { '3' } else { '0' }
-			Wait-FileLock $script:histLockFilePath
-			try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
-			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
-			finally { Unlock-File $script:histLockFilePath | Out-Null }
+			Add-HistoryRecord -Record $targetHist | Out-Null
 			# 削除できなかった番組は、次回もう一度チェックするので、まだ記録しない
 			if ($isDeleted) { Add-DownloadStats -Hist @($targetHist) -EventName 'ng' }
 		} else {
@@ -427,12 +415,8 @@ function Invoke-IntegrityCheck {
 			# * 出力が多い場合は、原因調査のために警告と先頭の数行を残す(ファイルは削除しない)
 			if ($errorCount -gt 30) { Write-Warning ($script:msg.ValidationManyOutputLines -f $errorCount, ($stderrHead -join ' | ')) }
 			Write-Output ($script:msg.ValidationOK)
-			$targetHist.downloadDate = Get-TimeStamp
 			$targetHist.videoValidated = '1'
-			Wait-FileLock $script:histLockFilePath
-			try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
-			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
-			finally { Unlock-File $script:histLockFilePath | Out-Null }
+			Add-HistoryRecord -Record $targetHist | Out-Null
 			Add-DownloadStats -Hist @($targetHist) -EventName 'ok' -VideoPath $videoFilePath
 		}
 	} else {

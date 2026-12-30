@@ -517,6 +517,40 @@ function Add-HistorySubtitleColumn {
 }
 
 #----------------------------------------------------------------------
+# ダウンロード履歴に、番組の状態を更新するレコードを追記
+#----------------------------------------------------------------------
+function Add-HistoryRecord {
+	<#
+		.SYNOPSIS
+			内容を変更した番組の履歴レコードを、現在の日時でダウンロード履歴に追記します。
+
+		.DESCRIPTION
+			ダウンロード履歴は、番組ごとに、日時(downloadDate)が最も新しいレコードを有効とします。
+			続けて追記したレコードの日時が同じにならないよう、追記したあと、1秒待ちます。
+			追記できなかったときは、例外にせず、警告を表示します。
+
+		.PARAMETER Record
+			追記するレコードを指定します。downloadDateは、現在の日時に書き換えます。
+
+		.OUTPUTS
+			[Boolean]
+			追記できたときは$true、できなかったときは$false。
+
+		.EXAMPLE
+			$targetHist.videoValidated = '1'
+			Add-HistoryRecord -Record $targetHist | Out-Null
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)]$Record)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$Record.downloadDate = Get-TimeStamp
+	Wait-FileLock $script:histLockFilePath
+	try { $Record | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 ; return $true }
+	catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) ; return $false }
+	finally { Unlock-File $script:histLockFilePath | Out-Null }
+}
+
+#----------------------------------------------------------------------
 # ダウンロード履歴の字幕の有無を更新
 #----------------------------------------------------------------------
 function Set-HistorySubtitleStatus {
@@ -541,11 +575,7 @@ function Set-HistorySubtitleStatus {
 	if (!$PSCmdlet.ShouldProcess($script:histFilePath, 'Update subtitle status')) { return }
 	$record = $VideoHist.PSObject.Copy()
 	$record.subtitle = $Status
-	$record.downloadDate = Get-TimeStamp
-	Wait-FileLock $script:histLockFilePath
-	try { $record | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
-	catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
-	finally { Unlock-File $script:histLockFilePath | Out-Null }
+	Add-HistoryRecord -Record $record | Out-Null
 }
 
 #----------------------------------------------------------------------
