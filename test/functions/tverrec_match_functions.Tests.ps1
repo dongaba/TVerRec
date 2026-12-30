@@ -180,3 +180,37 @@ Describe 'Get-VideoCountMessage' {
 		Get-VideoCountMessage -EpisodeIDs @() -ProcessedCount 2 | Should -Be 'Z0/2'
 	}
 }
+
+#----------------------------------------------------------------------
+# キーワードリストから番組を集める
+#----------------------------------------------------------------------
+Describe 'Add-EpisodeFromKeyword' {
+	# TVerの関数(tver_functions.ps1)は、このテストでは読み込まないため、代わりを用意する
+	BeforeAll { function Get-VideoLinksFromKeyword { Param ($keyword) } }
+	BeforeEach {
+		$script:akIDs = [System.Collections.Generic.HashSet[String]]::new()
+		$script:akMap = @{}
+		Mock Update-ProgressToast {}
+		Mock Get-VideoCountMessage { '{0}/{1}' -f @($EpisodeIDs).Count, $ProcessedCount }
+		Mock Get-VideoLinksFromKeyword {
+			switch ($keyword) { 'series/a' { return @('ep1', 'ep2', 'ep9') } 'b' { return @('ep2', 'ep3') } default { return @() } }
+		}
+		Mock Invoke-HistoryMatchCheck { return @(@($resultLinks | Where-Object { $_ -ne 'ep9' }), @($resultLinks | Where-Object { $_ -eq 'ep9' }).Count) }
+	}
+	It '重複を除いて集め、複数のキーワードで見つかった番組は、最初のキーワードに対応付けること' {
+		$output = @(Add-EpisodeFromKeyword -Keyword @('https://tver.jp/series/a #コメント', 'none', 'b') -EpisodeID $script:akIDs -KeywordMap $script:akMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk')
+		@($script:akIDs) | Should -Be @('ep1', 'ep2', 'ep3')
+		$script:akMap['ep1'] | Should -Be 'series/a'
+		$script:akMap['ep2'] | Should -Be 'series/a'
+		$script:akMap['ep3'] | Should -Be 'b'
+		@($output | Where-Object { $_ -match '^\d+/\d+$' }) | Should -Be @('2/1', '0/0', '2/0')
+		Should -Invoke Invoke-HistoryMatchCheck -Times 2 -Exactly
+		Should -Invoke Update-ProgressToast -Times 3 -Exactly -ParameterFilter { $Group -eq 'Bulk' }
+	}
+	It '指定した関数で、処理済みの番組を除くこと' {
+		Mock Invoke-ListMatchCheck { return @(@('ep1'), 2) }
+		Add-EpisodeFromKeyword -Keyword @('series/a') -EpisodeID $script:akIDs -KeywordMap $script:akMap -MatchFunction 'Invoke-ListMatchCheck' -ToastGroup 'ListGen' | Out-Null
+		@($script:akIDs) | Should -Be @('ep1')
+		Should -Invoke Invoke-HistoryMatchCheck -Times 0 -Exactly
+	}
+}

@@ -586,3 +586,92 @@ function Format-VideoFileInfo {
 	Remove-Variable -Name videoName, fileNameLimit, seriesDirName, dirNameLimit, videoFileDir, videoFilePath, videoFileRelPath -ErrorAction SilentlyContinue
 }
 #endregion ダウンロード関連
+
+#----------------------------------------------------------------------
+# 複数の番組を順にダウンロード
+#----------------------------------------------------------------------
+function Invoke-EpisodeDownload {
+	<#
+		.SYNOPSIS
+			指定した番組を順にダウンロードし、すべてのダウンロードが終わるまで待ちます。
+
+		.DESCRIPTION
+			一括ダウンロードと、リストダウンロードで使います。
+			空き容量が設定より少なくなったときは、警告を表示して、残りの番組をダウンロードしません。
+
+		.PARAMETER EpisodeID
+			ダウンロードする番組のエピソードIDを、ダウンロードする順に指定します。
+
+		.PARAMETER Keyword
+			番組を見つけたキーワードを指定します。KeywordMapにある番組は、KeywordMapの値を使います。
+
+		.PARAMETER KeywordMap
+			エピソードIDと、番組を見つけたキーワードの対応を指定します。
+
+		.PARAMETER StartTime
+			残り時間の推計に使う、処理を始めた日時を指定します。
+
+		.PARAMETER ToastTitle
+			進捗のトースト通知のタイトルを指定します。省略すると、エピソードIDを表示します。
+
+		.PARAMETER ToastGroup
+			進捗を更新するトースト通知のグループを指定します。
+
+		.OUTPUTS
+			[String]
+			画面に表示する、ダウンロードの進み具合。
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][AllowEmptyString()][String[]]$EpisodeID,
+		[String]$Keyword = '',
+		[Hashtable]$KeywordMap = @{},
+		[Parameter(Mandatory = $true)][DateTime]$StartTime,
+		[String]$ToastTitle = '',
+		[Parameter(Mandatory = $true)][String]$ToastGroup
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$videoTotal = $EpisodeID.Count
+	$videoNum = 0
+	foreach ($id in $EpisodeID) {
+		$videoNum++
+		# ディレクトリの存在確認
+		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
+
+		# 空き容量少ないときは中断
+		if ((Get-RemainingCapacity $script:downloadWorkDir) -lt $script:minDownloadWorkDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadWorkDir ) ; break }
+		if ((Get-RemainingCapacity $script:downloadBaseDir) -lt $script:minDownloadBaseDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadBaseDir ) ; break }
+
+		# 進捗情報の更新
+		$toastUpdateParams = @{
+			Title     = if ($ToastTitle) { $ToastTitle } else { $id }
+			Rate      = [Float]($videoNum / $videoTotal)
+			LeftText  = ('{0}/{1}' -f $videoNum, $videoTotal)
+			RightText = Get-RemainingTimeText -StartTime $StartTime -Current $videoNum -Total $videoTotal
+			Tag       = $script:appName
+			Group     = $ToastGroup
+		}
+		Update-ProgressToast @toastUpdateParams
+
+		Write-Output ($script:msg.ShortBoldBorder)
+		Write-Output ('{0}/{1} - {2}' -f $videoNum, $videoTotal, $id)
+
+		# ダウンロードプロセスの制御
+		Wait-YtdlProcess $script:parallelDownloadFileNum
+		Suspend-Process
+
+		# ビデオのダウンロード
+		$videoKeyword = if ($KeywordMap.ContainsKey($id)) { $KeywordMap[$id] } else { $Keyword }
+		Invoke-VideoDownload -Keyword $videoKeyword -episodeID $id -Force $false -SkipIfRegistered
+	}
+
+	# youtube-dlのプロセスが終わるまで待機
+	Write-Output ('')
+	Write-Output ($script:msg.WaitingDownloadCompletion)
+	Wait-DownloadCompletion
+	Clear-VideoInfoPrefetch
+
+	# リネームに失敗したファイルを削除
+	Write-Output ('')
+	Remove-UnRenamedTempFile
+}

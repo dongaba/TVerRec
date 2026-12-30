@@ -89,8 +89,6 @@ try {
 	# キーワードリストの読み込み
 	$keywords = @(Read-KeywordList)
 	if ($keywords.Count -eq 0) { throw (New-GuidedError -Message $script:msg.KeywordListEmpty -Location $script:keywordFilePath -Fix $script:msg.FixKeywordListEmpty -WikiPage 'ダウンロード対象番組の設定') }
-	else { $keywordTotal = $keywords.Count }
-	$keywordNum = 0
 
 	# 履歴ファイルと無視リストは最初に1回だけ読み込んで使い回す(キーワードごと・番組ごとの全件読み込みを避けるため)
 	# * 他のPCや別の処理が実行中に履歴ファイルを更新した場合は、更新日時とサイズの変化を検知して読み直す
@@ -116,46 +114,11 @@ try {
 	#======================================================================
 	# ビデオリンクの収集
 	#======================================================================
-	$totalStartTime = Get-Date
 	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[string]]::new()
 	$videoKeywordMap = @{}
 
-	foreach ($keyword in $keywords) {
-		$keywordNum++
-		$keyword = Remove-TabSpace($keyword)
-
-		Write-Output ('')
-		Write-Output ($script:msg.MediumBoldBorder)
-		Write-Output ('{0}' -f $keyword)
-
-		# 進捗情報の更新
-		$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $keywordNum -Total $keywordTotal
-
-		$toastUpdateParams = @{
-			Title     = (Remove-TabSpace ($keyword))
-			Rate      = [Float]($keywordNum / $keywordTotal)
-			LeftText  = ('{0}/{1}' -f $keywordNum, $keywordTotal)
-			RightText = $minRemaining
-			Tag       = $script:appName
-			Group     = 'ListGen'
-		}
-		Update-ProgressToast @toastUpdateParams
-
-		$keyword = Get-ContentWoComment($keyword.Replace('https://tver.jp/', '').Trim())
-		$resultLinks = @(Get-VideoLinksFromKeyword $keyword)
-
-		# 履歴チェックと重複排除
-		if ($resultLinks.Count -ne 0) {
-			if ($script:listGenHistoryCheck) { $episodeIDs, $processedCount = Invoke-HistoryAndListMatchCheck $resultLinks }
-			else { $episodeIDs, $processedCount = Invoke-ListMatchCheck $resultLinks }
-		} else { $episodeIDs = @() ; $processedCount = 0 }
-
-		$videoCount = $episodeIDs.Count
-		Write-Output (Get-VideoCountMessage -EpisodeIDs $episodeIDs -ProcessedCount $processedCount)
-
-		# エピソードごとに抽出元キーワードを対応付け(重複は最初のキーワードを保持)
-		foreach ($link in $episodeIDs) { if ($uniqueEpisodeIDs.Add($link)) { $videoKeywordMap[$link] = $keyword } }
-	}
+	$matchFunction = if ($script:listGenHistoryCheck) { 'Invoke-HistoryAndListMatchCheck' } else { 'Invoke-ListMatchCheck' }
+	Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $uniqueEpisodeIDs -KeywordMap $videoKeywordMap -MatchFunction $matchFunction -ToastGroup 'ListGen'
 
 	#======================================================================
 	# 個々の番組の情報の取得
@@ -228,7 +191,7 @@ try {
 	Clear-VideoInfoPrefetch
 
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, keywords, keywordNum, keywordTotal, toastShowParams, totalStartTime, keyword, listLinks, videoLinks, processedCount, videoTotal, toastUpdateParams, episodeIDList, prefetchSize, videoNum, videoLink -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, keywords, toastShowParams, uniqueEpisodeIDs, videoKeywordMap, matchFunction, listGenStartTime, minRemaining, keyword, videoTotal, toastUpdateParams, episodeIDList, prefetchSize, videoNum -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

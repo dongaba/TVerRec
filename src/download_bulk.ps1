@@ -85,8 +85,6 @@ try {
 	# キーワードリストの読み込み
 	$keywords = @(Read-KeywordList)
 	if ($keywords.Count -eq 0) { throw (New-GuidedError -Message $script:msg.KeywordListEmpty -Location $script:keywordFilePath -Fix $script:msg.FixKeywordListEmpty -WikiPage 'ダウンロード対象番組の設定') }
-	else { $keywordTotal = $keywords.Count }
-	$keywordNum = 0
 
 	# 履歴ファイルと無視リストは最初に1回だけ読み込んで使い回す(番組ごとの全件読み込みを避けるため)
 	# * 他のPCや別の処理が実行中に履歴ファイルを更新した場合は、更新日時とサイズの変化を検知して読み直す
@@ -113,54 +111,18 @@ try {
 	#======================================================================
 	# ビデオリンクの収集
 	#======================================================================
-	$linkCollectionStartTime = Get-Date
 	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[string]]::new()
 	$videoKeywordMap = @{}
 
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.ExtractingVideoFromKeywords)
 
-	foreach ($keyword in $keywords) {
-		$keywordNum++
-		$keyword = Remove-TabSpace($keyword)
-
-		Write-Output ('')
-		Write-Output ($script:msg.MediumBoldBorder)
-		Write-Output ('{0}' -f $keyword)
-
-		# 進捗情報の更新
-		$minRemaining = Get-RemainingTimeText -StartTime $linkCollectionStartTime -Current $keywordNum -Total $keywordTotal
-
-		$toastUpdateParams = @{
-			Title     = (Remove-TabSpace ($keyword))
-			Rate      = [Float]($keywordNum / $keywordTotal)
-			LeftText  = ('{0}/{1}' -f $keywordNum, $keywordTotal)
-			RightText = $minRemaining
-			Tag       = $script:appName
-			Group     = 'Bulk'
-		}
-		Update-ProgressToast @toastUpdateParams
-
-		# キーワードの正規化とビデオリンク取得
-		$keyword = Get-ContentWoComment($keyword.Replace('https://tver.jp/', '').Trim())
-		$resultLinks = @(Get-VideoLinksFromKeyword $keyword)
-
-		# 履歴チェックと重複排除
-		if ($resultLinks.Count -ne 0) {
-			$episodeIDs, $processedCount = Invoke-HistoryMatchCheck $resultLinks
-			foreach ($link in $episodeIDs) {if ($uniqueEpisodeIDs.Add($link)) { $videoKeywordMap[$link] = $keyword } }
-		} else { $episodeIDs = @() ; $processedCount = 0 }
-
-		$videoCount = $episodeIDs.Count
-		Write-Output (Get-VideoCountMessage -EpisodeIDs $episodeIDs -ProcessedCount $processedCount)
-	}
+	Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $uniqueEpisodeIDs -KeywordMap $videoKeywordMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk'
 
 	#======================================================================
 	# ビデオのダウンロード
 	#======================================================================
 	$downloadStartTime = Get-Date
-	$videoTotal = $uniqueEpisodeIDs.Count
-	$videoNum = 0
 
 	Write-Output ('')
 	Write-Output ($script:msg.LongBoldBorder)
@@ -169,55 +131,7 @@ try {
 	# 全キーワードを通して、配信終了が近いものから順にダウンロード(終了日時が不明なものは最後、同条件なら収集順)
 	$endAtMap = if (Get-Variable -Name videoEndAtMap -Scope Script -ErrorAction SilentlyContinue) { $script:videoEndAtMap } else { @{} }
 	$sortedEpisodeIDs = @(Sort-EpisodeIDByEndAt -EpisodeIDs @($uniqueEpisodeIDs) -EndAtMap $endAtMap -FetchUnknown)
-
-	foreach ($episodeID in $sortedEpisodeIDs) {
-		$videoNum++
-		$keyword = $videoKeywordMap[$episodeID]
-
-		# ディレクトリの存在確認
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
-
-		# 空き容量少ないときは中断
-		if ((Get-RemainingCapacity $script:downloadWorkDir) -lt $script:minDownloadWorkDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadWorkDir ) ; break }
-		if ((Get-RemainingCapacity $script:downloadBaseDir) -lt $script:minDownloadBaseDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadBaseDir ) ; break }
-
-		# 進捗率の計算
-		$minRemaining = Get-RemainingTimeText -StartTime $downloadStartTime -Current $videoNum -Total $videoTotal
-
-		# 進捗情報の更新
-		$toastUpdateParams = @{
-			Title     = $episodeID
-			Rate      = [Float]($videoNum / $videoTotal)
-			LeftText  = ('{0}/{1}' -f $videoNum, $videoTotal)
-			RightText = $minRemaining
-			Tag       = $script:appName
-			Group     = 'Bulk'
-		}
-		Update-ProgressToast @toastUpdateParams
-
-		Write-Output ($script:msg.ShortBoldBorder)
-		Write-Output ('{0}/{1} - {2}' -f $videoNum, $videoTotal, $episodeID)
-
-		# ダウンロードプロセスの制御
-		Wait-YtdlProcess $script:parallelDownloadFileNum
-		Suspend-Process
-
-		# ビデオのダウンロード
-		Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $false -SkipIfRegistered
-	}
-
-	#======================================================================
-	# 後処理
-	#======================================================================
-	# youtube-dlのプロセスが終わるまで待機
-	Write-Output ('')
-	Write-Output ($script:msg.WaitingDownloadCompletion)
-	Wait-DownloadCompletion
-	Clear-VideoInfoPrefetch
-
-	# リネームに失敗したファイルを削除
-	Write-Output ('')
-	Remove-UnRenamedTempFile
+	Invoke-EpisodeDownload -EpisodeID $sortedEpisodeIDs -KeywordMap $videoKeywordMap -StartTime $downloadStartTime -ToastGroup 'Bulk'
 
 	# 最終進捗表示
 	$toastUpdateParams = @{
@@ -248,10 +162,7 @@ try {
 	Remove-Variable -Name histCache, histIndex, histCacheStamp, histIdSet, ignoreCache, searchCache -Scope Script -ErrorAction SilentlyContinue
 
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, keywords, keywordTotal, keywordNum, toastShowParams,
-	totalStartTime, keyword, resultLinks, processedCount, videoLinks, videoCount,
-	videoLink, toastUpdateParams, videoProcessed,
-	uniqueVideoLinks, videoKeywordMap, errorCount, maxErrors -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, keywords, toastShowParams, toastUpdateParams, uniqueEpisodeIDs, videoKeywordMap, downloadStartTime, endAtMap, sortedEpisodeIDs -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

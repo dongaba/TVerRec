@@ -289,3 +289,83 @@ function Get-VideoCountMessage {
 	return ($script:msg.VideoCountWithRecheck -f ($total - $recheckCount), $recheckCount, $ProcessedCount)
 }
 #endregion ダウンロード対象判定処理
+
+#----------------------------------------------------------------------
+# キーワードリストから、処理する番組を集める
+#----------------------------------------------------------------------
+function Add-EpisodeFromKeyword {
+	<#
+		.SYNOPSIS
+			キーワードごとに番組を検索し、まだ処理していない番組を、重複を除いて集めます。
+
+		.DESCRIPTION
+			一括ダウンロードと、ダウンロードリストの作成で使います。
+			集めた結果は、EpisodeIDとKeywordMapに追加します(画面に表示する内容が出力になるため、結果は出力しません)。
+
+		.PARAMETER Keyword
+			キーワードの一覧を指定します。
+
+		.PARAMETER EpisodeID
+			番組のエピソードIDを追加する入れ物を指定します。
+
+		.PARAMETER KeywordMap
+			エピソードIDと、見つけたキーワードの対応を追加する入れ物を指定します。複数のキーワードで見つかった番組は、最初のキーワードを残します。
+
+		.PARAMETER MatchFunction
+			処理済みの番組を除く関数の名前を指定します(Invoke-HistoryMatchCheckなど)。
+
+		.PARAMETER ToastGroup
+			進捗を更新するトースト通知のグループを指定します。
+
+		.OUTPUTS
+			[String]
+			画面に表示する、キーワードと番組の件数。
+
+		.EXAMPLE
+			$episodeIDs = [System.Collections.Generic.HashSet[String]]::new()
+			$keywordMap = @{}
+			Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $episodeIDs -KeywordMap $keywordMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk'
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][AllowEmptyString()][String[]]$Keyword,
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.HashSet[String]]$EpisodeID,
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Hashtable]$KeywordMap,
+		[Parameter(Mandatory = $true)][String]$MatchFunction,
+		[Parameter(Mandatory = $true)][String]$ToastGroup
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$startTime = Get-Date
+	$keywordTotal = $Keyword.Count
+	$keywordNum = 0
+	foreach ($keywordLine in $Keyword) {
+		$keywordNum++
+		$keywordLine = Remove-TabSpace ($keywordLine)
+
+		Write-Output ('')
+		Write-Output ($script:msg.MediumBoldBorder)
+		Write-Output ('{0}' -f $keywordLine)
+
+		# 進捗情報の更新
+		$toastUpdateParams = @{
+			Title     = $keywordLine
+			Rate      = [Float]($keywordNum / $keywordTotal)
+			LeftText  = ('{0}/{1}' -f $keywordNum, $keywordTotal)
+			RightText = Get-RemainingTimeText -StartTime $startTime -Current $keywordNum -Total $keywordTotal
+			Tag       = $script:appName
+			Group     = $ToastGroup
+		}
+		Update-ProgressToast @toastUpdateParams
+
+		# キーワードの正規化とビデオリンク取得
+		$searchKeyword = Get-ContentWoComment($keywordLine.Replace('https://tver.jp/', '').Trim())
+		$resultLinks = @(Get-VideoLinksFromKeyword $searchKeyword)
+
+		# 処理済みの番組と重複を除く
+		if ($resultLinks.Count -ne 0) { $newEpisodeIDs, $processedCount = & $MatchFunction $resultLinks }
+		else { $newEpisodeIDs = @() ; $processedCount = 0 }
+		foreach ($newEpisodeID in $newEpisodeIDs) { if ($EpisodeID.Add($newEpisodeID)) { $KeywordMap[$newEpisodeID] = $searchKeyword } }
+
+		Write-Output (Get-VideoCountMessage -EpisodeIDs $newEpisodeIDs -ProcessedCount $processedCount)
+	}
+}

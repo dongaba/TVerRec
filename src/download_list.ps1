@@ -91,7 +91,6 @@ try {
 	if ($script:endedEpisodeCount -gt 0) { Write-Output ($script:msg.EndedEpisodeSkipped -f $script:endedEpisodeCount) }
 	if ($null -eq $resultLinks) { Write-Warning ($script:msg.DownloadListZero) ; exit 0 }
 	$resultLinks = $resultLinks -ne ''
-	$keyword = $script:msg.KeywordForListDownload
 
 	# 履歴チェックと重複排除
 	if ($resultLinks.Count -ne 0) { $episodeIDs, $processedCount = Invoke-HistoryMatchCheck $resultLinks }
@@ -117,55 +116,9 @@ try {
 	# スクリプト終了時にジョブを停止
 	Register-JobCleanup
 
-	#----------------------------------------------------------------------
-	# 個々の番組ダウンロードここから
-	$videoNum = 0
 	# 配信終了が近いものから順にダウンロード(終了日時はまとめて並列取得し、ダウンロード時にも再利用する)
 	$episodeIDs = @(Sort-EpisodeIDByEndAt -EpisodeIDs @($episodeIDs) -FetchUnknown)
-	foreach ($episodeID in $episodeIDs) {
-		$videoNum++
-		# ディレクトリの存在確認
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
-
-		# 空き容量少ないときは中断
-		if ((Get-RemainingCapacity $script:downloadWorkDir) -lt $script:minDownloadWorkDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadWorkDir ) ; break }
-		if ((Get-RemainingCapacity $script:downloadBaseDir) -lt $script:minDownloadBaseDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadBaseDir ) ; break }
-
-		# 進捗率の計算
-		$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $videoNum -Total $videoTotal
-
-		# 進捗情報の更新
-		$toastUpdateParams = @{
-			Title     = $script:msg.ListDownloading
-			Rate      = [Float]($videoNum / $videoTotal)
-			LeftText  = ('{0}/{1}' -f $videoNum, $videoTotal)
-			RightText = $minRemaining
-			Tag       = $script:appName
-			Group     = 'List'
-		}
-		Update-ProgressToast @toastUpdateParams
-
-		Write-Output ($script:msg.ShortBoldBorder)
-		Write-Output ('{0}/{1} - {2}' -f $videoNum, $videoTotal, $episodeID)
-
-		# ダウンロードプロセスの制御
-		Wait-YtdlProcess $script:parallelDownloadFileNum
-		Suspend-Process
-
-		# TVer番組ダウンロードのメイン処理
-		Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $false -SkipIfRegistered
-	}
-	#----------------------------------------------------------------------
-
-	# youtube-dlのプロセスが終わるまで待機
-	Write-Output ('')
-	Write-Output ($script:msg.WaitingDownloadCompletion)
-	Wait-DownloadCompletion
-	Clear-VideoInfoPrefetch
-
-	# リネームに失敗したファイルを削除
-	Write-Output ('')
-	Remove-UnRenamedTempFile
+	Invoke-EpisodeDownload -EpisodeID $episodeIDs -Keyword $script:msg.KeywordForListDownload -StartTime $totalStartTime -ToastTitle $script:msg.ListDownloading -ToastGroup 'List'
 
 	$toastUpdateParams = @{
 		Title     = $script:msg.ListDownloading
@@ -191,9 +144,7 @@ try {
 	throw
 } finally {
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, listLinks, keyword, videoLinks, processedCount, videoTotal,
-	totalStartTime, toastShowParams, videoNum, videoLink,
-	minRemaining, toastUpdateParams -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, resultLinks, episodeIDs, processedCount, videoTotal, totalStartTime, toastShowParams, toastUpdateParams -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

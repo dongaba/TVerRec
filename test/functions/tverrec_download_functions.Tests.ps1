@@ -723,3 +723,60 @@ Describe 'Start-VideoDownloadProcess' {
 		$out | Should -Contain $script:msg.NotifyYtdlOptions1
 	}
 }
+
+#----------------------------------------------------------------------
+# 複数の番組を順にダウンロード
+#----------------------------------------------------------------------
+Describe 'Invoke-EpisodeDownload' {
+	# TVerの関数(tver_functions.ps1)は、このテストでは読み込まないため、代わりを用意する
+	BeforeAll { function Clear-VideoInfoPrefetch { } }
+	BeforeEach {
+		$script:edSaved = @{}
+		foreach ($name in 'downloadBaseDir', 'downloadWorkDir', 'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'parallelDownloadFileNum') { $script:edSaved[$name] = Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Ignore }
+		$script:downloadBaseDir = $TestDrive
+		$script:downloadWorkDir = 'work'
+		$script:minDownloadWorkDirCapacity = 100
+		$script:minDownloadBaseDirCapacity = 100
+		$script:parallelDownloadFileNum = 3
+		$script:edCalls = [System.Collections.Generic.List[String]]::new()
+		Mock Get-RemainingCapacity { 1000 }
+		Mock Update-ProgressToast {}
+		Mock Wait-YtdlProcess {}
+		Mock Suspend-Process {}
+		Mock Invoke-VideoDownload { $script:edCalls.Add(('{0}:{1}' -f $episodeID, $keyword)) }
+		Mock Wait-DownloadCompletion { $script:edCalls.Add('wait') }
+		Mock Clear-VideoInfoPrefetch { $script:edCalls.Add('clear') }
+		Mock Remove-UnRenamedTempFile { $script:edCalls.Add('cleanup') }
+	}
+	AfterEach { foreach ($name in $script:edSaved.Keys) { Set-Variable -Name $name -Scope Script -Value $script:edSaved[$name] } }
+
+	It '指定した順にダウンロードし、終わるのを待ってから、残ったファイルを片付けること' {
+		$output = @(Invoke-EpisodeDownload -EpisodeID @('ep2', 'ep1') -Keyword 'list' -KeywordMap @{ ep2 = 'キーワード' } -StartTime (Get-Date) -ToastGroup 'Bulk')
+		$script:edCalls | Should -Be @('ep2:キーワード', 'ep1:list', 'wait', 'clear', 'cleanup')
+		$output | Should -Contain '1/2 - ep2'
+		$output | Should -Contain '2/2 - ep1'
+		Should -Invoke Invoke-VideoDownload -Times 2 -Exactly -ParameterFilter { ($force -eq $false) -and $skipIfRegistered }
+		Should -Invoke Update-ProgressToast -Times 1 -Exactly -ParameterFilter { ($Title -eq 'ep2') -and ($Group -eq 'Bulk') }
+	}
+	It 'トースト通知のタイトルを指定できること' {
+		Invoke-EpisodeDownload -EpisodeID @('ep1') -StartTime (Get-Date) -ToastTitle 'リスト' -ToastGroup 'List' | Out-Null
+		Should -Invoke Update-ProgressToast -Times 1 -Exactly -ParameterFilter { ($Title -eq 'リスト') -and ($Group -eq 'List') }
+	}
+	It '<dir>の空き容量が足りなくなったら、警告を出し、残りをダウンロードせずに後片付けをすること' -ForEach @(@{ dir = 'work' }, @{ dir = 'base' }) {
+		$script:edFull = if ($dir -eq 'work') { 'work' } else { [String]$TestDrive }
+		Mock Get-RemainingCapacity { if (($script:edCalls.Count -ge 1) -and ("$targetDir" -eq $script:edFull)) { 10 } else { 1000 } }
+		Mock Write-Warning {}
+		Invoke-EpisodeDownload -EpisodeID @('ep1', 'ep2', 'ep3') -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		$script:edCalls | Should -Be @('ep1:', 'wait', 'clear', 'cleanup')
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.NoEnoughCapacity -f $script:edFull) }
+	}
+	It 'ダウンロードする番組がなくても、エラーにならないこと' {
+		Invoke-EpisodeDownload -EpisodeID @() -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		$script:edCalls | Should -Be @('wait', 'clear', 'cleanup')
+	}
+	It '保存先のフォルダにアクセスできなければ、処理を止めること' {
+		$script:downloadBaseDir = Join-Path $TestDrive 'not-exist'
+		{ Invoke-EpisodeDownload -EpisodeID @('ep1') -StartTime (Get-Date) -ToastGroup 'Bulk' } | Should -Throw -ExpectedMessage $script:msg.DownloadDirNotAccessible
+		Should -Invoke Invoke-VideoDownload -Times 0 -Exactly
+	}
+}
