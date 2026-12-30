@@ -42,7 +42,8 @@
   - 字幕の有無を、番組情報から判定するように変更。yt-dlpを起動しないので、字幕の追加の確認が速くなる ([Discussion #12](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20877154))
 - ffmpeg・yt-dlp
   - ffmpegとyt-dlpの置き場所を、OSとアーキテクチャごとに分けた。TVerRecのフォルダを複数のOSで共有していても、互いに上書きしない ([PR #329](https://github.com/dongaba/TVerRec/pull/329))
-  - macOS・Linuxで、Pythonを内蔵したyt-dlpを使うように変更。Pythonとpycryptodomexのインストールが不要になる(`ytdl-patched`を使う場合と、32ビットのLinuxを除く)
+  - macOS・Linuxで、Pythonを内蔵したyt-dlpを使うように変更。Pythonとpycryptodomexのインストールが不要になる(32ビットのLinuxを除く)
+  - `ytdl-patched`のサポートを終了。2024年9月から更新されていないため。設定していた場合は、自動で`yt-dlp`に切り替わる
   - ffmpegとyt-dlpの更新で、起動を確かめたものだけを入れ替えるように変更。更新に失敗しても、いま使っているものは壊れない
 - 表示と説明
   - 各処理の開始日時と終了日時を表示するように変更 ([Issue #288](https://github.com/dongaba/TVerRec/issues/288))
