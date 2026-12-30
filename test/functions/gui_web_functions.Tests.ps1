@@ -2147,6 +2147,15 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 		@($lines[($last + 1)..($lines.Count - 1)] -notmatch '^(rem .*)?$') | Should -BeNullOrEmpty
 	}
 
+	It 'win/TVerRec.cmd の案内を、日本語の行の次に英語でも表示すること' {
+		Set-StrictMode -Version Latest
+		$lines = @((Get-LauncherText -RelativePath 'win/TVerRec.cmd') -split "`r`n").Trim()
+		$japanese = @(0..($lines.Count - 1)).Where({ $lines[$_] -match '^echo .*[^\x00-\x7F]' })
+		$japanese.Count | Should -Be 4
+		# 「!」は遅延環境変数の展開で消え、「&」や「|」などは記号として解釈されるので、使わない
+		foreach ($index in $japanese) { $lines[$index + 1] | Should -MatchExactly '^echo [A-Z][A-Za-z ,.]+\.$' -Because $lines[$index] }
+	}
+
 	It 'v3.4.x以前のTVerRec.cmdで開いたGUIを、更新後に閉じても、ブラウザー版GUIを起動せずに終了すること' {
 		Set-StrictMode -Version Latest
 		# cmd.exeは、バッチファイルを1行実行するたびに開き直して、覚えておいたバイト位置から続きを読む。

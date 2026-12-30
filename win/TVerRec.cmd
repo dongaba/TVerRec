@@ -37,6 +37,7 @@ exit
 	if %ERRORLEVEL% neq 0 (goto :NOWINGET)
 	echo.
 	echo PowerShell Coreをインストールします。インストールしたくない場合はこのままウィンドウを閉じてください。
+	echo TVerRec requires PowerShell. It will be installed with winget. To cancel, close this window.
 	echo.
 	pause
 	winget install --id Microsoft.Powershell --source winget
@@ -51,6 +52,7 @@ exit
 
 :RESTART
 	echo PowerShell Coreが見つかりませんでした。インストールが終わっていれば、TVerRecを再実行してください。
+	echo PowerShell was not found. If the installation has finished, start TVerRec again.
 	echo.
 	pause
 	exit
@@ -58,8 +60,10 @@ exit
 :NOWINGET
 	echo.
 	echo PowerShell Coreを自動インストールするにはアプリインストーラーをインストールする必要があります。
+	echo App Installer is required to install PowerShell automatically.
 	echo.
 	echo https://apps.microsoft.com/detail/9NBLGGH4NNS1 に移動してアプリインストーラーをインストールしてください。
+	echo Open the URL above and install App Installer, then start TVerRec again.
 	echo.
 	pause
 	exit
