@@ -54,7 +54,7 @@
 
 	構成:
 		関数は用途ごとに次のファイルへ分割しています。このファイルは、それらを順に読み込みます。
-		- tver_api_functions.ps1 ......... APIトークン・日本のIPアドレス
+		- tver_access_functions.ps1 ...... APIトークン・日本のIPアドレス
 		- tver_link_functions.ps1 ........ 番組リンク・エピソードIDの取得
 		- tver_format_functions.ps1 ...... 番組情報の整形・番組情報オブジェクトの生成
 		- tver_info_functions.ps1 ........ 番組情報の取得(新旧API)と表示
@@ -69,7 +69,7 @@ Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 #----------------------------------------------------------------------
 # 分割した関数ファイルの読み込み
 #----------------------------------------------------------------------
-. (Join-Path $PSScriptRoot 'tver_api_functions.ps1')
+. (Join-Path $PSScriptRoot 'tver_access_functions.ps1')
 . (Join-Path $PSScriptRoot 'tver_link_functions.ps1')
 . (Join-Path $PSScriptRoot 'tver_format_functions.ps1')
 . (Join-Path $PSScriptRoot 'tver_info_functions.ps1')

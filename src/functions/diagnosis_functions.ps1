@@ -14,7 +14,7 @@
 
 	.NOTES
 		設定ファイルがない状態でも動くように、initialize.ps1には依存しません。
-		使う前に、メッセージ($script:msg)と、common_error_functions.ps1・common_system_functions.ps1・tver_api_functions.ps1・tverrec_startup_functions.ps1を読み込んでください。
+		使う前に、メッセージ($script:msg)と、common_error_functions.ps1・common_system_functions.ps1・tver_access_functions.ps1・tverrec_startup_functions.ps1を読み込んでください。
 
 	.LINK
 		https://github.com/dongaba/TVerRec

@@ -57,7 +57,7 @@ function Get-DiagnosisMessage {
 	return $langFile.'en-US'
 }
 $script:msg = Get-DiagnosisMessage ([Globalization.CultureInfo]::CurrentUICulture.Name)
-foreach ($file in @('common_error_functions.ps1', 'common_system_functions.ps1', 'tver_api_functions.ps1', 'tverrec_startup_functions.ps1', 'diagnosis_functions.ps1')) { . (Join-Path $script:scriptRoot ('functions/{0}' -f $file)) }
+foreach ($file in @('common_error_functions.ps1', 'common_system_functions.ps1', 'tver_access_functions.ps1', 'tverrec_startup_functions.ps1', 'diagnosis_functions.ps1')) { . (Join-Path $script:scriptRoot ('functions/{0}' -f $file)) }
 
 $results = [Collections.Generic.List[PSCustomObject]]::new()
 function Add-DiagnosisResult {
