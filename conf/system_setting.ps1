@@ -244,7 +244,7 @@ $script:redownloadWhenSubtitleAdded = $false
 # youtube-dlの取得元
 #　youtube-dlに起因する問題(例えばダウンロードできないなど)が起きた際には2種類のyoutube-dlを使い分けることが可能です。
 #　'yt-dlp'を設定するとyt-dlp(https://github.com/yt-dlp/yt-dlp)から取得します。
-#　'ytdl-patched'を設定するとytdl-patched(https://github.com/ytdl-patched/ytdl-patched)から取得します。
+#　'yt-dlp-nightly'を設定するとyt-dlp-nightly(https://github.com/yt-dlp/yt-dlp-nightly-builds)から取得します。
 $script:preferredYoutubedl = 'yt-dlp'
 
 # youtube-dlの自動アップデートを無効化

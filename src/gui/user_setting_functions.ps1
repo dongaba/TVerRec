@@ -97,6 +97,8 @@ function ConvertTo-SettingDisplayText {
 			default { $script:msg.SettingDefault }
 		}
 	}
+	# サポートをやめたytdl-patchedは、代わりに使うyt-dlpとして表示する(保存すると、設定ファイルも書き換わる)
+	if (($Attribute -eq '$script:preferredYoutubedl') -and ($text -eq 'ytdl-patched')) { $text = 'yt-dlp' }
 	switch ($text) {
 		'$true' { $text = $script:msg.SettingTrue }
 		'$false' { $text = $script:msg.SettingFalse }

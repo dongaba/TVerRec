@@ -236,6 +236,11 @@ if (Test-GuiScriptPath -ScriptPath $myInvocation.ScriptName) {
 	# Logo表示
 	if (!$script:guiMode) { Show-Logo }
 	# youtube-dl/ffmpegの最新化チェック
+	# * サポートをやめたytdl-patchedが設定されていれば、yt-dlpに切り替える(自動アップデートが無効のときは、入っているytdl-patchedをそのまま使うので、切り替えない)
+	if (!$script:disableUpdateYoutubedl -and (Get-YtdlKind -Kind $script:preferredYoutubedl) -ne $script:preferredYoutubedl) {
+		Write-Warning ($script:msg.YtdlKindUnsupported -f $script:preferredYoutubedl)
+		$script:preferredYoutubedl = Get-YtdlKind -Kind $script:preferredYoutubedl
+	}
 	try { if (!$script:disableUpdateYoutubedl) { Invoke-ToolUpdateCheck -scriptName 'update_youtube-dl.ps1' -targetName $script:preferredYoutubedl } }
 	catch { Write-Warning ($script:msg.YoutubeDLVersionCheckFailed) }
 	try { if (!$script:disableUpdateFfmpeg) { Invoke-ToolUpdateCheck -scriptName 'update_ffmpeg.ps1' -targetName 'ffmpeg' } }

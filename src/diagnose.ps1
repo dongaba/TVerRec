@@ -145,7 +145,7 @@ if ($systemSettingError) {
 	$ytdlResult = Test-DiagnosisTool -Id 'yt-dlp' -Path $ytdlPath -VersionArgument '--version' -AutoUpdate:(!$script:disableUpdateYoutubedl)
 	$ytdlResult | Add-DiagnosisResult
 	foreach ($name in @('ffmpeg', 'ffprobe')) { Test-DiagnosisTool -Id $name -Path (Join-Path $toolDir ('{0}{1}' -f $name, $exe)) -VersionArgument '-version' -AutoUpdate:(!$script:disableUpdateFfmpeg) | Add-DiagnosisResult }
-	if (!$IsWindows) { Test-DiagnosisPython -YtdlPath $ytdlPath -RequiredVersion (Get-YtdlRequiredPython -Text $ytdlResult.Detail) -Kind $(if ($script:disableUpdateYoutubedl) { '' } else { $script:preferredYoutubedl }) | Add-DiagnosisResult }
+	if (!$IsWindows) { Test-DiagnosisPython -YtdlPath $ytdlPath -RequiredVersion (Get-YtdlRequiredPython -Text $ytdlResult.Detail) -Kind $(if ($script:disableUpdateYoutubedl) { '' } else { Get-YtdlKind -Kind $script:preferredYoutubedl }) | Add-DiagnosisResult }
 
 	Test-DiagnosisKeyword -Path (Join-Path $script:confDir 'keyword.conf') | Add-DiagnosisResult
 

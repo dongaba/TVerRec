@@ -11,7 +11,6 @@
 		yt-dlpの最新バージョンをダウンロードし、インストールします。
 		複数のソースから選択してダウンロードできます：
 		- yt-dlp（標準版）
-		- ytdl-patched（パッチ適用版）
 		- yt-dlp-nightly（開発版）
 
 	.NOTES
@@ -28,10 +27,7 @@
 		1. yt-dlp (yt-dlp/yt-dlp)
 		- 安定版
 		- 一般利用向け
-		2. ytdl-patched (ytdl-patched/ytdl-patched)
-		- パッチ適用版
-		- 追加機能対応
-		3. yt-dlp-nightly (yt-dlp/yt-dlp-nightly-builds)
+		2. yt-dlp-nightly (yt-dlp/yt-dlp-nightly-builds)
 		- 開発版
 		- 最新機能テスト用
 
@@ -123,7 +119,7 @@ function Update-Ytdl {
 			youtube-dl(yt-dlp)を最新版に更新します。
 
 		.DESCRIPTION
-			$script:preferredYoutubedlで指定されたyt-dlp/ytdl-patched/yt-dlp-nightlyの最新リリースをGitHubで確認し、
+			$script:preferredYoutubedlで指定されたyt-dlp/yt-dlp-nightlyの最新リリースをGitHubで確認し、
 			ローカルのバージョンと異なる場合はダウンロードして、OS・アーキテクチャごとの配置先(Get-YtdlBinDir)に配置します。
 
 		.OUTPUTS
@@ -159,10 +155,12 @@ function Update-Ytdl {
 	# 入れ替えの途中で残った一時ファイルのうち、1日以上前のものだけを削除(他のマシンの入れ替え中のファイルは消さない)
 	Remove-StaleToolTempFile -Path $ytdlBinDir -Filter 'yt-dlp*.tmp'
 
+	# サポートをやめたytdl-patchedが設定されていれば、yt-dlpを使う
+	$script:preferredYoutubedl = Get-YtdlKind -Kind $script:preferredYoutubedl
+
 	# githubの設定
 	$lookupTable = @{
 		'yt-dlp'         = 'yt-dlp/yt-dlp'
-		'ytdl-patched'   = 'ytdl-patched/ytdl-patched'
 		'yt-dlp-nightly' = 'yt-dlp/yt-dlp-nightly-builds'
 	}
 	if ($lookupTable.ContainsKey($script:preferredYoutubedl)) { $repo = $lookupTable[$script:preferredYoutubedl] }
@@ -198,10 +196,8 @@ function Update-Ytdl {
 		else { Write-Warning ($script:msg.ToolOutdated -f $script:preferredYoutubedl) }
 		Write-Output ($script:msg.ToolLocalVersion -f $currentVersion)
 		Write-Output ($script:msg.ToolRemoteVersion -f $latestVersion)
-		if ($script:preferredYoutubedl -eq 'yt-dlp-nightly') { $downloadFileName = 'yt-dlp' }
-		else { $downloadFileName = $script:preferredYoutubedl }
-		if (!$IsWindows) { $fileBeforeRename = $downloadFileName ; $fileAfterRename = 'yt-dlp' }
-		else { $fileBeforeRename = ('{0}.exe' -f $downloadFileName) ; $fileAfterRename = 'yt-dlp.exe' }
+		$fileAfterRename = if ($IsWindows) { 'yt-dlp.exe' } else { 'yt-dlp' }
+		$fileBeforeRename = $fileAfterRename
 		if ($standaloneName) { $fileBeforeRename = $standaloneName }
 		Write-Output ($script:msg.ToolDownload -f $script:preferredYoutubedl, [String]([System.Runtime.InteropServices.RuntimeInformation]::OSDescription).split()[0..1])
 		$ytdlFileLocation = Join-Path $ytdlBinDir $fileAfterRename

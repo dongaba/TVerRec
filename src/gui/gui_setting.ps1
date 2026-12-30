@@ -408,7 +408,6 @@ $windowShowStyle.Items.Add('Maximized') | Out-Null
 $preferredYoutubedl.Items.Add($script:msg.SettingDefault) | Out-Null
 $preferredYoutubedl.Items.Add('yt-dlp') | Out-Null
 $preferredYoutubedl.Items.Add('yt-dlp-nightly') | Out-Null
-$preferredYoutubedl.Items.Add('ytdl-patched') | Out-Null
 $preferredLanguage.Items.Add($script:msg.SettingDefault) | Out-Null
 $preferredLanguage.Items.Add('日本語') | Out-Null	# ja-JP
 $preferredLanguage.Items.Add('English') | Out-Null	# en-US

@@ -126,7 +126,7 @@ Describe 'Update-Ytdl' {
 		}
 		It '最新リリースの一覧は、種類ごとのGitHubリポジトリに問い合わせること' -ForEach @(
 			@{ Kind = 'yt-dlp' ; Repo = 'yt-dlp/yt-dlp' }
-			@{ Kind = 'ytdl-patched' ; Repo = 'ytdl-patched/ytdl-patched' }
+			@{ Kind = 'ytdl-patched' ; Repo = 'yt-dlp/yt-dlp' }	# サポートをやめたので、yt-dlpを使う
 			@{ Kind = 'yt-dlp-nightly' ; Repo = 'yt-dlp/yt-dlp-nightly-builds' }
 		) {
 			$script:preferredYoutubedl = $Kind
@@ -198,12 +198,6 @@ Describe 'Update-Ytdl' {
 			Mock Test-YtdlStandalone { $true }
 			(Update-Ytdl) -join "`n" | Should -Match ([regex]::Escape(($script:msg.ToolUpToDate -f 'yt-dlp')))
 			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
-		}
-		It 'ytdl-patchedは、ytdl-patchedのファイルをダウンロードして、yt-dlpという名前で配置すること' {
-			$script:preferredYoutubedl = 'ytdl-patched'
-			Update-Ytdl | Out-Null
-			$script:ytDownloadUri | Should -Be ('https://github.com/ytdl-patched/ytdl-patched/releases/download/{0}/ytdl-patched' -f $script:ytLatest)
-			$script:ytDownloadOut | Should -Match (Get-YtdlWorkFilePattern -Name 'yt-dlp')
 		}
 		It 'yt-dlp-nightlyは、nightlyのリポジトリからyt-dlpのファイルをダウンロードすること' {
 			$script:preferredYoutubedl = 'yt-dlp-nightly'
@@ -304,12 +298,6 @@ Describe 'Update-Ytdl' {
 			$script:ytDownloadUri | Should -Be ('https://github.com/yt-dlp/yt-dlp/releases/download/{0}/yt-dlp.exe' -f $script:ytLatest)
 			$script:ytDownloadOut | Should -Match (Get-YtdlWorkFilePattern -Name 'yt-dlp.exe')
 		}
-		It 'ytdl-patchedは、ytdl-patched.exeをダウンロードして、yt-dlp.exeという名前で配置すること' {
-			$script:preferredYoutubedl = 'ytdl-patched'
-			Update-Ytdl | Out-Null
-			$script:ytDownloadUri | Should -Be ('https://github.com/ytdl-patched/ytdl-patched/releases/download/{0}/ytdl-patched.exe' -f $script:ytLatest)
-			$script:ytDownloadOut | Should -Match (Get-YtdlWorkFilePattern -Name 'yt-dlp.exe')
-		}
 		It '配置した実行ファイルを起動できなければ、バージョン確認の失敗を警告すること' {
 			# * 偽物のexeは実行できないため、更新後のバージョン確認に失敗する
 			Mock Invoke-WebRequest { Set-Content -LiteralPath $OutFile -Value 'not an exe' -NoNewline }
@@ -322,6 +310,15 @@ Describe 'Update-Ytdl' {
 #----------------------------------------------------------------------
 # Pythonを内蔵したyt-dlpの選択
 #----------------------------------------------------------------------
+Describe 'Get-YtdlKind' {
+	It '「<Kind>」は「<Expected>」' -ForEach @(
+		@{ Kind = 'ytdl-patched' ; Expected = 'yt-dlp' }
+		@{ Kind = 'yt-dlp' ; Expected = 'yt-dlp' }
+		@{ Kind = 'yt-dlp-nightly' ; Expected = 'yt-dlp-nightly' }
+		@{ Kind = '' ; Expected = '' }
+	) { Get-YtdlKind -Kind $Kind | Should -Be $Expected }
+}
+
 Describe 'Get-YtdlStandaloneName' {
 	It '<Kind> / <Rid> は「<Expected>」' -ForEach @(
 		@{ Kind = 'yt-dlp' ; Rid = 'osx-arm64' ; Expected = 'yt-dlp_macos' }

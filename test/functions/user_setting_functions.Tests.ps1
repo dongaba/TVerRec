@@ -68,6 +68,10 @@ Describe 'ConvertTo-SettingDisplayText' {
 		ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @('$script:ytdlOption = "it''s"') | Should -Be "it's"
 		ConvertTo-SettingDisplayText -Attribute '$script:preferredYoutubedl' -Content @('$script:preferredYoutubedl = "yt-dlp"  # 既定') | Should -Be 'yt-dlp'
 	}
+	It 'サポートをやめたytdl-patchedは、代わりに使うyt-dlpを返すこと(ほかの項目では、そのまま返すこと)' {
+		ConvertTo-SettingDisplayText -Attribute '$script:preferredYoutubedl' -Content @('$script:preferredYoutubedl = ''ytdl-patched''') | Should -Be 'yt-dlp'
+		ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @('$script:ytdlOption = ''ytdl-patched''') | Should -Be 'ytdl-patched'
+	}
 	It '変数を展開する二重引用符の文字列は、式として、引用符ごと返すこと' {
 		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = "$HOME/TVer"') | Should -Be '"$HOME/TVer"'
 	}

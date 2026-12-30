@@ -361,6 +361,29 @@ function Get-YtdlBinDir {
 }
 
 #----------------------------------------------------------------------
+# yt-dlpの種類の読み替え
+#----------------------------------------------------------------------
+function Get-YtdlKind {
+	<#
+		.SYNOPSIS
+			設定されたyt-dlpの種類から、実際に使う種類を返します。
+
+		.DESCRIPTION
+			サポートをやめたytdl-patched(2024年9月を最後に更新されていない)は、yt-dlpに読み替えます。それ以外は、そのまま返します。
+
+		.PARAMETER Kind
+			yt-dlpの種類($script:preferredYoutubedl)を指定します。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Kind)
+	if ($Kind -eq 'ytdl-patched') { return 'yt-dlp' }
+	return $Kind
+}
+
+#----------------------------------------------------------------------
 # Pythonを内蔵したyt-dlpのファイル名
 #----------------------------------------------------------------------
 function Get-YtdlStandaloneName {
@@ -456,7 +479,7 @@ function Get-YtdlPluginArgument {
 			yt-dlpはOS・アーキテクチャごとの配置先に置くため、bin直下の共通のプラグインは自動では読み込まれません。
 			そのため「--plugin-dirs default」と「--plugin-dirs <bin>/yt-dlp-plugins」の2つを渡します。
 			(--plugin-dirsを指定すると既定の探索先が使われなくなるため、defaultも一緒に渡します)
-			--plugin-dirsに対応しているのはyt-dlpとyt-dlp-nightlyだけのため、それ以外($script:preferredYoutubedlがytdl-patchedなど)では何も返しません。
+			--plugin-dirsに対応しているのはyt-dlpとyt-dlp-nightlyだけのため、それ以外では何も返しません。
 
 		.PARAMETER AsCommandLine
 			指定すると、Start-Processに渡すコマンドラインの形式(「--plugin-dirs default」「--plugin-dirs "<パス>"」の2要素)で返します。
