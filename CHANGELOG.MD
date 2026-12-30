@@ -40,10 +40,10 @@
 - 一括ダウンロードの番組抽出を高速化。キーワードごとに履歴の全件を処理して突き合わせていたのを、ダウンロード済みのエピソードIDをHashSetにして使い回すように変更(`Invoke-HistoryMatchCheck`)。あわせて、シリーズ・シーズン・タレントのAPI(`callSeriesSeasons`、`callSeasonEpisodes`、`callTalentEpisode`)の結果を、実行中だけ使い回すように変更し、キーワード間で同じIDを何度も取得しないようにした(`Get-SearchResult`)。実行中に追加された番組は、その実行中は反映されない
 - 不要ファイル削除の「ダウンロード対象外の番組を削除します」で、ダウンロード先のフォルダ数 x ダウンロード対象外リストの行数だけ`Test-IgnoreMatch`を呼んでいたのを、`Find-IgnoreMatchedIndex`による一括判定に変更し短縮(`delete_trash.ps1`)。あわせて、一致したフォルダごとに行っていたダウンロード対象外リストの並べ替え(`Update-IgnoreList`)を、一致したタイトルごとに1回だけ行うように変更
 - `update_ffmpeg.ps1`と`update_youtube-dl.ps1`の更新処理を、それぞれ`Update-Ffmpeg`・`Update-Ytdl`の関数にまとめ、スクリプトとして実行したときだけ環境設定と更新処理を行うように変更(動作は同じ。ドット読み込みでは更新処理を実行しないため、テストできるようになった)
-- `tverrec_functions.ps1`(約3,500行)を用途別の10ファイル(`tverrec_startup_functions.ps1`、`tverrec_history_functions.ps1`、`tverrec_list_functions.ps1`、`tverrec_ignore_functions.ps1`、`tverrec_match_functions.ps1`、`tverrec_ytdl_functions.ps1`、`tverrec_download_functions.ps1`、`tverrec_integrity_functions.ps1`、`tverrec_environment_functions.ps1`、`tverrec_move_functions.ps1`)に分割。`tverrec_functions.ps1`は、これらを順に読み込む。関数の中身は変更していない
+- `tverrec_functions.ps1`(約3,500行)を用途別の12ファイル(`tverrec_startup_functions.ps1`、`tverrec_history_functions.ps1`、`tverrec_list_functions.ps1`、`tverrec_ignore_functions.ps1`、`tverrec_match_functions.ps1`、`tverrec_ytdl_functions.ps1`、`tverrec_download_functions.ps1`、`tverrec_schedule_functions.ps1`、`tverrec_cleanup_functions.ps1`、`tverrec_integrity_functions.ps1`、`tverrec_environment_functions.ps1`、`tverrec_move_functions.ps1`)に分割。`tverrec_functions.ps1`は、これらを順に読み込む。関数の中身は変更していない
 - `common_functions.ps1`(約1,660行)を用途別の5ファイル(`common_system_functions.ps1`、`common_time_functions.ps1`、`common_string_functions.ps1`、`common_file_functions.ps1`、`common_toast_functions.ps1`)に分割し、`common_functions.ps1`はそれらを読み込む入口にした(関数の中身は変更なし)
 - `Invoke-VideoDownload`(約180行)を、字幕の再確認(`Resolve-SubtitleRecheck`)、ダウンロード要否の判定(`Resolve-DownloadDecision`)、履歴の追記(`Save-VideoHistory`)、ディレクトリ作成とyoutube-dl起動(`Start-VideoDownloadProcess`)に分割し、本体は流れだけを書く形にした(動作は変更なし)
-- `tver_functions.ps1`(約1,200行)を用途別の4ファイル(`tver_api_functions.ps1`、`tver_link_functions.ps1`、`tver_format_functions.ps1`、`tver_info_functions.ps1`)に分割し、`tver_functions.ps1`はそれらを読み込む入口にした(関数の中身は変更なし)
+- `tver_functions.ps1`(約1,200行)を用途別の4ファイル(`tver_access_functions.ps1`、`tver_link_functions.ps1`、`tver_format_functions.ps1`、`tver_info_functions.ps1`)に分割し、`tver_functions.ps1`はそれらを読み込む入口にした(関数の中身は変更なし)
 - `Update-Ffmpeg`(約270行)のOSごとの処理を、`Update-FfmpegWindows`・`Update-FfmpegLinux`・`Update-FfmpegMac`に分割し、`Update-Ffmpeg`は`-WhatIf`の確認とOSによる振り分けだけにした(動作は変更なし)
 - `Invoke-VideoDownload`で3か所に重複していたダウンロード対象外リストとの照合を`Register-IgnoredVideo`に集約し、履歴・実ファイルの有無による分岐を整理(動作は変更していない)。`Invoke-Ytdl`と`Invoke-NonTverYtdl`で重複していた引数の組み立てとプロセス起動を`Get-YtdlCommonArgument`・`Get-YtdlMp4Argument`・`Start-YtdlProcess`に集約
 - `Get-VideoInfo`と`Get-VideoInfoLegacy`で重複していた番組情報の整形とオブジェクト生成を、`Format-TitleText`・`Format-NarrowText`・`Format-BroadcastDateLabel`・`Format-DescriptionText`・`ConvertFrom-UnixTimeToJst`・`Build-VideoInfoObject`に集約。旧API側で項目が`$null`の場合に、メソッド呼び出しのエラーにならず空文字として扱うようになった
@@ -74,6 +74,7 @@
 - Windowsの`win/TVerRec.cmd`で、PowerShell Coreをインストールした後、起動し直さなくても、そのまま続けてGUIを開くように変更。インストールしたものが見つからない場合は、これまでどおり再実行を案内する
 - パスに空白を含むフォルダに置いても、TVerRecを使えるように変更
 - 使われていないスクリプト(`src/generate_list_child.ps1`、`src/functions/initialize_child.ps1`)を削除。更新したときに、利用者の環境からも削除する
+- デバッグ用コンソールの起動ファイル(`win/debug_console.cmd`、`unix/debug_console.sh`)を削除。開発で使うときは、`src/debug_console.ps1`をPowerShellから実行する
 
 ### 3.5.0 Fixed
 
