@@ -129,11 +129,7 @@ try {
 		Write-Output ('{0}' -f $keyword)
 
 		# 進捗情報の更新
-		$secElapsed = (Get-Date) - $linkCollectionStartTime
-		if ($keywordNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $keywordNum) * ($keywordTotal - $keywordNum))
-			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
+		$minRemaining = Get-RemainingTimeText -StartTime $linkCollectionStartTime -Current $keywordNum -Total $keywordTotal
 
 		$toastUpdateParams = @{
 			Title     = (Remove-TabSpace ($keyword))
@@ -186,11 +182,7 @@ try {
 		if ((Get-RemainingCapacity $script:downloadBaseDir) -lt $script:minDownloadBaseDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadBaseDir ) ; break }
 
 		# 進捗率の計算
-		$secElapsed = (Get-Date) - $downloadStartTime
-		if ($videoNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $videoNum) * ($videoTotal - $videoNum))
-			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
+		$minRemaining = Get-RemainingTimeText -StartTime $downloadStartTime -Current $videoNum -Total $videoTotal
 
 		# 進捗情報の更新
 		$toastUpdateParams = @{
@@ -258,7 +250,7 @@ try {
 	# 変数のクリーンアップ
 	Remove-Variable -Name args, keywords, keywordTotal, keywordNum, toastShowParams,
 	totalStartTime, keyword, resultLinks, processedCount, videoLinks, videoCount,
-	secElapsed, secRemaining, videoLink, toastUpdateParams, videoProcessed,
+	videoLink, toastUpdateParams, videoProcessed,
 	uniqueVideoLinks, videoKeywordMap, errorCount, maxErrors -ErrorAction SilentlyContinue
 
 	# ガベージコレクション

@@ -116,6 +116,23 @@ Describe 'DateTime型をUNIX時間に変換' {
 	}
 }
 
+#----------------------------------------------------------------------
+# 残り時間の推計
+#----------------------------------------------------------------------
+Describe 'Get-RemainingTimeText' {
+	BeforeEach { Mock Get-Date { return [DateTime]'2026-01-01T00:10:00' } }
+	It '<current>/<total>件が10分で終わったとき、残り<expected>分と返すこと' -ForEach @(
+		@{ current = 1; total = 4; expected = 30 }
+		@{ current = 3; total = 4; expected = 4 }
+		@{ current = 4; total = 4; expected = 0 }
+	) {
+		Get-RemainingTimeText -StartTime ([DateTime]'2026-01-01T00:00:00') -Current $current -Total $total | Should -BeExactly ($script:msg.MinRemaining -f $expected)
+	}
+	It '1件も終わっていないときは、空文字列を返すこと' {
+		Get-RemainingTimeText -StartTime ([DateTime]'2026-01-01T00:00:00') -Current 0 -Total 4 | Should -BeExactly ''
+	}
+}
+
 # endregion タイムスタンプ
 
 # region 文字列操作

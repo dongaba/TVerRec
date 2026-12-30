@@ -153,4 +153,39 @@ function ConvertTo-UnixTime {
 	$unixTime = New-TimeSpan -Start '1970-01-01' -End $InputDate.ToUniversalTime()
 	return [int64][math]::Round($unixTime.TotalSeconds)
 }
+
+#----------------------------------------------------------------------
+# 残り時間の推計
+#----------------------------------------------------------------------
+function Get-RemainingTimeText {
+	<#
+		.SYNOPSIS
+			これまでにかかった時間から残り時間を推計し、表示用の文字列(「残り時間 3分」など)を返します。
+
+		.PARAMETER StartTime
+			処理を始めた日時を指定します。
+
+		.PARAMETER Current
+			何件目まで進んだかを指定します。
+
+		.PARAMETER Total
+			全体の件数を指定します。
+
+		.OUTPUTS
+			[String]
+			残り時間の文字列。1件も進んでいないとき(Currentが0以下)は、推計できないため、空文字列。
+
+		.EXAMPLE
+			$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $videoNum -Total $videoTotal
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][DateTime]$StartTime,
+		[Parameter(Mandatory = $true)][Int]$Current,
+		[Parameter(Mandatory = $true)][Int]$Total
+	)
+	if ($Current -le 0) { return '' }
+	$secRemaining = [Math]::Ceiling((((Get-Date) - $StartTime).TotalSeconds / $Current) * ($Total - $Current))
+	return ($script:msg.MinRemaining -f [Int][Math]::Ceiling($secRemaining / 60))
+}
 #endregion タイムスタンプ

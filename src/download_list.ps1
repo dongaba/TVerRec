@@ -101,9 +101,7 @@ try {
 	if ($videoTotal -eq 0) { Write-Output ($script:msg.VideoCountWhenZero -f $videoTotal, $processedCount) }
 	else { Write-Output ($script:msg.VideoCountNonZero -f $videoTotal, $processedCount) }
 
-	# 処理時間の推計
 	$totalStartTime = Get-Date
-	$secRemaining = -1
 
 	$toastShowParams = @{
 		Text1      = $script:msg.ListDownloading
@@ -134,11 +132,7 @@ try {
 		if ((Get-RemainingCapacity $script:downloadBaseDir) -lt $script:minDownloadBaseDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadBaseDir ) ; break }
 
 		# 進捗率の計算
-		$secElapsed = (Get-Date) - $totalStartTime
-		if ($videoNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $videoNum) * ($videoTotal - $videoNum))
-			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
+		$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $videoNum -Total $videoTotal
 
 		# 進捗情報の更新
 		$toastUpdateParams = @{
@@ -198,7 +192,7 @@ try {
 } finally {
 	# 変数のクリーンアップ
 	Remove-Variable -Name args, listLinks, keyword, videoLinks, processedCount, videoTotal,
-	totalStartTime, secRemaining, toastShowParams, videoNum, videoLink, secElapsed,
+	totalStartTime, toastShowParams, videoNum, videoLink,
 	minRemaining, toastUpdateParams -ErrorAction SilentlyContinue
 
 	# ガベージコレクション

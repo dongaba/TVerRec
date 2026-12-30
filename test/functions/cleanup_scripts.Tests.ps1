@@ -11,7 +11,7 @@ BeforeAll {
 
 	# TVerRecの写しを作ってスクリプトを実行し、画面の出力を返す
 	function Invoke-ScriptInSandbox {
-		Param ([String]$Name, [String[]]$Setting)
+		Param ([String]$Name, [String[]]$Setting, [String[]]$IgnoreTitle = @())
 		$appDir = Join-Path $script:sandbox 'app'
 		foreach ($dir in 'src', 'conf', 'resources', 'win', 'unix') { Copy-Item -LiteralPath (Join-Path $script:repoRoot $dir) -Destination (Join-Path $appDir $dir) -Recurse }
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'VERSION') -Destination $appDir
@@ -31,6 +31,7 @@ BeforeAll {
 			) + $Setting)
 		# 通常は起動時の確認(Invoke-TverrecPathCheck)が作る、除外リストと履歴を用意する
 		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/ignore.sample.conf') -Destination (Join-Path $appDir 'conf/ignore.conf')
+		Add-Content -LiteralPath (Join-Path $appDir 'conf/ignore.conf') -Encoding UTF8 -Value $IgnoreTitle
 		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/history.sample.csv') -Destination (Join-Path $appDir 'db/history.csv')
 		$pesterEnv = $env:PESTER
 		$env:PESTER = '1'
@@ -92,5 +93,11 @@ Describe 'delete_trash.ps1' {
 		($output -join "`n") | Should -Not -Match 'cannot be retrieved'
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Name | Should -Be @('番組')
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'work')).Count | Should -Be 0
+	}
+	It 'ダウンロード対象外の番組のフォルダを削除し、ほかの番組は残すこと(並列処理: <multithread>)' -ForEach @(@{ multithread = '$true' }, @{ multithread = '$false' }) {
+		New-TestVideo 'down/対象外の番組/a.mp4'
+		New-TestVideo 'down/番組/b.mp4'
+		Invoke-ScriptInSandbox -Name 'delete_trash' -IgnoreTitle '対象外の番組' -Setting ('$script:enableMultithread = {0}' -f $multithread) | Out-Null
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Name | Should -Be @('番組')
 	}
 }

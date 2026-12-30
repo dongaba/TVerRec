@@ -129,11 +129,7 @@ try {
 		Write-Output ('{0}' -f $keyword)
 
 		# 進捗情報の更新
-		$secElapsed = (Get-Date) - $totalStartTime
-		if ($keywordNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $keywordNum) * ($keywordTotal - $keywordNum))
-			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
+		$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $keywordNum -Total $keywordTotal
 
 		$toastUpdateParams = @{
 			Title     = (Remove-TabSpace ($keyword))
@@ -179,11 +175,7 @@ try {
 		$videoNum++
 
 		# 進捗率の計算
-		$secElapsed = (Get-Date) - $listGenStartTime
-		if ($videoNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $videoNum) * ($videoTotal - $videoNum))
-			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
+		$minRemaining = Get-RemainingTimeText -StartTime $listGenStartTime -Current $videoNum -Total $videoTotal
 
 		$toastUpdateParams = @{
 			Title     = $episodeID
@@ -236,7 +228,7 @@ try {
 	Clear-VideoInfoPrefetch
 
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, keywords, keywordNum, keywordTotal, toastShowParams, totalStartTime, keyword, listLinks, videoLinks, processedCount, videoTotal, secElapsed, secRemaining1, toastUpdateParams, episodeIDList, prefetchSize, videoNum, videoLink -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, keywords, keywordNum, keywordTotal, toastShowParams, totalStartTime, keyword, listLinks, videoLinks, processedCount, videoTotal, toastUpdateParams, episodeIDList, prefetchSize, videoNum, videoLink -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

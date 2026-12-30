@@ -5715,21 +5715,70 @@ Describe '履歴キャッシュの索引' {
 
 Describe 'Get-VideoCountMessage' {
 	BeforeAll {
-		$script:msg = Get-Content (Join-Path $PSScriptRoot '../../resources/lang/messages.json') -Raw | ConvertFrom-Json | Select-Object -ExpandProperty ja -ErrorAction SilentlyContinue
-		if (!$script:msg) { $script:msg = [PSCustomObject]@{ VideoCountWhenZero = 'Z{0}/{1}' ; VideoCountNonZero = 'N{0}/{1}' ; VideoCountWithRecheck = 'R{0}/{1}/{2}' } }
+		$script:savedMsg = $script:msg
+		$script:msg = [PSCustomObject]@{ VideoCountWhenZero = 'Z{0}/{1}' ; VideoCountNonZero = 'N{0}/{1}' ; VideoCountWithRecheck = 'R{0}/{1}/{2}' }
 	}
+	AfterAll { $script:msg = $script:savedMsg }
 	AfterEach { Remove-Variable -Name histCache, histIndex, histIdSet, histCacheStamp -Scope Script -ErrorAction SilentlyContinue }
 	It '字幕の再確認の対象があれば新規と分けて表示する' {
 		Mock Test-SubtitleTrackingEnabled { $true }
 		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a' ; subtitle = '0' })
-		$script:msg = [PSCustomObject]@{ VideoCountWhenZero = 'Z{0}/{1}' ; VideoCountNonZero = 'N{0}/{1}' ; VideoCountWithRecheck = 'R{0}/{1}/{2}' }
 		Get-VideoCountMessage -EpisodeIDs @('ep_a', 'ep_b') -ProcessedCount 5 | Should -Be 'R1/1/5'
 	}
 	It '再確認の対象がなければ従来の表示' {
 		Mock Test-SubtitleTrackingEnabled { $true }
 		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a' ; subtitle = '1' })
-		$script:msg = [PSCustomObject]@{ VideoCountWhenZero = 'Z{0}/{1}' ; VideoCountNonZero = 'N{0}/{1}' ; VideoCountWithRecheck = 'R{0}/{1}/{2}' }
 		Get-VideoCountMessage -EpisodeIDs @('ep_a') -ProcessedCount 2 | Should -Be 'N1/2'
 		Get-VideoCountMessage -EpisodeIDs @() -ProcessedCount 2 | Should -Be 'Z0/2'
+	}
+}
+
+#----------------------------------------------------------------------
+# フォルダをまとめて削除
+#----------------------------------------------------------------------
+Describe 'Remove-DirectoryWithProgress / Remove-EmptyDownloadDirectory' {
+	BeforeEach {
+		$script:savedDownloadBaseDir = $script:downloadBaseDir
+		$script:savedEnableMultithread = $script:enableMultithread
+		$script:savedMultithreadNum = $script:multithreadNum
+		$script:multithreadNum = 2
+		$script:downloadBaseDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'empty1', 'empty2', 'hidden', 'video') { New-Item -ItemType Directory -Path (Join-Path $script:downloadBaseDir $dir) -Force | Out-Null }
+		Set-Content -LiteralPath (Join-Path $script:downloadBaseDir 'video/a.mp4') -Value 'video'
+		Set-Content -LiteralPath (Join-Path $script:downloadBaseDir 'hidden/.DS_Store') -Value 'hidden'
+		if ($IsWindows) { (Get-Item -LiteralPath (Join-Path $script:downloadBaseDir 'hidden/.DS_Store')).Attributes = 'Hidden' }
+		Mock Update-ProgressToast {}
+	}
+	AfterEach {
+		$script:downloadBaseDir = $script:savedDownloadBaseDir
+		$script:enableMultithread = $script:savedEnableMultithread
+		$script:multithreadNum = $script:savedMultithreadNum
+	}
+	It '空のフォルダと、隠しファイルしかないフォルダだけを削除すること(並列処理: <_>)' -ForEach @($true, $false) {
+		$script:enableMultithread = $_
+		$output = @(Remove-EmptyDownloadDirectory -ToastGroup 'Move')
+		@(Get-ChildItem -LiteralPath $script:downloadBaseDir -Force).Name | Should -Be @('video')
+		$output.Count | Should -Be 3
+		$output | Should -Contain ('　1/3 - {0}' -f (Join-Path $script:downloadBaseDir 'empty1'))
+	}
+	It '順番に削除するときは、指定したグループのトースト通知を更新し、1件目は残り時間を表示しないこと' {
+		$script:enableMultithread = $false
+		Remove-EmptyDownloadDirectory -ToastGroup 'Move' | Out-Null
+		Should -Invoke Update-ProgressToast -Times 3 -Exactly -ParameterFilter { $Group -eq 'Move' }
+		Should -Invoke Update-ProgressToast -Times 1 -Exactly -ParameterFilter { ($LeftText -eq '1/3') -and ($RightText -eq '') -and ($Rate -eq 0) }
+		Should -Invoke Update-ProgressToast -Times 1 -Exactly -ParameterFilter { ($LeftText -eq '3/3') -and ($RightText -ne '') -and ($Rate -eq 1) }
+	}
+	It '削除できないフォルダは警告を出し、残りの削除を続けること(並列処理: <_>)' -ForEach @($true, $false) {
+		$script:enableMultithread = $_
+		$missing = [System.IO.DirectoryInfo]::new((Join-Path $script:downloadBaseDir 'missing'))
+		$output = @(Remove-DirectoryWithProgress -Directory $missing, (Get-Item -LiteralPath (Join-Path $script:downloadBaseDir 'video')) -FailureMessage 'NG {0}' -ToastGroup 'Delete' -NameOnly 3>&1)
+		@($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Message | Should -Be @('NG {0}' -f $missing.FullName)
+		$output | Should -Contain '　2/2 - video'
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'video') | Should -BeFalse
+	}
+	It '削除するフォルダがないときは、何も表示しないこと' {
+		$script:downloadBaseDir = Join-Path $script:downloadBaseDir 'video'
+		Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Should -BeNullOrEmpty
+		Should -Not -Invoke Update-ProgressToast
 	}
 }

@@ -194,13 +194,8 @@ while ($videoNotValidatedNum -ne 0) {
 		$validateNum = 0
 		foreach ($videoHist in $videoHists) {
 			# 処理時間の推計
-			$secElapsed = (Get-Date) - $totalStartTime
-			$secRemaining = -1
-			if ($validateNum -ne 0) {
-				$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $validateNum) * ($validateTotal - $validateNum))
-				$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-				$progressRate = [Float]($validateNum / $validateTotal)
-			} else { $minRemaining = '' ; $progressRate = 0 }
+			$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $validateNum -Total $validateTotal
+			$progressRate = [Float]($validateNum / $validateTotal)
 			$validateNum++
 
 			$toastUpdateParams = @{
@@ -289,7 +284,7 @@ $toastUpdateParams = @{
 }
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, videoNotValidatedNum, videoHists, videoHist, uncheckedVideo, validateTotal, decodeOption, totalStartTime, validateNum, secElapsed, secRemaining, minRemaining, progressRate, toastUpdateParams, attemptedVideoPages -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, videoNotValidatedNum, videoHists, videoHist, uncheckedVideo, validateTotal, decodeOption, totalStartTime, validateNum, minRemaining, progressRate, toastUpdateParams, attemptedVideoPages -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 

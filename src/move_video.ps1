@@ -184,13 +184,8 @@ if ($moveDirs) {
 	$dirTotal = $moveDirs.Count
 	foreach ($dir in $moveDirs) {
 		# 処理時間の推計
-		$secElapsed = (Get-Date) - $totalStartTime
-		$secRemaining = -1
-		if ($dirNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $dirNum) * ($dirTotal - $dirNum))
-			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-			$progressRate = [Float]($dirNum / $dirTotal)
-		} else { $minRemaining = '' ; $progressRate = 0 }
+		$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $dirNum -Total $dirTotal
+		$progressRate = [Float]($dirNum / $dirTotal)
 		$dirNum++
 
 		$toastUpdateParams = @{
@@ -243,67 +238,7 @@ Write-Output ($script:msg.DeleteEmptyDirs)
 $toastShowParams.Text2 = $script:msg.MoveVideosStep3
 Show-ProgressToast @toastShowParams
 
-if ($script:emptyDownloadBaseDir) {
-	try {
-		$emptyDirs = New-Object System.Collections.Generic.List[String]
-		foreach ($dir in (Get-ChildItem -Path $script:downloadBaseDir -Directory -Recurse -ErrorAction SilentlyContinue)) {
-			$files = $dir.GetFileSystemInfos()
-			$visibleFiles = @($files | Where-Object { -not $_.Attributes.HasFlag([System.IO.FileAttributes]::Hidden) })
-			if ($visibleFiles.Count -eq 0) { $emptyDirs.Add($dir.FullName) }
-		}
-	} catch { $emptyDirs = @() }
-	$emptyDirTotal = $emptyDirs.Count
-
-	#----------------------------------------------------------------------
-	if ($emptyDirTotal -ne 0) {
-		if ($script:enableMultithread) {
-			Write-Debug ('Multithread Processing Enabled')
-			# 並列化が有効の場合は並列化
-			# * 並列処理のスクリプトブロックからは$script:msgを参照できないため、メッセージは$using:で渡す
-			$msgDeleteEmptyDirsFailed = $script:msg.DeleteEmptyDirsFailed
-			$emptyDirs | ForEach-Object -Parallel {
-				$emptyDir = $_	# catchの中の$_はエラーの内容に変わるため、ディレクトリは変数に取っておく
-				$emptyDirNum = ([Array]::IndexOf($using:emptyDirs, $emptyDir)) + 1
-				$emptyDirTotal = $using:emptyDirs.Count
-				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $emptyDir)
-				try { Remove-Item -LiteralPath $emptyDir -Recurse -Force -ErrorAction Stop | Out-Null }
-				catch { Write-Warning ($using:msgDeleteEmptyDirsFailed -f $emptyDir) }
-			} -ThrottleLimit $script:multithreadNum
-		} else {
-			# 並列化が無効の場合は従来型処理
-			$emptyDirNum = 0
-			$emptyDirTotal = $emptyDirs.Count
-			$totalStartTime = Get-Date
-			foreach ($dir in $emptyDirs) {
-				$emptyDirNum++
-				# 処理時間の推計
-				$secElapsed = (Get-Date) - $totalStartTime
-				$secRemaining = -1
-				if ($emptyDirNum -ne 1) {
-					$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $emptyDirNum) * ($emptyDirTotal - $emptyDirNum))
-					$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-					$progressRate = [Float]($emptyDirNum / $emptyDirTotal)
-				} else { $minRemaining = '' ; $progressRate = 0 }
-
-				# * 移動する番組がなかった場合は$toastUpdateParamsがまだ作られていないため、ここで作り直す
-				$toastUpdateParams = @{
-					Title     = $dir
-					Rate      = $progressRate
-					LeftText  = ('{0}/{1}' -f $emptyDirNum, $emptyDirTotal)
-					RightText = $minRemaining
-					Tag       = $script:appName
-					Group     = 'Move'
-				}
-				Update-ProgressToast @toastUpdateParams
-
-				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $dir)
-				try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop | Out-Null
-				} catch { Write-Warning ($script:msg.DeleteEmptyDirsFailed -f $dir) }
-			}
-		}
-	}
-	#----------------------------------------------------------------------
-}
+if ($script:emptyDownloadBaseDir) { Remove-EmptyDownloadDirectory -ToastGroup 'Move' }
 
 $toastUpdateParams = @{
 	Title     = $script:msg.MoveVideo
@@ -315,7 +250,7 @@ $toastUpdateParams = @{
 }
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, moveToPathsHash, moveFromPathsHash, moveDirs, moveDir, totalStartTime, dirNum, dirTotal, dir, secElapsed, secRemaining, minRemaining, progressRate, toastUpdateParams, targetFolderName, moveFromPath, moveToPath, moveFromPaths, moveToPaths, moveFromFiles, saveBaseDirs, moveFile, moveResult, emptyDirs, emptyDirTotal, emptyDirNum -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, moveToPathsHash, moveFromPathsHash, moveDirs, moveDir, totalStartTime, dirNum, dirTotal, dir, minRemaining, progressRate, toastUpdateParams, targetFolderName, moveFromPath, moveToPath, moveFromPaths, moveToPaths, moveFromFiles, saveBaseDirs, moveFile, moveResult -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 
