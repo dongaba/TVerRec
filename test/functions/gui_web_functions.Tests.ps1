@@ -1012,9 +1012,9 @@ Describe 'コンテナの中で動かすとき' -Skip:$IsWindows {
 		@([Regex]::Matches($compose, '(?m)^\s+- "?([\d.:]+:8765)"?\s*$').ForEach({ $_.Groups[1].Value })) | Should -Be @('127.0.0.1:8765:8765')
 	}
 
-	It '<_> は、コンテナ用のスクリプトで起動すること' -ForEach @('Dockerfile', 'beta/Dockerfile', 'dev/Dockerfile') {
+	It 'Dockerfileは、コンテナ用のスクリプトで起動すること' {
 		Set-StrictMode -Version Latest
-		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot ('resources/docker/{0}' -f $_)) -Raw
+		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/docker/Dockerfile') -Raw
 		$text | Should -Match '(?m)^ENTRYPOINT \["/bin/bash", "\.\./resources/docker/start_container\.sh"\]'
 		Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/docker/start_container.sh') -Raw | Should -Match 'gui_web\.ps1" -Container'
 	}

@@ -96,10 +96,12 @@ Describe 'Move-File' {
 # 廃止したファイルの削除
 #----------------------------------------------------------------------
 Describe '廃止したファイルの削除' {
-	It '使われていないスクリプト「<file>」を、リポジトリに残さず、更新したときに利用者の環境からも削除すること' -ForEach @(
+	It '廃止した「<file>」を、リポジトリに残さず、更新したときに利用者の環境からも削除すること' -ForEach @(
 		@{ file = 'src/generate_list_child.ps1' }
 		@{ file = 'src/functions/initialize_child.ps1' }
 		@{ file = 'test/functions/initialize_child.Tests.ps1' }
+		@{ file = 'resources/docker/beta/Dockerfile' }
+		@{ file = 'resources/docker/dev/Dockerfile' }
 	) {
 		Test-Path -LiteralPath (Join-Path $script:repoRoot $file) | Should -BeFalse
 		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/functions/update_tverrec.ps1') -Raw

@@ -464,6 +464,14 @@ Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/tools/check_tags.ps1
 $testToolsDir = Join-Path $script:scriptRoot '../test/tools'
 if ((Test-Path -LiteralPath $testToolsDir) -and !(Get-ChildItem -LiteralPath $testToolsDir -Force)) { Remove-IfExist -Path $testToolsDir }
 
+# beta・dev用のDockerfileを、1つのDockerfileに統合(v3.4.9→v3.5.0)
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../resources/docker/beta/Dockerfile')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../resources/docker/dev/Dockerfile')
+foreach ($name in 'beta', 'dev') {
+	$dockerDir = Join-Path $script:scriptRoot '../resources/docker' $name
+	if ((Test-Path -LiteralPath $dockerDir) -and !(Get-ChildItem -LiteralPath $dockerDir -Force)) { Remove-IfExist -Path $dockerDir }
+}
+
 # デバッグ用コンソールの起動ファイルの廃止(v3.4.9→v3.5.0)
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/debug_console.cmd')
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../unix/debug_console.sh')
@@ -537,6 +545,6 @@ Write-Output ('💡 TVerRecのアップデートを終了しました。TVerRec�
 Write-Output ('')
 Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
-Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, moveErrors, testToolsDir, movedLaunchers, name, launcher, oldLauncher, newLauncher, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
+Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, moveErrors, testToolsDir, dockerDir, movedLaunchers, name, launcher, oldLauncher, newLauncher, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
 
 exit 0

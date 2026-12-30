@@ -292,18 +292,14 @@ Describe 'diagnose.ps1' {
 		$r = & $script:runDiagnosis
 		foreach ($id in @('UserSetting', 'DownloadDir', 'WorkDir')) { $r.Result.Where({ $_.Id -eq $id }).Status | Should -Be 'OK' }
 	}
-	It 'Dockerの書き換えをしても、container-dataの設定とキーワードを確認する: <dockerfile>' -ForEach @(
-		@{ dockerfile = 'Dockerfile' }
-		@{ dockerfile = 'beta/Dockerfile' }
-		@{ dockerfile = 'dev/Dockerfile' }
-	) {
+	It 'Dockerの書き換えをしても、container-dataの設定とキーワードを確認する' {
 		$root = Join-Path $TestDrive ('docker{0}' -f [Guid]::NewGuid().ToString('N'))
 		New-Item -ItemType Directory -Path $root | Out-Null
 		foreach ($name in @('src', 'resources', 'VERSION', 'conf')) { Copy-Item -LiteralPath (Join-Path $script:sandbox $name) -Destination $root -Recurse }
 		foreach ($name in @('bin', 'db', 'log', 'unix', 'win', 'container-data')) { New-Item -ItemType Directory -Path (Join-Path $root $name) | Out-Null }
 		Remove-Item -LiteralPath (Join-Path $root 'conf/user_setting.ps1') -ErrorAction SilentlyContinue
 		# Dockerfileのsedと同じ書き換えをする
-		$rules = [Regex]::Matches((Get-Content -LiteralPath (Join-Path $script:repoRoot ('resources/docker/{0}' -f $dockerfile)) -Raw), 'sed -i -e "s\|(.+?)\|(.+?)\|g" (\S+)')
+		$rules = [Regex]::Matches((Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/docker/Dockerfile') -Raw), 'sed -i -e "s\|(.+?)\|(.+?)\|g" (\S+)')
 		$rules.Count | Should -BeGreaterThan 5
 		foreach ($rule in $rules) {
 			$old, $new = $rule.Groups[1, 2].ForEach({ $_.Value.Replace('\$', '$') })

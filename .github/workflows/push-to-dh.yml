@@ -16,18 +16,17 @@ jobs:
     runs-on: ubuntu-latest
     #runs-on: self-hosted
     steps:
-      #Set Tag Name and Build Context per branch
+      #Set Tag Name per branch
       - name: Set Tag Name as Preparation
         id: prep
         run: |
           case "${GITHUB_REF_NAME}" in
-            master) TAG="latest"; CONTEXT="./resources/docker" ;;
-            beta)   TAG="beta";   CONTEXT="./resources/docker/beta" ;;
-            dev)    TAG="dev";    CONTEXT="./resources/docker/dev" ;;
+            master) TAG="latest" ;;
+            beta)   TAG="beta" ;;
+            dev)    TAG="dev" ;;
             *) echo "Unsupported branch: ${GITHUB_REF_NAME}" >&2; exit 1 ;;
           esac
           echo "tag=${IMAGE_NAME}:${TAG}" >> $GITHUB_OUTPUT
-          echo "context=${CONTEXT}" >> $GITHUB_OUTPUT
 
       #Check out
       - name: Check out the repo
@@ -69,7 +68,8 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v7
         with:
-          context: ${{ steps.prep.outputs.context }}
+          context: ./resources/docker
+          build-args: TVERREC_BRANCH=${{ github.ref_name }}
           platforms: linux/amd64,linux/arm64
           push: true
           provenance: mode=max

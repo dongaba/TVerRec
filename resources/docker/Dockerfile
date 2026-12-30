@@ -58,8 +58,10 @@ RUN echo "ubuntu ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers.d/tverrec
 USER ubuntu
 
 #TVerRecのインストール
+# * beta・devのイメージを作るときは、--build-arg TVERREC_BRANCH=beta のように、ブランチを指定する
+ARG TVERREC_BRANCH=master
 WORKDIR /app
-RUN git clone https://github.com/dongaba/TVerRec.git
+RUN git clone -b "${TVERREC_BRANCH}" https://github.com/dongaba/TVerRec.git
 
 #コンテナ用修正
 WORKDIR /app/TVerRec
