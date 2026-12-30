@@ -221,7 +221,11 @@ function Start-YtdlProcess {
 					if ((New-TimeSpan -Start $startTime -End (Get-Date)).TotalSeconds -ge $timeoutSeconds) {
 						if (Test-TargetProcess) {
 							if ($IsWindows) { Start-Process -FilePath 'taskkill' -ArgumentList "/F /T /PID $processId" -NoNewWindow -Wait }
-							else { Stop-Process -Id $processId -Force }
+							else {
+								# * Stop-Processでは、yt-dlpだけが終了し、yt-dlpが起動したプロセス(後処理中のffmpegなど)は残って動き続けるため、子孫もまとめて終了する
+								$targetProcess = Get-Process -Id $processId -ErrorAction SilentlyContinue
+								if ($targetProcess) { $targetProcess.Kill($true) }
+							}
 							Write-Warning $timeoutMessage
 						}
 						break

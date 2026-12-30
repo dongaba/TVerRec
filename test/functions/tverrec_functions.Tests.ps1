@@ -3983,6 +3983,45 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 				$target.Dispose()
 			}
 		}
+		It '<Name>: 監視ジョブは、タイムアウトを過ぎたら、yt-dlpが起動したプロセス(ffmpegなど)も、その子孫まで強制終了すること' -Skip:$IsWindows -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+			# * yt-dlpの代わりに、「子を起動して待つ」シェルを起動する。その子も、さらに子(孫)を起動して待つ
+			#   macOS・Linuxでは、親だけを強制終了しても、子と孫は終了せずに動き続ける(Windowsは、taskkill /T が子孫も終了させる)
+			Mock Start-Job { $script:capturedJobScript = $ScriptBlock ; $script:capturedJobArgs = $ArgumentList ; [PSCustomObject]@{ Id = 77 } }
+			$script:ytdlTimeoutSec = 2
+			Invoke-YtdlVariant -Name $Name 6>$null
+			# プロセスが動いているか(終了して回収を待っているだけのものは、動いていないものとする)
+			$testAlive = { Param ([Int32]$Id) $state = (@(& ps -o stat= -p $Id 2>$null) -join '').Trim() ; ($state -ne '') -and (-not $state.StartsWith('Z')) }
+			$psi = [Diagnostics.ProcessStartInfo]::new('sh')
+			$psi.ArgumentList.Add('-c') ; $psi.ArgumentList.Add('sh -c "sleep 60 & echo \$! ; wait" & echo $! ; wait')
+			$psi.UseShellExecute = $false ; $psi.CreateNoWindow = $true ; $psi.RedirectStandardOutput = $true
+			$target = [Diagnostics.Process]::Start($psi)
+			$descendantIds = @()
+			$ps = $null
+			try {
+				# 子と孫が起動して、それぞれのプロセスIDが書き出されるのを待つ(書き出される順番は決まっていない)
+				foreach ($i in 1..2) {
+					$line = $target.StandardOutput.ReadLineAsync()
+					if (!$line.Wait(10000) -or ($line.Result -notmatch '^\d+$')) { throw '子と孫のプロセスIDを受け取れませんでした' }
+					$descendantIds += [Int32]$line.Result
+				}
+				@($descendantIds | Where-Object { & $testAlive $_ }).Count | Should -Be 2
+				$ps = [PowerShell]::Create()
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks) | Out-Null
+				$async = $ps.BeginInvoke()
+				$async.AsyncWaitHandle.WaitOne(30000) | Out-Null
+				$target.WaitForExit(5000) | Out-Null
+				$target.HasExited | Should -BeTrue
+				$limit = (Get-Date).AddSeconds(5)
+				while ((@($descendantIds | Where-Object { & $testAlive $_ }).Count -gt 0) -and ((Get-Date) -lt $limit)) { Start-Sleep -Milliseconds 100 }
+				@($descendantIds | Where-Object { & $testAlive $_ }) | Should -BeNullOrEmpty
+				($ps.Streams.Warning | ForEach-Object { $_.Message }) | Should -Contain $script:capturedJobArgs[2]
+			} finally {
+				if ($ps) { $ps.Dispose() }
+				if (!$target.HasExited) { $target.Kill() }
+				$target.Dispose()
+				foreach ($id in $descendantIds) { if (& $testAlive $id) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } }
+			}
+		}
 		It '<Name>: 監視ジョブは、プロセスがタイムアウト前に終了していれば、何も出力せずに終了すること' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
 			Mock Start-Job { $script:capturedJobScript = $ScriptBlock ; $script:capturedJobArgs = $ArgumentList ; [PSCustomObject]@{ Id = 77 } }
 			$script:ytdlTimeoutSec = 30
