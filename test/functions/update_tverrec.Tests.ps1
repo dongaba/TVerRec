@@ -177,7 +177,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		$script:utZip = Join-Path $TestDrive 'ut-release.zip'
 		$zipSource = Join-Path $TestDrive 'ut-zip'
 		$newFiles = @{
-			'VERSION'                          = '3.5.0'
+			'VERSION'                          = '4.0.0'
 			'.gitignore'                       = 'new'
 			'src/loop.ps1'                     = 'new-loop'
 			'src/functions/added.ps1'          = 'new-func'
@@ -207,7 +207,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 	It 'フォルダのパスが「<name>」でも、新しいファイルを配置し、作業ディレクトリを残さないこと' -ForEach @(@{ name = 'TVerRec' }, @{ name = 'TVer Rec' }) {
 		Initialize-UtInstall -Name $name
 		$out = Invoke-UtUpdater
-		Get-UtText 'VERSION' | Should -Be '3.5.0'
+		Get-UtText 'VERSION' | Should -Be '4.0.0'
 		Get-UtText '.gitignore' | Should -Be 'new'
 		Get-UtText 'src/loop.ps1' | Should -Be 'new-loop'
 		Get-UtText 'src/functions/added.ps1' | Should -Be 'new-func'
@@ -249,7 +249,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Remove-Item -LiteralPath (Join-Path $script:utRoot 'conf/user_setting.ps1')
 		Invoke-UtUpdater | Out-Null
 		@($script:utDownloaded) | Should -Be @('https://example.test/release.zip')
-		Get-UtText 'VERSION' | Should -Be '3.5.0'
+		Get-UtText 'VERSION' | Should -Be '4.0.0'
 		Test-UtPath 'conf/user_setting.ps1' | Should -BeFalse
 	}
 	It 'リリースの情報を取得できなければ、例外にして、何も変えないこと' {
@@ -274,7 +274,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Get-UtSnapshot | Should -Be $before
 		Mock Invoke-WebRequest { Copy-Item -LiteralPath $utZip -Destination $OutFile }
 		Invoke-UtUpdater | Out-Null
-		Get-UtText 'VERSION' | Should -Be '3.5.0'
+		Get-UtText 'VERSION' | Should -Be '4.0.0'
 		Test-UtPath 'tverrec-update-temp' | Should -BeFalse
 	}
 	It '上書きできないファイルがあれば、ほかのファイルは更新したうえで例外にし、VERSIONは古いまま残して、もう一度実行すれば更新が終わること' {
@@ -307,7 +307,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Invoke-UtUpdater | Out-Null
 		Get-UtText 'src/functions/added.ps1' | Should -Be 'new-func'
 		Get-UtText 'win/a.cmd' | Should -Be 'new-cmd'
-		Get-UtText 'VERSION' | Should -Be '3.5.0'
+		Get-UtText 'VERSION' | Should -Be '4.0.0'
 	}
 	It 'シェルスクリプトに実行権限を付けること' -Skip:$IsWindows {
 		Initialize-UtInstall
@@ -351,7 +351,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Invoke-UtUpdater | Out-Null
 		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be @('# 自分の設定', '$script:addBroadcastDate = $true', '$script:timeoutSec = 7')
 	}
-	It '3.4.9で使っていて、3.5.0でなくなったファイルを削除し、test/toolsにほかのファイルがなければフォルダも削除すること' {
+	It '3.4.9で使っていて、4.0.0でなくなったファイルを削除し、test/toolsにほかのファイルがなければフォルダも削除すること' {
 		Initialize-UtInstall
 		$removed = '.github/workflows/push-to-dh-beta.yml', '.github/workflows/push-to-dh-dev.yml', 'test/functions/common_functions.Test.ps1', 'test/functions/initialize.Test.ps1', 'test/functions/tver_functions.Test.ps1', 'test/functions/tverrec_functions.Test.ps1', 'test/tools/check_tags.ps1', 'win/debug_console.cmd', 'unix/debug_console.sh'
 		foreach ($file in $removed + 'test/functions/mine.Tests.ps1') { Set-UtText (Join-Path $script:utRoot $file) 'old' }

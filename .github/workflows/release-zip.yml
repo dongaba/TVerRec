@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'リリースのタグ(例: v3.5.0)'
+        description: 'リリースのタグ(例: v4.0.0)'
         required: true
 
 jobs:
