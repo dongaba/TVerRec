@@ -1,3 +1,4 @@
+Invoke-Pester ./test/functions/coding_style.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/initialize.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/diagnosis_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/common_functions.Tests.ps1 -Output Detailed
