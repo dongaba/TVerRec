@@ -375,6 +375,43 @@ function Merge-UserSettingContent {
 }
 
 #----------------------------------------------------------------------
+# 自動生成の区間より後ろに、手で書かれた項目
+#----------------------------------------------------------------------
+function Get-UserSettingOverride {
+	<#
+		.SYNOPSIS
+			user_setting.ps1の、自動生成の区間より後ろで、値を入れている変数と、その行番号を返します。
+
+		.DESCRIPTION
+			設定ファイルは上から順に実行されるので、後ろの行に書かれた値が、画面で保存した値より優先されます。
+			ifなどの中に書かれた行も含みます。コメントの行は含みません。
+			終了マーカーがなければ、保存しても既存の行はすべて区間の後ろに残るので、全体を対象にします。
+
+		.PARAMETER Content
+			user_setting.ps1の各行を指定します。
+
+		.OUTPUTS
+			[Hashtable]
+			変数名($script:を除いたもの)をキー、行番号を値とするハッシュテーブル。同じ変数が複数あれば、最後の行番号。
+
+		.EXAMPLE
+			(Get-UserSettingOverride -Content (Get-Content ./conf/user_setting.ps1))['loopCycle']
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][AllowEmptyString()][String[]]$Content)
+	$result = @{}
+	$lines = @(if ($null -ne $Content) { $Content })
+	$endLine = 0
+	for ($i = 0 ; $i -lt $lines.Count ; $i++) { if ($lines[$i] -match '##End Setting Generated from GUI') { $endLine = $i + 1 ; break } }
+	$ast = [System.Management.Automation.Language.Parser]::ParseInput(($lines -join "`n"), [Ref]$null, [Ref]$null)
+	foreach ($statement in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+		$line = $statement.Extent.StartLineNumber
+		if (($line -gt $endLine) -and ($statement.Left.Extent.Text -match '^(?:\[[^\]]+\]\s*)?\$(?:script:)?(\w+)$')) { $result[$Matches[1]] = [Math]::Max($line, [Int]$result[$Matches[1]]) }
+	}
+	return $result
+}
+
+#----------------------------------------------------------------------
 # 動作停止スケジュールの設定行の作成
 #----------------------------------------------------------------------
 function ConvertTo-StopScheduleLine {

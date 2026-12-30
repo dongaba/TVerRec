@@ -931,7 +931,7 @@ function Get-WebSettingSchema {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			tabs、items、days、schedule、file。
+			tabs、items、days、schedule、file、overrides(設定ファイルの後ろの行にも書かれている項目の、名前・見出し・行番号)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
@@ -987,12 +987,18 @@ function Get-WebSettingSchema {
 	$stopSchedule = Get-StopScheduleFromSetting -Content $userSettings -Days $definition.Days
 	$schedule = [Ordered]@{}
 	foreach ($day in $definition.Days) { $schedule[$day] = @(if ($stopSchedule.ContainsKey($day)) { $stopSchedule[$day] }) }
+	$overrideLines = Get-UserSettingOverride -Content $userSettings
+	$overrides = @(
+		$items.Where({ $overrideLines.ContainsKey($_.name) }).ForEach({ [Ordered]@{ name = $_.name ; label = $_.label ; line = $overrideLines[$_.name] } })
+		if ($overrideLines.ContainsKey('stopSchedule')) { [Ordered]@{ name = 'stopSchedule' ; label = [String]$tabs.Where({ $_.name -eq 'tabSchedule' })[0].label ; line = $overrideLines['stopSchedule'] } }
+	)
 	return [Ordered]@{
-		tabs     = $tabs
-		items    = @($items)
-		days     = $definition.Days
-		schedule = $schedule
-		file     = $script:webUserSettingFile
+		tabs      = $tabs
+		items     = @($items)
+		days      = $definition.Days
+		schedule  = $schedule
+		file      = $script:webUserSettingFile
+		overrides = $overrides
 	}
 }
 
@@ -1521,6 +1527,10 @@ function Set-WebWizardFolder {
 	}
 
 	if (($texts.downloadBaseDir -cne $values['downloadBaseDir']) -or ($texts.downloadWorkDir -cne $values['downloadWorkDir'])) {
+		# 後ろの行にも書かれている項目は、保存しても使われないので、保存せずに知らせる
+		foreach ($override in $schema.overrides) {
+			if ($texts.Contains($override.name) -and ($texts[$override.name] -cne $values[$override.name])) { $result.error = $script:msg.WebSettingOverrideError -f $override.label, $override.line ; return $result }
+		}
 		foreach ($name in $texts.Keys) { $values[$name] = $texts[$name] }
 		$reason = Save-WebUserSetting -Values $values -Schedule $schema.schedule
 		if ($reason) { $result.error = $script:msg.WebSettingNotSaved -f $reason ; return $result }

@@ -1294,6 +1294,40 @@ Describe 'Get-WebGeneratedSettingContent' -Skip:$IsWindows {
 }
 
 #----------------------------------------------------------------------
+# 設定ファイルの後ろの行に書かれている項目
+#----------------------------------------------------------------------
+Describe '設定ファイルの後ろの行に書かれている項目' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		$script:ovBase = (New-Item -ItemType Directory -Path (Join-Path $script:twRoot 'video') -Force).FullName
+		$script:ovWork = (New-Item -ItemType Directory -Path (Join-Path $script:twRoot 'work') -Force).FullName
+		Set-Content -LiteralPath $script:webUserSettingFile -Value @(
+			'##Start Setting Generated from GUI', '$script:loopCycle = 3', '##End Setting Generated from GUI'
+			'$script:loopCycle = 7', ('$script:downloadBaseDir = ''{0}''' -f $script:ovBase), '$script:myNote = 1', '$script:stopSchedule = @{ ''Mon'' = @(1) }'
+		)
+	}
+	It '画面に、項目の見出しと行番号を返すこと' {
+		$overrides = (Get-WebSettingSchema).overrides
+		@($overrides.ForEach({ '{0}:{1}' -f $_.name, $_.line })) | Should -Be @('downloadBaseDir:5', 'loopCycle:4', 'stopSchedule:7')
+		$overrides.ForEach({ $_.label | Should -Not -BeNullOrEmpty })
+	}
+	It '後ろの行がなければ、空の一覧を返すこと(JSONでも配列のまま)' {
+		Set-Content -LiteralPath $script:webUserSettingFile -Value @('##Start Setting Generated from GUI', '$script:loopCycle = 3', '##End Setting Generated from GUI', '# $script:loopCycle = 7')
+		ConvertTo-Json (Get-WebSettingSchema) -Depth 8 -Compress | Should -Match '"overrides":\[\]'
+	}
+	It '初期設定の画面で、使われない値は保存せずに知らせること。変えていなければ保存できること' {
+		$before = Get-Content -LiteralPath $script:webUserSettingFile -Raw
+		$result = Set-WebWizardFolder -BaseDir $script:twRoot -WorkDir $script:ovWork
+		$result.saved | Should -BeFalse
+		$result.error | Should -Match '5行目'
+		Get-Content -LiteralPath $script:webUserSettingFile -Raw | Should -Be $before
+		$script:downloadBaseDir = $script:ovBase
+		Mock Update-WebSetting { }
+		(Set-WebWizardFolder -BaseDir $script:ovBase -WorkDir $script:ovWork).saved | Should -BeTrue
+	}
+}
+
+#----------------------------------------------------------------------
 # 設定の保存と、読み込み直し
 #----------------------------------------------------------------------
 Describe 'Save-WebUserSetting' -Skip:$IsWindows {

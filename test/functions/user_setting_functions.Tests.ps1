@@ -337,6 +337,24 @@ Describe 'ConvertTo-UserSettingLine' {
 #----------------------------------------------------------------------
 # 自動生成の区間の差し替え
 #----------------------------------------------------------------------
+Describe 'Get-UserSettingOverride' {
+	It '自動生成の区間より後ろの代入だけを、最後の行番号で返すこと' {
+		$result = Get-UserSettingOverride -Content @(
+			'$script:timeoutSec = 1'
+			'##Start Setting Generated from GUI', '$script:loopCycle = 3', '##End Setting Generated from GUI'
+			'$script:loopCycle = 7', '# $script:rateLimit = 5', 'if ($IsMacOS) {', '	$script:downloadBaseDir = ''/a''', '}', '[Int]$multithreadNum = 2', '$script:loopCycle = 8'
+		)
+		($result.GetEnumerator() | Sort-Object Key | ForEach-Object { '{0}:{1}' -f $_.Key, $_.Value }) -join ',' | Should -Be 'downloadBaseDir:8,loopCycle:11,multithreadNum:10'
+	}
+	It '終了マーカーがなければ、既存の行は保存しても後ろに残るので、すべてを対象にすること' {
+		(Get-UserSettingOverride -Content @('$script:loopCycle = 7'))['loopCycle'] | Should -Be 1
+	}
+	It '空のファイルでは、何も返さないこと' {
+		(Get-UserSettingOverride -Content $null).Count | Should -Be 0
+		(Get-UserSettingOverride -Content @()).Count | Should -Be 0
+	}
+}
+
 Describe 'Merge-UserSettingContent' {
 	BeforeAll {
 		$script:mscStart = '##Start Setting Generated from GUI'

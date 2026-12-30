@@ -13,10 +13,10 @@ const CONNECT_FAILED = 'TVerRecに接続できません。TVerRecを起動し直
 
 const state = { labels: {}, gen: 0, seq: 0, running: '', logLimit: 0, fails: 0, stopped: false, sendingInput: false, setting: null };
 
-// メッセージのキーから文言を得る。文言の{0}は、valueに置き換える
-function label(key, value) {
+// メッセージのキーから文言を得る。文言の{0}・{1}…は、valuesに順に置き換える
+function label(key, ...values) {
 	const text = state.labels[key] || key;
-	return value === undefined ? text : text.replace('{0}', () => value);
+	return text.replace(/\{(\d)\}/g, (mark, index) => (values[index] === undefined ? mark : values[index]));
 }
 
 async function api(method, path, body) {
@@ -397,7 +397,7 @@ function updateTableStatus() {
 	const total = table.rows.length.toLocaleString();
 	const shown = table.view.length.toLocaleString();
 	const changed = table.data.editable ? table.rows.filter(isRowChanged).length : 0;
-	$('tableCount').textContent = table.view.length === table.rows.length ? label('WebTableCountAll', total) : label('WebTableCountShown', shown).replace('{1}', () => total);
+	$('tableCount').textContent = table.view.length === table.rows.length ? label('WebTableCountAll', total) : label('WebTableCountShown', shown, total);
 	$('tableChanges').textContent = changed ? label('WebTableChanges', changed.toLocaleString()) : '';
 	$('tableChanges').classList.toggle('is-warning', table.confirmClose);
 	$('tableSave').disabled = !changed;
@@ -848,6 +848,9 @@ async function openSetting(received, returnTo = '') {
 	});
 	$('settingItems').replaceChildren(...sections);
 	$('settingFile').textContent = label('WebSettingFile', setting.file);
+	// 設定ファイルの後ろの行にも書かれている項目は、ここで変えても使われないので知らせる
+	$('settingOverride').hidden = !setting.overrides.length;
+	$('settingOverride').replaceChildren(el('p', { textContent: label('WebSettingOverride') }), el('ul', {}, setting.overrides.map((item) => el('li', { textContent: label('WebSettingOverrideLine', item.label, item.line) }))));
 	showView('viewSetting');
 	showSettingTab(received || returnTo ? 'tabMypage' : '');
 	if (received) fillConnectValues(received);
