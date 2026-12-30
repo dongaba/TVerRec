@@ -47,7 +47,9 @@ function Import-WebStatsRecord {
 		$cache = $script:webStatsCache
 		$stream.Position = $cache.Offset
 		$bytes = [Byte[]]::new($stream.Length - $cache.Offset)
-		$length = $stream.ReadAtLeast($bytes, $bytes.Length, $false)
+		# * まとめて読むReadAtLeastは、PowerShell 7.3より前では使えない
+		$length = 0
+		while (($length -lt $bytes.Length) -and (($read = $stream.Read($bytes, $length, $bytes.Length - $length)) -gt 0)) { $length += $read }
 	} finally { $stream.Dispose() }
 	# 書き込みの途中の行は、次に読む
 	$length = [Array]::LastIndexOf($bytes, [Byte]10, [Math]::Max(0, $length - 1)) + 1
@@ -63,6 +65,8 @@ function Import-WebStatsRecord {
 	$waiting = $cache.Waiting
 	if (!$text) { return $downloads }
 	foreach ($record in (ConvertFrom-Csv -InputObject $text -Header $cache.Header)) {
+		# 書き込みの途中で止まった行など、最後の列まで揃っていない行は数えない
+		if ($null -eq $record.duration) { continue }
 		if ($record.event -eq 'download') {
 			$time = [DateTime]::MinValue
 			# 書き込みの途中で止まった行など、日時を読めない行は数えない

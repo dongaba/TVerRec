@@ -128,6 +128,17 @@ Describe 'ブラウザー版GUIの統計' {
 		(Get-WebStats -Now $script:now).total | Should -Be 2
 	}
 
+	It '途中で切れた行があっても、その行だけを除いて集計すること: <line>' -ForEach @(
+		@{ line = '"2026-12-22 10:00:00","download"' }
+		@{ line = '"2026-12-22 10:00:00","download","https://tver.jp/episodes/ep0"' }
+		@{ line = '"2026-12-22 10:00:00","download","https://tver.jp/episodes/ep0","k","s","t"' }
+	) {
+		Add-TestStats '2026-12-22 10:00:00' 'download' 'ep1' 'k' '番組A' '局'
+		[System.IO.File]::AppendAllText($script:statsFilePath, "$line`n")
+		Add-TestStats '2026-12-22 11:00:00' 'download' 'ep2' 'k' '番組A' '局'
+		(Get-WebStats -Now $script:now).total | Should -Be 2
+	}
+
 	It 'JSONにしたとき、1件だけの一覧も配列のままであること' {
 		Add-TestStats '2026-12-22 10:00:00' 'download' 'ep1' 'k' '番組A' '局'
 		Add-TestStats '2026-12-22 11:00:00' 'ng' 'ep1'
