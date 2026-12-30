@@ -7,9 +7,6 @@
 #
 ###################################################################################
 
-# yt-dlpが動くPythonの最低バージョン(yt-dlpの条件が変わったら、READMEとあわせて直す)
-PYTHON_MIN_MINOR=11
-
 # Linuxの種類を調べるファイル
 OS_RELEASE="/etc/os-release"
 
@@ -159,36 +156,7 @@ offer_apt_pwsh() {
 }
 
 #----------------------------------------------------------------------
-# Pythonをaptでインストールするかを確認し、「y」と答えたときだけインストール
-#	aptで入る版が、yt-dlpが動くバージョンのときだけ確認する
-#	戻り値: インストールできたら0
-#----------------------------------------------------------------------
-offer_apt_python() {
-	can_offer_apt || return 1
-	# すでに入っているのに使えないとき(別の古いPythonが優先されているなど)は、入れ直しても変わらない
-	dpkg -s python3 >/dev/null 2>&1 && return 1
-	local minor
-	minor="$(LC_ALL=C apt-cache policy python3 2>/dev/null | sed -n 's/^ *Candidate: *3\.\([0-9]*\).*/\1/p')"
-	[ -n "$minor" ] && [ "$minor" -ge "$PYTHON_MIN_MINOR" ] || return 1
-	confirm "aptでPythonをインストールしますか?(管理者のパスワードが必要です) Install Python with apt? (administrator password required)" || return 1
-	as_root apt-get install -y python3 || return 1
-	hash -r
-}
-
-#----------------------------------------------------------------------
-# Pythonが、yt-dlpが動くバージョンかどうか
-#----------------------------------------------------------------------
-python_usable() {
-	local path
-	path="$(command -v python3)" || return 1
-	# macOSの/usr/bin/python3は、開発ツールが無いと本体がなく、実行するとインストールの画面が開くので、実行しない
-	if [ "$(uname -s)" = "Darwin" ] && [ "$path" = "/usr/bin/python3" ] && ! xcode-select -p >/dev/null 2>&1 ; then return 1 ; fi
-	python3 -c "import sys; sys.exit(0 if sys.version_info >= (3, $PYTHON_MIN_MINOR) else 1)" >/dev/null 2>&1
-}
-
-#----------------------------------------------------------------------
-# 画面を開く前に、PowerShellとPythonを確かめる
-#	PowerShellがなければ終了する。Pythonは、画面の診断でも確かめられるので、案内だけして続ける
+# 画面を開く前に、PowerShellを確かめる。なければ、確認してからインストールする
 #----------------------------------------------------------------------
 check_requirements() {
 	if ! command -v pwsh >/dev/null 2>&1 ; then
@@ -196,16 +164,6 @@ check_requirements() {
 		offer_brew_install "PowerShell" "powershell" || offer_apt_pwsh
 	fi
 	check_pwsh
-	if ! python_usable ; then
-		echo "⚠️ ダウンロードに使うyt-dlpには、Python 3.$PYTHON_MIN_MINOR以上が必要です。yt-dlp requires Python 3.$PYTHON_MIN_MINOR or later."
-		offer_brew_install "Python" "python" || offer_apt_python
-		if ! python_usable ; then
-			echo "　　直し方: Python 3.$PYTHON_MIN_MINOR以上をインストールしてから、ターミナルを開き直して、もう一度起動してください。"
-			echo "　　Install Python 3.$PYTHON_MIN_MINOR or later, open a new terminal, then start TVerRec again."
-			[ "$(uname -s)" = "Darwin" ] && echo "　　macOS: https://www.python.org/downloads/macos/"
-			echo "　　このまま画面を開きますが、番組をダウンロードできないことがあります。Opening TVerRec anyway, but downloads may fail."
-		fi
-	fi
 }
 
 #----------------------------------------------------------------------

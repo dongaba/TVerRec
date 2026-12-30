@@ -180,6 +180,10 @@ Describe 'Test-DiagnosisPython' -Skip:$IsWindows {
 		$r.Status | Should -Be 'Error'
 		$r.Detail | Should -BeLike '3.9.6*'
 	}
+	It 'Pythonを内蔵したyt-dlpが自動で入る環境なら、何も返さない' {
+		Mock Get-YtdlStandaloneName { 'yt-dlp_test' }
+		Test-DiagnosisPython -YtdlPath (Join-Path $TestDrive 'no-yt-dlp') -Kind 'yt-dlp' | Should -BeNullOrEmpty
+	}
 	It 'Pythonがなければ Error' {
 		$r = Test-DiagnosisPython -YtdlPath (& $script:newYtdl '/usr/bin/env nosuchpython')
 		$r.Status | Should -Be 'Error'

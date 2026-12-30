@@ -361,6 +361,62 @@ function Get-YtdlBinDir {
 }
 
 #----------------------------------------------------------------------
+# Pythonを内蔵したyt-dlpのファイル名
+#----------------------------------------------------------------------
+function Get-YtdlStandaloneName {
+	<#
+		.SYNOPSIS
+			この環境で動く、Pythonを内蔵したyt-dlpの、配布元でのファイル名を返します。
+
+		.PARAMETER Kind
+			yt-dlpの種類($script:preferredYoutubedl)を指定します。
+
+		.PARAMETER RuntimeIdentifier
+			OSとアーキテクチャを表す名前を指定します。省略時は、実行中の環境のものを使います。
+
+		.OUTPUTS
+			[String] ファイル名。この環境用のものが配布されていない場合は空文字
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Kind,
+		[Parameter(Mandatory = $false)][String]$RuntimeIdentifier = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+	)
+	if ($Kind -notin @('yt-dlp', 'yt-dlp-nightly')) { return '' }
+	switch -Regex ($RuntimeIdentifier) {
+		'^osx.*-(x64|arm64)$' { return 'yt-dlp_macos' }
+		'^(linux-musl|alpine.*)-x64$' { return 'yt-dlp_musllinux' }
+		'^(linux-musl|alpine.*)-arm64$' { return 'yt-dlp_musllinux_aarch64' }
+		'^(linux|ubuntu.*|debian.*)-x64$' { return 'yt-dlp_linux' }
+		'^(linux|ubuntu.*|debian.*)-arm64$' { return 'yt-dlp_linux_aarch64' }
+	}
+	return ''
+}
+
+#----------------------------------------------------------------------
+# Pythonを内蔵したyt-dlpかどうか
+#----------------------------------------------------------------------
+function Test-YtdlStandalone {
+	<#
+		.SYNOPSIS
+			yt-dlpが、Pythonを内蔵した実行ファイルかどうかを、先頭の「#!」の有無で確認します。
+
+		.PARAMETER Path
+			yt-dlpのパスを指定します。
+
+		.OUTPUTS
+			[Boolean] ファイルを読めない場合は$false
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	try {
+		$stream = [System.IO.File]::OpenRead($Path)
+		try { return !($stream.ReadByte() -eq 0x23 -and $stream.ReadByte() -eq 0x21) }
+		finally { $stream.Dispose() }
+	} catch { return $false }
+}
+
+#----------------------------------------------------------------------
 # yt-dlpのプラグインのディレクトリの取得
 #----------------------------------------------------------------------
 function Get-YtdlPluginDir {

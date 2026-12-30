@@ -4362,6 +4362,24 @@ Describe 'Get-ProcessCountByPath / Get-YtdlProcessCount / Get-FfmpegProcessCount
 		Mock Get-ProcessCountByPath { 3 }
 		Get-YtdlProcessCount | Should -Be 3
 	}
+	It 'Get-YtdlProcessCount(Windows以外): Pythonを内蔵したyt-dlpは親子の2プロセスになるため、<Count>なら<Expected>を返すこと' -Skip:$IsWindows -ForEach @(
+		@{ Count = 0 ; Expected = 0 }
+		@{ Count = 1 ; Expected = 1 }
+		@{ Count = 2 ; Expected = 1 }
+		@{ Count = 4 ; Expected = 2 }
+	) {
+		$script:ytdlPath = Join-Path $TestDrive 'yt-dlp-standalone'
+		[IO.File]::WriteAllBytes($script:ytdlPath, [Byte[]](0x7f, 0x45, 0x4c, 0x46))
+		$script:pcCount = $Count
+		Mock Get-ProcessCountByPath { $script:pcCount }
+		Get-YtdlProcessCount | Should -Be $Expected
+	}
+	It 'Get-YtdlProcessCount(Windows以外): Pythonのスクリプトのyt-dlpは、数えた数をそのまま返すこと' -Skip:$IsWindows {
+		$script:ytdlPath = Join-Path $TestDrive 'yt-dlp-script'
+		Set-Content -LiteralPath $script:ytdlPath -Value '#!/usr/bin/env python3'
+		Mock Get-ProcessCountByPath { 2 }
+		Get-YtdlProcessCount | Should -Be 2
+	}
 	It 'Get-YtdlProcessCount(Windows): 1回の実行で2プロセス(親子)になるため、数えた数の半分(0.5は切り上げ)を返すこと' -Skip:(-not $IsWindows) -ForEach @(
 		@{ Count = 0 ; Expected = 0 }
 		@{ Count = 1 ; Expected = 1 }

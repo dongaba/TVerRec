@@ -137,6 +137,7 @@ function Update-Ytdl {
 			この関数は以下の処理を行います：
 			1. 指定されたyoutube-dlの種類からGitHubのリポジトリを特定
 			2. ローカルと最新のバージョンを取得して比較
+			   macOS・Linuxでは、Pythonを内蔵したyt-dlpを使う。Pythonのスクリプトのyt-dlpが入っていれば、バージョンが同じでも入れ替える
 			3. 異なる場合は、OSの一時ディレクトリにダウンロードし、起動できることを確認してから、配置先のyt-dlpと入れ替える(Windows以外は実行権限を付与)
 			4. 配置後のバージョンを確認して表示
 			いずれかの手順に失敗した場合は、警告を表示して処理を中断します。
@@ -170,7 +171,7 @@ function Update-Ytdl {
 
 	# youtube-dlのバージョン取得
 	try {
-		if (Test-Path $ytdlPath -PathType Leaf) { $currentVersion = (& $ytdlPath --version) }
+		if (Test-Path $ytdlPath -PathType Leaf) { $currentVersion = (& $ytdlPath --version 2>$null) }
 		else { $currentVersion = '' }
 	} catch { $currentVersion = '' }
 
@@ -180,21 +181,28 @@ function Update-Ytdl {
 	# * 応答にタグ名がなかった場合も取得失敗として中断する(未導入だと現在のバージョンも空のため「最新です」と誤表示し、導入されないため)
 	if ([String]::IsNullOrWhiteSpace($latestVersion)) { Write-Warning ($script:msg.ToolLatestNotIdentified -f $script:preferredYoutubedl) ; return }
 
+	# macOS・Linuxでは、Pythonのインストールが要らないように、Pythonを内蔵したyt-dlpを使う(この環境用のものが配布されていなければ、Pythonのスクリプトを使う)
+	# * Pythonのスクリプトのyt-dlpが入っている場合は、最新バージョンでも入れ替える
+	$standaloneName = if ($IsWindows) { '' } else { Get-YtdlStandaloneName -Kind $script:preferredYoutubedl }
+	$replaceScript = $standaloneName -and (Test-Path -LiteralPath $ytdlPath -PathType Leaf) -and !(Test-YtdlStandalone -Path $ytdlPath)
+
 	# youtube-dlのダウンロード
-	if ($latestVersion -eq $currentVersion) {
+	if ($latestVersion -eq $currentVersion -and !$replaceScript) {
 		Write-Output ('')
 		Write-Output ($script:msg.ToolUpToDate -f $script:preferredYoutubedl)
 		Write-Output ($script:msg.ToolLocalVersion -f $currentVersion)
 		Write-Output ($script:msg.ToolRemoteVersion -f $latestVersion)
 	} else {
 		Write-Output ('')
-		Write-Warning ($script:msg.ToolOutdated -f $script:preferredYoutubedl)
+		if ($replaceScript) { Write-Output $script:msg.YtdlStandalone }
+		else { Write-Warning ($script:msg.ToolOutdated -f $script:preferredYoutubedl) }
 		Write-Output ($script:msg.ToolLocalVersion -f $currentVersion)
 		Write-Output ($script:msg.ToolRemoteVersion -f $latestVersion)
 		if ($script:preferredYoutubedl -eq 'yt-dlp-nightly') { $downloadFileName = 'yt-dlp' }
 		else { $downloadFileName = $script:preferredYoutubedl }
 		if (!$IsWindows) { $fileBeforeRename = $downloadFileName ; $fileAfterRename = 'yt-dlp' }
 		else { $fileBeforeRename = ('{0}.exe' -f $downloadFileName) ; $fileAfterRename = 'yt-dlp.exe' }
+		if ($standaloneName) { $fileBeforeRename = $standaloneName }
 		Write-Output ($script:msg.ToolDownload -f $script:preferredYoutubedl, [String]([System.Runtime.InteropServices.RuntimeInformation]::OSDescription).split()[0..1])
 		$ytdlFileLocation = Join-Path $ytdlBinDir $fileAfterRename
 		# * ダウンロードと確認は、共有フォルダではなく、OSの一時ディレクトリの作業ディレクトリで行う(途中で失敗しても、配置先のyt-dlpは変わらない)
@@ -234,7 +242,7 @@ function Update-Ytdl {
 
 	}
 
-	Remove-Variable -Name lookupTable, releases, ytdlPath, currentVersion, latestVersion, file, fileAfterRename, fileBeforeRename, tag, downloadURL, ytdlFileLocation, ytdlTempFile, ytdlBinDir, ytdlWorkDir, newVersion -ErrorAction SilentlyContinue
+	Remove-Variable -Name lookupTable, releases, ytdlPath, currentVersion, latestVersion, file, fileAfterRename, fileBeforeRename, tag, downloadURL, ytdlFileLocation, ytdlTempFile, ytdlBinDir, ytdlWorkDir, newVersion, standaloneName, replaceScript -ErrorAction SilentlyContinue
 }
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

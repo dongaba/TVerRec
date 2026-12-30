@@ -468,14 +468,15 @@ function Get-YtdlProcessCount {
 		.NOTES
 			この関数は以下の処理を行います：
 			1. Get-ProcessCountByPathで実行ファイルのパスが一致するプロセスをカウント
-			2. Windows: プロセスの数を2で割って返す
-			3. Linux/macOS: プロセスの数をそのまま返す
+			2. Windowsと、Pythonを内蔵したyt-dlpを使うLinux/macOS: プロセスの数を2で割って返す
+			3. それ以外のLinux/macOS: プロセスの数をそのまま返す
 	#>
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	try {
 		$count = Get-ProcessCountByPath -Path $script:ytdlPath -AllowInterpreter
-		if ($IsWindows) { return [Int][Math]::Round($count / 2, [MidpointRounding]::AwayFromZero) }	# * Windowsでは1回の実行で2プロセス(親子)になる
+		# * Pythonを内蔵したyt-dlp(Windowsでは常に)は、1回の実行で2プロセス(親子)になる
+		if ($IsWindows -or ($count -gt 0 -and (Test-YtdlStandalone -Path $script:ytdlPath))) { return [Int][Math]::Round($count / 2, [MidpointRounding]::AwayFromZero) }
 		return $count
 	} catch { Write-Debug ($script:msg.GetDownloadProcNumFailed) ; return 0 }
 }

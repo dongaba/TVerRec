@@ -102,20 +102,3 @@ Describe 'offer_apt_pwsh(PowerShellをaptで入れる)' -Skip:$IsWindows {
 		$result.Log | Should -BeNullOrEmpty
 	}
 }
-
-Describe 'offer_apt_python(Pythonをaptで入れる)' -Skip:$IsWindows {
-	It 'aptで入る版が新しければ、入れること' {
-		$result = Invoke-CommonFunction -Function 'offer_apt_python'
-		$result.Status | Should -Be 0
-		$result.Log | Should -Be @('sudo apt-get install -y python3')
-	}
-	It '<name> は、確認しないこと' -ForEach @(
-		@{ name = 'aptで入る版が古いとき'; override = 'apt-cache() { echo "  Candidate: 3.10.6-1~22.04.1" ; }' }
-		@{ name = 'aptで入る版が分からないとき'; override = 'apt-cache() { echo "  Candidate: (none)" ; }' }
-		@{ name = 'すでに入っているとき'; override = 'dpkg() { return 0 ; }' }
-	) {
-		$result = Invoke-CommonFunction -Function 'offer_apt_python' -Override $override
-		$result.Status | Should -Not -Be 0
-		$result.Log | Should -BeNullOrEmpty
-	}
-}

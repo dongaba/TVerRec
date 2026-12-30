@@ -9,7 +9,7 @@
 
 cd "$(dirname "$0")" || exit 1
 
-# ログインシェルの設定にHomebrewなどの場所が入っていなくても、PowerShellとPythonを見つけられるようにする
+# ログインシェルの設定にHomebrewなどの場所が入っていなくても、PowerShellを見つけられるようにする
 for dir in /usr/local/bin /opt/homebrew/bin ; do
 	case ":$PATH:" in
 		*":$dir:"*) ;;

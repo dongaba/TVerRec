@@ -80,6 +80,8 @@ Describe 'Update-Ytdl' {
 		New-Item -ItemType Directory -Path $script:ytDir -Force | Out-Null
 		$script:ytLocal = Join-Path $script:ytDir $(if ($IsWindows) { 'yt-dlp.exe' } else { 'yt-dlp' })
 		$script:ytLatest = '2025.02.03'
+		# * Pythonを内蔵したyt-dlpを使わない場合の動作を、既定とする
+		Mock Get-YtdlStandaloneName { '' }
 		Mock Write-Warning {}
 		Mock Invoke-RestMethod { @([PSCustomObject]@{ Tag_Name = $script:ytLatest }, [PSCustomObject]@{ Tag_Name = '2020.01.01' }) }
 		# ダウンロードの代わりに、最新バージョンを返す偽物の実行ファイルを配置する
@@ -171,6 +173,31 @@ Describe 'Update-Ytdl' {
 			{ Update-Ytdl | Out-Null } | Should -Not -Throw
 			Should -Invoke Invoke-WebRequest -Times 1 -Exactly
 			((& $script:ytLocal --version) -join '') | Should -Be $script:ytLatest
+		}
+		It '<Kind>は、Pythonを内蔵したファイルをダウンロードし、yt-dlpという名前で配置すること' -ForEach @(
+			@{ Kind = 'yt-dlp' ; Repo = 'yt-dlp/yt-dlp' }
+			@{ Kind = 'yt-dlp-nightly' ; Repo = 'yt-dlp/yt-dlp-nightly-builds' }
+		) {
+			$script:preferredYoutubedl = $Kind
+			Mock Get-YtdlStandaloneName { 'yt-dlp_test' }
+			Update-Ytdl | Out-Null
+			$script:ytDownloadUri | Should -Be ('https://github.com/{0}/releases/download/{1}/yt-dlp_test' -f $Repo, $script:ytLatest)
+			$script:ytDownloadOut | Should -Match (Get-YtdlWorkFilePattern -Name 'yt-dlp')
+			(& $script:ytLocal --version) | Should -Be $script:ytLatest
+		}
+		It 'Pythonのスクリプトのyt-dlpが入っていれば、最新バージョンでも、Pythonを内蔵したものに入れ替えること' {
+			New-FakeYtdl -Path $script:ytLocal -Version $script:ytLatest
+			Mock Get-YtdlStandaloneName { 'yt-dlp_test' }
+			(Update-Ytdl) -join "`n" | Should -Match ([regex]::Escape($script:msg.YtdlStandalone))
+			Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+			Should -Invoke Write-Warning -Times 0 -Exactly
+		}
+		It 'Pythonを内蔵したyt-dlpが最新バージョンなら、ダウンロードしないこと' {
+			New-FakeYtdl -Path $script:ytLocal -Version $script:ytLatest
+			Mock Get-YtdlStandaloneName { 'yt-dlp_test' }
+			Mock Test-YtdlStandalone { $true }
+			(Update-Ytdl) -join "`n" | Should -Match ([regex]::Escape(($script:msg.ToolUpToDate -f 'yt-dlp')))
+			Should -Invoke Invoke-WebRequest -Times 0 -Exactly
 		}
 		It 'ytdl-patchedは、ytdl-patchedのファイルをダウンロードして、yt-dlpという名前で配置すること' {
 			$script:preferredYoutubedl = 'ytdl-patched'
@@ -290,6 +317,35 @@ Describe 'Update-Ytdl' {
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.ToolVersionCheckFailed }
 		}
 	}
+}
+
+#----------------------------------------------------------------------
+# Pythonを内蔵したyt-dlpの選択
+#----------------------------------------------------------------------
+Describe 'Get-YtdlStandaloneName' {
+	It '<Kind> / <Rid> は「<Expected>」' -ForEach @(
+		@{ Kind = 'yt-dlp' ; Rid = 'osx-arm64' ; Expected = 'yt-dlp_macos' }
+		@{ Kind = 'yt-dlp-nightly' ; Rid = 'osx-x64' ; Expected = 'yt-dlp_macos' }
+		@{ Kind = 'yt-dlp' ; Rid = 'linux-x64' ; Expected = 'yt-dlp_linux' }
+		@{ Kind = 'yt-dlp' ; Rid = 'linux-arm64' ; Expected = 'yt-dlp_linux_aarch64' }
+		@{ Kind = 'yt-dlp' ; Rid = 'linux-musl-x64' ; Expected = 'yt-dlp_musllinux' }
+		@{ Kind = 'yt-dlp' ; Rid = 'linux-musl-arm64' ; Expected = 'yt-dlp_musllinux_aarch64' }
+		@{ Kind = 'yt-dlp' ; Rid = 'linux-arm' ; Expected = '' }
+		@{ Kind = 'ytdl-patched' ; Rid = 'linux-x64' ; Expected = '' }
+		@{ Kind = '' ; Rid = 'linux-x64' ; Expected = '' }
+	) { Get-YtdlStandaloneName -Kind $Kind -RuntimeIdentifier $Rid | Should -Be $Expected }
+}
+
+Describe 'Test-YtdlStandalone' {
+	It '<Case> は <Expected>' -ForEach @(
+		@{ Case = 'Pythonのスクリプト' ; Bytes = [Byte[]](0x23, 0x21, 0x2f, 0x75) ; Expected = $false }
+		@{ Case = '実行ファイル' ; Bytes = [Byte[]](0x7f, 0x45, 0x4c, 0x46) ; Expected = $true }
+	) {
+		$path = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		[IO.File]::WriteAllBytes($path, $Bytes)
+		Test-YtdlStandalone -Path $path | Should -Be $Expected
+	}
+	It 'ファイルがなければ $false' { Test-YtdlStandalone -Path (Join-Path $TestDrive 'nothing') | Should -BeFalse }
 }
 
 #----------------------------------------------------------------------

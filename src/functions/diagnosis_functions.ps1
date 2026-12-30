@@ -348,12 +348,18 @@ function Test-DiagnosisPython {
 
 		.PARAMETER RequiredVersion
 			yt-dlpが起動時に示した、必要なPythonのバージョンを指定します。Pythonが原因のエラーが出ていなければ、空の文字列を指定します。
+
+		.PARAMETER Kind
+			自動でダウンロードするyt-dlpの種類($script:preferredYoutubedl)を指定します。自動でダウンロードしない場合は、空の文字列を指定します。
 	#>
 	[OutputType([PSCustomObject])]
 	Param (
 		[Parameter(Mandatory = $true)][String]$YtdlPath,
-		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$RequiredVersion = ''
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$RequiredVersion = '',
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Kind = ''
 	)
+	# Pythonを内蔵したyt-dlpが自動でダウンロードされる(Pythonのスクリプトのyt-dlpがあれば入れ替わる)ので、Pythonは要らない
+	if ($Kind -and (Get-YtdlStandaloneName -Kind $Kind)) { return }
 	if (Test-Path -LiteralPath $YtdlPath -PathType Leaf) {
 		$python = Get-YtdlPython -YtdlPath $YtdlPath
 		if (!$python) { return }
