@@ -994,6 +994,34 @@ Describe 'Group-DirectoryPathByLeaf' {
 	}
 }
 
+Describe 'Get-PowerShellUpdateCommand' {
+	It 'Windowsでは、wingetがあれば、そのコマンドを返す' {
+		Mock Get-Command { [PSCustomObject]@{ Name = 'winget' } } -ParameterFilter { $Name -eq 'winget' }
+		Get-PowerShellUpdateCommand -Platform 'Windows' | Should -Be 'winget upgrade --id Microsoft.PowerShell'
+	}
+	It 'Windowsで、wingetがなければ空文字を返す' {
+		Mock Get-Command { } -ParameterFilter { $Name -eq 'winget' }
+		Get-PowerShellUpdateCommand -Platform 'Windows' | Should -Be ''
+	}
+	It 'macOSで、「<pwshHome>」(caskの記録: <cask>)なら「<expected>」を返す' -ForEach @(
+		@{ pwshHome = '/opt/homebrew/Cellar/powershell/7.7.0/libexec'; cask = $false; expected = 'brew upgrade powershell' }
+		@{ pwshHome = '/usr/local/microsoft/powershell/7'; cask = $true; expected = 'brew upgrade powershell' }
+		@{ pwshHome = '/usr/local/microsoft/powershell/7'; cask = $false; expected = '' }
+	) {
+		Mock Test-Path { $cask } -ParameterFilter { $LiteralPath -like '*/Caskroom/powershell' }
+		Get-PowerShellUpdateCommand -Platform 'macOS' -PwshHome $pwshHome | Should -Be $expected
+	}
+	It 'Linuxで、配布元の登録が<repo>、パッケージが「<owner>」なら「<expected>」を返す' -ForEach @(
+		@{ repo = $true; owner = 'powershell: /opt/microsoft/powershell/7/pwsh'; expected = 'sudo apt update && sudo apt install --only-upgrade powershell' }
+		@{ repo = $false; owner = 'powershell: /opt/microsoft/powershell/7/pwsh'; expected = '' }
+		@{ repo = $true; owner = ''; expected = '' }
+	) {
+		function dpkg-query { $owner }
+		Mock Get-ChildItem { if ($repo) { 'microsoft-prod.list' } } -ParameterFilter { $Path -like '/etc/apt/*' }
+		Get-PowerShellUpdateCommand -Platform 'Linux' -PwshHome '/opt/microsoft/powershell/7' | Should -Be $expected
+	}
+}
+
 Describe 'Invoke-PowerShellUpdateCheck' {
 	BeforeEach {
 		$script:saveLogDir = if (Test-Path Variable:Script:logDir) { $script:logDir } else { $null }
@@ -1016,6 +1044,17 @@ Describe 'Invoke-PowerShellUpdateCheck' {
 		$out | Should -Match '99\.0\.0'
 		$script:restCalls | Should -Be 1
 		(Get-Content -LiteralPath $script:cacheFile)[1] | Should -Be '99.0.0'
+	}
+	It '更新のコマンドが分かるときは、それを表示する' {
+		Mock Get-PowerShellUpdateCommand { 'brew upgrade powershell' }
+		$out = Invoke-PowerShellUpdateCheck 3>&1 6>&1 | Out-String -Width 500
+		$out | Should -Match 'brew upgrade powershell'
+		$out | Should -Not -Match 'github\.com/dongaba/TVerRec/wiki'
+	}
+	It '更新のコマンドが分からないときは、入れ方のページのURLを表示する' {
+		Mock Get-PowerShellUpdateCommand { '' }
+		$out = Invoke-PowerShellUpdateCheck 3>&1 6>&1 | Out-String -Width 500
+		$out | Should -Match 'github\.com/dongaba/TVerRec/wiki/PowerShell'
 	}
 	It '同じか古いバージョンなら案内を表示しない' {
 		$script:restVersion = 'v1.0.0'

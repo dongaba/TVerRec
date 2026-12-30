@@ -92,6 +92,54 @@ function Compare-Version {
 }
 
 #----------------------------------------------------------------------
+# PowerShellを更新するコマンド
+#----------------------------------------------------------------------
+function Get-PowerShellUpdateCommand {
+	<#
+		.SYNOPSIS
+			実行中のPowerShellの入れ方を見分けて、更新するコマンドを返します。
+
+		.DESCRIPTION
+			winget(Windows)、Homebrew(macOS)、Microsoftの配布元を登録したapt(Debian・Ubuntu)を見分けます。
+			見分けられない場合(ほかの方法で入れた場合)は、空文字を返します。
+
+		.PARAMETER Platform
+			OSの種類。省略すると、実行中のOSを使います。
+
+		.PARAMETER PwshHome
+			PowerShellが入っているフォルダ。省略すると、実行中のPowerShellのフォルダを使います。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param (
+		[ValidateSet('Windows', 'macOS', 'Linux')][String]$Platform = $(if ($IsWindows) { 'Windows' } elseif ($IsMacOS) { 'macOS' } else { 'Linux' }),
+		[String]$PwshHome = $PSHOME
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	switch ($Platform) {
+		'Windows' {
+			if (Get-Command -Name 'winget' -ErrorAction SilentlyContinue) { return 'winget upgrade --id Microsoft.PowerShell' }
+		}
+		'macOS' {
+			# Homebrewのformulaは Cellar、caskは Caskroom に記録が残る(caskの本体は、公式のインストーラーと同じ場所に入る)
+			$isFormula = $PwshHome -match '/Cellar/powershell/'
+			$isCask = @('/opt/homebrew/Caskroom/powershell', '/usr/local/Caskroom/powershell').Where({ Test-Path -LiteralPath $_ -PathType Container }).Count -gt 0
+			if ($isFormula -or $isCask) { return 'brew upgrade powershell' }
+		}
+		'Linux' {
+			# 配布元を登録せずに.debだけで入れた場合は、aptでは更新されない
+			if (@(Get-ChildItem -Path '/etc/apt/sources.list.d/microsoft-prod.*' -ErrorAction SilentlyContinue).Count -eq 0) { return '' }
+			if (!(Get-Command -Name 'dpkg-query' -ErrorAction SilentlyContinue)) { return '' }
+			$owner = [String](& dpkg-query -S (Join-Path $PwshHome 'pwsh') 2>$null)
+			if ($owner -match '^powershell:') { return 'sudo apt update && sudo apt install --only-upgrade powershell' }
+		}
+	}
+	return ''
+}
+
+#----------------------------------------------------------------------
 # PowerShellの新バージョンの確認
 #----------------------------------------------------------------------
 function Invoke-PowerShellUpdateCheck {
@@ -102,6 +150,7 @@ function Invoke-PowerShellUpdateCheck {
 		.DESCRIPTION
 			GitHubのPowerShellリポジトリから最新の正式版を取得し、実行中のPowerShellと比較します。
 			PowerShellはインストール方法が複数あるため、自動更新は行わず、新しいバージョンがあることの案内だけを表示します。
+			入れ方を見分けられた場合は更新するコマンドを、見分けられない場合は入れ方のページのURLを表示します。
 			GitHubへの問い合わせは24時間に1回とし、結果は`log/powershell_update_check.txt`に保存します。
 			(それ以外の起動時は保存した結果で判定します)
 			取得に失敗した場合は何も表示せず、処理を継続します。
@@ -148,7 +197,14 @@ function Invoke-PowerShellUpdateCheck {
 		Write-Warning ($script:msg.ToolOutdated -f 'PowerShell')
 		Write-Warning ($script:msg.ToolLocalVersion -f $localVersion)
 		Write-Warning ($script:msg.ToolRemoteVersion -f $latestVersion)
-		Write-Warning ($script:msg.PowerShellUpdateHint)
+		$updateCommand = Get-PowerShellUpdateCommand
+		if ($updateCommand) {
+			Write-Warning ($script:msg.PowerShellUpdateCommand)
+			Write-Warning ('　{0}' -f $updateCommand)
+		} else {
+			Write-Warning ($script:msg.PowerShellUpdateHint)
+			Write-Warning ('　{0}' -f 'https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB')
+		}
 		Write-Output ('')
 		[Console]::ResetColor()
 	}
