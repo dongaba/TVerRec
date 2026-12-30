@@ -20,6 +20,8 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	. $targetFile
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_video_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_remote_functions.ps1')
 	# ダウンロードリストの保存で使う、ファイルのロックと置き換えの関数(本番では、initialize.ps1が読み込む)
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	# リストの番組を履歴に移すときに使う関数
@@ -79,6 +81,7 @@ BeforeAll {
 		return [PSCustomObject]@{
 			Method = $Method ; Path = $Path ; Query = $Query ; Host = $HostName ; Origin = $Origin ; FetchSite = $FetchSite
 			ClientHeader = $ClientHeader ; Token = $Token ; Body = $bodyText ; BodyTooLarge = [Boolean]$BodyTooLarge
+			Range = '' ; IfRange = '' ; RemoteHost = '' ; IsFunnel = $false
 		}
 	}
 

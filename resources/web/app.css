@@ -7,7 +7,7 @@
 	--ink: #1d2127; --muted: #5b626d; --disabled-ink: #a3a9b2;
 	--btn: #eff1f3; --btn-hover: #e4e7eb; --btn-active: #d6dae0; --btn-disabled: #f5f6f7;
 	--selected: #fdecea; --selected-ink: #8f2620; --focus: #c93a33;
-	--overlay: rgba(243, 244, 246, 0.94); --backdrop: rgba(0, 0, 0, 0.4);
+	--video: #000000; --overlay: rgba(243, 244, 246, 0.94); --backdrop: rgba(0, 0, 0, 0.4);
 	--log-Output: #25313a; --log-Error: #c62828; --log-Warning: #a2500f; --log-Verbose: #5f6b7a; --log-Debug: #2f62c4; --log-Information: #68707b;
 }
 /* ダークの配色。data-themeは、app.jsが、選ばれた配色(「OSに合わせる」ではOSの配色)に合わせて付ける */
@@ -19,7 +19,7 @@
 	--ink: #e7e9ec; --muted: #9aa2ad; --disabled-ink: #606771;
 	--btn: #2b2f35; --btn-hover: #353a41; --btn-active: #40464e; --btn-disabled: #24272b;
 	--selected: #3a211f; --selected-ink: #ffb4ab; --focus: #ff8a80;
-	--overlay: rgba(23, 25, 28, 0.94); --backdrop: rgba(0, 0, 0, 0.6);
+	--video: #000000; --overlay: rgba(23, 25, 28, 0.94); --backdrop: rgba(0, 0, 0, 0.6);
 	--log-Output: #d6dbe1; --log-Error: #ff7b72; --log-Warning: #f0a45d; --log-Verbose: #8b97a6; --log-Debug: #7aa7f7; --log-Information: #9aa3ad;
 }
 :root {
@@ -299,6 +299,40 @@ h2, h3, p { margin: 0; }
 	.stats-chart li:nth-last-child(even) em { visibility: hidden; }
 }
 
+/* 番組を見る画面。広い画面では、左に再生、右に一覧 */
+.video { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 34vw, 520px); grid-template-rows: auto minmax(0, 1fr); gap: 12px 16px; padding: 14px 20px 20px; }
+.video-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.video-head h2 { font-size: 20px; }
+.video-player { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 14px; overflow-y: auto; }
+.video-player video, .video-blank { flex: none; width: 100%; aspect-ratio: 16 / 9; max-height: calc(100vh - 230px); border-radius: var(--radius-s); background: var(--video); }
+.video-blank { display: grid; place-items: center; background: var(--btn); color: var(--muted); }
+.video-player h3 { font-size: 16px; overflow-wrap: anywhere; }
+.video-note { color: var(--muted); font-size: 13px; }
+.video-library { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.video-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+.video-tools input { flex: 1 1 100%; min-width: 0; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
+.video-count { flex: 1; color: var(--muted); font-size: 13px; }
+.video-list { flex: 1; min-height: 0; overflow-y: auto; }
+.video-item { appearance: none; display: block; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.video-item:hover { background: var(--btn); }
+.video-item[aria-current] { background: var(--selected); color: var(--selected-ink); }
+.video-item:focus-visible, .video-group summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.video-name { display: block; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.video-facts, .video-mark { display: block; color: var(--muted); font-size: 12.5px; }
+.video-progress { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--btn-active); overflow: hidden; }
+.video-progress i { display: block; height: 100%; background: var(--brand-strong); }
+.video-more { display: flex; margin: 12px auto; }
+.video-empty { padding: 32px 20px; color: var(--muted); text-align: center; }
+.video-group { border-bottom: 1px solid var(--line); }
+.video-group summary { display: flex; justify-content: space-between; gap: 12px; padding: 11px 14px; font-weight: 600; cursor: pointer; }
+.video-group summary::before { content: "›"; transition: transform 0.12s; }
+.video-group[open] summary::before { transform: rotate(90deg); }
+.video-group summary span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.video-group small { flex: none; color: var(--muted); font-weight: 400; }
+.video-group .video-item { padding-left: 30px; border-bottom: 0; }
+.remote-url { display: flex; gap: 6px; margin-top: 6px; }
+.remote-url input { flex: 1; min-width: 0; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: 13px var(--mono); }
+
 /* ダイアログ */
 .dialog { width: min(520px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); }
 /* ファイルの編集とフォルダ選び。広い画面では、幅と、編集する欄の高さを広げる */
@@ -354,6 +388,11 @@ h2, h3, p { margin: 0; }
 /* 幅の狭いウィンドウ。状態と強制停止を上に固定し、処理の一覧、実行ログの順に縦に並べる */
 @media (max-width: 900px) {
 	.stats { padding: 14px 12px 20px; }
+	.video { display: flex; flex-direction: column; padding: 12px; }
+	.video-player { position: sticky; top: 0; z-index: 2; flex: none; padding: 10px; }
+	.video-player video, .video-blank { max-height: 45vh; }
+	.video-library { flex: none; }
+	.video-list { overflow: visible; }
 	body { height: auto; min-height: 100%; }
 	.brand { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
 	.top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
@@ -370,4 +409,11 @@ h2, h3, p { margin: 0; }
 	.item-label { max-width: none; padding: 14px 0 0; border-bottom: 0; }
 	.item-value { padding-top: 6px; }
 	.item .field:not(.is-short), .connect .field { max-width: none; }
+}
+
+/* 指で操作する端末(iPadなど)。ボタンを押しやすい大きさにする。入力欄は、文字が16pxより小さいと、触れたときに画面が拡大されるので、大きくする */
+@media (pointer: coarse) {
+	.btn, .links .btn, .theme-switch button, .setting-tabs button { min-height: 44px; }
+	.btn-small { min-height: 40px; }
+	input[type="text"], input[type="search"], select, textarea, .item input[type="text"], .item select, .wizard .field input, .connect .field input { min-height: 44px; font-size: 16px; }
 }

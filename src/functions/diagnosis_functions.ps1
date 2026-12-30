@@ -526,7 +526,7 @@ function Get-DiagnosisReport {
 	$userHome = [Environment]::GetFolderPath('UserProfile')
 	if ($userHome.Length -gt 1) { $replacement[$userHome] = '<home>' }
 	$replacement[$RootDir] = '<TVerRec>'
-	foreach ($name in @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'proxyUrl', 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'platformUID', 'platformToken')) {
+	foreach ($name in @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'proxyUrl', 'guiRemoteHost', 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'platformUID', 'platformToken')) {
 		$value = [String](Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
 		$parts = if ($name -eq 'saveBaseDir') { $value.Split(';') } else { @($value) }
 		foreach ($part in $parts) {

@@ -761,7 +761,7 @@ Describe 'Get-Setting' {
 
 Describe 'Get-StatisticsEventParam' {
 	BeforeAll {
-		$script:sepNames = @('clientSettings', 'proxyUrl', 'ytdlOption', 'ytdlHttpHeader', 'loopCycle', 'videoContainerFormat', 'downloadBaseDir', 'myPlatformUID', 'ffmpegDecodeOption', 'guiRefreshIntervalMs', 'multithreadNum', 'rateLimit', 'windowShowStyle', 'simplifiedValidation', 'preferredYoutubedl')
+		$script:sepNames = @('clientSettings', 'proxyUrl', 'guiRemoteHost', 'ytdlOption', 'ytdlHttpHeader', 'loopCycle', 'videoContainerFormat', 'downloadBaseDir', 'myPlatformUID', 'ffmpegDecodeOption', 'guiRefreshIntervalMs', 'multithreadNum', 'rateLimit', 'windowShowStyle', 'simplifiedValidation', 'preferredYoutubedl')
 		$script:sepSaved = @{}
 		foreach ($n in $script:sepNames) {
 			$script:sepSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
@@ -775,6 +775,7 @@ Describe 'Get-StatisticsEventParam' {
 	}
 	BeforeEach {
 		$script:proxyUrl = 'http://user:secret-proxy@proxy.example.com:8080'
+		$script:guiRemoteHost = 'secret-pc.example.ts.net'
 		$script:ytdlOption = '--username me --password secret-option'
 		$script:ytdlHttpHeader = 'Cookie: session=secret-header'
 		$script:loopCycle = 3600
@@ -790,7 +791,7 @@ Describe 'Get-StatisticsEventParam' {
 		$script:preferredYoutubedl = 'yt-dlp' + ('x' * 200)
 		# Get-Settingと同じ形(名前と値の組の並び)にする
 		$settings = [Ordered]@{}
-		foreach ($n in 'downloadBaseDir', 'ffmpegDecodeOption', 'guiRefreshIntervalMs', 'loopCycle', 'multithreadNum', 'myPlatformUID', 'preferredYoutubedl', 'proxyUrl', 'rateLimit', 'simplifiedValidation', 'videoContainerFormat', 'windowShowStyle', 'ytdlHttpHeader', 'ytdlOption') { $settings[$n] = (Get-Variable -Name $n -Scope Script).Value }
+		foreach ($n in 'downloadBaseDir', 'ffmpegDecodeOption', 'guiRefreshIntervalMs', 'guiRemoteHost', 'loopCycle', 'multithreadNum', 'myPlatformUID', 'preferredYoutubedl', 'proxyUrl', 'rateLimit', 'simplifiedValidation', 'videoContainerFormat', 'windowShowStyle', 'ytdlHttpHeader', 'ytdlOption') { $settings[$n] = (Get-Variable -Name $n -Scope Script).Value }
 		$script:clientSettings = @($settings.GetEnumerator())
 	}
 	It 'プロキシのURL、youtube-dlの追加オプション・HTTPヘッダ(認証情報を書ける自由記述の設定)は、送信する内容に含めないこと' {

@@ -163,11 +163,8 @@ function Initialize-WebGuiState {
 	Param ()
 	$script:webDir = Convert-Path (Join-Path $script:scriptRoot '../resources/web')
 	$script:webUserSettingFile = Join-Path $script:confDir 'user_setting.ps1'
-	# 合言葉(256ビットの乱数)。起動時に表示するURLに付け、ブラウザーではCookieで持つ
-	$tokenBytes = [Byte[]]::new(32)
-	$randomGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-	try { $randomGenerator.GetBytes($tokenBytes) } finally { $randomGenerator.Dispose() }
-	$script:webToken = -join $tokenBytes.ForEach({ $_.ToString('x2') })
+	# 合言葉。起動時に表示するURLに付け、ブラウザーではCookieで持つ
+	$script:webToken = New-WebToken
 	$script:webCookieName = 'tverrec_token'
 	$script:webAllowedHosts = @()
 	$script:webAllowedOrigins = @()
@@ -190,11 +187,44 @@ function Initialize-WebGuiState {
 	$script:webLoopStartAt = $null
 	# コンテナの中で動いているかどうか(gui_web.ps1の-Container)
 	$script:webContainer = $false
+	# 番組を見る画面(gui_web_video_functions.ps1)。Videosは見つけた番組、VideoScanは番組を探している処理、StreamPumpは番組を送る処理
+	$script:webVideoIndex = $null
+	$script:webVideoRoots = @()
+	$script:webVideoScan = $null
+	$script:webStreamPump = $null
+	$script:webStreamShared = $null
+	# ほかの端末から開くとき(gui_web_remote_functions.ps1)。Gateは、中継を通った要求かどうかを見分ける合図
+	$script:webRemoteHosts = @()
+	$script:webRemoteToken = ''
+	$script:webRemoteGate = ''
+	$script:webRemoteCookieName = 'tverrec_remote'
+	$script:webRemoteRelay = $null
+	$script:webRemoteShared = $null
 	# 個別ダウンロードのURL入力を、処理(スレッドジョブ)と画面の間で受け渡すための入れ物(同じプロセスの中で共有する)
 	$script:webBridge = [Hashtable]::Synchronized(@{
 			Pending = $false
 			Queue   = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
 		})
+}
+
+#----------------------------------------------------------------------
+# 合言葉の作成
+#----------------------------------------------------------------------
+function New-WebToken {
+	<#
+		.SYNOPSIS
+			合言葉に使う、256ビットの乱数(16進数で64文字)を返します。
+
+		.OUTPUTS
+			[String]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '文字列を作るだけで、システムの状態は変更しない')]
+	[OutputType([String])]
+	Param ()
+	$tokenBytes = [Byte[]]::new(32)
+	$randomGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+	try { $randomGenerator.GetBytes($tokenBytes) } finally { $randomGenerator.Dispose() }
+	return (-join $tokenBytes.ForEach({ $_.ToString('x2') }))
 }
 
 #----------------------------------------------------------------------
@@ -611,10 +641,11 @@ function New-WebResponse {
 	<#
 		.SYNOPSIS
 			応答のオブジェクト(状態コード、内容の種類、本文、追加のヘッダー)を作ります。
+			大きなファイルを送るときは、本文の代わりに、送り始める位置まで進めたStreamと、送る長さを渡します。
 
 		.OUTPUTS
 			[PSCustomObject]
-			Status、ContentType、Bytes、Headersを持つオブジェクト。Send-WebResponseに渡します。
+			Status、ContentType、Bytes、Headers、Stream、StreamLengthを持つオブジェクト。Send-WebResponseに渡します。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'オブジェクトを作るだけで、システムの状態は変更しない')]
 	[OutputType([PSCustomObject])]
@@ -622,9 +653,11 @@ function New-WebResponse {
 		[Parameter(Mandatory = $false)][Int]$Status = 200,
 		[Parameter(Mandatory = $false)][String]$ContentType = 'application/json; charset=utf-8',
 		[Parameter(Mandatory = $false)][AllowEmptyCollection()][Byte[]]$Bytes = [Byte[]]::new(0),
-		[Parameter(Mandatory = $false)][Hashtable]$Headers = @{}
+		[Parameter(Mandatory = $false)][Hashtable]$Headers = @{},
+		[Parameter(Mandatory = $false)][AllowNull()]$Stream = $null,
+		[Parameter(Mandatory = $false)][Int64]$StreamLength = 0
 	)
-	return [PSCustomObject]@{ Status = $Status ; ContentType = $ContentType ; Bytes = $Bytes ; Headers = $Headers }
+	return [PSCustomObject]@{ Status = $Status ; ContentType = $ContentType ; Bytes = $Bytes ; Headers = $Headers ; Stream = $Stream ; StreamLength = $StreamLength }
 }
 
 function New-WebJsonResponse {
@@ -668,6 +701,8 @@ function Test-WebRequestAllowed {
 			別のサイトのページが、ブラウザーを通してこのGUIを操作するのを防ぎます。
 			- Host: 別の名前でこのPCを指すサイトからの要求(DNSリバインディング)を防ぐため、このGUIのアドレス以外は断ります。
 			- Origin: 別のサイトのページからの要求を防ぐため、付いていれば、このGUIのアドレスかどうかを確かめます。
+			ほかの端末から、中継を通って届いた要求(RemoteHostがあるもの)は、設定した名前(httpsだけ)かどうかを、同じように確かめます。
+			インターネットへの公開(tailscale funnel)を通った要求は、名前が合っていても断ります。
 			- Sec-Fetch-Site: 操作の要求(/api/)では、ブラウザーが「別のサイトから」と知らせてきたものを断ります。
 
 		.PARAMETER Request
@@ -678,7 +713,10 @@ function Test-WebRequestAllowed {
 	#>
 	[OutputType([Boolean])]
 	Param ([Parameter(Mandatory = $true)]$Request)
-	if ($script:webContainer) {
+	if ($Request.RemoteHost) {
+		if ($Request.IsFunnel -or ([String]$Request.RemoteHost -notin $script:webRemoteHosts)) { return $false }
+		if ($Request.Origin -and ([String]$Request.Origin -ne ('https://{0}' -f $Request.RemoteHost))) { return $false }
+	} elseif ($script:webContainer) {
 		# コンテナでは、PC側のポート番号が、docker-compose.yamlの設定で変わるので、番号は問わない。送り元は、宛先と同じかどうかで確かめる
 		if ([String]$Request.Host -notmatch '\A(127\.0\.0\.1|localhost)(:\d{1,5})?\z') { return $false }
 		if ($Request.Origin -and ([String]$Request.Origin -ne ('http://{0}' -f $Request.Host))) { return $false }
@@ -696,7 +734,7 @@ function Test-WebRequestAllowed {
 function Test-WebRequestAuthorized {
 	<#
 		.SYNOPSIS
-			要求のCookieの合言葉が、起動時に決めた合言葉と一致するかどうかを返します。
+			要求のCookieの合言葉が、TVerRecの合言葉と一致するかどうかを返します。ほかの端末からの要求には、専用の合言葉を使います。
 
 		.PARAMETER Request
 			ConvertTo-WebRequestが返す要求のオブジェクト。
@@ -707,7 +745,7 @@ function Test-WebRequestAuthorized {
 	[OutputType([Boolean])]
 	Param ([Parameter(Mandatory = $true)]$Request)
 	if ([String]::IsNullOrEmpty([String]$Request.Token)) { return $false }
-	return ([String]$Request.Token -ceq $script:webToken)
+	return ([String]$Request.Token -ceq $(if ($Request.RemoteHost) { $script:webRemoteToken } else { $script:webToken }))
 }
 
 #----------------------------------------------------------------------
@@ -726,7 +764,8 @@ function ConvertTo-WebRequest {
 
 		.OUTPUTS
 			[PSCustomObject]
-			Method、Path、Query、Host、Origin、FetchSite、ClientHeader、Token、Body、BodyTooLargeを持つオブジェクト。
+			Method、Path、Query、Host、Origin、FetchSite、ClientHeader、Token、Body、BodyTooLarge、Range、IfRange、
+			RemoteHost(中継を通った要求の、元の宛先。このPCからの要求では空)、IsFunnelを持つオブジェクト。
 	#>
 	[OutputType([PSCustomObject])]
 	Param (
@@ -736,7 +775,9 @@ function ConvertTo-WebRequest {
 	$source = $Context.Request
 	$query = @{}
 	foreach ($key in $source.QueryString.AllKeys) { if ($null -ne $key) { $query[$key] = [String]$source.QueryString[$key] } }
-	$cookie = $source.Cookies[$script:webCookieName]
+	# 中継の合図は、起動ごとに変わる乱数なので、ほかからは付けられない
+	$isRemote = $script:webRemoteGate -and ([String]$source.Headers['X-TVerRec-Gate'] -ceq $script:webRemoteGate)
+	$cookie = $source.Cookies[$(if ($isRemote) { $script:webRemoteCookieName } else { $script:webCookieName })]
 	$body = ''
 	$isBodyTooLarge = $false
 	if ($source.HasEntityBody) {
@@ -764,6 +805,10 @@ function ConvertTo-WebRequest {
 		Token        = if ($null -ne $cookie) { [String]$cookie.Value } else { '' }
 		Body         = $body
 		BodyTooLarge = $isBodyTooLarge
+		Range        = [String]$source.Headers['Range']
+		IfRange      = [String]$source.Headers['If-Range']
+		RemoteHost   = if ($isRemote) { [String]$source.Headers['X-TVerRec-Host'] } else { '' }
+		IsFunnel     = [Boolean]$source.Headers['Tailscale-Funnel-Request']
 	}
 }
 
@@ -825,6 +870,12 @@ function Send-WebResponse {
 	$target.AddHeader('Referrer-Policy', 'no-referrer')
 	$target.AddHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 	foreach ($name in $Response.Headers.Keys) { $target.AddHeader($name, [String]$Response.Headers[$name]) }
+	if ($null -ne $Response.Stream) {
+		# 番組は、送り終わるまで時間がかかるので、裏で動く処理に任せる
+		$target.ContentLength64 = $Response.StreamLength
+		Send-WebStream -Context $Context -Stream $Response.Stream -Length $Response.StreamLength
+		return
+	}
 	$target.ContentLength64 = $Response.Bytes.Length
 	if ($Response.Bytes.Length -gt 0) { $target.OutputStream.Write($Response.Bytes, 0, $Response.Bytes.Length) }
 	$target.Close()
@@ -882,10 +933,10 @@ function Get-WebInitData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			version、lang、labels、jobs、os、canOpen、canExit、hostName、logLimit、needSetting。
+			version、lang、labels、jobs、os、canOpen、canExit、isRemote、hostName、logLimit、needSetting。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
-	Param ()
+	Param ([Switch]$Remote)
 	$labels = [Ordered]@{}
 	foreach ($property in $script:msg.PSObject.Properties) { $labels[$property.Name] = [String]$property.Value }
 	return [Ordered]@{
@@ -894,9 +945,11 @@ function Get-WebInitData {
 		labels      = $labels
 		jobs        = @((Get-WebJobDefinition).Keys)
 		os          = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
-		canOpen     = Test-WebDesktopAvailable
+		canOpen     = !$Remote -and (Test-WebDesktopAvailable)
 		# コンテナは、docker stop で止める(画面から終了しても、再起動の設定ですぐに起動し直すため、終了ボタンを出さない)
-		canExit     = !$script:webContainer
+		# ほかの端末からは、終了すると起動し直せないので、出さない
+		canExit     = !$script:webContainer -and !$Remote
+		isRemote    = [Boolean]$Remote
 		hostName    = [System.Net.Dns]::GetHostName()
 		logLimit    = if ((Test-Path Variable:Script:guiMaxExecLogLines) -and ([Int]$script:guiMaxExecLogLines -gt 0)) { [Int]$script:guiMaxExecLogLines } else { 0 }
 		needSetting = Test-WebSettingRequired
@@ -1495,20 +1548,26 @@ function Open-WebFolder {
 		.PARAMETER Target
 			ボタンの名前(btnWorkOpen、btnDownloadOpen、btnSaveOpen)。
 
+		.PARAMETER PathOnly
+			開かずに、フォルダの場所だけを返します(ほかの端末から操作しているとき)。
+
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
 			opened(開けたかどうか)、paths(フォルダの場所)、error(開けなかった理由)。
 			知らない名前なら$null。フォルダが設定されていなければ、pathsが空になります。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Target)
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Target,
+		[Switch]$PathOnly
+	)
 	$names = @{ btnWorkOpen = 'downloadWorkDir' ; btnDownloadOpen = 'downloadBaseDir' ; btnSaveOpen = 'saveBaseDir' }
 	if (!$names.ContainsKey($Target)) { return $null }
 	$value = if (Test-Path ('Variable:Script:{0}' -f $names[$Target])) { [String](Get-Variable -Name $names[$Target] -Scope Script -ValueOnly) } else { '' }
 	# 保存先は、「;」で区切って複数指定できる
 	$paths = @($value.Split(';').Trim().Where({ $_ -ne '' }))
 	$result = [Ordered]@{ opened = $false ; paths = $paths ; error = '' }
-	if (($paths.Count -eq 0) -or !(Test-WebDesktopAvailable)) { return $result }
+	if (($paths.Count -eq 0) -or $PathOnly -or !(Test-WebDesktopAvailable)) { return $result }
 	try {
 		foreach ($path in $paths) { Invoke-Item -LiteralPath $path -ErrorAction Stop }
 		$result.opened = $true
@@ -1806,7 +1865,7 @@ function Invoke-WebRequestHandler {
 		.DESCRIPTION
 			次の順に確認します。どれかに当てはまらない要求は、処理を行わずに断ります。
 			1. 宛先と送り元が、このGUIのものであること(Test-WebRequestAllowed)
-			2. 合言葉がCookieに付いていること(起動時に表示したURLを開くと、合言葉がCookieに移ります。/connect と /connect.js は除きます)
+			2. 合言葉がCookieに付いていること(起動時に表示したURLを開くと、合言葉がCookieに移ります。/connect、/connect.js、/login.css は除きます)
 			3. 表示以外の要求(POST)には、画面が付ける独自のヘッダー(X-TVerRec)があること
 			   (他のサイトのページに置かれたフォームなどからは、このヘッダーを付けられません)
 
@@ -1823,11 +1882,14 @@ function Invoke-WebRequestHandler {
 	$path = [String]$Request.Path
 
 	if (!(Test-WebRequestAllowed -Request $Request)) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
+	$isRemote = [Boolean]$Request.RemoteHost
 
 	# 起動時に開くURL(合言葉付き)。合言葉をCookieに移して、合言葉のないURLに移動させる(合言葉を、アドレスバーや履歴に残さない)
 	if (($method -eq 'GET') -and ($path -eq '/') -and $Request.Query.ContainsKey('token')) {
-		if ([String]$Request.Query['token'] -cne $script:webToken) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
-		$cookie = '{0}={1}; Path=/; HttpOnly; SameSite=Strict' -f $script:webCookieName, $script:webToken
+		if ([String]$Request.Query['token'] -cne $(if ($isRemote) { $script:webRemoteToken } else { $script:webToken })) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
+		# ほかの端末では、ブラウザーを閉じても、次からそのまま開けるように、Cookieを残す(Max-Ageは、ブラウザーが認める上限の400日)
+		$cookie = if ($isRemote) { '{0}={1}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=34560000' -f $script:webRemoteCookieName, $script:webRemoteToken }
+		else { '{0}={1}; Path=/; HttpOnly; SameSite=Strict' -f $script:webCookieName, $script:webToken }
 		return (New-WebResponse -Status 302 -ContentType 'text/plain; charset=utf-8' -Headers @{ 'Location' = '/' ; 'Set-Cookie' = $cookie })
 	}
 	# TVerのページから移ってくる、認証情報の受け取り用のページ。ほかのサイトから移ってきたときは、ブラウザーがCookie(SameSite=Strict)を付けないので、合言葉を確認せずに返す
@@ -1835,9 +1897,16 @@ function Invoke-WebRequestHandler {
 	$publicFiles = @{
 		'/connect'    = @('connect.html', 'text/html; charset=utf-8')
 		'/connect.js' = @('connect.js', 'text/javascript; charset=utf-8')
+		'/login.css'  = @('login.css', 'text/css; charset=utf-8')
 	}
 	if (($method -eq 'GET') -and $publicFiles.ContainsKey($path)) {
 		return (New-WebResponse -ContentType $publicFiles[$path][1] -Bytes ([System.IO.File]::ReadAllBytes((Join-Path $script:webDir $publicFiles[$path][0]))))
+	}
+	if ($isRemote -and ($method -eq 'GET') -and ($path -eq '/') -and !(Test-WebRequestAuthorized -Request $Request)) {
+		# ホーム画面に追加したアイコンで開くと、ブラウザーとは別にCookieを持つことがあるので、合言葉を入力できるようにする
+		$html = [System.IO.File]::ReadAllText((Join-Path $script:webDir 'login.html'))
+		foreach ($key in 'WebRemoteLoginText', 'WebRemoteLoginToken', 'WebRemoteLoginOpen') { $html = $html.Replace(('{{{0}}}' -f $key), [System.Net.WebUtility]::HtmlEncode([String]$script:msg.$key)) }
+		return (New-WebResponse -Status 401 -ContentType 'text/html; charset=utf-8' -Bytes ([System.Text.Encoding]::UTF8.GetBytes($html)))
 	}
 	if (!(Test-WebRequestAuthorized -Request $Request)) { return (New-WebTextResponse -Status 401 -Text ('TVerRec: {0}' -f $(if ($script:webContainer) { $script:msg.WebGuiUnauthorizedContainer } else { $script:msg.WebGuiUnauthorized }))) }
 	if (($method -ne 'GET') -and ([String]$Request.ClientHeader -ne '1')) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
@@ -1862,8 +1931,10 @@ function Invoke-WebRequestHandler {
 		if ($null -eq $body) { return (New-WebJsonResponse -Status 400 -Data @{ error = 'bad request' }) }
 	}
 
+	if (($method -eq 'GET') -and ($path -cmatch '\A/api/video/([0-9a-f]{16})\z')) { return (New-WebVideoResponse -Id $Matches[1] -Range ([String]$Request.Range) -IfRange ([String]$Request.IfRange)) }
+
 	switch -CaseSensitive ('{0} {1}' -f $method, $path) {
-		'GET /api/init' { return (New-WebJsonResponse -Data (Get-WebInitData)) }
+		'GET /api/init' { return (New-WebJsonResponse -Data (Get-WebInitData -Remote:$isRemote)) }
 		'GET /api/state' {
 			$since = 0
 			[Int]::TryParse([String]$Request.Query['since'], [Ref]$since) | Out-Null
@@ -1895,7 +1966,7 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'POST /api/open' {
-			$result = Open-WebFolder -Target ([String]$body['target'])
+			$result = Open-WebFolder -Target ([String]$body['target']) -PathOnly:$isRemote
 			if ($null -eq $result) { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown folder' }) }
 			if (@($result.paths).Count -eq 0) { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.SaveDirNotSpecified }) }
 			return (New-WebJsonResponse -Data $result)
@@ -1950,6 +2021,12 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data $result)
 		}
+		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1'))) }
+		'GET /api/videos/list' { return (New-WebVideoListResponse) }
+		'GET /api/remote' {
+			if ($isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			return (New-WebJsonResponse -Data @{ urls = @(Get-WebRemoteUrl) })
+		}
 		'GET /api/stats' {
 			# 記録がまだなければ、いまの履歴から作る(新しい版にして、まだ1本もダウンロードしていないとき)
 			Initialize-DownloadStats
@@ -1985,7 +2062,7 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'POST /api/exit' {
-			if ($script:webContainer) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'container' }) }
+			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }
 			if ($script:webRunning) { return (New-WebJsonResponse -Status 409 -Data @{ error = 'busy' }) }
 			$script:webExitRequested = $true
 			return (New-WebJsonResponse -Data @{ ok = $true })
@@ -1998,6 +2075,48 @@ function Invoke-WebRequestHandler {
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #region 待ち受け
+
+#----------------------------------------------------------------------
+# 起動し直しても変わらない合言葉
+#----------------------------------------------------------------------
+function Get-WebSavedToken {
+	<#
+		.SYNOPSIS
+			ファイルに保存した合言葉を返します。なければ、指定した合言葉を保存して返します。
+
+		.DESCRIPTION
+			保存できなくても、例外にしません(起動ごとに、合言葉が変わるだけです)。
+
+		.PARAMETER Path
+			合言葉を保存するファイル。
+
+		.PARAMETER Default
+			保存した合言葉がないときに使う合言葉。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Path,
+		[Parameter(Mandatory = $true)][String]$Default
+	)
+	try {
+		if (Test-Path -LiteralPath $Path -PathType Leaf) {
+			$savedToken = [System.IO.File]::ReadAllText($Path).Trim()
+			if ($savedToken -cmatch '\A[0-9a-f]{64}\z') { return $savedToken }
+		}
+		[System.IO.Directory]::CreateDirectory((Split-Path -Parent -Path $Path)) | Out-Null
+		# 先に、空のファイルを自分だけが読み書きできるようにしてから、合言葉を書く(Windowsでは、置き場所が、もともとユーザー専用)
+		[System.IO.File]::WriteAllText($Path, '')
+		if (!$IsWindows) {
+			& chmod 600 $Path 2>$null
+			if ($LASTEXITCODE -ne 0) { throw ('chmod failed: {0}' -f $Path) }
+		}
+		[System.IO.File]::WriteAllText($Path, $Default)
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	return $Default
+}
 
 #----------------------------------------------------------------------
 # コンテナで使う合言葉
@@ -2021,17 +2140,7 @@ function Initialize-WebContainerToken {
 	#>
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][String]$Path)
-	try {
-		if (Test-Path -LiteralPath $Path -PathType Leaf) {
-			$savedToken = [System.IO.File]::ReadAllText($Path).Trim()
-			if ($savedToken -cmatch '\A[0-9a-f]{64}\z') { $script:webToken = $savedToken ; return }
-		}
-		# 先に、空のファイルを自分だけが読み書きできるようにしてから、合言葉を書く
-		[System.IO.File]::WriteAllText($Path, '')
-		& chmod 600 $Path 2>$null
-		if ($LASTEXITCODE -ne 0) { throw ('chmod failed: {0}' -f $Path) }
-		[System.IO.File]::WriteAllText($Path, $script:webToken)
-	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	$script:webToken = Get-WebSavedToken -Path $Path -Default $script:webToken
 }
 
 #----------------------------------------------------------------------
@@ -2214,6 +2323,8 @@ function Stop-WebGui {
 		Remove-Job -Job $script:webDiagnosisJob -Force -ErrorAction SilentlyContinue
 		$script:webDiagnosisJob = $null
 	}
+	Stop-WebRemote
+	Stop-WebVideo
 	if ($null -ne $Listener) {
 		try { $Listener.Stop() ; $Listener.Close() } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
 	}

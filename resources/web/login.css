@@ -1,0 +1,9 @@
+/* 合言葉を入力する画面(login.html)。ほかの画面の見た目(app.css)は、合言葉を確かめるまで返さないので、分けてある */
+:root { color-scheme: light dark; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.6 "Hiragino Sans", "Yu Gothic UI", "Meiryo", system-ui, sans-serif; }
+form { display: flex; flex-direction: column; gap: 10px; width: min(420px, 100vw - 40px); }
+h1, p { margin: 0; }
+h1 { font-size: 24px; }
+input, button { min-height: 44px; padding: 6px 12px; border-radius: 8px; font: inherit; }
+input { border: 1px solid #8a919c; }
+button { border: 0; background: #c93a33; color: #fff; font-weight: 600; }

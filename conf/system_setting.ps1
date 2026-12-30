@@ -469,6 +469,15 @@ $script:stopSchedule = @{
 	'Sun' = @()
 }
 
+# ほかの端末から、ブラウザー版のGUIを開くための、このPCの名前
+#　iPadなどのほかの端末から、Tailscaleを通して、ブラウザー版のGUIを操作したり、保存した番組を再生したりするための設定です。
+#　このPCの、Tailscaleでの名前を指定します。例えば $script:guiRemoteHost = 'mac-mini.example.ts.net' と設定します。
+#　複数のPCで同じ設定を使う場合は、'mac-mini.example.ts.net;win-pc.example.ts.net' のようにセミコロン区切りで複数指定できます。
+#　あわせて、このPCで tailscale serve --bg 8764 を実行してください。TVerRecは、家のLANやインターネットには開きません。
+#　開いた端末からは、設定の変更を含めて、GUIのほとんどの操作ができます。自分だけが使う端末で開いてください。
+#　空の場合は、これまでどおり、このPCのブラウザーからだけ開けます。
+$script:guiRemoteHost = ''
+
 # 言語設定
 #　TVerRecはOSの言語設定に基づき自動的に言語を切り替えますが、自動設定がうまくいかない場合は言語設定を強制できます。
 #　設定可能な値はresources/lang/mesasges.jsonにエントリがある言語コードで、現時点では｢ja-JP｣と｢en-US｣が設定可能です。

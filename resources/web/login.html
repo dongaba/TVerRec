@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVerRec</title>
+<link rel="stylesheet" href="/login.css">
+</head>
+<body>
+<!-- ほかの端末で、合言葉を持たずに開いたときの画面。文言は、TVerRecが入れる(gui_web_functions.ps1) -->
+<form method="get" action="/">
+	<h1>TVerRec</h1>
+	<p>{WebRemoteLoginText}</p>
+	<label for="token">{WebRemoteLoginToken}</label>
+	<input type="password" id="token" name="token" autocomplete="current-password" required>
+	<button type="submit">{WebRemoteLoginOpen}</button>
+</form>
+</body>
+</html>
