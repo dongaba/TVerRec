@@ -274,6 +274,38 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Get-UtText 'VERSION' | Should -Be '3.5.0'
 		Test-UtPath 'tverrec-update-temp' | Should -BeFalse
 	}
+	It '上書きできないファイルがあれば、ほかのファイルは更新したうえで例外にし、VERSIONは古いまま残して、もう一度実行すれば更新が終わること' {
+		# * VERSIONだけが新しくなると、古いファイルが混ざったまま、次の起動時の「新しいバージョンがあります」の案内も出なくなる
+		if (!$IsWindows -and ((& id -u) -eq '0')) { Set-ItResult -Skipped -Because 'rootは書き込み権限のないフォルダにも書き込めるため' ; return }
+		Initialize-UtInstall
+		$lockDirs = @('src/functions', 'win').ForEach({ Join-Path $script:utRoot $_ })
+		$lockFiles = @()
+		if ($IsWindows) {
+			# 使用中のファイル(ほかのプロセスが開いているファイル)
+			Set-UtText (Join-Path $script:utRoot 'src/functions/added.ps1') 'old-func'
+			$lockFiles = @('src/functions/added.ps1', 'win/a.cmd').ForEach({ [IO.File]::Open((Join-Path $script:utRoot $_), 'Open', 'Read', 'None') })
+		} else { $lockDirs.ForEach({ [IO.File]::SetUnixFileMode($_, [IO.UnixFileMode]'UserRead, UserExecute') }) }
+		$output = [System.Collections.Generic.List[String]]::new()
+		try { { Invoke-UtUpdater | ForEach-Object { $output.Add($_) } } | Should -Throw '*配置に失敗しました*もう一度アップデートしてください*' }
+		finally {
+			$lockFiles.ForEach({ $_.Dispose() })
+			if (!$IsWindows) { $lockDirs.ForEach({ [IO.File]::SetUnixFileMode($_, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute') }) }
+		}
+		# 配置できなかったファイルは、1つずつ別の行に、「..」を含まないパスで表示する(例外のメッセージに入れると、改行が空白に置き換えられて、1行につながって表示される)
+		$notPlaced = @($output.Where({ $_ -like '*配置できませんでした: *' }))
+		$notPlaced.Count | Should -Be 2
+		@($notPlaced -like '*added.ps1*').Count | Should -Be 1
+		@($notPlaced -like '*a.cmd*').Count | Should -Be 1
+		$notPlaced -join "`n" | Should -Not -Match '[\\/]\.\.[\\/]'
+		Get-UtText 'src/loop.ps1' | Should -Be 'new-loop'
+		Get-UtText 'unix/a.sh' | Should -Be 'new-sh'
+		Get-UtText 'win/a.cmd' | Should -Be 'old-cmd'
+		Get-UtText 'VERSION' | Should -Be '3.4.9'
+		Invoke-UtUpdater | Out-Null
+		Get-UtText 'src/functions/added.ps1' | Should -Be 'new-func'
+		Get-UtText 'win/a.cmd' | Should -Be 'new-cmd'
+		Get-UtText 'VERSION' | Should -Be '3.5.0'
+	}
 	It 'シェルスクリプトに実行権限を付けること' -Skip:$IsWindows {
 		Initialize-UtInstall
 		Invoke-UtUpdater | Out-Null

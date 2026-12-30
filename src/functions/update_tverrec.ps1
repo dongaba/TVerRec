@@ -135,7 +135,7 @@ function Move-File() {
 
 		.DESCRIPTION
 			移動元が移動先に存在するディレクトリの場合は、配下のファイルとディレクトリを再帰的に移動(上書き)し、移動後の空の移動元を削除します。
-			それ以外の場合は、Move-Itemで強制的に移動します。
+			それ以外の場合は、Move-Itemで強制的に移動します。移動に失敗したものは、$script:moveErrorsに記録して、続行します。
 			ただし、アップデータ自身(update_tverrec.*)は、実行中のため移動の対象から除外します。
 
 		.PARAMETER source
@@ -166,9 +166,11 @@ function Move-File() {
 	} else {
 		# 移動先に対象なし または ファイルのMove-Itemに-Forceつけて実行
 		Write-Output ('{0} → {1}' -f $source, $destination)
-		Move-Item -LiteralPath $source -Destination $destination -Force | Out-Null
+		Move-Item -LiteralPath $source -Destination $destination -Force -ErrorVariable moveItemErrors | Out-Null
+		# * 使用中などで上書きできなくても、Move-Itemのエラーでは処理が止まらないため、呼び出し元で確認できるように記録する
+		foreach ($moveItemError in $moveItemErrors) { $script:moveErrors += ('{0} ({1})' -f $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($destination), $moveItemError.Exception.Message) }
 	}
-	Remove-Variable -Name source, destination, items, item -ErrorAction SilentlyContinue
+	Remove-Variable -Name source, destination, items, item, moveItemErrors, moveItemError -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------
@@ -327,8 +329,16 @@ Write-Output ('━━━━━━━━━━━━━━━━━━━━━�
 Write-Output ('ダウンロードしたTVerRecを配置します')
 try {
 	$newTVerRecDir = (Get-ChildItem -LiteralPath $updateTemp -Directory ).fullname
-	Get-ChildItem -LiteralPath $newTVerRecDir -Force | ForEach-Object { Move-File -Source $_.FullName -Destination ('{0}{1}' -f (Join-Path $scriptRoot '../'), $_.Name ) }
+	$script:moveErrors = @()
+	# * VERSIONは、ほかのファイルをすべて配置できたときだけ、最後に配置する(古いファイルが残ったままVERSIONだけが新しくなると、次の起動時にアップデートが案内されなくなるため)
+	Get-ChildItem -LiteralPath $newTVerRecDir -Force | Where-Object { $_.Name -ne 'VERSION' } | ForEach-Object { Move-File -Source $_.FullName -Destination ('{0}{1}' -f (Join-Path $scriptRoot '../'), $_.Name ) }
+	if ($script:moveErrors.Count -eq 0) { Move-File -Source (Join-Path $newTVerRecDir 'VERSION') -Destination (Join-Path $scriptRoot '../VERSION') }
 } catch { throw ('❌️ ダウンロードしたTVerRecの配置に失敗しました') }
+if ($script:moveErrors.Count -gt 0) {
+	# * 例外のメッセージは、改行が空白に置き換えられて表示されるため、配置できなかったファイルは、1つずつ先に表示する
+	$script:moveErrors | ForEach-Object { Write-Warning ('⚠️ 配置できませんでした: {0}' -f $_) }
+	throw ('❌️ ダウンロードしたTVerRecの配置に失敗しました。TVerRecを終了してから、もう一度アップデートしてください')
+}
 
 # 作業ディレクトリを削除
 Write-Output ('')
@@ -484,6 +494,6 @@ Write-Output ('💡 TVerRecのアップデートを終了しました。TVerRec�
 Write-Output ('')
 Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
-Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
+Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, moveErrors, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
 
 exit 0
