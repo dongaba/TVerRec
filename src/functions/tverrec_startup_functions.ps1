@@ -54,7 +54,7 @@ function Compare-Version {
 			バージョン文字列を比較します。
 
 		.DESCRIPTION
-			2つのバージョン文字列を比較し、大小関係を返します。
+			2つのバージョン文字列を、「.」の区切りごとに数値として比較し、大小関係を返します。
 
 		.PARAMETER Remote
 			比較対象のリモートバージョン文字列です。
@@ -71,28 +71,38 @@ function Compare-Version {
 			Write-Output $result
 
 		.NOTES
-			この関数は、バージョン文字列を"."でユニットに切り分け、ユニット毎に比較します。
-			ユニット数が少ない方の表記に探索幅を合わせ、探索幅に従ってユニット毎に比較していきます。
-			個々のユニットが完全に一致している場合は、ユニット数が多い方が大きいとします。
+			先頭の区切りから順に比べ、最初に違った区切りの大小で決めます(3.10.0は3.9.0より新しい)。
+			区切りの数が違う場合は、足りない区切りを0とみなします(4.0と4.0.0は同じ)。
+			先頭の「v」は無視します(v4.0.0と4.0.0は同じ)。
+			番号の後ろに「beta 1」などが付いた版は、付いていない同じ番号の版より古いとみなします(4.0.0 beta 1は4.0.0より古い)。
+			番号で始まらない文字列は、どの版よりも古いとみなします。
 	#>
+	[OutputType([Int])]
 	Param (
 		[String]$Remote,
 		[String]$Local
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if ($Remote -eq $Local) { return 0 }
-	# バージョンを"."でユニットに切り分ける
-	$remoteUnits = ($Remote -split '\.').ForEach{ [Int]$_ }
-	$localUnits = ($Local -split '\.').ForEach{ [Int]$_ }
-	# ユニット数が少ない方の表記に探索幅を合わせる
-	$unitLength = [Math]::Min($remoteUnits.Count, $localUnits.Count)
-	# 探索幅に従ってユニット毎に比較していく
-	for ($i = 0; $i -lt $unitLength; $i++) {
-		if ($remoteUnits[$i] -gt $localUnits[$i]) { return 1 }
-		if ($remoteUnits[$i] -lt $localUnits[$i]) { return -1 }
+	# 番号(4.0.0)と、その後ろの文字(beta 1)に分ける。番号で始まらない場合は、どの版よりも古くなるように-1とする
+	$remoteVersion, $localVersion = @($Remote, $Local).ForEach{
+		$isVersion = $_ -match '^\s*v?(?<number>\d+(\.\d+)*)(?<label>.*)$'
+		[PSCustomObject]@{
+			Units = [Int64[]]$(if ($isVersion) { $Matches['number'] -split '\.' } else { -1 })
+			# 後ろの文字は、beta 10がbeta 9より新しくなるように、数字の桁をそろえる
+			Label = $(if ($isVersion) { [Regex]::Matches($Matches['label'], '\d+|[A-Za-z]+').ForEach{ if ($_.Value -match '^\d') { $_.Value.PadLeft(10, '0') } else { $_.Value } } }) -join ' '
+		}
 	}
-	# 個々のユニットが完全に一致している場合はユニット数が多い方が大きいとする
-	return [Math]::Sign($remoteUnits.Count - $localUnits.Count)
+	# 番号を、区切りごとに数値として比較する
+	for ($i = 0; $i -lt [Math]::Max($remoteVersion.Units.Count, $localVersion.Units.Count); $i++) {
+		$remoteUnit = if ($i -lt $remoteVersion.Units.Count) { $remoteVersion.Units[$i] } else { 0 }
+		$localUnit = if ($i -lt $localVersion.Units.Count) { $localVersion.Units[$i] } else { 0 }
+		if ($remoteUnit -gt $localUnit) { return 1 }
+		if ($remoteUnit -lt $localUnit) { return -1 }
+	}
+	# 番号が同じ場合は、betaなどが付いていないほうを新しいとする
+	if (!$remoteVersion.Label -and $localVersion.Label) { return 1 }
+	if ($remoteVersion.Label -and !$localVersion.Label) { return -1 }
+	return [Math]::Sign([String]::Compare($remoteVersion.Label, $localVersion.Label, [StringComparison]::OrdinalIgnoreCase))
 }
 
 #----------------------------------------------------------------------
@@ -253,11 +263,8 @@ function Invoke-TVerRecUpdateCheck {
 	finally { $progressPreference = 'Continue' }
 	# GitHub側最新バージョンの整形
 	$latestVersion = $appReleases[0].Tag_Name.Trim('v', ' ')	# v1.2.3 → 1.2.3
-	$latestMajorVersion = $latestVersion.split(' ')[0]			# 1.2.3 beta 4 → 1.2.3
-	# ローカル側バージョンの整形
-	$appMajorVersion = $script:appVersion.split(' ')[0]			# 1.2.3 beta 4 → 1.2.3
 	# バージョン判定
-	$versionUp = (Compare-Version $latestMajorVersion $appMajorVersion) -gt 0
+	$versionUp = (Compare-Version $latestVersion $script:appVersion) -gt 0
 	# バージョンアップメッセージ
 	if ($versionUp) {
 		[Console]::ForegroundColor = 'Green'
@@ -268,7 +275,7 @@ function Invoke-TVerRecUpdateCheck {
 		Write-Output ('')
 		[Console]::ResetColor()
 		# 変更履歴の表示
-		foreach ($appRelease in @($appReleases.Where({ (Compare-Version $_.Tag_Name.Trim('v', ' ').split(' ')[0] $appMajorVersion) -gt 0 }))) {
+		foreach ($appRelease in @($appReleases.Where({ (Compare-Version $_.Tag_Name $script:appVersion) -gt 0 }))) {
 			[Console]::ForegroundColor = 'Green'
 			Write-Output ($script:msg.MediumBoldBorder)
 			Write-Output ($script:msg.ToolUpdateLog -f $appRelease.tag_name)
@@ -290,7 +297,7 @@ function Invoke-TVerRecUpdateCheck {
 			Start-Sleep -Second 1
 		}
 	}
-	Remove-Variable -Name versionUp, repo, releases, appReleases, latestVersion, latestMajorVersion, appMajorVersion, appRelease, latestUpdater, i, complete, remaining -ErrorAction SilentlyContinue
+	Remove-Variable -Name versionUp, repo, releases, appReleases, latestVersion, appRelease, latestUpdater, i, complete, remaining -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------

@@ -302,8 +302,25 @@ Describe 'Compare-Version' {
 		@{ remote = '1.9' ; local = '1.10' ; expected = -1 }
 		@{ remote = '3.4.10' ; local = '3.4.9' ; expected = 1 }
 		@{ remote = '2' ; local = '1.9.9' ; expected = 1 }
-		@{ remote = '1.2' ; local = '1.2.3' ; expected = -1 }	# 前半が同じなら、ユニット数が多い方が新しい
+		@{ remote = '3.10.0' ; local = '3.9.9' ; expected = 1 }
+		@{ remote = '10.0.0' ; local = '9.9.9' ; expected = 1 }
+		@{ remote = '4.0.0' ; local = '3.4.9' ; expected = 1 }	# 先頭の区切りの大小が、後ろの区切りより優先
+		@{ remote = '3.4.10' ; local = '4.0.0' ; expected = -1 }
+		@{ remote = '1.2' ; local = '1.2.3' ; expected = -1 }	# 足りない区切りは0とみなす
 		@{ remote = '1.2.3' ; local = '1.2' ; expected = 1 }
+		@{ remote = '4.0.0' ; local = '4.0' ; expected = 0 }
+		@{ remote = '4' ; local = '4.0.0' ; expected = 0 }
+		@{ remote = '4.0.1' ; local = '4.0' ; expected = 1 }
+		@{ remote = 'v4.0.0' ; local = '4.0.0' ; expected = 0 }	# 先頭のvは無視する
+		@{ remote = '4.0.0' ; local = '4.0.0 beta 1' ; expected = 1 }	# betaなどの付いた版は、付いていない同じ番号の版より古い
+		@{ remote = '4.0.0-beta.1' ; local = '4.0.0' ; expected = -1 }
+		@{ remote = '4.0.1 beta 1' ; local = '4.0.0' ; expected = 1 }
+		@{ remote = '3.4.9' ; local = '4.0.0 beta 1' ; expected = -1 }
+		@{ remote = '4.0.0 Beta 10' ; local = '4.0.0 Beta 9' ; expected = 1 }	# betaの後ろの番号も、数値として比較する
+		@{ remote = '4.0.0 rc 1' ; local = '4.0.0 beta 2' ; expected = 1 }
+		@{ remote = '4.0.0 beta 1' ; local = '4.0.0-Beta1' ; expected = 0 }
+		@{ remote = 'nightly' ; local = '4.0.0' ; expected = -1 }	# 番号のない版は、番号のある版より古いとみなす(例外にしない)
+		@{ remote = '4.0.0' ; local = '' ; expected = 1 }
 	) {
 		Compare-Version -remote $remote -local $local | Should -Be $expected
 	}
@@ -590,6 +607,21 @@ Describe 'Invoke-TVerRecUpdateCheck' {
 		Mock Invoke-RestMethod { @((New-FakeRelease 'v3.10.0'), (New-FakeRelease 'v3.9.0')) }
 		$out = (Invoke-TVerRecUpdateCheck) -join "`n"
 		$out | Should -Match ([regex]::Escape(($script:msg.ToolUpdateLog -f 'v3.10.0')))
+	}
+	It 'メジャーバージョンが上がったリリースがあれば、更新を促し、変更履歴を表示すること(4.0.0 > 3.4.9)' {
+		$script:appVersion = '3.4.9'
+		Mock Invoke-RestMethod { @((New-FakeRelease 'v4.0.0'), (New-FakeRelease 'v3.4.9')) }
+		$out = (Invoke-TVerRecUpdateCheck) -join "`n"
+		$out | Should -Match ([regex]::Escape(($script:msg.ToolUpdateLog -f 'v4.0.0')))
+		$out | Should -Not -Match ([regex]::Escape(($script:msg.ToolUpdateLog -f 'v3.4.9')))
+	}
+	It 'betaを使っていて、同じ番号の正式版が公開されたら、更新を促し、変更履歴を表示すること' {
+		$script:appVersion = '4.0.0 beta 1'
+		Mock Invoke-RestMethod { @((New-FakeRelease 'v4.0.0'), (New-FakeRelease 'v3.4.9')) }
+		$out = (Invoke-TVerRecUpdateCheck) -join "`n"
+		$out | Should -Match ([regex]::Escape(($script:msg.ToolUpdateLog -f 'v4.0.0')))
+		$out | Should -Not -Match ([regex]::Escape(($script:msg.ToolUpdateLog -f 'v3.4.9')))
+		Should -Invoke Invoke-WebRequest -Times 1 -Exactly
 	}
 	It 'リリースが取得できなければ、警告して終了し、更新スクリプトは取得しないこと' {
 		Mock Invoke-RestMethod { @() }
