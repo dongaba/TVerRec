@@ -176,6 +176,7 @@ Directory structure is as follows.
     │  ├─ functions/ ....................... Common Functions
     │  │  ├─ common_functions.ps1 ............ Common function (loads the files below)
     │  │  ├─ common_*_functions.ps1 .......... Common function (split by purpose)
+    │  │  ├─ diagnosis_functions.ps1 ......... Functions for the diagnosis
     │  │  ├─ initialize.ps1 .................. Initializer
     │  │  ├─ initialize_child.ps1 ............ Initializer for child process
     │  │  ├─ tver_functions.ps1 .............. TVer function (loads the files below)
