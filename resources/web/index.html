@@ -53,7 +53,9 @@
 				<button type="button" class="btn" data-open="btnSaveOpen" data-label="btnSaveOpen"></button>
 				<button type="button" class="btn" id="btnKeywordOpen" data-label="btnKeywordOpen"></button>
 				<button type="button" class="btn" data-file="btnIgnoreOpen" data-label="btnIgnoreOpen"></button>
-				<button type="button" class="btn" data-file="btnListOpen" data-label="btnListOpen"></button>
+				<button type="button" class="btn" data-table="btnListOpen" data-label="btnListOpen"></button>
+				<button type="button" class="btn" data-table="btnHistoryOpen" data-label="btnHistoryOpen"></button>
+				<button type="button" class="btn" data-file="btnUserSettingOpen" data-label="btnUserSettingOpen"></button>
 			</div>
 		</section>
 	</div>
@@ -192,10 +194,39 @@
 	<form method="dialog">
 		<h3 id="fileTitle"></h3>
 		<p class="path" id="filePath"></p>
+		<p class="file-note" id="fileNote" hidden></p>
 		<textarea id="fileText" rows="20" spellcheck="false" wrap="off"></textarea>
 		<div class="dialog-buttons">
 			<button type="button" class="btn" id="fileCancel" data-label="btnCancel"></button>
 			<button type="button" class="btn btn-primary" id="fileSave" data-label="btnSave"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgTable" class="dialog dialog-table">
+	<form method="dialog">
+		<h3 id="tableTitle"></h3>
+		<p class="path" id="tablePath"></p>
+		<div class="table-tools">
+			<input type="search" id="tableFilter" spellcheck="false" autocomplete="off" data-placeholder="WebTableFilter" data-aria-label="WebTableFilter">
+			<span class="table-count" id="tableCount" role="status"></span>
+			<span class="table-bulk" id="tableBulk">
+				<span data-label="WebTableBulk"></span>
+				<button type="button" class="btn btn-small" data-bulk="on" data-label="WebTableBulkOn"></button>
+				<button type="button" class="btn btn-small" data-bulk="off" data-label="WebTableBulkOff"></button>
+				<button type="button" class="btn btn-small" data-bulk="delete" data-label="WebTableDelete"></button>
+				<button type="button" class="btn btn-small" data-bulk="reset" data-label="WebTableBulkReset"></button>
+			</span>
+		</div>
+		<p class="file-note" id="tableHint"></p>
+		<div class="table-wrap" id="tableWrap">
+			<table id="tableGrid"><thead></thead><tbody></tbody></table>
+			<p class="table-empty" id="tableEmpty" data-label="WebTableEmpty" hidden></p>
+		</div>
+		<div class="dialog-buttons">
+			<span class="table-changes" id="tableChanges" role="status"></span>
+			<button type="button" class="btn" id="tableCancel"></button>
+			<button type="button" class="btn btn-primary" id="tableSave" data-label="btnSave"></button>
 		</div>
 	</form>
 </dialog>

@@ -237,6 +237,38 @@ h2, h3, p { margin: 0; }
 .dialog p { white-space: pre-line; }
 .dialog .path { color: var(--muted); font-size: 12px; word-break: break-all; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.dialog .file-note { color: var(--muted); font-size: 12.5px; }
+/* リスト・履歴を表で開く画面。画面いっぱいに近い大きさで開き、表の中だけをスクロールする */
+.dialog-table { width: min(1800px, calc(100vw - 32px)); max-width: none; height: min(1100px, calc(100vh - 32px)); max-height: none; }
+.dialog-table form { height: 100%; }
+.table-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.table-tools input[type="search"] { flex: 1 1 260px; max-width: 420px; min-height: 34px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
+.table-count, .table-bulk { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.table-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-left: auto; }
+.table-bulk .btn { box-shadow: inset 0 0 0 1px var(--line); }
+.table-wrap { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); }
+.table-wrap table { border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.table-wrap th, .table-wrap td { max-width: 26em; padding: 5px 10px; border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; font-weight: 400; }
+.table-wrap th { position: sticky; top: 0; z-index: 2; padding: 0; background: var(--btn); }
+.table-wrap th button { appearance: none; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
+.table-wrap th button:hover { background: var(--btn-hover); }
+.table-wrap th button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+/* 行の操作(対象のチェック、編集、削除)の列は、横にスクロールしても左に残す */
+.table-wrap .col-tools { position: sticky; left: 0; z-index: 1; overflow: visible; padding: 3px 8px; background: var(--field); box-shadow: inset -1px 0 0 var(--line); font-size: 12.5px; }
+.table-wrap th.col-tools { z-index: 3; padding: 6px 10px; background: var(--btn); color: var(--ink); font-weight: 600; }
+.table-wrap td.col-tools > * { vertical-align: middle; }
+.table-wrap td.col-tools input { margin: 0 6px 0 2px; }
+.table-wrap td a { color: inherit; }
+.table-wrap tr.is-off td:not(.col-tools), .table-wrap tr.is-deleted td:not(.col-tools) { color: var(--muted); }
+.table-wrap tr.is-deleted td:not(.col-tools) { text-decoration: line-through; }
+/* 保存していない変更のある行と、書き換えた項目 */
+.table-wrap tr.is-changed td.col-tools { box-shadow: inset 3px 0 0 var(--brand-strong), inset -1px 0 0 var(--line); }
+.table-wrap td.is-edited { background: var(--brand-tint); }
+.table-wrap td.is-editing { overflow: visible; padding: 2px 4px; }
+.table-wrap td.is-editing input, .table-wrap td.is-editing textarea { width: 100%; min-width: 9em; padding: 3px 6px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--field); color: var(--ink); font: inherit; resize: vertical; }
+.table-empty { margin: 0; padding: 28px 16px; color: var(--muted); text-align: center; }
+.table-changes { margin-right: auto; align-self: center; color: var(--muted); font-size: 13px; }
+.table-changes.is-warning { color: var(--brand-ink); font-weight: 600; }
 .folder-roots { display: flex; flex-wrap: wrap; gap: 6px; }
 .folder-list { margin: 0; padding: 0; list-style: none; height: 300px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: var(--radius-s); }
 .folder-list button { appearance: none; width: 100%; border: 0; border-bottom: 1px solid var(--line); padding: 7px 10px; background: var(--field); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }

@@ -642,7 +642,7 @@ function ConvertTo-WebRequest {
 	[OutputType([PSCustomObject])]
 	Param (
 		[Parameter(Mandatory = $true)]$Context,
-		[Parameter(Mandatory = $false)][Int]$MaxBodyBytes = 2MB
+		[Parameter(Mandatory = $false)][Int]$MaxBodyBytes = 32MB
 	)
 	$source = $Context.Request
 	$query = @{}
@@ -1122,21 +1122,26 @@ function Update-WebSetting {
 function Get-WebFileDefinition {
 	<#
 		.SYNOPSIS
-			ボタンの名前から、画面で開くファイルのパス、見本のファイルのパス、編集できるかどうかを返します。
+			ボタンの名前から、画面で開くファイルのパス、見本のファイルのパス、種類、編集できるかどうかを返します。
 
 		.PARAMETER Name
-			ボタンの名前(btnKeywordOpen、btnIgnoreOpen、btnListOpen)。
+			ボタンの名前(btnKeywordOpen、btnIgnoreOpen、btnListOpen、btnHistoryOpen、btnUserSettingOpen)。
 
 		.OUTPUTS
 			[Hashtable]
-			Path、Sample、Editable。知らない名前なら$null。
+			Path、Sample、Kind、Editable、Lock。知らない名前なら$null。
+			Kindは、text(文字のファイル。無ければ見本から作れる)、table(CSV。画面では表で開く)、script(PowerShellの設定ファイル)。
+			Lockは、書き換えるときに取るロックのファイル(ほかの処理と同じものを使う)。ロックが要らなければ空文字。
 	#>
 	[OutputType([Hashtable])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name)
 	switch -CaseSensitive ($Name) {
-		'btnKeywordOpen' { return @{ Path = $script:keywordFilePath ; Sample = $script:keywordFileSamplePath ; Editable = $true } }
-		'btnIgnoreOpen' { return @{ Path = $script:ignoreFilePath ; Sample = $script:ignoreFileSamplePath ; Editable = $true } }
-		'btnListOpen' { return @{ Path = $script:listFilePath ; Sample = '' ; Editable = $false } }
+		'btnKeywordOpen' { return @{ Path = $script:keywordFilePath ; Sample = $script:keywordFileSamplePath ; Kind = 'text' ; Editable = $true ; Lock = '' } }
+		'btnIgnoreOpen' { return @{ Path = $script:ignoreFilePath ; Sample = $script:ignoreFileSamplePath ; Kind = 'text' ; Editable = $true ; Lock = '' } }
+		'btnListOpen' { return @{ Path = $script:listFilePath ; Sample = '' ; Kind = 'table' ; Editable = $true ; Lock = $script:listLockFilePath } }
+		# ダウンロード履歴は、ほかのPCの処理も書き足すので、画面では見るだけにする
+		'btnHistoryOpen' { return @{ Path = $script:histFilePath ; Sample = '' ; Kind = 'table' ; Editable = $false ; Lock = '' } }
+		'btnUserSettingOpen' { return @{ Path = $script:webUserSettingFile ; Sample = '' ; Kind = 'script' ; Editable = $true ; Lock = '' } }
 	}
 	return $null
 }
@@ -1144,16 +1149,65 @@ function Get-WebFileDefinition {
 function Get-WebFileStamp {
 	<#
 		.SYNOPSIS
-			ファイルが、画面で開いたあとに書き換えられていないかを確かめるための目印(更新日時)を返します。
+			ファイルが、画面で開いたあとに書き換えられていないかを確かめるための目印(更新日時と大きさ)を返します。
+
+		.DESCRIPTION
+			共有フォルダでは更新日時が粗いことがあるので、大きさも合わせて見ます(処理が行を書き足すと、大きさが必ず変わります)。
 
 		.OUTPUTS
 			[String]
-			ファイルがあれば更新日時、なければ空文字。
+			ファイルがあれば「更新日時-大きさ」、なければ空文字。
 	#>
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][String]$Path)
 	if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
-	return [String](Get-Item -LiteralPath $Path -Force).LastWriteTimeUtc.Ticks
+	$item = Get-Item -LiteralPath $Path -Force
+	return ('{0}-{1}' -f $item.LastWriteTimeUtc.Ticks, $item.Length)
+}
+
+function Read-WebFileText {
+	<#
+		.SYNOPSIS
+			ファイルの文字を、ほかの処理が書き足している最中でも読めるように開いて返します(UTF-8。先頭のBOMは除く)。
+
+		.DESCRIPTION
+			ほかの処理がファイルを独占して開いている間は読めないので、少し待って数回試します。それでも読めなければ、例外をスローします。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	for ($retry = 1 ; ; $retry++) {
+		try {
+			$stream = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+			try {
+				$reader = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::UTF8, $true)
+				return $reader.ReadToEnd()
+			} finally { $stream.Dispose() }
+		} catch [System.IO.IOException], [System.UnauthorizedAccessException] {
+			if ($retry -ge 3) { throw }
+			Start-Sleep -Milliseconds 200
+		}
+	}
+}
+
+function Get-WebScriptSyntaxError {
+	<#
+		.SYNOPSIS
+			PowerShellのスクリプトとして読めるかを確かめ、読めなければ、最初のエラーの行番号と内容を返します(実行はしません)。
+
+		.OUTPUTS
+			[String]
+			読めれば空文字。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$tokens = $null
+	$parseErrors = $null
+	$null = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$parseErrors)
+	if (($null -eq $parseErrors) -or ($parseErrors.Count -eq 0)) { return '' }
+	return ($script:msg.WebScriptErrorLine -f $parseErrors[0].Extent.StartLineNumber, $parseErrors[0].Message)
 }
 
 #----------------------------------------------------------------------
@@ -1162,17 +1216,19 @@ function Get-WebFileStamp {
 function Get-WebFileContent {
 	<#
 		.SYNOPSIS
-			キーワード・ダウンロード対象外・ダウンロードリストのファイルの内容を返します。
+			キーワード・ダウンロード対象外・ダウンロードリスト・ダウンロード履歴・ユーザー設定のファイルの内容を返します。
 
 		.DESCRIPTION
-			編集できるファイルがまだ無い場合は、見本のファイルの内容を返します(保存すると、その内容でファイルを作ります)。
+			文字のファイル(キーワード・ダウンロード対象外)がまだ無い場合は、見本のファイルの内容を返します(保存すると、その内容でファイルを作ります)。
+			それ以外のファイルは、まだ無ければ、空の内容を、編集できないものとして返します。
+			ファイルを読めないとき(ほかの処理が独占して開いているとき)は、例外をスローします。
 
 		.PARAMETER Name
-			ボタンの名前(btnKeywordOpen、btnIgnoreOpen、btnListOpen)。
+			ボタンの名前(btnKeywordOpen、btnIgnoreOpen、btnListOpen、btnHistoryOpen、btnUserSettingOpen)。
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			path、text、exists、editable、stamp。知らない名前なら$null。
+			path、kind、text、exists、editable、stamp。知らない名前なら$null。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name)
@@ -1180,12 +1236,15 @@ function Get-WebFileContent {
 	if ($null -eq $file) { return $null }
 	$exists = Test-Path -LiteralPath $file.Path -PathType Leaf
 	$source = if ($exists) { $file.Path } elseif ($file.Sample -and (Test-Path -LiteralPath $file.Sample -PathType Leaf)) { $file.Sample } else { '' }
+	# 目印は、内容より先に取る(読んでいる間に書き足されたら、保存のときに気付けるように)
+	$stamp = Get-WebFileStamp -Path $file.Path
 	return [Ordered]@{
 		path     = [String]$file.Path
-		text     = if ($source) { [System.IO.File]::ReadAllText($source, [System.Text.Encoding]::UTF8) } else { '' }
+		kind     = [String]$file.Kind
+		text     = if ($source) { Read-WebFileText -Path $source } else { '' }
 		exists   = [Boolean]$exists
-		editable = [Boolean]$file.Editable
-		stamp    = Get-WebFileStamp -Path $file.Path
+		editable = [Boolean]($file.Editable -and ($exists -or ($file.Kind -eq 'text')))
+		stamp    = $stamp
 	}
 }
 
@@ -1195,15 +1254,17 @@ function Get-WebFileContent {
 function Save-WebFileContent {
 	<#
 		.SYNOPSIS
-			画面で編集した、キーワード・ダウンロード対象外のファイルの内容を保存します。
+			画面で編集した、キーワード・ダウンロード対象外・ダウンロードリスト・ユーザー設定のファイルの内容を保存します。
 
 		.DESCRIPTION
-			改行コードと、先頭のBOMの有無は、元のファイルに合わせます(新しく作るときは、LF・BOMなし)。
-			画面で開いたあとに、ファイルが書き換えられていた場合(処理がダウンロード対象外を書き足した場合など)は、
-			その変更を消さないよう、保存しません。
+			画面で開いたあとに、ファイルが書き換えられていた場合(処理が行を書き足した場合など)は、その変更を消さないよう、保存しません。
+			文字のファイルとユーザー設定ファイルは、改行コードと、先頭のBOMの有無を、元のファイルに合わせます(新しく作るときは、LF・BOMなし)。
+			ユーザー設定ファイルは、PowerShellのスクリプトとして読める内容だけを保存します。
+			ダウンロードリストは、リスト作成の処理と同じロックを取ってから、受け取った文字をそのまま書きます
+			(別のファイルに書いてから置き換え、置き換える前の内容を「リストのファイル名.bak」に残します)。見出しの行は変えられません。
 
 		.PARAMETER Name
-			ボタンの名前(btnKeywordOpen、btnIgnoreOpen)。
+			ボタンの名前(btnKeywordOpen、btnIgnoreOpen、btnListOpen、btnUserSettingOpen)。
 
 		.PARAMETER Text
 			保存する内容。
@@ -1211,22 +1272,32 @@ function Save-WebFileContent {
 		.PARAMETER Stamp
 			画面で開いたときに受け取った目印(Get-WebFileContentのstamp)。
 
+		.PARAMETER LockTimeoutSeconds
+			ダウンロードリストのロックを待つ秒数。
+
 		.OUTPUTS
 			[String]
-			保存したら'saved'、編集できないファイルや知らない名前なら'unknown'、開いたあとに書き換えられていたら'changed'。
+			保存したら'saved'、編集できないファイルや知らない名前なら'unknown'、開いたあとに書き換えられていたら'changed'、
+			スクリプトとして読めなければ'syntax'、見出しの行が変わっていれば'invalid'、ロックを取れなければ'busy'。
 	#>
 	[OutputType([String])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
-		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Stamp = ''
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Stamp = '',
+		[Parameter(Mandatory = $false)][Int]$LockTimeoutSeconds = 3
 	)
 	$file = Get-WebFileDefinition -Name $Name
 	if (($null -eq $file) -or !$file.Editable) { return 'unknown' }
 	if ((Get-WebFileStamp -Path $file.Path) -ne $Stamp) { return 'changed' }
+	$isExisting = Test-Path -LiteralPath $file.Path -PathType Leaf
+	# 見本から作れるのは、文字のファイルだけ
+	if (!$isExisting -and ($file.Kind -ne 'text')) { return 'unknown' }
+	if ($file.Kind -eq 'table') { return (Save-WebTableFile -File $file -Text $Text -Stamp $Stamp -LockTimeoutSeconds $LockTimeoutSeconds) }
+	if (($file.Kind -eq 'script') -and (Get-WebScriptSyntaxError -Text $Text)) { return 'syntax' }
 	$hasBom = $false
 	$newLine = "`n"
-	if (Test-Path -LiteralPath $file.Path -PathType Leaf) {
+	if ($isExisting) {
 		$bytes = [System.IO.File]::ReadAllBytes($file.Path)
 		$hasBom = ($bytes.Length -ge 3) -and ($bytes[0] -eq 0xEF) -and ($bytes[1] -eq 0xBB) -and ($bytes[2] -eq 0xBF)
 		if ([System.Text.Encoding]::UTF8.GetString($bytes).Contains("`r`n")) { $newLine = "`r`n" }
@@ -1234,6 +1305,49 @@ function Save-WebFileContent {
 	$normalizedText = $Text.Replace("`r`n", "`n").Replace("`r", "`n").Replace("`n", $newLine)
 	[System.IO.File]::WriteAllText($file.Path, $normalizedText, [System.Text.UTF8Encoding]::new($hasBom))
 	return 'saved'
+}
+
+function Save-WebTableFile {
+	<#
+		.SYNOPSIS
+			表で開くファイル(ダウンロードリスト)を、ほかの処理と同じロックを取ってから、置き換えます。
+
+		.DESCRIPTION
+			Save-WebFileContentから呼び出します。ロックを取ったあとで、もう一度、画面で開いたあとに書き換えられていないかを確かめます。
+
+		.OUTPUTS
+			[String]
+			'saved'、'changed'、'invalid'、'busy'。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面の保存ボタンから呼び出すため、確認は画面で行う')]
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][Hashtable]$File,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Stamp,
+		[Parameter(Mandatory = $true)][Int]$LockTimeoutSeconds
+	)
+	$deadline = [DateTime]::UtcNow.AddSeconds($LockTimeoutSeconds)
+	while (!(Lock-File $File.Lock).result) {
+		if ([DateTime]::UtcNow -ge $deadline) { return 'busy' }
+		Start-Sleep -Milliseconds 200
+	}
+	$tempPath = '{0}.{1}.tmp' -f $File.Path, [Guid]::NewGuid().ToString('N')
+	try {
+		if ((Get-WebFileStamp -Path $File.Path) -ne $Stamp) { return 'changed' }
+		$bytes = [System.IO.File]::ReadAllBytes($File.Path)
+		$hasBom = ($bytes.Length -ge 3) -and ($bytes[0] -eq 0xEF) -and ($bytes[1] -eq 0xBB) -and ($bytes[2] -eq 0xBF)
+		# 見出しの行(列の名前)は、処理が読むときの手がかりなので、変わっていたら保存しない
+		$currentHeader = ([System.Text.Encoding]::UTF8.GetString($bytes).TrimStart([Char]0xFEFF) -split "`r`n|`r|`n", 2)[0]
+		$newHeader = ($Text -split "`r`n|`r|`n", 2)[0]
+		if (!$newHeader -or ($newHeader -cne $currentHeader)) { return 'invalid' }
+		[System.IO.File]::WriteAllText($tempPath, $Text, [System.Text.UTF8Encoding]::new($hasBom))
+		Move-TempFileOver -TempPath $tempPath -Path $File.Path -BackupPath ('{0}.bak' -f $File.Path)
+		return 'saved'
+	} finally {
+		if ([System.IO.File]::Exists($tempPath)) { try { [System.IO.File]::Delete($tempPath) } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) } }
+		Unlock-File $File.Lock | Out-Null
+	}
 }
 
 #----------------------------------------------------------------------
@@ -1653,14 +1767,27 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Data $result)
 		}
 		'GET /api/file' {
-			$content = Get-WebFileContent -Name ([String]$Request.Query['name'])
+			# ほかの処理がファイルを独占して開いている間は、読めない(少しあとで開き直してもらう)
+			try { $content = Get-WebFileContent -Name ([String]$Request.Query['name']) }
+			catch [System.IO.IOException], [System.UnauthorizedAccessException] { return (New-WebJsonResponse -Status 503 -Data @{ error = [String]$script:msg.WebFileBusy }) }
 			if ($null -eq $content) { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown file' }) }
 			return (New-WebJsonResponse -Data $content)
 		}
 		'POST /api/file' {
-			switch (Save-WebFileContent -Name ([String]$body['name']) -Text ([String]$body['text']) -Stamp ([String]$body['stamp'])) {
+			$fileName = [String]$body['name']
+			$fileText = [String]$body['text']
+			# reasonは、画面が、開き直してやり直すか(changed)、そのまま待つか(busy)を決めるのに使う
+			switch (Save-WebFileContent -Name $fileName -Text $fileText -Stamp ([String]$body['stamp'])) {
 				'unknown' { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown file' }) }
-				'changed' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged }) }
+				'changed' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged ; reason = 'changed' }) }
+				'busy' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileBusy ; reason = 'busy' }) }
+				'invalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebTableInvalid ; reason = 'invalid' }) }
+				'syntax' { return (New-WebJsonResponse -Status 400 -Data @{ error = ($script:msg.WebScriptInvalid -f (Get-WebScriptSyntaxError -Text $fileText)) ; reason = 'syntax' }) }
+			}
+			# 保存したユーザー設定を、このプロセスにも読み込み直す
+			if ((Get-WebFileDefinition -Name $fileName).Kind -eq 'script') {
+				try { Update-WebSetting }
+				catch { return (New-WebJsonResponse -Status 500 -Data @{ error = ($script:msg.WebSettingLoadFailed -f $_.Exception.Message) }) }
 			}
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}

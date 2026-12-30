@@ -85,6 +85,7 @@ function applyLabels() {
 		node.querySelector('.job-name').textContent = name;
 	}
 	for (const node of document.querySelectorAll('[data-aria-label]')) node.setAttribute('aria-label', label(node.dataset.ariaLabel));
+	for (const node of document.querySelectorAll('[data-placeholder]')) node.placeholder = label(node.dataset.placeholder);
 	$('tbOutText').dataset.empty = label('WebLogEmpty');
 }
 
@@ -165,20 +166,346 @@ async function openFolder(target) {
 	} catch (error) { showMessage(error.message); }
 }
 
+// 文字のまま編集するファイル(キーワード、除外リスト、ユーザー設定ファイル)を開く。noteは、場所の下に表示する説明
+function showFile(name, data, note = '') {
+	const isScript = data.kind === 'script';
+	const remark = data.editable ? (data.exists ? '' : label('WebFileNew')) : label(isScript && !data.exists ? 'WebSettingFileNone' : 'WebFileReadOnly');
+	$('fileTitle').textContent = label(name);
+	$('filePath').textContent = `${data.path} ${remark}`;
+	$('fileNote').textContent = note || (isScript && data.editable ? label('WebSettingFileHint') : '');
+	$('fileNote').hidden = !$('fileNote').textContent;
+	$('fileText').value = data.text;
+	$('fileText').readOnly = !data.editable;
+	$('fileSave').hidden = !data.editable;
+	$('fileSave').onclick = async () => {
+		try {
+			await api('POST', '/api/file', { name, text: $('fileText').value, stamp: data.stamp });
+			$('dlgFile').close();
+			// ユーザー設定ファイルで言語などを変えたときに、すぐに表示へ反映する
+			if (isScript) { await loadInit(); await refresh(); }
+		} catch (error) { showMessage(error.message); }
+	};
+	$('dlgFile').showModal();
+}
+
 async function openFile(name) {
+	try { showFile(name, await api('GET', `/api/file?name=${encodeURIComponent(name)}`)); }
+	catch (error) { showMessage(error.message); }
+}
+
+// ---------------------------------------------------------------- 表で開くファイル(ダウンロードリスト、ダウンロード履歴)
+// 先に表示する列(ここに無い列は、ファイルの順で後ろに続ける)。列の名前は、ファイルの見出しのまま表示する
+const TABLE_COLUMNS = {
+	btnListOpen: ['seriesName', 'seasonName', 'episodeNo', 'episodeName', 'media', 'broadcastDate', 'endTime', 'keyword', 'ignoreWord', 'descriptionText', 'provider', 'episodeID'],
+	btnHistoryOpen: ['downloadDate', 'series', 'season', 'title', 'media', 'broadcastDate', 'videoValidated', 'subtitle', 'genre', 'videoDir', 'videoName', 'videoPath'],
+};
+// 行は、スクロールに合わせて、この数ずつ表に足す(履歴は数万行になることがある)
+const TABLE_CHUNK = 200;
+const tableCollator = new Intl.Collator(undefined, { numeric: true });
+const table = { name: '', data: null, records: [], header: null, rows: [], view: [], order: [], shown: 0, sort: { column: -1, direction: 0 }, hasMark: false, newestFirst: false, editing: null, confirmClose: false };
+const tableRowOf = new WeakMap();
+
+// CSVの文字を、行ごとに「元の文字(raw)・改行(eol)・項目(fields)」へ分ける。
+// 変えていない行は、保存するときに元の文字のまま書くので、1文字も変わらない
+function parseCsv(text) {
+	const records = [];
+	const length = text.length;
+	let pos = 0;
+	while (pos < length) {
+		const start = pos;
+		const fields = [];
+		let eol = '';
+		for (;;) {
+			let field = '';
+			if (text[pos] === '"') {
+				// 引用符で囲んだ項目(中の "" は、引用符1つ。改行やカンマも含められる)
+				pos++;
+				for (;;) {
+					const close = text.indexOf('"', pos);
+					if (close < 0) { field += text.slice(pos); pos = length; break; }
+					field += text.slice(pos, close);
+					if (text[close + 1] !== '"') { pos = close + 1; break; }
+					field += '"';
+					pos = close + 2;
+				}
+			}
+			let end = pos;
+			while (end < length && text[end] !== ',' && text[end] !== '\n' && text[end] !== '\r') end++;
+			fields.push(field + text.slice(pos, end));
+			pos = end;
+			if (pos >= length) break;
+			if (text[pos] === ',') { pos++; if (pos >= length) { fields.push(''); break; } continue; }
+			eol = text[pos] === '\r' && text[pos + 1] === '\n' ? '\r\n' : text[pos];
+			break;
+		}
+		records.push({ raw: text.slice(start, pos), eol, fields });
+		pos += eol.length;
+	}
+	return records;
+}
+
+const quoteCsv = (value) => `"${value.replace(/"/g, '""')}"`;
+const isRowEdited = (row) => row.cells.some((cell, index) => cell !== row.orig.cells[index]);
+const isRowChanged = (row) => row.deleted || row.off !== row.orig.off || isRowEdited(row);
+
+// 保存するときの、1行の文字。削除した行はnull
+function rowText(row) {
+	if (row.deleted) return null;
+	// 項目を書き換えた行は、すべての項目を引用符で囲んで書き直す
+	if (isRowEdited(row)) return row.cells.map((cell, index) => quoteCsv(index === 0 && row.off ? `#${cell}` : cell)).join(',');
+	const raw = row.record.raw;
+	if (row.off === row.orig.off) return raw;
+	// 「対象」を切り替えただけの行は、先頭の # を付け外しするだけで、ほかの文字は変えない
+	const isQuoted = raw.startsWith('"');
+	if (row.off) return isQuoted ? `"#${raw.slice(1)}` : `#${raw}`;
+	return isQuoted ? `"${raw.slice(2)}` : raw.slice(1);
+}
+
+function tableText() {
+	const eol = table.header.eol || '\n';
+	const rowOf = new Map(table.rows.map((row) => [row.record, row]));
+	const parts = [];
+	for (const record of table.records) {
+		const row = rowOf.get(record);
+		const text = row ? rowText(row) : record.raw;
+		if (text !== null) parts.push(text, record.eol || eol);
+	}
+	return parts.join('');
+}
+
+function buildTableTools(row, isEditing) {
+	const td = el('td', { className: 'col-tools' });
+	const button = (key, action, disabled = false) => el('button', { type: 'button', className: 'btn btn-small', textContent: label(key), disabled, onclick: action });
+	if (isEditing) { td.append(button('WebTableEditDone', () => finishTableEdit(true)), button('WebTableEditCancel', () => finishTableEdit(false))); return td; }
+	if (table.hasMark) {
+		const check = el('input', { type: 'checkbox', checked: !row.off, disabled: row.deleted, title: label('WebTableTargetOn') });
+		check.setAttribute('aria-label', label('WebTableTargetOn'));
+		check.addEventListener('change', () => { row.off = !check.checked; touchTable(row); });
+		td.append(check);
+	}
+	td.append(button('WebTableEdit', () => startTableEdit(row), row.deleted), button(row.deleted ? 'WebTableRestore' : 'WebTableDelete', () => { row.deleted = !row.deleted; touchTable(row); }));
+	return td;
+}
+
+// 1行分の表示を作る(作り直すときは、同じ行の要素を使い回す)
+function buildTableRow(row) {
+	const tr = row.node || el('tr');
+	const isEditing = table.editing === row;
+	tr.replaceChildren();
+	tr.className = [row.deleted && 'is-deleted', row.off && 'is-off', isRowChanged(row) && 'is-changed'].filter(Boolean).join(' ');
+	if (table.data.editable) tr.append(buildTableTools(row, isEditing));
+	for (const column of table.order) {
+		const value = row.cells[column] ?? '';
+		const td = el('td');
+		if (isEditing) {
+			// 改行を含む項目は、改行が消えないように、複数行の入力欄にする
+			const isMulti = /[\r\n]/.test(value);
+			const input = el(isMulti ? 'textarea' : 'input', { value, spellcheck: false });
+			if (isMulti) input.rows = 3; else input.type = 'text';
+			input.dataset.column = column;
+			input.setAttribute('aria-label', table.header.fields[column]);
+			input.addEventListener('keydown', (event) => {
+				if (event.key === 'Enter' && (!isMulti || event.ctrlKey || event.metaKey)) { event.preventDefault(); finishTableEdit(true); }
+				if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finishTableEdit(false); }
+			});
+			td.className = 'is-editing';
+			td.append(input);
+		} else {
+			if (/^https?:\/\/\S+$/.test(value)) td.append(el('a', { href: value, target: '_blank', rel: 'noopener noreferrer', textContent: value }));
+			else td.textContent = value;
+			td.title = value;
+			if (value !== (row.orig.cells[column] ?? '')) td.className = 'is-edited';
+		}
+		tr.append(td);
+	}
+	row.node = tr;
+	tableRowOf.set(tr, row);
+	return tr;
+}
+
+function updateTableStatus() {
+	const total = table.rows.length.toLocaleString();
+	const shown = table.view.length.toLocaleString();
+	const changed = table.data.editable ? table.rows.filter(isRowChanged).length : 0;
+	$('tableCount').textContent = table.view.length === table.rows.length ? label('WebTableCountAll', total) : label('WebTableCountShown', shown).replace('{1}', () => total);
+	$('tableChanges').textContent = changed ? label('WebTableChanges', changed.toLocaleString()) : '';
+	$('tableChanges').classList.toggle('is-warning', table.confirmClose);
+	$('tableSave').disabled = !changed;
+	$('tableCancel').textContent = !table.data.editable ? label('WebTableClose') : table.confirmClose ? label('WebTableDiscard') : label('btnCancel');
+	$('tableEmpty').hidden = table.view.length > 0;
+}
+
+// 変更のあとで、その行の表示と、件数・保存ボタンを更新する
+function touchTable(row) {
+	table.confirmClose = false;
+	row.search = null;
+	buildTableRow(row);
+	updateTableStatus();
+}
+
+function appendTableRows() {
+	const next = table.view.slice(table.shown, table.shown + TABLE_CHUNK);
+	$('tableGrid').tBodies[0].append(...next.map(buildTableRow));
+	table.shown += next.length;
+}
+
+function renderTableHead() {
+	const tr = el('tr');
+	if (table.data.editable) tr.append(el('th', { className: 'col-tools', textContent: table.hasMark ? label('WebTableTarget') : '' }));
+	for (const column of table.order) {
+		const direction = table.sort.column === column ? table.sort.direction : 0;
+		const th = el('th', {}, el('button', { type: 'button', textContent: `${table.header.fields[column]}${direction > 0 ? ' ▲' : direction < 0 ? ' ▼' : ''}` }));
+		th.setAttribute('aria-sort', direction > 0 ? 'ascending' : direction < 0 ? 'descending' : 'none');
+		// 見出しを押すたびに、昇順、降順、元の順、と切り替える
+		th.firstChild.addEventListener('click', () => { table.sort = { column, direction: direction === 0 ? 1 : direction > 0 ? -1 : 0 }; applyTableView(); });
+		tr.append(th);
+	}
+	$('tableGrid').tHead.replaceChildren(tr);
+}
+
+// 絞り込みと並べ替えをかけて、表を表示し直す
+function applyTableView() {
+	finishTableEdit(true);
+	const words = $('tableFilter').value.toLowerCase().split(/\s+/).filter(Boolean);
+	let view = table.rows.slice();
+	if (words.length) {
+		view = view.filter((row) => {
+			row.search ??= row.cells.join('\n').toLowerCase();
+			return words.every((word) => row.search.includes(word));
+		});
+	}
+	const { column, direction } = table.sort;
+	if (direction) view.sort((a, b) => direction * tableCollator.compare(a.cells[column] ?? '', b.cells[column] ?? ''));
+	else if (table.newestFirst) view.reverse();
+	table.view = view;
+	table.shown = 0;
+	renderTableHead();
+	$('tableGrid').tBodies[0].replaceChildren();
+	$('tableWrap').scrollTop = 0;
+	appendTableRows();
+	updateTableStatus();
+}
+
+function startTableEdit(row, column) {
+	if (!table.data.editable || row.deleted || table.editing === row) return;
+	finishTableEdit(true);
+	table.editing = row;
+	buildTableRow(row);
+	const input = row.node.querySelector(`[data-column="${column}"]`) || row.node.querySelector('[data-column]');
+	if (input) { input.focus(); input.select(); }
+}
+
+function finishTableEdit(isCommit) {
+	const row = table.editing;
+	if (!row) return;
+	if (isCommit) {
+		for (const input of row.node.querySelectorAll('[data-column]')) {
+			const column = Number(input.dataset.column);
+			// 入力欄は改行をLFにそろえるので、書き換えていない項目は、元の文字のまま残す
+			if (input.value !== (row.cells[column] ?? '').replace(/\r\n?/g, '\n')) row.cells[column] = input.value;
+		}
+	}
+	table.editing = null;
+	touchTable(row);
+}
+
+// 表示中の行(絞り込んだ結果)に、まとめて同じ操作をする
+function bulkTable(action) {
+	finishTableEdit(true);
+	for (const row of table.view) {
+		if (action === 'reset') { row.cells = row.orig.cells.slice(); row.off = row.orig.off; row.deleted = false; row.search = null; }
+		else if (action === 'delete') row.deleted = true;
+		else if (!row.deleted) row.off = action === 'off';
+	}
+	table.confirmClose = false;
+	for (const row of table.view.slice(0, table.shown)) buildTableRow(row);
+	updateTableStatus();
+}
+
+// 受け取ったファイルの内容を、表の形に読み込む。表として読めなければfalse
+function readTable(name, data) {
+	const records = parseCsv(data.text);
+	if (!records.length || records.map((record) => record.raw + record.eol).join('') !== data.text) return false;
+	const names = records[0].fields;
+	const hasMark = data.editable && names[0] === 'episodeID';
+	const rows = [];
+	for (const record of records.slice(1)) {
+		// 空行は表に出さない(保存するときは、そのまま残す)
+		if (record.raw === '') continue;
+		const cells = record.fields.slice();
+		while (cells.length < names.length) cells.push('');
+		// ダウンロードしない行は、最初の項目(episodeID)の先頭に # が付いている
+		const off = hasMark && cells[0].startsWith('#');
+		if (off) cells[0] = cells[0].slice(1);
+		rows.push({ record, cells, off, orig: { cells: cells.slice(), off }, deleted: false, node: null, search: null });
+	}
+	const first = (TABLE_COLUMNS[name] || []).map((column) => names.indexOf(column)).filter((index) => index >= 0);
+	const order = first.concat(names.map((_, index) => index).filter((index) => !first.includes(index)));
+	Object.assign(table, { name, data, records, header: records[0], rows, view: [], order, shown: 0, sort: { column: -1, direction: 0 }, hasMark, newestFirst: !data.editable, editing: null, confirmClose: false });
+	return true;
+}
+
+// 読み込み直した表に、保存しようとしていた変更をかけ直す。元の行が見つからなかった変更の数を返す
+function applyTableChanges(changes) {
+	const found = new Map();
+	for (const row of table.rows) { if (!found.has(row.record.raw)) found.set(row.record.raw, []); found.get(row.record.raw).push(row); }
+	let lost = 0;
+	for (const change of changes) {
+		const row = (found.get(change.raw) || []).shift();
+		if (!row) { lost++; continue; }
+		Object.assign(row, { cells: change.cells.slice(), off: change.off, deleted: change.deleted });
+	}
+	return lost;
+}
+
+async function openTable(name) {
 	try {
 		const data = await api('GET', `/api/file?name=${encodeURIComponent(name)}`);
-		$('fileTitle').textContent = label(name);
-		$('filePath').textContent = `${data.path} ${data.editable ? (data.exists ? '' : label('WebFileNew')) : label('WebFileReadOnly')}`;
-		$('fileText').value = data.text;
-		$('fileText').readOnly = !data.editable;
-		$('fileSave').hidden = !data.editable;
-		$('fileSave').onclick = async () => {
-			try { await api('POST', '/api/file', { name, text: $('fileText').value, stamp: data.stamp }); $('dlgFile').close(); }
-			catch (error) { showMessage(error.message); }
-		};
-		$('dlgFile').showModal();
+		if (!data.exists) { showMessage(`${label('WebTableNoFile')}\n${data.path}`); return; }
+		if (!readTable(name, data)) { showFile(name, { ...data, editable: false }, label('WebTableUnreadable')); return; }
+		$('tableTitle').textContent = label(name);
+		$('tablePath').textContent = data.path;
+		$('tableHint').textContent = label(table.hasMark ? 'WebTableListHint' : data.editable ? '' : 'WebTableHistoryHint');
+		$('tableHint').hidden = !$('tableHint').textContent;
+		$('tableBulk').hidden = !data.editable;
+		$('tableSave').hidden = !data.editable;
+		for (const button of document.querySelectorAll('[data-bulk="on"], [data-bulk="off"]')) button.hidden = !table.hasMark;
+		$('tableFilter').value = '';
+		$('dlgTable').showModal();
+		applyTableView();
 	} catch (error) { showMessage(error.message); }
+}
+
+async function saveTable() {
+	finishTableEdit(true);
+	$('tableSave').disabled = true;
+	try {
+		for (let attempt = 1; ; attempt++) {
+			try {
+				await api('POST', '/api/file', { name: table.name, text: tableText(), stamp: table.data.stamp });
+				$('dlgTable').close();
+				return;
+			} catch (error) {
+				if (error.status !== 409 || error.data.reason !== 'changed') throw error;
+				// 開いている間に、ほかの処理(リスト更新など)が行を書き足していた。読み込み直して、変更をかけ直してから、もう一度保存する
+				const changes = table.rows.filter(isRowChanged).map((row) => ({ raw: row.record.raw, cells: row.cells, off: row.off, deleted: row.deleted }));
+				const headerText = table.header.raw;
+				const data = await api('GET', `/api/file?name=${encodeURIComponent(table.name)}`);
+				if (!data.exists || !readTable(table.name, data)) throw error;
+				const lost = table.header.raw === headerText ? applyTableChanges(changes) : changes.length;
+				applyTableView();
+				if (lost) { showMessage(label('WebTableRebased', lost.toLocaleString())); return; }
+				if (attempt >= 3) throw error;
+			}
+		}
+	} catch (error) { showMessage(error.message); updateTableStatus(); }
+}
+
+// 保存していない変更があるときは、1回目は確かめるだけにして、もう1回押したら閉じる
+function closeTable() {
+	if (table.editing) finishTableEdit(false);
+	if (table.data.editable && !table.confirmClose && table.rows.some(isRowChanged)) { table.confirmClose = true; updateTableStatus(); return; }
+	$('dlgTable').close();
 }
 
 async function submitInput(text) {
@@ -803,6 +1130,22 @@ async function start() {
 	for (const button of document.querySelectorAll('[data-job]')) button.addEventListener('click', () => runJob(button.dataset.job));
 	for (const button of document.querySelectorAll('[data-open]')) button.addEventListener('click', () => openFolder(button.dataset.open));
 	for (const button of document.querySelectorAll('[data-file]')) button.addEventListener('click', () => openFile(button.dataset.file));
+	for (const button of document.querySelectorAll('[data-table]')) button.addEventListener('click', () => openTable(button.dataset.table));
+	for (const button of document.querySelectorAll('[data-bulk]')) button.addEventListener('click', () => bulkTable(button.dataset.bulk));
+	$('tableFilter').addEventListener('input', applyTableView);
+	// 検索欄でEnterを押しても、画面を閉じない
+	$('tableFilter').addEventListener('keydown', (event) => { if (event.key === 'Enter') event.preventDefault(); });
+	$('tableWrap').addEventListener('scroll', () => { const wrap = $('tableWrap'); if (table.shown < table.view.length && wrap.scrollTop + wrap.clientHeight > wrap.scrollHeight - 800) appendTableRows(); });
+	$('tableGrid').tBodies[0].addEventListener('dblclick', (event) => {
+		const td = event.target.closest('td');
+		const row = td && tableRowOf.get(td.parentNode);
+		if (row && !td.classList.contains('col-tools') && !td.classList.contains('is-editing')) startTableEdit(row, table.order[td.cellIndex - 1]);
+	});
+	$('tableSave').addEventListener('click', saveTable);
+	$('tableCancel').addEventListener('click', closeTable);
+	$('dlgTable').addEventListener('cancel', (event) => { event.preventDefault(); closeTable(); });
+	// 閉じたら、読み込んだ内容を手放す(履歴は大きいことがある)
+	$('dlgTable').addEventListener('close', () => { Object.assign(table, { records: [], rows: [], view: [], editing: null }); $('tableGrid').tBodies[0].replaceChildren(); });
 	for (const button of document.querySelectorAll('[data-theme-choice]')) button.addEventListener('click', () => chooseTheme(button.dataset.themeChoice));
 	$('btnKillAll').addEventListener('click', stopJob);
 	$('trialStop').addEventListener('click', stopJob);

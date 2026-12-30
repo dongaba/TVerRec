@@ -20,6 +20,8 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	. $targetFile
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
+	# ダウンロードリストの保存で使う、ファイルのロックと置き換えの関数(本番では、initialize.ps1が読み込む)
+	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	Write-Host ('　テスト対象の関数を読み込みました')
 	# initialize.ps1が読み込む共通関数の代わり
 	function script:Invoke-GarbageCollection { }
@@ -27,7 +29,7 @@ BeforeAll {
 	# テストごとの設定フォルダを作り、ブラウザー版GUIの状態を初期化する(待ち受けは、ポート8765で開始したものとして扱う)
 	function script:Reset-TestWebGui {
 		$script:twRoot = Join-Path $TestDrive ('web{0}' -f [Guid]::NewGuid().ToString('N'))
-		foreach ($dir in 'conf', 'dev', 'db', 'sample', 'dl', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:twRoot $dir) -Force | Out-Null }
+		foreach ($dir in 'conf', 'dev', 'db', 'sample', 'dl', 'work', 'lock') { New-Item -ItemType Directory -Path (Join-Path $script:twRoot $dir) -Force | Out-Null }
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'conf/system_setting.ps1') -Destination (Join-Path $script:twRoot 'conf')
 		$script:scriptRoot = $script:realScriptRoot
 		$script:confDir = Join-Path $script:twRoot 'conf'
@@ -44,6 +46,12 @@ BeforeAll {
 		$script:ignoreFilePath = Join-Path $script:confDir 'ignore.conf'
 		$script:ignoreFileSamplePath = Join-Path $script:twRoot 'sample/ignore.sample.conf'
 		$script:listFilePath = Join-Path $script:twRoot 'db/list.csv'
+		$script:listLockFilePath = Join-Path $script:twRoot 'lock/list.lock'
+		$script:histFilePath = Join-Path $script:twRoot 'db/history.csv'
+		[System.IO.File]::WriteAllText($script:listLockFilePath, '')
+		# initialize.ps1が用意する、ロックの入れ物
+		$script:fileInfo = @{}
+		$script:fileStream = @{}
 		$script:ytdlPath = '/opt/tverrec/bin/yt-dlp'
 		$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
 		$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
@@ -1563,19 +1571,228 @@ Describe 'Get-WebFileContent / Save-WebFileContent' -Skip:$IsWindows {
 		Save-WebFileContent -Name 'btnIgnoreOpen' -Text 'x' -Stamp '' | Should -Be 'changed'
 	}
 
-	It 'ダウンロードリストは表示だけで、保存できないこと。知らない名前のファイルは、読み書きできないこと' {
+	It '知らない名前のファイルは、読み書きできないこと' {
 		Set-StrictMode -Version Latest
-		[System.IO.File]::WriteAllText($script:listFilePath, "episodeID`n")
-		$content = Get-WebFileContent -Name 'btnListOpen'
-		$content.editable | Should -BeFalse
-		$content.text | Should -Be "episodeID`n"
-		Save-WebFileContent -Name 'btnListOpen' -Text 'x' -Stamp $content.stamp | Should -Be 'unknown'
-		[System.IO.File]::ReadAllText($script:listFilePath) | Should -Be "episodeID`n"
 		Get-WebFileContent -Name '../user_setting.ps1' | Should -BeNullOrEmpty
 		Get-WebFileContent -Name 'BTNKEYWORDOPEN' | Should -BeNullOrEmpty
 		Save-WebFileContent -Name $script:webUserSettingFile -Text 'x' | Should -Be 'unknown'
 		(Invoke-TestWebApi -Path '/api/file' -Query @{ name = 'user_setting.ps1' }).Status | Should -Be 400
-		(Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = 'x' ; stamp = '' }).Status | Should -Be 400
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'list.csv' ; text = 'x' ; stamp = '' }).Status | Should -Be 400
+	}
+
+	It 'ファイルの種類(文字のファイル・表・設定のスクリプト)を返すこと' {
+		Set-StrictMode -Version Latest
+		(Get-WebFileContent -Name 'btnKeywordOpen').kind | Should -Be 'text'
+		(Get-WebFileContent -Name 'btnIgnoreOpen').kind | Should -Be 'text'
+		(Get-WebFileContent -Name 'btnListOpen').kind | Should -Be 'table'
+		(Get-WebFileContent -Name 'btnHistoryOpen').kind | Should -Be 'table'
+		(Get-WebFileContent -Name 'btnUserSettingOpen').kind | Should -Be 'script'
+	}
+
+	It '目印は、更新日時が同じでも、書き足されて大きさが変われば、変わること' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:listFilePath, "episodeID`n")
+		$time = (Get-Item -LiteralPath $script:listFilePath).LastWriteTimeUtc
+		$before = Get-WebFileStamp -Path $script:listFilePath
+		$before | Should -Match '^\d+-\d+$'
+		[System.IO.File]::AppendAllText($script:listFilePath, "a`n")
+		(Get-Item -LiteralPath $script:listFilePath).LastWriteTimeUtc = $time
+		Get-WebFileStamp -Path $script:listFilePath | Should -Not -Be $before
+	}
+
+	It 'ほかの処理がファイルを開いたままで読めないときは、エラーで止まらず、あとで開き直すよう伝えること' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:histFilePath, "videoPage`n")
+		$other = [System.IO.File]::Open($script:histFilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+		try { $response = Invoke-TestWebApi -Path '/api/file' -Query @{ name = 'btnHistoryOpen' } }
+		finally { $other.Dispose() }
+		$response.Status | Should -Be 503
+		$response.Data.error | Should -Be $script:msg.WebFileBusy
+		(Invoke-TestWebApi -Path '/api/file' -Query @{ name = 'btnHistoryOpen' }).Status | Should -Be 200
+	}
+}
+
+#----------------------------------------------------------------------
+# ダウンロードリスト・ダウンロード履歴(表で開くファイル)
+#----------------------------------------------------------------------
+Describe 'ダウンロードリストとダウンロード履歴のファイル' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		$script:tlHeader = 'episodeID,episodePageURL,episodeName'
+		$script:tlText = "$($script:tlHeader)`r`n" + '"ep1","https://tver.jp/episodes/ep1","第1話 ""春"""' + "`r`n" + '"#ep2","https://tver.jp/episodes/ep2","2行の' + "`n" + '名前"' + "`n"
+		function script:Get-TestFileBase64 { Param ([String]$Path) return [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Path)) }
+		function script:ConvertTo-TestBase64 { Param ([String]$Text, [Switch]$Bom) return [Convert]::ToBase64String(@(if ($Bom) { [Byte[]](0xEF, 0xBB, 0xBF) }) + [System.Text.Encoding]::UTF8.GetBytes($Text)) }
+	}
+
+	It 'ダウンロードリストは、ファイルの文字をそのまま(改行の種類も変えずに)返し、編集できること' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:listFilePath, $script:tlText, [System.Text.UTF8Encoding]::new($true))
+		$content = (Invoke-TestWebApi -Path '/api/file' -Query @{ name = 'btnListOpen' }).Data
+		$content.kind | Should -Be 'table'
+		$content.exists | Should -BeTrue
+		$content.editable | Should -BeTrue
+		$content.text | Should -BeExactly $script:tlText
+		$content.stamp | Should -Be (Get-WebFileStamp -Path $script:listFilePath)
+	}
+
+	It 'ダウンロードリストがまだ無ければ、空で、編集できないものとして返し、保存でファイルを作らないこと' {
+		Set-StrictMode -Version Latest
+		$content = Get-WebFileContent -Name 'btnListOpen'
+		$content.exists | Should -BeFalse
+		$content.editable | Should -BeFalse
+		$content.text | Should -Be ''
+		Save-WebFileContent -Name 'btnListOpen' -Text "$($script:tlHeader)`n" -Stamp '' | Should -Be 'unknown'
+		Test-Path -LiteralPath $script:listFilePath | Should -BeFalse
+	}
+
+	It 'ダウンロードリストを保存すると、受け取った文字のとおりに(<Case>)書き、前の内容を.bakに残し、ロックを外すこと' -ForEach @(
+		@{ Case = 'BOMあり' ; Bom = $true }
+		@{ Case = 'BOMなし' ; Bom = $false }
+	) {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:listFilePath, $script:tlText, [System.Text.UTF8Encoding]::new($Bom))
+		$content = Get-WebFileContent -Name 'btnListOpen'
+		# 1行目のデータを消し、2行目はそのまま
+		$newText = "$($script:tlHeader)`r`n" + '"#ep2","https://tver.jp/episodes/ep2","2行の' + "`n" + '名前"' + "`n"
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = $newText ; stamp = $content.stamp }
+		$response.Status | Should -Be 200
+		Get-TestFileBase64 $script:listFilePath | Should -Be (ConvertTo-TestBase64 $newText -Bom:$Bom)
+		Get-TestFileBase64 ('{0}.bak' -f $script:listFilePath) | Should -Be (ConvertTo-TestBase64 $script:tlText -Bom:$Bom)
+		@(Get-ChildItem -LiteralPath (Split-Path $script:listFilePath -Parent) -Filter '*.tmp').Count | Should -Be 0
+		# ロックが外れていれば、ほかの処理がロックを取れる
+		$other = [System.IO.File]::Open($script:listLockFilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+		$other.Dispose()
+	}
+
+	It '画面で開いたあとに、リストへ書き足されていたら、保存しないこと' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:listFilePath, $script:tlText)
+		$content = Get-WebFileContent -Name 'btnListOpen'
+		[System.IO.File]::AppendAllText($script:listFilePath, '"ep3","https://tver.jp/episodes/ep3","リスト作成が足した行"' + "`n")
+		$expected = Get-TestFileBase64 $script:listFilePath
+		Save-WebFileContent -Name 'btnListOpen' -Text "$($script:tlHeader)`r`n" -Stamp $content.stamp | Should -Be 'changed'
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = "$($script:tlHeader)`r`n" ; stamp = $content.stamp }
+		$response.Status | Should -Be 409
+		$response.Data.error | Should -Be $script:msg.WebFileChanged
+		$response.Data.reason | Should -Be 'changed'
+		Get-TestFileBase64 $script:listFilePath | Should -Be $expected
+		Test-Path -LiteralPath ('{0}.bak' -f $script:listFilePath) | Should -BeFalse
+	}
+
+	It '見出しの行が変わっている内容は、保存しないこと(<Case>)' -ForEach @(
+		@{ Case = '見出しが無い' ; Text = '"ep1","https://tver.jp/episodes/ep1","x"' + "`n" }
+		@{ Case = '列の名前が違う' ; Text = "episodeID,episodeName`n" }
+		@{ Case = '空' ; Text = '' }
+	) {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:listFilePath, $script:tlText)
+		$expected = Get-TestFileBase64 $script:listFilePath
+		$content = Get-WebFileContent -Name 'btnListOpen'
+		Save-WebFileContent -Name 'btnListOpen' -Text $Text -Stamp $content.stamp | Should -Be 'invalid'
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = $Text ; stamp = $content.stamp }
+		$response.Status | Should -Be 400
+		$response.Data.error | Should -Be $script:msg.WebTableInvalid
+		Get-TestFileBase64 $script:listFilePath | Should -Be $expected
+	}
+
+	It 'リスト作成などがロックを持っている間は、少し待ってから、保存せずに「使用中」と返すこと' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:listFilePath, $script:tlText)
+		$expected = Get-TestFileBase64 $script:listFilePath
+		$content = Get-WebFileContent -Name 'btnListOpen'
+		$other = [System.IO.File]::Open($script:listLockFilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+		try { $result = Save-WebFileContent -Name 'btnListOpen' -Text "$($script:tlHeader)`r`n" -Stamp $content.stamp -LockTimeoutSeconds 1 }
+		finally { $other.Dispose() }
+		$result | Should -Be 'busy'
+		Get-TestFileBase64 $script:listFilePath | Should -Be $expected
+		# ロックが空けば、保存できる
+		Save-WebFileContent -Name 'btnListOpen' -Text "$($script:tlHeader)`r`n" -Stamp $content.stamp -LockTimeoutSeconds 1 | Should -Be 'saved'
+	}
+
+	It '「使用中」のときは、画面に、少し待ってからもう一度保存するよう伝えること' {
+		Set-StrictMode -Version Latest
+		Mock Save-WebFileContent { return 'busy' }
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = 'x' ; stamp = '1-1' }
+		$response.Status | Should -Be 409
+		$response.Data.error | Should -Be $script:msg.WebFileBusy
+		$response.Data.reason | Should -Be 'busy'
+	}
+
+	It 'ダウンロード履歴は、見るだけで、保存できないこと' {
+		Set-StrictMode -Version Latest
+		$text = '"videoPage","title"' + "`n" + '"https://tver.jp/episodes/ep1","題名"' + "`n"
+		[System.IO.File]::WriteAllText($script:histFilePath, $text)
+		$content = Get-WebFileContent -Name 'btnHistoryOpen'
+		$content.path | Should -Be $script:histFilePath
+		$content.editable | Should -BeFalse
+		$content.text | Should -BeExactly $text
+		Save-WebFileContent -Name 'btnHistoryOpen' -Text '"videoPage","title"' -Stamp $content.stamp | Should -Be 'unknown'
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnHistoryOpen' ; text = '"videoPage","title"' ; stamp = $content.stamp }).Status | Should -Be 400
+		[System.IO.File]::ReadAllText($script:histFilePath) | Should -BeExactly $text
+	}
+
+	It '大きなリストも保存できるよう、受け取る要求の大きさの上限が32MB以上であること' {
+		Set-StrictMode -Version Latest
+		$parameter = (Get-Command ConvertTo-WebRequest).ScriptBlock.Ast.Body.ParamBlock.Parameters.Where({ $_.Name.VariablePath.UserPath -eq 'MaxBodyBytes' })[0]
+		[Int64]$parameter.DefaultValue.SafeGetValue() | Should -BeGreaterOrEqual 32MB
+	}
+}
+
+#----------------------------------------------------------------------
+# ユーザー設定ファイル(画面で直接編集する)
+#----------------------------------------------------------------------
+Describe 'ユーザー設定ファイルを画面で編集する' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		$script:tsText = "# 設定`r`n`$script:parallelDownloadFileNum = 3`r`n"
+	}
+
+	It 'ユーザー設定ファイルがまだ無ければ、編集できないものとして返し、保存でファイルを作らないこと' {
+		Set-StrictMode -Version Latest
+		$content = Get-WebFileContent -Name 'btnUserSettingOpen'
+		$content.path | Should -Be $script:webUserSettingFile
+		$content.exists | Should -BeFalse
+		$content.editable | Should -BeFalse
+		Save-WebFileContent -Name 'btnUserSettingOpen' -Text '$script:parallelDownloadFileNum = 3' -Stamp '' | Should -Be 'unknown'
+		Test-Path -LiteralPath $script:webUserSettingFile | Should -BeFalse
+	}
+
+	It '保存すると、改行とBOMを元のファイルに合わせて書き、設定を読み込み直すこと' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:webUserSettingFile, $script:tsText, [System.Text.UTF8Encoding]::new($true))
+		$content = (Invoke-TestWebApi -Path '/api/file' -Query @{ name = 'btnUserSettingOpen' }).Data
+		$content.kind | Should -Be 'script'
+		$content.editable | Should -BeTrue
+		# ブラウザーの入力欄は、改行をLFにして返す
+		$newText = "# 設定`n`$script:parallelDownloadFileNum = 7`n"
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnUserSettingOpen' ; text = $newText ; stamp = $content.stamp }
+		$response.Status | Should -Be 200
+		$expected = [Byte[]](0xEF, 0xBB, 0xBF) + [System.Text.Encoding]::UTF8.GetBytes($newText.Replace("`n", "`r`n"))
+		[Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:webUserSettingFile)) | Should -Be ([Convert]::ToBase64String($expected))
+		$script:parallelDownloadFileNum | Should -Be 7
+	}
+
+	It 'PowerShellとして読めない内容は、保存せず、何行目がおかしいかを伝えること' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:webUserSettingFile, $script:tsText)
+		$content = Get-WebFileContent -Name 'btnUserSettingOpen'
+		$broken = "# 設定`n`$script:parallelDownloadFileNum = 3`n`$script:x = 'とじていない`n"
+		Get-WebScriptSyntaxError -Text $script:tsText | Should -Be ''
+		Get-WebScriptSyntaxError -Text $broken | Should -Match ('^' + [RegEx]::Escape(($script:msg.WebScriptErrorLine -f 3, '')) + '.+')
+		Save-WebFileContent -Name 'btnUserSettingOpen' -Text $broken -Stamp $content.stamp | Should -Be 'syntax'
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnUserSettingOpen' ; text = $broken ; stamp = $content.stamp }
+		$response.Status | Should -Be 400
+		$response.Data.error | Should -Be ($script:msg.WebScriptInvalid -f (Get-WebScriptSyntaxError -Text $broken))
+		$response.Data.reason | Should -Be 'syntax'
+		[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -BeExactly $script:tsText
+	}
+
+	It '画面で開いたあとに、設定画面などで書き換えられていたら、保存しないこと' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:webUserSettingFile, $script:tsText)
+		$content = Get-WebFileContent -Name 'btnUserSettingOpen'
+		[System.IO.File]::AppendAllText($script:webUserSettingFile, "`$script:rateLimit = 5`n")
+		Save-WebFileContent -Name 'btnUserSettingOpen' -Text '# x' -Stamp $content.stamp | Should -Be 'changed'
 	}
 }
 
@@ -1727,7 +1944,7 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 	It '画面が使うメッセージのキーが、すべて、両言語のメッセージにあること' {
 		Set-StrictMode -Version Latest
 		$keys = @()
-		$keys += [RegEx]::Matches($script:pgHtml, 'data-(?:label|job|open|file|aria-label)="(\w+)"').ForEach({ $_.Groups[1].Value })
+		$keys += [RegEx]::Matches($script:pgHtml, 'data-(?:label|job|open|file|table|placeholder|aria-label)="(\w+)"').ForEach({ $_.Groups[1].Value })
 		$keys += [RegEx]::Matches($script:pgScript, "label\('(\w+)'").ForEach({ $_.Groups[1].Value })
 		# 曜日は、画面で「scheduleStopText」に曜日の名前を続けてキーにしている
 		$script:pgScript | Should -Match 'scheduleStopText\$\{day\}'
@@ -1780,6 +1997,18 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		@([RegEx]::Matches($connectHtml, '<script\b[^>]*>').ForEach({ $_.Value })) | Should -Be @('<script src="/connect.js" defer>')
 		$connectHtml | Should -Not -Match '<style\b|\sstyle=|\son\w+=|https?:'
 		Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.js') -Raw -Encoding UTF8 | Should -Not -Match '\beval\(|innerHTML|document\.write'
+	}
+
+	It 'クイックリンクで開くファイルは、どれもサーバーが知っている名前で、表で開くのはリストと履歴であること' {
+		Set-StrictMode -Version Latest
+		$textFiles = @([RegEx]::Matches($script:pgHtml, '<button\b[^>]*\sdata-file="(\w+)"').ForEach({ $_.Groups[1].Value }))
+		$tableFiles = @([RegEx]::Matches($script:pgHtml, '<button\b[^>]*\sdata-table="(\w+)"').ForEach({ $_.Groups[1].Value }))
+		$textFiles | Should -Be @('btnIgnoreOpen', 'btnUserSettingOpen')
+		$tableFiles | Should -Be @('btnListOpen', 'btnHistoryOpen')
+		foreach ($name in $textFiles) { (Get-WebFileDefinition -Name $name).Kind | Should -BeIn @('text', 'script') -Because $name }
+		foreach ($name in $tableFiles) { (Get-WebFileDefinition -Name $name).Kind | Should -Be 'table' -Because $name }
+		$script:pgHtml | Should -Match '<dialog id="dlgTable"'
+		$script:pgScript | Should -Match "querySelectorAll\('\[data-table\]'\)"
 	}
 
 	It '処理のボタンは、起動できる処理のすべてにあり、どれも、アイコンの枠・名前・説明を持つこと' {
