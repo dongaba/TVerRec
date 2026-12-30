@@ -87,7 +87,10 @@ function Get-JpIP {
 	# 日本に割り当てられているIPアドレスレンジの取得
 	$allCIDR = Import-Csv $script:jpIPList
 	# * ip-api.comに接続できない/レート制限(45req/min)にかかった場合に無限ループしないよう上限を設ける (#277)
-	$maxAttempts = 5
+	# * この確認は、応答がなくても処理を続けられる。起動するたびに長く待たせないよう、待ち時間は5秒まで、接続できなければ2回目であきらめる
+	$maxAttempts = 2
+	$maxChecks = 20
+	$checkTimeoutSec = 5
 	$attempt = 0
 	Do {
 		$attempt++
@@ -101,13 +104,13 @@ function Get-JpIP {
 		$randomIPInt = if (($endIPInt - $startIPInt) -le 1) { $startIPInt } else { $startIPInt + [UInt32](Get-Random -Maximum ($endIPInt - $startIPInt - 1)) + 1 }
 		$randomIPArray = [System.BitConverter]::GetBytes($randomIPInt)
 		[Array]::Reverse($randomIPArray) ; $jpIP = [System.Net.IPAddress]::new($randomIPArray).ToString()
-		try { $check = Invoke-RestMethod -Uri ('http://ip-api.com/json/{0}?fields=16785410' -f $jpIP) -TimeoutSec $script:timeoutSec }
+		try { $check = Invoke-RestMethod -Uri ('http://ip-api.com/json/{0}?fields=16785410' -f $jpIP) -TimeoutSec $checkTimeoutSec }
 		catch {
 			$check = [pscustomobject]@{ CountryCode = '' }
 			# * 接続できない場合はip-api.comによる検証を諦め、日本のIPレンジから選んだIPをそのまま使用する
 			if ($attempt -ge $maxAttempts) { Write-Debug 'ip-api.com verification skipped' ; break }
-			Start-Sleep -Seconds ([Math]::Min(2 * $attempt, 10))
+			Start-Sleep -Seconds 2
 		}
-	} While (($check.CountryCode -ne 'JP') -and ($attempt -lt $maxAttempts * 4))
+	} While (($check.CountryCode -ne 'JP') -and ($attempt -lt $maxChecks))
 	return $jpIP
 }

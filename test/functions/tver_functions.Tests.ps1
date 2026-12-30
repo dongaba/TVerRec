@@ -1163,7 +1163,22 @@ Describe 'Get-JpIP' {
 			Mock Invoke-RestMethod { throw 'blocked' }
 			$ip = Get-JpIP
 			$ip | Should -Match '^133\.242\.\d{1,3}\.\d{1,3}$'
-			Should -Invoke Invoke-RestMethod -Times 5 -Exactly
+			Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+		}
+		It 'ip-api.comの応答を待つのは、timeoutSecの設定が長くても、1回5秒までにすること' {
+			$savedTimeoutSec = $script:timeoutSec
+			try {
+				$script:timeoutSec = 60
+				Mock Invoke-RestMethod { throw 'timeout' }
+				Get-JpIP | Out-Null
+				Should -Invoke Invoke-RestMethod -ParameterFilter { $TimeoutSec -eq 5 } -Times 2 -Exactly
+				Should -Invoke Start-Sleep -ParameterFilter { $Seconds -le 2 } -Times 1 -Exactly
+			} finally { $script:timeoutSec = $savedTimeoutSec }
+		}
+		It '日本以外と判定されている間は、上限の20回まで選び直すこと' {
+			Mock Invoke-RestMethod { [PSCustomObject]@{ CountryCode = 'US' } }
+			Get-JpIP | Should -Match '^133\.242\.\d{1,3}\.\d{1,3}$'
+			Should -Invoke Invoke-RestMethod -Times 20 -Exactly
 		}
 		It '範囲が非常に狭いCIDRでも例外にならないこと' {
 			Mock Import-Csv { @([PSCustomObject]@{ start = '133.242.0.0' ; end = '133.242.0.1' }) }
