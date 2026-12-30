@@ -40,14 +40,6 @@ if ( Test-Path (Join-Path $script:confDir 'system_setting.ps1') ) {
 if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
 	try { . (Convert-Path (Join-Path $script:confDir 'user_setting.ps1')) }
 	catch { throw ($script:msg.LoadUserSettingFailed) }
-} elseif ($IsWindows) {
-	Write-Output ($script:msg.UserSettingNeedsToBeCreated)
-	try { & 'gui/gui_setting.ps1' }
-	catch { throw ($script:msg.LoadSettingGUIFailed) }
-	if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
-		try { . (Convert-Path (Join-Path $script:confDir 'user_setting.ps1')) }
-		catch { throw ($script:msg.LoadUserSettingFailed) }
-	} else { throw ($script:msg.UserSettingNotCompleted) }
 } else { throw ($script:msg.UserSettingNotCompleted) }
 if ($script:preferredLanguage) {
 	$script:msg = if (($script:langFile | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name).Contains($script:preferredLanguage)) { $script:langFile.$script:preferredLanguage }

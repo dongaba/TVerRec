@@ -129,7 +129,7 @@ function Get-Setting {
 	foreach ($filePath in $filePathList) {
 		if (Test-Path $filePath) {
 			$configs = (Select-String $filePath -Pattern '^(\$.+)=(.+)(\s*)$').ForEach({ $_.line })
-			$excludePattern = '(.*PSStyle.*|.*Base64)'
+			$excludePattern = '.*PSStyle.*'
 			foreach ($config in $configs) {
 				$configParts = $config -split '='
 				$key = $configParts[0].Replace('script:', '').Replace('$', '').Trim()
@@ -158,7 +158,7 @@ function Get-StatisticsEventParam {
 			ディレクトリやファイルのパス、TVerのID・トークン(my～)のほか、自由に記述できる項目
 			(プロキシのURL、youtube-dlの追加オプション・HTTPヘッダ、ffmpegのデコードオプション)が該当します。
 			また、Googleアナリティクスに送れる設定値は、1イベントあたり25項目までのため、
-			数値の調整項目(ループの間隔、スレッド数、GUIの更新間隔、帯域制限など)と、ウィンドウの表示方法も、送信しません。
+			数値の調整項目(ループの間隔、スレッド数、帯域制限など)と、ウィンドウの表示方法も、送信しません。
 
 		.OUTPUTS
 			[Hashtable]
@@ -171,7 +171,7 @@ function Get-StatisticsEventParam {
 	#>
 	[OutputType([Hashtable])]
 	Param ()
-	$excludePattern = '(.*Schedule|my.*|embed.*|.*Update.*|.*Dir|.*Path|app.*|timeout.*|.*Preference|.*Max|.*Period|parallel.*|.*BaseArgs|.*FileName|proxy.*|ytdlOption|ytdlHttpHeader|ffmpegDecodeOption|loopCycle|multithreadNum|guiRefreshIntervalMs|guiRemoteHost|rateLimit|windowShowStyle|skipEndedEpisodeInList)'
+	$excludePattern = '(.*Schedule|my.*|embed.*|.*Update.*|.*Dir|.*Path|app.*|timeout.*|.*Preference|.*Max|.*Period|parallel.*|.*BaseArgs|.*FileName|proxy.*|ytdlOption|ytdlHttpHeader|ffmpegDecodeOption|loopCycle|multithreadNum|guiRemoteHost|rateLimit|windowShowStyle|skipEndedEpisodeInList)'
 	$eventParams = @{}	# max 25 parameters, max 40 chars of property name, 100 chars of property value
 	foreach ($clientSetting in $script:clientSettings) {
 		if (!($clientSetting.Name -match $excludePattern)) {

@@ -38,7 +38,6 @@
 		- 進捗状況の表示と更新
 
 	7. データ変換関連
-		- Base64エンコードデータの変換
 		- 画像データの処理
 
 	.NOTES
@@ -58,7 +57,7 @@
 	構成:
 	関数は用途ごとに次のファイルへ分割しています。このファイルは、それらを順に読み込みます。
 	- common_error_functions.ps1 .... 直し方つきのエラー
-	- common_system_functions.ps1 ... ガベージコレクション・ディスク容量・Base64画像・GUI更新間隔
+	- common_system_functions.ps1 ... ガベージコレクション・ディスク容量
 	- common_time_functions.ps1 ..... タイムスタンプ・UNIX時間の変換
 	- common_string_functions.ps1 ... ファイル名の無効文字・全角半角・特殊文字の処理
 	- common_file_functions.ps1 ..... ファイルの削除・ZIPの展開・実在する名前のパスへの解決・ファイルロック

@@ -137,12 +137,12 @@ Describe '読み込み失敗時の動作とアップデータの更新' {
 		Should -Invoke Write-Error -Times 2 -Exactly
 	}
 
-	It 'ユーザー設定ファイルがなければ、設定未完了として例外にする(macOS/Linux)' -Skip:$IsWindows {
+	It 'ユーザー設定ファイルがなければ、設定未完了として例外にする' {
 		$root = New-InitSandbox -UserSetting $null
 		$lines = (Get-InitThrownMessage $root) -split "`n"
 		Get-AllMessage 'UserSettingNotCompleted' | Should -Contain $lines[0]
 		$lines[1] | Should -BeLike ('*{0}' -f (Join-Path $root 'conf/user_setting.ps1'))
-		($lines -join "`n") | Should -BeLike '*$script:downloadBaseDir = *$script:downloadWorkDir = *'
+		($lines -join "`n") | Should -BeLike $(if ($IsWindows) { '*TVerRec.cmd*' } else { '*$script:downloadBaseDir = *$script:downloadWorkDir = *' })
 	}
 
 	It 'ブラウザー版GUIからの読み込み(webgui)では、ユーザー設定ファイルがなくても、設定未完了にせず、続きを読み込む' {

@@ -118,12 +118,6 @@ $script:multithreadNum = 10
 #　トースト通知を無効化することが可能です。
 $script:disableToastNotification = $false
 
-# GUIの更新間隔(ミリ秒)
-#　GUIのメイン画面がイベントを処理する間隔をミリ秒で指定します。1～1000の整数を指定できます。
-#　値を小さくするとGUIの反応が良くなりますが、CPU使用率が上がります。
-#　CPU使用率が気になる場合は100程度にしてください。範囲外の値や数値以外を指定した場合は10になります。
-$script:guiRefreshIntervalMs = 10
-
 # ダウンロード帯域制限
 #　ネットワーク帯域を使い切らないようにダウンロード速度制限を設定することができます。
 #　単位はMbpsです。
@@ -522,19 +516,13 @@ $script:listDir = Convert-Path (Join-Path $scriptRoot '../db')
 $script:logDir = Convert-Path (Join-Path $scriptRoot '../log')
 $script:unixDir = Convert-Path (Join-Path $scriptRoot '../unix')
 $script:winDir = Convert-Path (Join-Path $scriptRoot '../win')
-$script:b64Dir = Convert-Path (Join-Path $scriptRoot '../resources/b64')
 $script:broadcasterDir = Convert-Path (Join-Path $scriptRoot '../resources/broadcaster')
 $script:imgDir = Convert-Path (Join-Path $scriptRoot '../resources/img')
 $script:libDir = Convert-Path (Join-Path $scriptRoot '../resources/lib')
 $script:lockDir = Convert-Path (Join-Path $scriptRoot '../resources/lock')
 $script:sampleDir = Convert-Path (Join-Path $scriptRoot '../resources/sample')
-$script:xamlDir = Convert-Path (Join-Path $scriptRoot '../resources/xaml')
 $script:geoIPDir = Convert-Path (Join-Path $scriptRoot '../resources/geoip')
 $script:containerDir = Join-Path $scriptRoot '../container-data'
-
-# アイコンを設定
-$script:iconBase64 = Get-Content (Join-Path $b64Dir 'Icon.b64')
-$script:logoBase64 = Get-Content (Join-Path $b64Dir 'Logo.b64')
 
 # トースト通知用画像のパス
 $script:toastAppLogo = Convert-Path (Join-Path $script:imgDir 'TVerRec-Toast.png')

@@ -119,7 +119,7 @@ Start TVerRec with the file below, and the screen opens in your web browser. The
 
 - If you close the screen, start TVerRec again to reopen it.
 - To restart TVerRec (for example, after updating it), press the Exit button on the screen first.
-- On Windows, the previous screen that opens in its own window is still available with `win/TVerRec_Legacy.cmd`.
+- On Windows, the screen that opened in its own window (up to v3.4.9) was removed in v4.0.0. Your settings, keywords and download history are kept.
 
 <img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Setting-en.png" alt="Settings screen" width="800">
 

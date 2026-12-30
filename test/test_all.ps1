@@ -21,9 +21,6 @@ Invoke-Pester ./test/functions/update_tverrec.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/update_ffmpeg.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/update_youtube-dl.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/user_setting_functions.Tests.ps1 -Output Detailed
-Invoke-Pester ./test/functions/gui_label_functions.Tests.ps1 -Output Detailed
-Invoke-Pester ./test/functions/gui_main.Tests.ps1 -Output Detailed
-Invoke-Pester ./test/functions/gui_setting.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_instance_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_keyword_functions.Tests.ps1 -Output Detailed

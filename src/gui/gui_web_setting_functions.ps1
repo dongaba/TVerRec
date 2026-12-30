@@ -33,22 +33,63 @@ function Get-WebSettingDefinition {
 
 		.OUTPUTS
 			[Hashtable]
-			Attributes(項目の名前。Get-UserSettingAttributeの値)、Options(選択肢を持つ項目と、その選択肢)、
+			Attributes(項目の名前。Get-UserSettingAttributeの値)、Layout(画面での分類(タブ)と、その中の項目の並び。
+			分類の名前が空のものは、分類の上に表示する基本的な設定)、LabelKeys(見出しのメッセージのキーが「項目の名前＋Header」ではない項目)、
+			TrueFalseItems(「する」「しない」から選ぶ項目)、Options(選択肢を持つ項目と、その選択肢)、
 			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、
-			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)、
-			LegacyOnly(これまでのGUIだけが使う項目。ブラウザー版の設定画面には出さず、設定ファイルの行は残す)。
+			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)。
 
 		.NOTES
-			WPF版の設定画面(gui_setting.ps1)と同じ内容です。項目の並び・見出し・説明は、WPF版のXAMLから読み取るので、
-			ここには持ちません。WPF版とずれていないことは、テスト(gui_web_functions.Tests.ps1)で確かめています。
-			設定項目を増やすときは、Get-UserSettingAttribute(user_setting_functions.ps1)に追加してください。
+			設定項目を増やすときは、Get-UserSettingAttribute(user_setting_functions.ps1)と、ここのLayoutに追加し、
+			見出し(項目の名前＋Header)と説明(項目の名前＋Text)を、messages.jsonの両言語に追加してください。
+			「する」「しない」から選ぶ項目はTrueFalseItemsに、ほかの選択肢から選ぶ項目はOptionsにも追加してください。どちらにも無い項目は、文字の入力欄になります。
 	#>
 	[OutputType([Hashtable])]
 	Param ()
 	return @{
-		Attributes  = @(Get-UserSettingAttribute)
-		# ここに無い選択式の項目は、「する」「しない」から選ぶ
-		Options     = @{
+		Attributes     = @(Get-UserSettingAttribute)
+		Layout         = [Ordered]@{
+			'' = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
+			'tabOperation' = @(
+				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'histRetentionPeriod', 'loopCycle',
+				'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck', 'skipEndedEpisodeInList', 'cleanupDownloadBaseDir',
+				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'moveConflictAction', 'deleteSubtitleLessOnMove',
+				'updateChannel'
+			)
+			'tabMypage' = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
+			'tabDownload' = @(
+				'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'rateLimit', 'ytdlTimeoutSec', 'minDownloadWorkDirCapacity',
+				'minDownloadBaseDirCapacity', 'timeoutSec', 'embedSubtitle', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
+				'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged',
+				'videoContainerFormat'
+			)
+			'tabVideoFile' = @('addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'ytdlNonTVerFileName')
+			'tabYtdlFfmpeg' = @(
+				'windowShowStyle', 'preferredYoutubedl', 'ffmpegDecodeOption', 'forceSoftwareDecodeFlag', 'simplifiedValidation',
+				'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate', 'ytdlOption',
+				'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs'
+			)
+			'tabGeoIP' = @('proxyUrl', 'ytdlRandomIp')
+			'tabSchedule' = @('scheduleStop')
+			'tabLanguage' = @('preferredLanguage')
+		}
+		LabelKeys      = @{
+			downloadBaseDir          = 'downloadDirHeader'
+			downloadWorkDir          = 'workDirHeader'
+			saveBaseDir              = 'saveDirHeader'
+			disableToastNotification = 'disableToastHeader'
+			guiMaxExecLogLines       = 'maxExecLogLinesHeader'
+		}
+		TrueFalseItems = @(
+			'enableMultithread', 'disableToastNotification', 'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck',
+			'skipEndedEpisodeInList', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile',
+			'deleteSubtitleLessOnMove', 'embedSubtitle', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
+			'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged',
+			'addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'forceSoftwareDecodeFlag',
+			'simplifiedValidation', 'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate',
+			'ytdlRandomIp', 'scheduleStop'
+		)
+		Options        = @{
 			updateChannel        = @('release', 'prerelease', 'master', 'beta', 'dev')
 			videoContainerFormat = @('mp4', 'ts')
 			moveConflictAction   = @('Overwrite', 'Skip', 'Rename')
@@ -56,7 +97,7 @@ function Get-WebSettingDefinition {
 			preferredYoutubedl   = @('yt-dlp', 'yt-dlp-nightly')
 			preferredLanguage    = @('日本語', 'English')
 		}
-		Presets     = @{
+		Presets        = @{
 			ffmpegDecodeOption = @(
 				@{ Label = 'btnFfmpegDecodeOptionClear' ; Value = '' }
 				@{ Label = 'btnFfmpegDecodeOptionQsv' ; Value = '-hwaccel qsv -c:v h264_qsv' }
@@ -75,11 +116,9 @@ function Get-WebSettingDefinition {
 				@{ Label = 'btnYtdlOption360' ; Value = '-f "bv[height<=360]+ba/b[height<=360]"' }
 			)
 		}
-		FolderItems = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
-		SecretItems = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
-		Days        = @('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
-		# GUIの更新間隔は、これまでのGUI(gui_main.ps1)の画面の更新にだけ使う。ブラウザー版は、決まった間隔で動く
-		LegacyOnly  = @('guiRefreshIntervalMs')
+		FolderItems    = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
+		SecretItems    = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
+		Days           = @('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
 	}
 }
 
@@ -155,9 +194,7 @@ function Get-WebSettingSchema {
 			設定画面に表示する項目の一覧と、user_setting.ps1に書かれている現在の値を返します。
 
 		.DESCRIPTION
-			項目の並び・分類(タブ)・見出し・説明は、WPF版の設定画面のXAML(TVerRecSetting.xaml)から読み取ります。
-			これまでのGUIだけが使う項目(Get-WebSettingDefinitionのLegacyOnly)は、返しません。
-			値の読み取りは、WPF版と同じ関数(ConvertTo-SettingDisplayText)を使います。
+			項目の並びと分類(タブ)は、Get-WebSettingDefinitionのLayoutのとおりです。見出しと説明は、messages.jsonから読み取ります。
 			未設定の項目は、値を空にし、入力欄に薄く表示する文言(「デフォルト値」「未設定」)をplaceholderで返します。
 			未設定のときに使われる値(system_setting.ps1の既定値)は、defaultTextで返します(既定値のない項目は$null)。
 
@@ -168,53 +205,38 @@ function Get-WebSettingSchema {
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
 	$definition = Get-WebSettingDefinition
-	$xaml = [Xml](Get-Content -LiteralPath (Join-Path $script:xamlDir 'TVerRecSetting.xaml') -Raw -Encoding UTF8)
 	$userSettings = @(if (Test-Path -LiteralPath $script:webUserSettingFile) { Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 })
 	$systemSettingFile = Join-Path $script:confDir 'system_setting.ps1'
 	$systemSettings = @(if (Test-Path -LiteralPath $systemSettingFile) { Get-Content -LiteralPath $systemSettingFile -Encoding UTF8 })
 	$messageKeys = @($script:msg.PSObject.Properties.Name)
 	$trueFalseOptions = @($script:msg.SettingTrue, $script:msg.SettingFalse)
-	$items = [System.Collections.Generic.List[Object]]::new()
-	$header = ''
-	# XAMLを上から順にたどる。項目の見出し(Expander)は、対応する入力欄のすぐ前に書かれている
-	foreach ($node in $xaml.SelectNodes('//*[@Name]')) {
-		$name = $node.GetAttribute('Name')
-		switch ($node.LocalName) {
-			'Expander' { if ($name -like '*Header') { $header = $name } }
-			{ $_ -in 'TextBox', 'ComboBox' } {
-				if (($name -notin $definition.Attributes) -or ($name -in $definition.LegacyOnly)) { break }
+	$items = @(foreach ($tab in $definition.Layout.Keys) {
+			foreach ($name in $definition.Layout[$tab]) {
 				$attribute = '$script:{0}' -f $name
-				# 分類(タブ)の中に無い項目は、基本的な設定として、分類を空にする
-				$tabNode = $node.SelectSingleNode("ancestor::*[local-name()='TabItem']")
-				$tab = if ($null -ne $tabNode) { $tabNode.GetAttribute('Name') } else { '' }
-				# XAMLのName属性とメッセージのキーは、大文字小文字が異なるものがある
-				$labelKey = @($messageKeys.Where({ $_ -eq $header }))
-				$descKey = @($messageKeys.Where({ $header -and ($_ -eq ($header -replace 'Header$', 'Text')) }))
+				$labelKey = if ($definition.LabelKeys.ContainsKey($name)) { $definition.LabelKeys[$name] } else { '{0}Header' -f $name }
+				$descKey = $labelKey -replace 'Header$', 'Text'
+				$options = @(if ($definition.Options.ContainsKey($name)) { $definition.Options[$name] } elseif ($name -in $definition.TrueFalseItems) { $trueFalseOptions })
 				$placeholder = ConvertTo-SettingDisplayText -Attribute $attribute -Content @()
 				$value = ConvertTo-SettingDisplayText -Attribute $attribute -Content $userSettings
-				$items.Add([Ordered]@{
-						name        = $name
-						tab         = $tab
-						kind        = if ($node.LocalName -eq 'ComboBox') { 'combo' } else { 'text' }
-						label       = if ($labelKey.Count -gt 0) { [String]$script:msg.($labelKey[0]) } else { $name }
-						desc        = if ($descKey.Count -gt 0) { [String]$script:msg.($descKey[0]) } else { '' }
-						options     = @(if ($node.LocalName -ne 'ComboBox') { } elseif ($definition.Options.ContainsKey($name)) { $definition.Options[$name] } else { $trueFalseOptions })
-						presets     = @(if ($definition.Presets.ContainsKey($name)) { $definition.Presets[$name].ForEach({ @{ label = [String]$script:msg.($_.Label) ; value = $_.Value } }) })
-						folder      = [Boolean]($name -in $definition.FolderItems)
-						secret      = [Boolean]($name -in $definition.SecretItems)
-						placeholder = $placeholder
-						# 未設定のときに使われる値。既定値のない項目(「未設定」と表示する項目)は$null
-						defaultText = if ($placeholder -eq $script:msg.SettingDefault) { Get-WebSettingDefaultText -Attribute $attribute -Content $systemSettings } else { $null }
-						value       = if ($value -eq $placeholder) { '' } else { $value }
-					})
-				$header = ''
+				[Ordered]@{
+					name        = $name
+					tab         = $tab
+					kind        = if ($options.Count -gt 0) { 'combo' } else { 'text' }
+					label       = if ($labelKey -in $messageKeys) { [String]$script:msg.$labelKey } else { $name }
+					desc        = if ($descKey -in $messageKeys) { [String]$script:msg.$descKey } else { '' }
+					options     = $options
+					presets     = @(if ($definition.Presets.ContainsKey($name)) { $definition.Presets[$name].ForEach({ @{ label = [String]$script:msg.($_.Label) ; value = $_.Value } }) })
+					folder      = [Boolean]($name -in $definition.FolderItems)
+					secret      = [Boolean]($name -in $definition.SecretItems)
+					placeholder = $placeholder
+					# 未設定のときに使われる値。既定値のない項目(「未設定」と表示する項目)は$null
+					defaultText = if ($placeholder -eq $script:msg.SettingDefault) { Get-WebSettingDefaultText -Attribute $attribute -Content $systemSettings } else { $null }
+					value       = if ($value -eq $placeholder) { '' } else { $value }
+				}
 			}
-		}
-	}
-	$tabs = @(foreach ($node in $xaml.SelectNodes("//*[local-name()='TabItem']")) {
-			$tabName = $node.GetAttribute('Name')
-			$tabKey = @($messageKeys.Where({ $_ -eq $tabName }))
-			[Ordered]@{ name = $tabName ; label = if ($tabKey.Count -gt 0) { [String]$script:msg.($tabKey[0]) } else { $tabName } }
+		})
+	$tabs = @(foreach ($tab in $definition.Layout.Keys) {
+			if ($tab) { [Ordered]@{ name = $tab ; label = if ($tab -in $messageKeys) { [String]$script:msg.$tab } else { $tab } } }
 		})
 	$stopSchedule = Get-StopScheduleFromSetting -Content $userSettings -Days $definition.Days
 	$schedule = [Ordered]@{}
@@ -226,44 +248,12 @@ function Get-WebSettingSchema {
 	)
 	return [Ordered]@{
 		tabs      = $tabs
-		items     = @($items)
+		items     = $items
 		days      = $definition.Days
 		schedule  = $schedule
 		file      = $script:webUserSettingFile
 		overrides = $overrides
 	}
-}
-
-#----------------------------------------------------------------------
-# 設定ファイルの、自動生成の区間の中の行
-#----------------------------------------------------------------------
-function Get-WebGeneratedSettingContent {
-	<#
-		.SYNOPSIS
-			user_setting.ps1の、自動生成の区間の中の行(保存のときに差し替えられる行)を返します。
-
-		.DESCRIPTION
-			区間の決め方は、保存のときに使うMerge-UserSettingContentと同じです(開始・終了とも、最初に見つかった印の行。
-			開始の行が無ければ、先頭から)。終了の行が無ければ、既存の行はすべて残るので、何も返しません。
-
-		.PARAMETER Content
-			user_setting.ps1の各行。
-
-		.OUTPUTS
-			[String[]]
-			区間の中の行(印の行は含まない)。
-	#>
-	[OutputType([String[]])]
-	Param (
-		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][AllowEmptyString()][String[]]$Content
-	)
-	$lines = @(if ($null -ne $Content) { $Content })
-	$start = -1
-	$end = -1
-	for ($i = 0 ; $i -lt $lines.Count ; $i++) { if ($lines[$i] -match '##Start Setting Generated from GUI') { $start = $i ; break } }
-	for ($i = 0 ; $i -lt $lines.Count ; $i++) { if ($lines[$i] -match '##End Setting Generated from GUI') { $end = $i ; break } }
-	if (($end -lt 0) -or (($start + 1) -gt ($end - 1))) { return @() }
-	return $lines[($start + 1)..($end - 1)]
 }
 
 #----------------------------------------------------------------------
@@ -275,9 +265,8 @@ function Save-WebUserSetting {
 			画面で入力された設定を、user_setting.ps1に保存します。
 
 		.DESCRIPTION
-			書き出す内容の組み立ては、WPF版と同じ関数(ConvertTo-UserSettingLine、ConvertTo-StopScheduleLine、
+			書き出す内容の組み立ては、user_setting_functions.ps1の関数(ConvertTo-UserSettingLine、ConvertTo-StopScheduleLine、
 			Merge-UserSettingContent)を使います。自動生成の区間の外に書かれた行や、手で書かれた式は、そのまま残ります。
-			画面に出さない項目(Get-WebSettingDefinitionのLegacyOnly)は、値が送られてこないので、設定ファイルの自動生成の区間に書かれている行を残します。
 			保存する内容がPowerShellのスクリプトとして正しくない場合は、保存せずに、その理由を返します
 			(TVerRecが起動できなくなる設定ファイルを作らないため)。
 
@@ -299,22 +288,14 @@ function Save-WebUserSetting {
 	$definition = Get-WebSettingDefinition
 	if ($Values -isnot [System.Collections.IDictionary]) { return 'values' }
 	$existingContent = @(if (Test-Path -LiteralPath $script:webUserSettingFile) { Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 })
-	$replacedContent = @(Get-WebGeneratedSettingContent -Content $existingContent)
 	$generatedLines = @()
 	foreach ($name in $definition.Attributes) {
 		$attribute = '$script:{0}' -f $name
-		$sourceContent = $existingContent
-		if ($Values.Contains($name)) { $text = [String]$Values[$name] }
-		elseif ($name -in $definition.LegacyOnly) {
-			# 画面に出さない項目は、自動生成の区間に書かれている値を、そのまま書き出す(書かれていなければ、書き出さない)
-			# * 区間の外の行は、保存しても残るので、読まない(区間の中に書き出すと、後ろにある行が使われるため、実際に使われる値が変わることがある)
-			$sourceContent = $replacedContent
-			$text = ConvertTo-SettingDisplayText -Attribute $attribute -Content $sourceContent
-			if ($text -eq (ConvertTo-SettingDisplayText -Attribute $attribute -Content @())) { continue }
-		} else { continue }
+		if (!$Values.Contains($name)) { continue }
+		$text = [String]$Values[$name]
 		# 1つの項目は1行で書き出すので、改行を含む値は受け付けない
 		if ($text -match '[\r\n]') { return $name }
-		$line = ConvertTo-UserSettingLine -Attribute $attribute -Text $text -ExistingContent $sourceContent
+		$line = ConvertTo-UserSettingLine -Attribute $attribute -Text $text -ExistingContent $existingContent
 		if ($line) { $generatedLines += $line }
 	}
 	$stopHours = @{}

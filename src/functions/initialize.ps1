@@ -112,17 +112,10 @@ if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
 } elseif ($launchMode -eq 'webgui') {
 	# ブラウザー版GUI(gui_web.ps1)は、ユーザ設定ファイルがなくても起動する(起動後に表示する設定画面で作成する)
 	Write-Debug ('User setting file not found. Continue for web GUI.')
-} elseif ($IsWindows) {
-	Write-Output ($script:msg.UserSettingNeedsToBeCreated)
-	try { & 'gui/gui_setting.ps1' }
-	catch { throw ($script:msg.LoadSettingGUIFailed) }
-	if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
-		try { . (Convert-Path (Join-Path $script:confDir 'user_setting.ps1')) }
-		catch { throw ($script:msg.LoadUserSettingFailed) }
-	} else { throw (New-GuidedError -Message $script:msg.UserSettingNotCompleted -Location (Join-Path $script:confDir 'user_setting.ps1') -Fix $script:msg.FixUserSettingWindows -WikiPage '基本的な設定') }
 } else {
 	$userHome = [Environment]::GetFolderPath('UserProfile')
-	throw (New-GuidedError -Message $script:msg.UserSettingNotCompleted -Location (Join-Path $script:confDir 'user_setting.ps1') -Fix ($script:msg.FixUserSettingUnix -f (Join-Path $userHome 'TVer'), (Join-Path $userHome 'TVer-work')) -WikiPage '基本的な設定')
+	$fix = if ($IsWindows) { $script:msg.FixUserSettingWindows } else { $script:msg.FixUserSettingUnix -f (Join-Path $userHome 'TVer'), (Join-Path $userHome 'TVer-work') }
+	throw (New-GuidedError -Message $script:msg.UserSettingNotCompleted -Location (Join-Path $script:confDir 'user_setting.ps1') -Fix $fix -WikiPage '基本的な設定')
 }
 if ($script:preferredLanguage) {
 	$script:msg = if (($script:langFile | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name).Contains($script:preferredLanguage)) { $script:langFile.$script:preferredLanguage }

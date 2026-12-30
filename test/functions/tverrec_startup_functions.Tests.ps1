@@ -137,8 +137,8 @@ Describe 'Test-YtdlCryptoModule' -Skip:$IsWindows {
 
 Describe 'Test-GuiScriptPath' {
 	It 'GUIのスクリプト(ファイル名がgui_で始まるもの)なら、$trueを返すこと' {
-		Test-GuiScriptPath -ScriptPath '/opt/TVerRec/src/gui/gui_main.ps1' | Should -BeTrue
-		Test-GuiScriptPath -ScriptPath 'C:\TVerRec\src\gui\gui_main.ps1' | Should -BeTrue
+		Test-GuiScriptPath -ScriptPath '/opt/TVerRec/src/gui/gui_web.ps1' | Should -BeTrue
+		Test-GuiScriptPath -ScriptPath 'C:\TVerRec\src\gui\gui_web.ps1' | Should -BeTrue
 	}
 	It 'GUI以外のスクリプトなら、$falseを返すこと' {
 		Test-GuiScriptPath -ScriptPath '/opt/TVerRec/src/download_bulk.ps1' | Should -BeFalse

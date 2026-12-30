@@ -54,7 +54,7 @@ function Get-WebJobDefinition {
 			キーがボタンの名前、値がScript(srcからの相対パス)とMessage(messages.jsonのキー)を持つハッシュテーブル。
 
 		.NOTES
-			WPF版(gui_main.ps1)と同じ対応です。メッセージのキーは、ProcessBulkDownloadが個別ダウンロード、
+			メッセージのキーは、ProcessBulkDownloadが個別ダウンロード、
 			ProcessSingleDownloadが一括ダウンロードの文言になっています。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]

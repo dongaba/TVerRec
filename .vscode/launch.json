@@ -26,16 +26,9 @@
 		},
 		{
 			"cwd": "${workspaceFolder}/src",
-			"name": "GUI-Main",
+			"name": "GUI",
 			"request": "launch",
-			"script": "${workspaceFolder}/src/gui/gui_main.ps1",
-			"type": "PowerShell"
-		},
-		{
-			"cwd": "${workspaceFolder}/src",
-			"name": "GUI-Setting",
-			"request": "launch",
-			"script": "${workspaceFolder}/src/gui/gui_setting.ps1",
+			"script": "${workspaceFolder}/src/gui/gui_web.ps1",
 			"type": "PowerShell"
 		},
 		{

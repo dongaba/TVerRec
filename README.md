@@ -119,7 +119,7 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 
 - 画面を閉じてしまったときは、もう一度起動すると、同じ画面を開き直せます。
 - TVerRecを更新したあとなどに起動し直すときは、先に画面の「終了」ボタンで終了してください。
-- Windowsでは、これまでの専用のウィンドウの画面も、`win/TVerRec_Legacy.cmd`で使えます。
+- Windowsの、専用のウィンドウで開く画面(v3.4.9まで)は、v4.0.0で廃止しました。設定、キーワード、ダウンロード履歴は、そのまま引き継がれます。
 
 <img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Setting.png" alt="設定画面" width="800">
 

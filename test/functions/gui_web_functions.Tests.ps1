@@ -15,7 +15,6 @@ BeforeAll {
 	$script:msg = $script:langFile.'ja-JP'
 	$script:uiCulture = 'ja-JP'
 	$script:preferredLanguage = ''
-	$script:xamlDir = Join-Path $script:repoRoot 'resources/xaml'
 	$script:appVersion = '0.0.0'
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	. $targetFile
@@ -123,7 +122,7 @@ BeforeAll {
 }
 
 #----------------------------------------------------------------------
-# 処理ボタンの定義(WPF版とのずれの検出)
+# 処理ボタンの定義
 #----------------------------------------------------------------------
 Describe 'Get-WebJobDefinition' -Skip:$IsWindows {
 	It '処理ボタンのそれぞれに、存在するスクリプトと、両言語にあるメッセージ・ラベルが対応していること' {
@@ -138,134 +137,35 @@ Describe 'Get-WebJobDefinition' -Skip:$IsWindows {
 			}
 		}
 	}
-
-	It 'ボタン・実行するスクリプト・表示するメッセージの対応が、WPF版(gui_main.ps1)と同じであること' {
-		Set-StrictMode -Version Latest
-		$mainText = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/gui/gui_main.ps1') -Raw
-		$mainAst = Get-TestScriptAst 'src/gui/gui_main.ps1'
-		$parts = @{}
-		foreach ($name in 'btns', 'scriptBlocks', 'threadNames') {
-			$assignAst = $mainAst.Find({ param ($a) $a -is [System.Management.Automation.Language.AssignmentStatementAst] -and $a.Left.Extent.Text -eq ('${0}' -f $name) }, $false)
-			$assignAst | Should -Not -BeNullOrEmpty -Because ('gui_main.ps1に ${0} の定義があること' -f $name)
-			$parts[$name] = $assignAst.Right.Extent.Text
-		}
-		$mainText | Should -Not -BeNullOrEmpty
-		$buttons = @([RegEx]::Matches($parts.btns, "FindName\('(\w+)'\)").ForEach({ $_.Groups[1].Value }))
-		$scripts = @{} ; [RegEx]::Matches($parts.scriptBlocks, "\`$btns\[(\d+)\]\s*=\s*\{\s*&\s*'\./([\w\-]+\.ps1)'").ForEach({ $scripts[[Int]$_.Groups[1].Value] = $_.Groups[2].Value })
-		$messages = @{} ; [RegEx]::Matches($parts.threadNames, '\$btns\[(\d+)\]\s*=\s*\{\s*(\w+)\s*\}').ForEach({ $messages[[Int]$_.Groups[1].Value] = $_.Groups[2].Value })
-		$buttons.Count | Should -Be 8
-		$definition = Get-WebJobDefinition
-		@($definition.Keys | Sort-Object) | Should -Be @($buttons | Sort-Object)
-		for ($i = 0 ; $i -lt $buttons.Count ; $i++) {
-			$definition[$buttons[$i]].Script | Should -Be $scripts[$i] -Because $buttons[$i]
-			$definition[$buttons[$i]].Message | Should -Be $messages[$i] -Because $buttons[$i]
-		}
-	}
 }
 
 #----------------------------------------------------------------------
-# 設定画面の定義(WPF版とのずれの検出)
+# 設定画面の定義
 #----------------------------------------------------------------------
 Describe 'Get-WebSettingDefinition' -Skip:$IsWindows {
 	BeforeAll {
-		$script:sdAst = Get-TestScriptAst 'src/gui/gui_setting.ps1'
-		$script:sdXaml = [Xml](Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/xaml/TVerRecSetting.xaml') -Raw -Encoding UTF8)
 		$script:sdDefinition = Get-WebSettingDefinition
-		# gui_setting.ps1の、変数への代入文の右辺を取り出す
-		function script:Get-TestSettingAssignment {
-			Param ([String]$Name)
-			$assignAst = $script:sdAst.Find({ param ($a) $a -is [System.Management.Automation.Language.AssignmentStatementAst] -and $a.Left.Extent.Text -eq ('${0}' -f $Name) }, $false)
-			if (-not $assignAst) { throw ('gui_setting.ps1に ${0} の定義が見つかりません' -f $Name) }
-			return $assignAst.Right
-		}
+		$script:sdLayoutItems = @($script:sdDefinition.Layout.Values.ForEach({ $_ }))
 	}
 
-	It 'ブラウザー版の設定画面に出さない項目は、項目の一覧にあり、ブラウザー版のソースで使っていないこと' {
+	It '項目の一覧(Get-UserSettingAttribute)のすべての項目を、画面のどこか1か所にだけ置いていること' {
 		Set-StrictMode -Version Latest
-		$script:sdDefinition.LegacyOnly | Should -Be @('guiRefreshIntervalMs')
-		$webSources = (Get-ChildItem -Path (Join-Path $script:repoRoot 'src/gui/gui_web*.ps1')).ForEach({ Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 }) -join "`n"
-		foreach ($name in $script:sdDefinition.LegacyOnly) {
-			$script:sdDefinition.Attributes | Should -Contain $name
-			$webSources | Should -Not -Match ('\$script:{0}\b' -f $name) -Because ('{0}を使うようにしたら、設定画面に出す' -f $name)
-		}
-		# GUIの更新間隔を読む関数も、使っていない
-		$webSources | Should -Not -Match 'Get-GuiRefreshInterval'
+		@($script:sdLayoutItems | Sort-Object) | Should -Be @($script:sdDefinition.Attributes | Sort-Object)
 	}
 
-	It '曜日の一覧が、WPF版(gui_setting.ps1の$days)と同じであること' {
+	It '選択肢・入力例・フォルダ・認証情報・見出しの指定が、項目の一覧にある項目へのものであること' {
 		Set-StrictMode -Version Latest
-		$script:sdDefinition.Days | Should -Be @(& ([ScriptBlock]::Create((Get-TestSettingAssignment 'days').Extent.Text)))
+		$names = @($script:sdDefinition.TrueFalseItems) + @($script:sdDefinition.Options.Keys) + @($script:sdDefinition.Presets.Keys) + @($script:sdDefinition.FolderItems) + @($script:sdDefinition.SecretItems) + @($script:sdDefinition.LabelKeys.Keys)
+		foreach ($name in $names) { $script:sdDefinition.Attributes | Should -Contain $name }
 	}
 
-	It '選択肢が、WPF版がコンボボックスに登録する選択肢と同じであること' {
+	It '既定値が$true・$falseの項目は、すべて「する」「しない」から選ぶ項目であること' {
 		Set-StrictMode -Version Latest
-		# 「$名前.Items.Add('値')」の形の呼び出しを集める(先頭の「デフォルト値」は、文字列の定数ではないので含まれない)
-		$addCalls = $script:sdAst.FindAll({
-				param ($a)
-				$a -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $a.Member.Extent.Text -eq 'Add' -and
-				$a.Expression -is [System.Management.Automation.Language.MemberExpressionAst] -and $a.Expression.Member.Extent.Text -eq 'Items' -and
-				$a.Expression.Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and
-				$a.Arguments.Count -eq 1 -and $a.Arguments[0] -is [System.Management.Automation.Language.StringConstantExpressionAst]
-			}, $true)
-		$wpfOptions = [Ordered]@{}
-		foreach ($call in $addCalls) {
-			$name = $call.Expression.Expression.VariablePath.UserPath
-			if (!$wpfOptions.Contains($name)) { $wpfOptions[$name] = @() }
-			$wpfOptions[$name] += $call.Arguments[0].Value
-		}
-		$wpfOptions.Keys.Count | Should -BeGreaterThan 3
-		@($script:sdDefinition.Options.Keys | Sort-Object) | Should -Be @($wpfOptions.Keys | Sort-Object)
-		foreach ($name in $wpfOptions.Keys) { $script:sdDefinition.Options[$name] | Should -Be $wpfOptions[$name] -Because $name }
-	}
-
-	It '「する」「しない」から選ぶ項目が、WPF版(gui_setting.ps1の$trueFalseControls)と同じであること' {
-		Set-StrictMode -Version Latest
-		$wpfTrueFalse = @(@((Get-TestSettingAssignment 'trueFalseControls').FindAll({ param ($a) $a -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)).ForEach({ $_.VariablePath.UserPath }))
-		$comboNames = @($script:sdXaml.SelectNodes("//*[local-name()='ComboBox'][@Name]").ForEach({ $_.GetAttribute('Name') }).Where({ $_ -in $script:sdDefinition.Attributes }))
-		$webTrueFalse = @($comboNames.Where({ !$script:sdDefinition.Options.ContainsKey($_) }))
-		$wpfTrueFalse.Count | Should -BeGreaterThan 20
-		@($webTrueFalse | Sort-Object) | Should -Be @($wpfTrueFalse | Sort-Object)
-	}
-
-	It '入力例のボタンと、入力される値が、WPF版のボタンの処理と同じであること' {
-		Set-StrictMode -Version Latest
-		$clickCalls = $script:sdAst.FindAll({
-				param ($a)
-				$a -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $a.Member.Extent.Text -eq 'Add_Click' -and
-				$a.Expression -is [System.Management.Automation.Language.VariableExpressionAst]
-			}, $true)
-		# youtube-dlのオプションは、gui_setting.ps1の関数(Set-YtdlOption)が入力欄に設定する値を、実際に呼び出して求める
-		$funcAst = $script:sdAst.Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Set-YtdlOption' }, $true)
-		$funcAst | Should -Not -BeNullOrEmpty
-		. ([ScriptBlock]::Create($funcAst.Extent.Text))
-		$ytdlOption = [PSCustomObject]@{ Text = 'unset' }
-		$ytdlOption.Text | Should -Be 'unset'
-		$wpfPresets = @{ ffmpegDecodeOption = @() ; ytdlOption = @() }
-		foreach ($call in $clickCalls) {
-			$button = $call.Expression.VariablePath.UserPath
-			$handler = $call.Arguments[0].Extent.Text
-			if ($button -like 'btnFfmpegDecodeOption*') {
-				$handler -match "\`$ffmpegDecodeOption\.Text\s*=\s*'([^']*)'" | Should -BeTrue -Because $button
-				$wpfPresets.ffmpegDecodeOption += ('{0}={1}' -f $button, $Matches[1])
-			} elseif ($button -like 'btnYtdlOption*') {
-				$handler -match "Set-YtdlOption\s+'?(\w+)'?" | Should -BeTrue -Because $button
-				Set-YtdlOption $Matches[1]
-				$wpfPresets.ytdlOption += ('{0}={1}' -f $button, $ytdlOption.Text)
-			}
-		}
-		$wpfPresets.ffmpegDecodeOption.Count | Should -BeGreaterThan 3
-		$wpfPresets.ytdlOption.Count | Should -BeGreaterThan 3
-		@($script:sdDefinition.Presets.Keys | Sort-Object) | Should -Be @('ffmpegDecodeOption', 'ytdlOption')
-		foreach ($name in $wpfPresets.Keys) {
-			@($script:sdDefinition.Presets[$name].ForEach({ '{0}={1}' -f $_.Label, $_.Value })) | Should -Be $wpfPresets[$name] -Because $name
-		}
-	}
-
-	It 'すべての項目が、設定画面のXAMLに入力欄としてあり、フォルダを選ぶ項目と入力例の項目が、項目の一覧にあること' {
-		Set-StrictMode -Version Latest
-		$inputNames = @($script:sdXaml.SelectNodes("//*[local-name()='TextBox' or local-name()='ComboBox'][@Name]").ForEach({ $_.GetAttribute('Name') }))
-		foreach ($name in $script:sdDefinition.Attributes) { $inputNames | Should -Contain $name }
-		foreach ($name in @($script:sdDefinition.FolderItems) + @($script:sdDefinition.Presets.Keys) + @($script:sdDefinition.Options.Keys)) { $script:sdDefinition.Attributes | Should -Contain $name }
+		$systemSetting = Get-Content -LiteralPath (Join-Path $script:repoRoot 'conf/system_setting.ps1') -Encoding UTF8
+		$booleans = @($script:sdDefinition.Attributes.Where({ $systemSetting -match ('^\$script:{0}\s*=\s*\$(true|false)\b' -f $_) }))
+		$booleans.Count | Should -BeGreaterThan 20
+		@($script:sdDefinition.TrueFalseItems | Sort-Object) | Should -Be @($booleans | Sort-Object)
+		foreach ($name in $script:sdDefinition.Options.Keys) { $script:sdDefinition.TrueFalseItems | Should -Not -Contain $name }
 	}
 }
 
@@ -1216,9 +1116,7 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		Test-Path -LiteralPath $script:webUserSettingFile | Should -BeFalse
 		$schema = Get-WebSettingSchema
-		# これまでのGUIだけが使う項目(GUIの更新間隔)は、画面に出さない
-		$definition = Get-WebSettingDefinition
-		@($schema.items.ForEach({ $_.name }) | Sort-Object) | Should -Be @($definition.Attributes.Where({ $_ -notin $definition.LegacyOnly }) | Sort-Object)
+		@($schema.items.ForEach({ $_.name }) | Sort-Object) | Should -Be @((Get-WebSettingDefinition).Attributes | Sort-Object)
 		@($schema.items.Where({ $_.value -ne '' })).Count | Should -Be 0
 		($schema.items.Where({ $_.name -eq 'downloadBaseDir' }))[0].placeholder | Should -Be $script:msg.SettingUndefined
 		($schema.items.Where({ $_.name -eq 'loopCycle' }))[0].placeholder | Should -Be $script:msg.SettingDefault
@@ -1294,14 +1192,6 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 		$schema.schedule['Mon'] | Should -Be @(1, 2)
 		@($schema.schedule['Tue']).Count | Should -Be 0
 		$schema.schedule['Sun'] | Should -Be @(23)
-	}
-
-	It 'これまでのGUIだけが使う項目(GUIの更新間隔)は、設定ファイルに書かれていても、返さないこと' {
-		Set-StrictMode -Version Latest
-		Set-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 -Value @('##Start Setting Generated from GUI', '$script:guiRefreshIntervalMs = 100', '$script:guiMaxExecLogLines = 500', '##End Setting Generated from GUI')
-		$items = @{} ; (Get-WebSettingSchema).items.ForEach({ $items[$_.name] = $_ })
-		$items.ContainsKey('guiRefreshIntervalMs') | Should -BeFalse
-		$items['guiMaxExecLogLines'].value | Should -Be '500'
 	}
 
 	It '未設定のときに使われる値(system_setting.ps1の既定値)を、画面に表示する形で返すこと。既定値のない項目は、$nullを返すこと' {
@@ -1387,49 +1277,6 @@ Describe 'Get-WebSettingDefaultText' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		$text = Get-WebSettingDefaultText -Attribute '$script:loopCycle' -Content $Lines
 		($null -eq $text) | Should -BeTrue
-	}
-}
-
-#----------------------------------------------------------------------
-# 設定ファイルの、自動生成の区間
-#----------------------------------------------------------------------
-Describe 'Get-WebGeneratedSettingContent' -Skip:$IsWindows {
-	It '自動生成の区間の中の行(保存のときに差し替えられる行)だけを返すこと: <Case>' -ForEach @(
-		@{ Case = '前後に行がある' ; Lines = @('$a = 1', '##Start Setting Generated from GUI', '$b = 2', '$c = 3', '##End Setting Generated from GUI', '$d = 4') ; Expected = @('$b = 2', '$c = 3') }
-		@{ Case = '区間が空' ; Lines = @('##Start Setting Generated from GUI', '##End Setting Generated from GUI') ; Expected = @() }
-		@{ Case = '開始の行が無い(先頭から、終了の行の前まで)' ; Lines = @('$a = 1', '##End Setting Generated from GUI', '$d = 4') ; Expected = @('$a = 1') }
-		@{ Case = '終了の行が無い(既存の行は、すべて残る)' ; Lines = @('$a = 1', '##Start Setting Generated from GUI', '$b = 2') ; Expected = @() }
-		@{ Case = '区間が無い' ; Lines = @('$a = 1', '$b = 2') ; Expected = @() }
-		@{ Case = '区間が2つある(最初の開始の行から、最初の終了の行まで)' ; Lines = @('##Start Setting Generated from GUI', '$b = 2', '##End Setting Generated from GUI', '##Start Setting Generated from GUI', '$c = 3', '##End Setting Generated from GUI') ; Expected = @('$b = 2') }
-		@{ Case = '終了の行が、開始の行より前にある' ; Lines = @('##End Setting Generated from GUI', '$a = 1', '##Start Setting Generated from GUI', '$b = 2') ; Expected = @() }
-		@{ Case = '空のファイル' ; Lines = @() ; Expected = @() }
-	) {
-		Set-StrictMode -Version Latest
-		$result = @(Get-WebGeneratedSettingContent -Content $Lines)
-		$result.Count | Should -Be $Expected.Count
-		if ($Expected.Count -gt 0) { $result | Should -Be $Expected }
-	}
-
-	It '返す行は、保存のとき(Merge-UserSettingContent)に差し替えられる行と同じであること: <Case>' -ForEach @(
-		@{ Case = '前後に行がある' ; Lines = @('$a = 1', '##Start Setting Generated from GUI', '$b = 2', '$c = 3', '##End Setting Generated from GUI', '$d = 4') }
-		@{ Case = '開始の行が無い' ; Lines = @('$a = 1', '##End Setting Generated from GUI', '$d = 4') }
-		@{ Case = '終了の行が無い' ; Lines = @('$a = 1', '##Start Setting Generated from GUI', '$b = 2') }
-		@{ Case = '区間が無い' ; Lines = @('$a = 1', '$b = 2') }
-	) {
-		Set-StrictMode -Version Latest
-		# 差し替えた後に残る行(印の行を除く)と、返す行を合わせると、元の行(印の行を除く)になる
-		# * 終了の行が無いときは、Merge-UserSettingContentが、開始の行より前の行を2回残すので、行の種類で比べる
-		$marker = '^##(Start|End) Setting Generated from GUI$'
-		$kept = @(@(Merge-UserSettingContent -ExistingContent $Lines -GeneratedLines @()) -notmatch $marker)
-		$replaced = @(Get-WebGeneratedSettingContent -Content $Lines)
-		@(@($kept) + @($replaced) | Sort-Object -Unique) | Should -Be @(@($Lines -notmatch $marker) | Sort-Object -Unique)
-		# 返す行は、差し替えた後には残らない
-		@($replaced.Where({ $_ -in $kept })).Count | Should -Be 0
-	}
-
-	It '行が無い($null)ときは、何も返さないこと' {
-		Set-StrictMode -Version Latest
-		@(Get-WebGeneratedSettingContent -Content $null).Count | Should -Be 0
 	}
 }
 
@@ -1553,68 +1400,14 @@ Describe 'Save-WebUserSetting' -Skip:$IsWindows {
 		)
 	}
 
-	It '画面に出さない項目(GUIの更新間隔)は、送られてこなくても、設定ファイルの行をそのまま残すこと: <Case>' -ForEach @(
-		@{ Case = '数値' ; Line = '$script:guiRefreshIntervalMs = 100' }
-		@{ Case = '手で書いた式' ; Line = '$script:guiRefreshIntervalMs = $(if ($IsWindows) { 50 } else { 10 })' }
-	) {
+	It '廃止した設定(GUIの更新間隔)の行は、保存したときに、自動生成の区間から消えること' {
 		Set-StrictMode -Version Latest
-		# 自動生成の区間の中(項目の並びどおりの位置)に、画面に出さない項目の行を足す
-		$original = @($script:svOriginal.ForEach({ if ($_ -eq '$script:updateChannel = ''beta''') { $Line } ; $_ }))
+		$original = @($script:svOriginal.ForEach({ if ($_ -eq '$script:updateChannel = ''beta''') { '$script:guiRefreshIntervalMs = 100' } ; $_ }))
 		$original.ForEach({ "{0}`n" -f $_ }) | Out-File -LiteralPath $script:webUserSettingFile -Encoding UTF8 -NoNewline
 		$post = Get-TestSettingPost
-		$post.values.ContainsKey('guiRefreshIntervalMs') | Should -BeFalse -Because '画面は、この項目を送ってこない'
 		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
 		$saved = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
-		@($saved -match 'guiRefreshIntervalMs') | Should -Be @($Line)
-		@($saved | Sort-Object) | Should -Be @($original | Sort-Object)
-		# 初期設定の案内でフォルダを保存しても、残る
-		(Set-WebWizardFolder -BaseDir $script:downloadBaseDir -WorkDir $script:downloadWorkDir).saved | Should -BeTrue
-		(Get-TestEffectiveSetting -Path $script:webUserSettingFile -Name 'downloadBaseDir').downloadBaseDir | Should -Be $script:downloadBaseDir
-		@(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8) -match 'guiRefreshIntervalMs' | Should -Be @($Line)
-	}
-
-	It '画面に出さない項目は、自動生成の区間の外に行があっても、行と、実際に使われる値を変えないこと: <Case>' -ForEach @(
-		@{ Case = '区間の中だけ' ; Before = @() ; Inside = @('$script:guiRefreshIntervalMs = 100') ; After = @() ; Expected = 100 }
-		@{ Case = 'どこにも無い' ; Before = @() ; Inside = @() ; After = @() ; Expected = $null }
-		@{ Case = '区間の前だけ' ; Before = @('$script:guiRefreshIntervalMs = 50') ; Inside = @() ; After = @() ; Expected = 50 }
-		@{ Case = '区間の後だけ' ; Before = @() ; Inside = @() ; After = @('$script:guiRefreshIntervalMs = 50') ; Expected = 50 }
-		@{ Case = '区間の前と中(後ろにある、区間の中の値が使われる)' ; Before = @('$script:guiRefreshIntervalMs = 50') ; Inside = @('$script:guiRefreshIntervalMs = 100') ; After = @() ; Expected = 100 }
-		@{ Case = '区間の中と後(後ろにある、区間の後の値が使われる)' ; Before = @() ; Inside = @('$script:guiRefreshIntervalMs = 100') ; After = @('$script:guiRefreshIntervalMs = 50') ; Expected = 50 }
-	) {
-		Set-StrictMode -Version Latest
-		# user_setting.ps1を別の実行空間で読み込んで、実行時に有効になる値を返す(どこにも書かれていなければ$null)
-		function Get-TestRefreshInterval {
-			$powershell = [PowerShell]::Create()
-			try {
-				$values = @($powershell.AddScript('Param ($path) . $path ; Get-Variable -Name guiRefreshIntervalMs -ValueOnly -ErrorAction Ignore').AddArgument($script:webUserSettingFile).Invoke())
-				if ($values.Count -gt 0) { return $values[0] } else { return $null }
-			} finally { $powershell.Dispose() }
-		}
-		$original = @($Before) + @($script:svOriginal.ForEach({ if ($_ -eq '$script:updateChannel = ''beta''') { $Inside } ; $_ })) + @($After)
-		$original.ForEach({ "{0}`n" -f $_ }) | Out-File -LiteralPath $script:webUserSettingFile -Encoding UTF8 -NoNewline
-		Get-TestRefreshInterval | Should -Be $Expected -Because '保存する前'
-		$post = Get-TestSettingPost
-		# 保存をくり返しても、同じ
-		foreach ($round in 1, 2) {
-			Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
-			$saved = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
-			# 行は、増えも減りもせず、同じ並びで残る
-			@($saved -match 'guiRefreshIntervalMs').Count | Should -Be (@($Before) + @($Inside) + @($After)).Count -Because ('保存{0}回目' -f $round)
-			if ((@($Before) + @($Inside) + @($After)).Count -gt 0) { @($saved -match 'guiRefreshIntervalMs') | Should -Be (@($Before) + @($Inside) + @($After)) -Because ('保存{0}回目' -f $round) }
-			@($saved | Sort-Object) | Should -Be @($original | Sort-Object) -Because ('保存{0}回目' -f $round)
-			Get-TestRefreshInterval | Should -Be $Expected -Because ('保存{0}回目' -f $round)
-		}
-	}
-
-	It '画面に出さない項目も、値が送られてくれば、その値で保存すること(空なら、行を消して既定値に戻す)' {
-		Set-StrictMode -Version Latest
-		$post = Get-TestSettingPost
-		$post.values['guiRefreshIntervalMs'] = '50'
-		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
-		@(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8) -match 'guiRefreshIntervalMs' | Should -Be @('$script:guiRefreshIntervalMs = 50')
-		$post.values['guiRefreshIntervalMs'] = ''
-		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
-		@(@(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8) -match 'guiRefreshIntervalMs').Count | Should -Be 0
+		@($saved | Sort-Object) | Should -Be @($script:svOriginal | Sort-Object)
 	}
 
 	It '設定ファイルが無ければ、新しく作ること(最初の設定)' {
@@ -2640,19 +2433,13 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 		}
 	}
 
-	It 'win/TVerRec.cmd がブラウザー版GUIを、win/TVerRec_Legacy.cmd がこれまでのGUIを起動すること' {
+	It 'win/TVerRec.cmd がブラウザー版GUIを起動すること' {
 		Set-StrictMode -Version Latest
-		$expected = @{
-			# 2つ目は、PowerShellをインストールした後に、そのまま起動する行
-			'win/TVerRec.cmd'         = @('pwsh -NoProfile -ExecutionPolicy Unrestricted -File "..\src\gui\gui_web.ps1" %*') * 2
-			'win/TVerRec_Legacy.cmd' = @('pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\gui\gui_main.ps1"')
-		}
-		foreach ($name in $expected.Keys) {
-			$text = Get-LauncherText -RelativePath $name
-			# cmd.exeが正しく読めるように、改行はすべてCRLF
-			[Regex]::Matches($text, "(?<!`r)`n").Count | Should -Be 0 -Because $name
-			@(($text -split "`r`n") -match 'gui_(web|main)\.ps1').Trim() | Should -Be $expected[$name] -Because $name
-		}
+		$text = Get-LauncherText -RelativePath 'win/TVerRec.cmd'
+		# cmd.exeが正しく読めるように、改行はすべてCRLF
+		[Regex]::Matches($text, "(?<!`r)`n").Count | Should -Be 0
+		# 2つ目は、PowerShellをインストールした後に、そのまま起動する行
+		@(($text -split "`r`n") -match 'gui_\w+\.ps1').Trim() | Should -Be (@('pwsh -NoProfile -ExecutionPolicy Unrestricted -File "..\src\gui\gui_web.ps1" %*') * 2)
 	}
 
 	It 'ブラウザー版GUIのウィンドウの名前が、start_tverrec.cmd が探す名前(TVerRec)と同じでないこと' {
@@ -2690,12 +2477,9 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 	It 'v3.4.x以前のTVerRec.cmdで開いたGUIを、更新後に閉じても、ブラウザー版GUIを起動せずに終了すること' {
 		Set-StrictMode -Version Latest
 		# cmd.exeは、バッチファイルを1行実行するたびに開き直して、覚えておいたバイト位置から続きを読む。
-		# v3.4.x以前のTVerRec.cmd(今のTVerRec_Legacy.cmdと同じ内容)は、GUIを起動する行が602バイト目で終わるので、
+		# v3.4.x以前のTVerRec.cmdは、GUIを起動する行が602バイト目で終わるので、
 		# GUIを開いたままTVerRecを更新して閉じると、新しいTVerRec.cmdの602バイトの後から実行される。そこを「終了」にしておく
 		$utf8 = [System.Text.UTF8Encoding]::new($false)
-		$legacy = [System.IO.File]::ReadAllBytes((Join-Path $script:repoRoot 'win/TVerRec_Legacy.cmd'))
-		$launchLine = 'pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\gui\gui_main.ps1"' + "`r`n"
-		$utf8.GetString($legacy, 0, 602).EndsWith($launchLine) | Should -BeTrue -Because 'TVerRec_Legacy.cmdは、v3.4.xのTVerRec.cmdから変えない'
 		$web = [System.IO.File]::ReadAllBytes((Join-Path $script:repoRoot 'win/TVerRec.cmd'))
 		$before = $utf8.GetString($web, 0, 602)
 		$after = $utf8.GetString($web, 602, $web.Length - 602)

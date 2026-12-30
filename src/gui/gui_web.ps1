@@ -9,7 +9,7 @@
 
 	.DESCRIPTION
 		このPCの中だけで待ち受ける小さなWebサーバーを起動し、ブラウザーにGUIを表示します。
-		各処理は、WPF版のGUI(gui_main.ps1)と同じく、スレッドジョブで起動し、出力を実行ログとして表示します。
+		各処理は、スレッドジョブで起動し、出力を実行ログとして表示します。
 
 		1. 起動中の画面の開き直し
 		- このTVerRecのGUIが、すでに起動しているときは、2つ目を起動せずに、起動中の画面をブラウザーで開き直して終了します
@@ -56,7 +56,6 @@
 		前提条件:
 		- PowerShell 7.0以上が必要です(追加のモジュールは使いません)
 		- Windowsでは win/TVerRec.cmd、macOS・Linuxでは unix/TVerRec.sh から起動します
-		  (Windowsでは、これまでの専用のウィンドウで表示するGUI(gui_main.ps1)も、win/TVerRec_Legacy.cmd から使えます)
 		- 画面は、同じPCのブラウザーで開きます。ほかの端末からは、$script:guiRemoteHostを設定したときだけ、Tailscaleを通して開けます
 		- ユーザー設定ファイル(user_setting.ps1)が無くても起動します。その場合は、最初に設定画面を表示します
 

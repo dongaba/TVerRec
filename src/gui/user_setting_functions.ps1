@@ -5,17 +5,16 @@
 ###################################################################################
 <#
 	.SYNOPSIS
-		設定画面(gui_setting.ps1、ブラウザー版)が、user_setting.ps1を読み書きするための関数を定義します。
+		GUIの設定画面が、user_setting.ps1を読み書きするための関数を定義します。
 
 	.DESCRIPTION
 		user_setting.ps1は、`$script:変数名 = 値`の行を並べたスクリプトです。
 		設定画面は、その行を読み取って画面に表示し、画面の入力から行を作って、自動生成の区間
 		(##Start Setting Generated from GUI ～ ##End Setting Generated from GUI)に書き戻します。
-		画面(WPF)に依存しない部分を、このファイルにまとめています。画面の部品は触らないので、
-		WPFの無い環境でもテストできます。
+		画面に依存しない部分を、このファイルにまとめています。
 
 	.NOTES
-		このファイルはgui_setting.ps1とgui_web.ps1から読み込まれます。
+		このファイルはgui_web.ps1から読み込まれます。
 		メッセージ($script:msg)に、SettingDefault・SettingTrue・SettingFalse・SettingUndefinedが必要です。
 
 	.LINK
@@ -37,14 +36,14 @@ function Get-UserSettingAttribute {
 			項目の名前(先頭の「$script:」は付けない)。
 
 		.NOTES
-			設定項目を増やすときは、ここに追加してください。これまでのGUIとブラウザー版の両方で使います。
+			設定項目を増やすときは、ここと、Get-WebSettingDefinition(gui_web_setting_functions.ps1)のLayoutに追加してください。
 	#>
 	[OutputType([String])]
 	Param ()
 	return @(
 		'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'ytdlTimeoutSec',
 		'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopCycle', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
-		'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiRefreshIntervalMs', 'rateLimit', 'timeoutSec',
+		'enableMultithread', 'multithreadNum', 'disableToastNotification', 'rateLimit', 'timeoutSec',
 		'guiMaxExecLogLines', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
 		'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'preferredYoutubedl', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg',
 		'disableCheckPowerShellUpdate', 'forceSoftwareDecodeFlag', 'simplifiedValidation', 'disableValidation', 'sitemapParseEpisodeOnly',
@@ -327,7 +326,7 @@ function ConvertTo-UserSettingLine {
 	$numericAttributes = @(
 		'$script:parallelDownloadFileNum', '$script:parallelDownloadNumPerFile', '$script:ytdlTimeoutSec',
 		'$script:minDownloadWorkDirCapacity', '$script:minDownloadBaseDirCapacity', '$script:loopCycle',
-		'$script:multithreadNum', '$script:guiRefreshIntervalMs', '$script:rateLimit', '$script:timeoutSec',
+		'$script:multithreadNum', '$script:rateLimit', '$script:timeoutSec',
 		'$script:guiMaxExecLogLines', '$script:histRetentionPeriod', '$script:fileNameLengthMax'
 	)
 	$number = 0

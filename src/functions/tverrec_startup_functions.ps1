@@ -462,7 +462,7 @@ function Initialize-FfmpegCertificate {
 function Test-GuiScriptPath {
 	<#
 		.SYNOPSIS
-			スクリプトのパスが、GUIのスクリプト(gui_main.ps1など)のものかを返します。
+			スクリプトのパスが、GUIのスクリプト(gui_web.ps1など)のものかを返します。
 
 		.DESCRIPTION
 			ファイル名が「gui_」で始まるスクリプトを、GUIのスクリプトとして扱います。
