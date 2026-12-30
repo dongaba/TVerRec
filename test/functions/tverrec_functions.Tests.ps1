@@ -1489,6 +1489,17 @@ Describe '一括ダウンロード用のキャッシュ' {
 # youtube-dlプロセスの空き待ち
 #----------------------------------------------------------------------
 Describe 'Wait-YtdlProcess' {
+	BeforeEach {
+		$script:wypCalls = [System.Collections.Generic.List[String]]::new()
+		Mock Receive-YtdlMonitorJob { $script:wypCalls.Add($(if ($Wait) { 'wait' } else { 'receive' })) }
+	}
+	It '空きを確認するたびに、その前に、タイムアウト監視ジョブの警告を表示すること(監視ジョブの終了は待たない)' {
+		$script:ytdlCountQueue = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(5, 5, 0))
+		Mock Get-YtdlProcessCount { $script:wypCalls.Add('count') ; $script:ytdlCountQueue.Dequeue() }
+		Mock Start-Sleep {}
+		Wait-YtdlProcess 5 6>$null | Out-Null
+		($script:wypCalls -join ',') | Should -Be 'receive,count,receive,count,receive,count'
+	}
 	It '同時実行数が上限に達している間は、10秒間隔で空きを確認する' {
 		$script:ytdlCountQueue = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(5, 5, 0))
 		Mock Get-YtdlProcessCount { $script:ytdlCountQueue.Dequeue() }
@@ -2487,6 +2498,19 @@ Describe 'Wait-DownloadCompletion' {
 	BeforeEach {
 		Mock Start-Sleep {}
 		Mock Write-Information {}
+		$script:wdcCalls = [System.Collections.Generic.List[String]]::new()
+		Mock Receive-YtdlMonitorJob { $script:wdcCalls.Add($(if ($Wait) { 'wait' } else { 'receive' })) }
+	}
+	It '待っている間は、確認のたびにタイムアウト監視ジョブの警告を表示し、すべて終了したあとは、監視ジョブの終了を待ってから表示すること' {
+		$script:wdcQueue = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(3, 2, 0))
+		Mock Get-YtdlProcessCount { $script:wdcCalls.Add('count') ; $script:wdcQueue.Dequeue() }
+		Wait-DownloadCompletion
+		($script:wdcCalls -join ',') | Should -Be 'count,receive,count,receive,count,wait'
+	}
+	It 'プロセスがなくても、監視ジョブの終了を待って、残った警告を表示すること' {
+		Mock Get-YtdlProcessCount { $script:wdcCalls.Add('count') ; 0 }
+		Wait-DownloadCompletion
+		($script:wdcCalls -join ',') | Should -Be 'count,wait'
 	}
 	It 'プロセスがなければ待機しない' {
 		Mock Get-YtdlProcessCount { 0 }
@@ -4022,6 +4046,72 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 				foreach ($id in $descendantIds) { if (& $testAlive $id) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } }
 			}
 		}
+		It '<Name>: 監視ジョブは、プロセスを強制終了する前に、警告を出すこと' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+			# * 強制終了のコマンドが標準出力に文字を書くと(Windowsのtaskkillは、結果を標準出力に書く)、ジョブと本体の間の通信に混ざってジョブが失敗し、それ以降に出した警告は本体に届かない
+			#   そのため、警告は強制終了の前に出す。ここでは、監視ジョブのスクリプトを実行するRunspaceのWrite-Warningを同名の関数に差し替え、
+			#   警告が出た時点から1秒待っても、対象のプロセスがまだ動いていることを確かめる
+			Mock Start-Job { $script:capturedJobScript = $ScriptBlock ; $script:capturedJobArgs = $ArgumentList ; [PSCustomObject]@{ Id = 77 } }
+			$script:ytdlTimeoutSec = 2
+			Invoke-YtdlVariant -Name $Name 6>$null
+			$psi = if ($IsWindows) { [Diagnostics.ProcessStartInfo]::new('ping', '-n 60 127.0.0.1') } else { [Diagnostics.ProcessStartInfo]::new('sleep', '60') }
+			$psi.UseShellExecute = $false ; $psi.CreateNoWindow = $true ; $psi.RedirectStandardOutput = $true
+			$target = [Diagnostics.Process]::Start($psi)
+			$ps = $null
+			try {
+				$ps = [PowerShell]::Create()
+				$ps.AddScript({
+						Param ($targetId)
+						$global:probeTargetId = $targetId
+						$global:probeResults = [System.Collections.Generic.List[Object]]::new()
+						function global:Write-Warning {
+							Param ($Message)
+							$targetProcess = Get-Process -Id $global:probeTargetId -ErrorAction SilentlyContinue
+							$global:probeResults.Add([PSCustomObject]@{ Message = $Message ; TargetExited = $(if ($targetProcess) { $targetProcess.WaitForExit(1000) } else { $true }) })
+						}
+					}.ToString(), $false).AddArgument($target.Id).Invoke() | Out-Null
+				$ps.Commands.Clear()
+				$ps.AddScript($script:capturedJobScript.ToString()).AddArgument($target.Id).AddArgument(2).AddArgument($script:capturedJobArgs[2]).AddArgument($target.StartTime.ToUniversalTime().Ticks) | Out-Null
+				$async = $ps.BeginInvoke()
+				$async.AsyncWaitHandle.WaitOne(30000) | Should -BeTrue
+				$ps.Commands.Clear()
+				$probeResults = @($ps.AddScript('$global:probeResults').Invoke())
+				$probeResults.Count | Should -Be 1
+				$probeResults[0].Message | Should -Be $script:capturedJobArgs[2]
+				$probeResults[0].TargetExited | Should -BeFalse
+				# 警告のあとで、強制終了されていること
+				$target.WaitForExit(5000) | Out-Null
+				$target.HasExited | Should -BeTrue
+			} finally {
+				if ($ps) { $ps.Dispose() }
+				if (!$target.HasExited) { $target.Kill() }
+				$target.Dispose()
+			}
+		}
+		It '本物のジョブとして動かした監視ジョブがプロセスを強制終了したら、Receive-YtdlMonitorJobで警告が表示されること' {
+			# * 監視ジョブのスクリプトを、本物のStart-Job(別のプロセス)で動かして、ジョブから本体へ警告が届くことを確かめる
+			#   (このDescribeではStart-Jobをモックしているため、コマンドレットを取り出して呼ぶ)
+			Mock Start-Job { $script:capturedJobScript = $ScriptBlock ; $script:capturedJobArgs = $ArgumentList ; [PSCustomObject]@{ Id = 77 } }
+			$script:ytdlTimeoutSec = 2
+			Invoke-YtdlVariant -Name 'Invoke-Ytdl' 6>$null
+			$psi = if ($IsWindows) { [Diagnostics.ProcessStartInfo]::new('ping', '-n 60 127.0.0.1') } else { [Diagnostics.ProcessStartInfo]::new('sleep', '60') }
+			$psi.UseShellExecute = $false ; $psi.CreateNoWindow = $true ; $psi.RedirectStandardOutput = $true
+			$target = [Diagnostics.Process]::Start($psi)
+			$job = $null
+			try {
+				$job = & (Get-Command -Name Start-Job -CommandType Cmdlet) -ScriptBlock $script:capturedJobScript -ArgumentList $target.Id, 2, $script:capturedJobArgs[2], $target.StartTime.ToUniversalTime().Ticks
+				$job | Should -BeOfType ([System.Management.Automation.Job])
+				$script:jobList = @($job.Id)
+				$target.WaitForExit(60000) | Should -BeTrue
+				Receive-YtdlMonitorJob -Wait
+				Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:capturedJobArgs[2] }
+				@($script:jobList).Count | Should -Be 0
+				Get-Job -Id $job.Id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+			} finally {
+				if ($job) { Remove-Job -Job $job -Force -ErrorAction SilentlyContinue }
+				if (!$target.HasExited) { $target.Kill() }
+				$target.Dispose()
+			}
+		}
 		It '<Name>: 監視ジョブは、プロセスがタイムアウト前に終了していれば、何も出力せずに終了すること' -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
 			Mock Start-Job { $script:capturedJobScript = $ScriptBlock ; $script:capturedJobArgs = $ArgumentList ; [PSCustomObject]@{ Id = 77 } }
 			$script:ytdlTimeoutSec = 30
@@ -4914,6 +5004,135 @@ Describe 'Register-JobCleanup' {
 		# * イベントの処理は非同期のため、最大5秒待つ
 		for ($i = 0; ($i -lt 50) -and (Get-Job -Id $job.Id -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }
 		Get-Job -Id $job.Id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+	}
+}
+
+Describe 'Receive-YtdlMonitorJob' {
+	# * タイムアウト監視ジョブの代わりに、警告を出すだけの本物のジョブ(Start-Job)を使う
+	BeforeAll {
+		$script:rymSavedJobList = if (Test-Path Variable:Script:jobList) { $script:jobList } else { '__unset__' }
+		# 呼び出して、呼び出し元に出てきた警告とエラーを返す
+		function script:Invoke-ReceiveYtdlMonitorJob {
+			Param ([Hashtable]$Params = @{})
+			$records = @(Receive-YtdlMonitorJob @Params *>&1)
+			[PSCustomObject]@{
+				Warnings = @($records | Where-Object { $_ -is [System.Management.Automation.WarningRecord] } | ForEach-Object { $_.Message })
+				Errors   = @($records | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] })
+				Others   = @($records | Where-Object { ($_ -isnot [System.Management.Automation.WarningRecord]) -and ($_ -isnot [System.Management.Automation.ErrorRecord]) })
+			}
+		}
+	}
+	AfterAll {
+		if ($script:rymSavedJobList -eq '__unset__') { Remove-Variable -Name jobList -Scope Script -ErrorAction SilentlyContinue }
+		else { $script:jobList = $script:rymSavedJobList }
+	}
+	BeforeEach {
+		$script:rymJobs = @()
+		$script:jobList = @()
+	}
+	AfterEach {
+		# このテストが起動したジョブだけを片付ける
+		foreach ($job in $script:rymJobs) { Remove-Job -Job $job -Force -ErrorAction SilentlyContinue }
+	}
+	It '終了した監視ジョブの警告を、呼び出し元の警告として出し、ジョブを削除して、ジョブ一覧から外すこと' {
+		$job = Start-Job -ScriptBlock { Write-Warning 'タイムアウトの警告' ; exit }
+		$script:rymJobs += $job
+		Wait-Job -Job $job -Timeout 60 | Out-Null
+		$script:jobList = @($job.Id)
+		$result = Invoke-ReceiveYtdlMonitorJob
+		$result.Warnings | Should -Be @('タイムアウトの警告')
+		$result.Errors | Should -BeNullOrEmpty
+		$result.Others | Should -BeNullOrEmpty
+		Get-Job -Id $job.Id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+		@($script:jobList).Count | Should -Be 0
+	}
+	It '実行中の監視ジョブは、届いている警告だけを出して、ジョブ一覧に残すこと(同じ警告を二度出さない)' {
+		$job = Start-Job -ScriptBlock { Write-Warning '先に出した警告' ; Start-Sleep -Seconds 60 }
+		$script:rymJobs += $job
+		# 警告が本体に届くまで待つ(最大30秒)
+		for ($i = 0; ($i -lt 300) -and (@($job.ChildJobs[0].Warning).Count -eq 0); $i++) { Start-Sleep -Milliseconds 100 }
+		$script:jobList = @($job.Id)
+		$first = Invoke-ReceiveYtdlMonitorJob
+		$second = Invoke-ReceiveYtdlMonitorJob
+		$first.Warnings | Should -Be @('先に出した警告')
+		$second.Warnings | Should -BeNullOrEmpty
+		@($script:jobList) | Should -Be @($job.Id)
+		(Get-Job -Id $job.Id).State | Should -Be 'Running'
+	}
+	It 'ジョブ一覧が<Name>でも、何も出さずに戻ること' -ForEach @(@{ Name = '空' ; Unset = $false }, @{ Name = '未定義' ; Unset = $true }) {
+		Set-StrictMode -Version Latest
+		if ($Unset) { Remove-Variable -Name jobList -Scope Script -ErrorAction SilentlyContinue }
+		$result = Invoke-ReceiveYtdlMonitorJob
+		$result.Warnings | Should -BeNullOrEmpty
+		$result.Errors | Should -BeNullOrEmpty
+		$result.Others | Should -BeNullOrEmpty
+		$resultWait = Invoke-ReceiveYtdlMonitorJob -Params @{ Wait = $true }
+		$resultWait.Errors | Should -BeNullOrEmpty
+		@($script:jobList).Count | Should -Be 0
+	}
+	It 'ジョブ一覧にあるIDのジョブがもうなければ、何も出さずに、ジョブ一覧から外すこと' {
+		$job = Start-Job -ScriptBlock { exit }
+		$script:rymJobs += $job
+		Wait-Job -Job $job -Timeout 60 | Out-Null
+		Remove-Job -Job $job -Force
+		$script:jobList = @($job.Id)
+		$result = Invoke-ReceiveYtdlMonitorJob
+		$result.Warnings | Should -BeNullOrEmpty
+		$result.Errors | Should -BeNullOrEmpty
+		@($script:jobList).Count | Should -Be 0
+	}
+	It '-Wait を付けると、監視ジョブが終了するのを待ってから、警告を出すこと' {
+		$job = Start-Job -ScriptBlock { Start-Sleep -Seconds 2 ; Write-Warning 'あとから出した警告' ; exit }
+		$script:rymJobs += $job
+		$script:jobList = @($job.Id)
+		$result = Invoke-ReceiveYtdlMonitorJob -Params @{ Wait = $true ; TimeoutSec = 60 }
+		$result.Warnings | Should -Be @('あとから出した警告')
+		Get-Job -Id $job.Id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+		@($script:jobList).Count | Should -Be 0
+	}
+	It '-Wait を付けても、TimeoutSec秒を過ぎたら待つのをやめ、終了していない監視ジョブはジョブ一覧に残すこと' {
+		$job = Start-Job -ScriptBlock { Start-Sleep -Seconds 60 }
+		$script:rymJobs += $job
+		$script:jobList = @($job.Id)
+		$stopwatch = [Diagnostics.Stopwatch]::StartNew()
+		$result = Invoke-ReceiveYtdlMonitorJob -Params @{ Wait = $true ; TimeoutSec = 1 }
+		$stopwatch.Stop()
+		$stopwatch.Elapsed.TotalSeconds | Should -BeLessThan 30
+		$result.Warnings | Should -BeNullOrEmpty
+		@($script:jobList) | Should -Be @($job.Id)
+		Get-Job -Id $job.Id -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
+	}
+	It '通信が壊れて失敗した監視ジョブでも、その前に届いた警告を出し、エラーを出さずに削除すること' {
+		# * ジョブの中で起動した子プロセスが標準出力に文字を書くと、ジョブと本体の間の通信に混ざって、ジョブは失敗(Failed)になる
+		#   Windowsの監視ジョブでは、強制終了に使うtaskkillの出力で、これが起きる
+		$job = Start-Job -ScriptBlock {
+			Write-Warning '強制終了の前の警告'
+			if ($IsWindows) { Start-Process -FilePath 'cmd.exe' -ArgumentList '/c echo SUCCESS: plain text from a child process' -NoNewWindow -Wait }
+			else { Start-Process -FilePath '/bin/echo' -ArgumentList 'SUCCESS: plain text from a child process' -NoNewWindow -Wait }
+		}
+		$script:rymJobs += $job
+		Wait-Job -Job $job -Timeout 60 | Out-Null
+		$script:jobList = @($job.Id)
+		$result = Invoke-ReceiveYtdlMonitorJob
+		$result.Warnings | Should -Contain '強制終了の前の警告'
+		$result.Errors | Should -BeNullOrEmpty
+		Get-Job -Id $job.Id -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+		@($script:jobList).Count | Should -Be 0
+	}
+	It 'スレッドジョブの中(GUIからの実行と同じ)で呼ばれても、警告が、外側のジョブの警告として届くこと' {
+		# * GUIは、処理のスクリプトをStart-ThreadJobで動かし、そのジョブの出力だけを受け取って、ログに表示する
+		$functionsPath = Join-Path $script:scriptRoot 'functions/tverrec_ytdl_functions.ps1'
+		$outerJob = Start-ThreadJob -ArgumentList $functionsPath -ScriptBlock {
+			. $args[0]
+			$monitorJob = Start-Job -ScriptBlock { Write-Warning 'GUIに届ける警告' ; exit }
+			$script:jobList = @($monitorJob.Id)
+			Receive-YtdlMonitorJob -Wait -TimeoutSec 60
+		}
+		$script:rymJobs += $outerJob
+		Wait-Job -Job $outerJob -Timeout 120 | Out-Null
+		$records = @(Receive-Job -Job $outerJob *>&1)
+		@($records | Where-Object { $_ -is [System.Management.Automation.WarningRecord] } | ForEach-Object { $_.Message }) | Should -Be @('GUIに届ける警告')
+		@($records | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) | Should -BeNullOrEmpty
 	}
 }
 

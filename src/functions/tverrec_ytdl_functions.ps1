@@ -220,13 +220,15 @@ function Start-YtdlProcess {
 					# 指定時間が経過したら強制終了(直前にもう一度、同じプロセスかを確認する)
 					if ((New-TimeSpan -Start $startTime -End (Get-Date)).TotalSeconds -ge $timeoutSeconds) {
 						if (Test-TargetProcess) {
+							# * 警告は、強制終了の前に出す(この警告は、Receive-YtdlMonitorJobが取り出して表示する)
+							#   強制終了のコマンドが標準出力に文字を書くと(Windowsのtaskkillは、結果を標準出力に書く)、ジョブと本体の間の通信に混ざってジョブが失敗し、それ以降に出した警告は本体に届かないため
+							Write-Warning $timeoutMessage
 							if ($IsWindows) { Start-Process -FilePath 'taskkill' -ArgumentList "/F /T /PID $processId" -NoNewWindow -Wait }
 							else {
 								# * Stop-Processでは、yt-dlpだけが終了し、yt-dlpが起動したプロセス(後処理中のffmpegなど)は残って動き続けるため、子孫もまとめて終了する
 								$targetProcess = Get-Process -Id $processId -ErrorAction SilentlyContinue
 								if ($targetProcess) { $targetProcess.Kill($true) }
 							}
-							Write-Warning $timeoutMessage
 						}
 						break
 					}
@@ -567,6 +569,65 @@ function Get-FfmpegProcessCount {
 }
 
 #----------------------------------------------------------------------
+# タイムアウト監視ジョブの警告の表示
+#----------------------------------------------------------------------
+function Receive-YtdlMonitorJob {
+	<#
+		.SYNOPSIS
+			タイムアウト監視ジョブが出した警告を表示し、終了した監視ジョブを片付けます。
+
+		.DESCRIPTION
+			タイムアウト監視ジョブ(Start-YtdlProcessがStart-Jobで作るジョブ)が出した警告は、ジョブの中にたまるだけで、そのままでは画面に表示されません。
+			ジョブ一覧($script:jobList)のジョブにたまった警告を取り出して、呼び出し元の警告として出し直します。
+			終了したジョブは削除して、ジョブ一覧から外します。実行中のジョブは、ジョブ一覧に残します。
+			* Receive-Jobは使わない。Receive-Jobは、ジョブの警告をホストに直接書くため、
+			  GUIのように、処理をスレッドジョブの中で動かして、その警告ストリームを受け取る呼び出し元には届かない
+
+		.PARAMETER Wait
+			指定すると、監視ジョブが終了するのを待ってから、警告を取り出します。
+			監視ジョブは、youtube-dlのプロセスが終了すると、1秒ほどで終了します。
+			すべてのyoutube-dlのプロセスが終了したあとに、最後の警告を取りこぼさないために使用します。
+
+		.PARAMETER TimeoutSec
+			Waitを指定したときに、監視ジョブの終了を待つ最大の秒数を指定します。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。
+
+		.EXAMPLE
+			Receive-YtdlMonitorJob
+
+		.EXAMPLE
+			Receive-YtdlMonitorJob -Wait
+	#>
+	[OutputType([Void])]
+	Param (
+		[Switch]$Wait,
+		[Int32]$TimeoutSec = 10
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# * ジョブ一覧は、Register-JobCleanupを呼ぶまで定義されない。また、ジョブ一覧のIDのジョブが、もう残っていないこともある
+	$jobs = @()
+	if (Test-Path -Path 'Variable:Script:jobList') {
+		$jobs = @(@($script:jobList) | Where-Object { $null -ne $_ } | ForEach-Object { Get-Job -Id $_ -ErrorAction SilentlyContinue })
+	}
+	if ($Wait -and ($jobs.Count -gt 0)) { $jobs | Wait-Job -Timeout $TimeoutSec | Out-Null }
+	$runningJobIds = @()
+	foreach ($job in $jobs) {
+		# * 終了したかどうかは、警告を取り出す前に調べる(取り出したあとで調べると、その間に終了したジョブの警告を、表示しないまま削除してしまうため)
+		$isFinished = [String]$job.State -in 'Completed', 'Failed', 'Stopped'
+		# * Start-Jobのジョブでは、警告は子ジョブにたまる
+		foreach ($childJob in @($job.ChildJobs)) {
+			foreach ($warningRecord in @($childJob.Warning.ReadAll())) { Write-Warning $warningRecord.Message }
+		}
+		if ($isFinished) { Remove-Job -Job $job -Force -ErrorAction SilentlyContinue }
+		else { $runningJobIds += $job.Id }
+	}
+	$script:jobList = $runningJobIds
+}
+
+#----------------------------------------------------------------------
 # youtube-dlのプロセスが終わるまで待機
 #----------------------------------------------------------------------
 function Wait-DownloadCompletion () {
@@ -577,6 +638,7 @@ function Wait-DownloadCompletion () {
 		.DESCRIPTION
 			youtube-dlプロセスが終了するまで待機します。
 			1分ごとにプロセス数を確認し、すべてのプロセスが終了するまで待機します。
+			確認のたびと、すべてのプロセスが終了したあとに、タイムアウト監視ジョブが出した警告を表示します。
 
 		.OUTPUTS
 			[Void]
@@ -587,6 +649,7 @@ function Wait-DownloadCompletion () {
 			1. 現在のyoutube-dlプロセス数を取得
 			2. プロセス数が0になるまで1分ごとに確認
 			3. プロセス数をコンソールに表示
+			4. タイムアウト監視ジョブが出した警告を表示(確認のたびと、すべてのプロセスが終了したあと)
 	#>
 	[OutputType([Void])]
 	Param ()
@@ -600,11 +663,15 @@ function Wait-DownloadCompletion () {
 		# Write-Information ($script:msg.NumDownloadProc -f (Get-Date), ($ytdlCount + $ffmpegCount))
 		Write-Information ($script:msg.NumDownloadProc -f (Get-Date), $ytdlCount)
 		Start-Sleep -Seconds 60
+		# タイムアウトで強制終了したものがあれば、その警告を表示
+		Receive-YtdlMonitorJob
 		$ytdlCount = [Int](Get-YtdlProcessCount)
 		<# * ffmpegでのダウンロード機能を有効化時に必要
 			# $ffmpegCount = [Int](Get-FfmpegProcessCount)
 		#>
 	}
+	# 監視ジョブの終了を待って、残っている警告を表示
+	Receive-YtdlMonitorJob -Wait
 	Remove-Variable -Name ytdlCount -ErrorAction SilentlyContinue
 }
 
@@ -619,6 +686,7 @@ function Wait-YtdlProcess {
 		.DESCRIPTION
 			youtube-dlプロセスの数を監視し、指定された並列ダウンロード数以下になるまで
 			待機します。定期的にプロセス数を表示しながら、10秒間隔でチェックします。
+			チェックのたびに、タイムアウト監視ジョブが出した警告を表示します。
 
 		.PARAMETER parallelDownloadFileNum
 			並列ダウンロードの最大数を指定します。
@@ -632,12 +700,15 @@ function Wait-YtdlProcess {
 			2. 指定された数以下になるまで待機
 			3. プロセス数を表示
 			4. 10秒間隔でチェックを繰り返す
+			5. チェックのたびに、タイムアウト監視ジョブが出した警告を表示
 	#>
 	[OutputType([Void])]
 	Param ([Int32]$parallelDownloadFileNum)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# youtube-dlのプロセスが設定値を超えたら一時待機
 	while ($true) {
+		# タイムアウトで強制終了したものがあれば、その警告を表示
+		Receive-YtdlMonitorJob
 		$ytdlCount = [Int](Get-YtdlProcessCount)
 		# $ffmpegCount = [Int](Get-FfmpegProcessCount)
 		# if (([Int]$ytdlCount + [Int]$ffmpegCount) -lt [Int]$parallelDownloadFileNum ) { break }
