@@ -292,6 +292,32 @@ Describe 'diagnose.ps1' {
 		$r = & $script:runDiagnosis
 		foreach ($id in @('UserSetting', 'DownloadDir', 'WorkDir')) { $r.Result.Where({ $_.Id -eq $id }).Status | Should -Be 'OK' }
 	}
+	It 'Dockerの書き換えをしても、container-dataの設定とキーワードを確認する: <dockerfile>' -ForEach @(
+		@{ dockerfile = 'Dockerfile' }
+		@{ dockerfile = 'beta/Dockerfile' }
+		@{ dockerfile = 'dev/Dockerfile' }
+	) {
+		$root = Join-Path $TestDrive ('docker{0}' -f [Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $root | Out-Null
+		foreach ($name in @('src', 'resources', 'VERSION', 'conf')) { Copy-Item -LiteralPath (Join-Path $script:sandbox $name) -Destination $root -Recurse }
+		foreach ($name in @('bin', 'db', 'log', 'unix', 'win', 'container-data')) { New-Item -ItemType Directory -Path (Join-Path $root $name) | Out-Null }
+		Remove-Item -LiteralPath (Join-Path $root 'conf/user_setting.ps1') -ErrorAction SilentlyContinue
+		# Dockerfileのsedと同じ書き換えをする
+		$rules = [Regex]::Matches((Get-Content -LiteralPath (Join-Path $script:repoRoot ('resources/docker/{0}' -f $dockerfile)) -Raw), 'sed -i -e "s\|(.+?)\|(.+?)\|g" (\S+)')
+		$rules.Count | Should -BeGreaterThan 5
+		foreach ($rule in $rules) {
+			$old, $new = $rule.Groups[1, 2].ForEach({ $_.Value.Replace('\$', '$') })
+			foreach ($file in Get-ChildItem -Path (Join-Path $root $rule.Groups[3].Value) -File) { [System.IO.File]::WriteAllText($file.FullName, [System.IO.File]::ReadAllText($file.FullName).Replace($old, $new)) }
+		}
+		Set-Content -LiteralPath (Join-Path $root 'container-data/user_setting.ps1') -Value @(('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'video')), ('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work')))
+		Copy-Item -LiteralPath (Join-Path $root 'resources/sample/keyword.sample.conf') -Destination (Join-Path $root 'container-data/keyword.conf')
+		$r = (& pwsh -NoProfile -Command ('$r = & "{0}" object ; $r | ConvertTo-Json -Depth 5' -f (Join-Path $root 'src/diagnose.ps1'))) -join "`n" | ConvertFrom-Json
+		$r.Result.Where({ $_.Id -eq 'UserSetting' }).Status | Should -Be 'OK'
+		$r.Result.Where({ $_.Id -eq 'Keyword' }).Location | Should -BeLike '*container-data*'
+		# 残しておきたいファイルが、すべて container-data に置かれること
+		$initialize = Get-Content -LiteralPath (Join-Path $root 'src/functions/initialize.ps1') -Raw
+		foreach ($name in 'keyword.conf', 'ignore.conf', 'history.csv', 'download_stats.csv', 'list.csv') { $initialize | Should -Match ([Regex]::Escape(('$script:containerDir ''{0}''' -f $name))) }
+	}
 	It '移動先が複数あれば、番号で見分けられる' {
 		Set-Content -LiteralPath $script:userSetting -Value @(('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'video')), ('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work')), ('$script:saveBaseDir = ''{0};{1}''' -f (Join-Path $script:sandbox 'log'), (Join-Path $script:sandbox 'missing')))
 		$r = & $script:runDiagnosis

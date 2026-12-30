@@ -14,7 +14,7 @@
 		3. 設定ファイル
 		4. 番組の保存先・作業用・移動先のフォルダ
 		5. youtube-dl・ffmpeg・ffprobe
-		6. Python(macOS・Linuxのみ)
+		6. Python(macOS・Linuxで、Pythonを使うyt-dlpのときのみ)
 		7. キーワード
 		8. TVerへの接続
 		確認だけを行い、設定の変更・ツールの更新・番組のダウンロードは行いません。
@@ -72,12 +72,13 @@ function Add-DiagnosisResult {
 #----------------------------------------------------------------------
 # 設定ファイルの読み込み
 #----------------------------------------------------------------------
-$userSettingPath = Join-Path $script:confDir 'user_setting.ps1'
 $settingLoaded = $false
 $systemSettingError = $null
 $userSettingError = $null
 $appVersion = [String](Get-Content -LiteralPath (Join-Path $script:rootDir 'VERSION') -ErrorAction SilentlyContinue | Select-Object -First 1)
 try { . (Join-Path $script:confDir 'system_setting.ps1') | Out-Null } catch { $systemSettingError = $_ }
+# * Dockerでは、下の行のフォルダが、system_setting.ps1で決まる別のフォルダに書き換わるため、system_setting.ps1の後に置く
+$userSettingPath = Join-Path $script:confDir 'user_setting.ps1'
 if (!$systemSettingError -and (Test-Path -LiteralPath $userSettingPath -PathType Leaf)) {
 	try { . $userSettingPath | Out-Null ; $settingLoaded = $true } catch { $userSettingError = $_ }
 	# 開発環境用の設定の上書き(initialize.ps1と同じ)
