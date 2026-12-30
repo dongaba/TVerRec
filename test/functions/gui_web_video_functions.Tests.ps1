@@ -334,6 +334,16 @@ Describe '番組の一覧' -Skip:$IsWindows {
 		Get-WebVideoRootName -Path $Path | Should -BeExactly $Expected
 	}
 
+	It '見つかる順がOSやディスクで違っても、フォルダと番組を名前の順にそろえること' {
+		$root = Join-Path $script:tvRoot '順番'
+		$names = 'ち', 'b', 'い', 'B', 'a10', 'あ', 'a2', 'う'
+		foreach ($name in $names) { New-Item -ItemType Directory -Path (Join-Path $root ('dir_{0}' -f [Array]::IndexOf($names, $name))) -Force | Out-Null }
+		foreach ($name in $names) { [System.IO.File]::WriteAllText((Join-Path $root ('{0}_{1}.mp4' -f $name, [Array]::IndexOf($names, $name))), 'x') }
+		$folder = (Find-WebVideoFile -Root $root -RootKey 'root')['root']
+		$folder['folders'] -join ',' | Should -BeExactly ((0..7).ForEach({ 'dir_{0}' -f $_ }) -join ',')
+		$folder['files'].ForEach({ $_[0] }) -join ',' | Should -BeExactly 'B_3.mp4,a10_4.mp4,a2_6.mp4,b_1.mp4,あ_5.mp4,い_2.mp4,う_7.mp4,ち_0.mp4'
+	}
+
 	It '保存先がドライブの一番上(「V:\」や「/」)でも、保存先とフォルダが分かること' {
 		Mock Find-WebVideoFile { @{ ':/ドラマ/番組D' = @{ path = '/ドラマ/番組D' ; time = 1 ; folders = @() ; files = @(, @('番組D.mp4', 1, 1)) } } }
 		$index = New-WebVideoIndex -Root '/' -CachePath '' -SharedPath $script:videoIndexFilePath

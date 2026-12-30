@@ -193,7 +193,11 @@ function Find-WebVideoFile {
 				}
 				# 変わったばかりのフォルダは、大きな番組を書き込んでいる途中のことがあるので、次も調べ直す
 				if ([Math]::Abs(([DateTime]::UtcNow - $time).TotalMinutes) -lt 10) { $time = [DateTime]::MinValue }
-				$folder = @{ time = $time.Ticks ; folders = @($childPaths.ToArray().ForEach({ [System.IO.Path]::GetFileName($_).Normalize($form) })) ; files = $files.ToArray() }
+				# 見つかる順は、OSやディスクの種類によって違う。順番だけが違う結果を何度も書き直さないように、名前の順にそろえる
+				$names = [String[]]@($childPaths.ToArray().ForEach({ [System.IO.Path]::GetFileName($_).Normalize($form) }))
+				[Array]::Sort($names, [StringComparer]::Ordinal)
+				$files.Sort([Comparison[Object]] { [String]::CompareOrdinal($args[0][0], $args[1][0]) })
+				$folder = @{ time = $time.Ticks ; folders = $names ; files = $files.ToArray() }
 			}
 		} catch [System.IO.IOException], [System.UnauthorizedAccessException] {
 			Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
