@@ -643,7 +643,7 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 		Mock Get-WebProcessCommandLine { @{} }
 		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('pwsh#104:True', 'ffprobe#105:True', 'tree:101')
+		$script:wcKilled | Should -Be @('tree:104,105', 'tree:101')
 	}
 
 	It 'プロセスの名前がインタープリターの名前になるツール(macOSのyt-dlpは「Python」)を、コマンドラインのパスで見分けて終了すること' {
@@ -667,7 +667,7 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 		}
 		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('ffmpeg#205:True', 'tree:201')
+		$script:wcKilled | Should -Be @('tree:205', 'tree:201')
 		# コマンドラインを調べるのは、このGUIの子プロセスのうち、名前で見分けられなかったものだけ
 		Should -Invoke Get-WebProcessCommandLine -Times 1 -Exactly -ParameterFilter { (@($Id) -join ',') -eq '201,202,204' }
 	}
