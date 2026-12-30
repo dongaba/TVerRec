@@ -76,7 +76,7 @@ jobs:
           tags: ${{ steps.prep.outputs.tag }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      #Push README.md to Docker Hub (master only)
+      #Push the README for Docker Hub (master only)
       - name: Docker Hub Description
         if: github.ref_name == 'master'
         uses: peter-evans/dockerhub-description@v5
@@ -84,4 +84,4 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_PASSWORD }}
           repository: ${{ env.IMAGE_NAME }}
-          readme-filepath: ./README.md
+          readme-filepath: ./resources/docker/README.md
