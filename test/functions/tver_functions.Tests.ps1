@@ -607,10 +607,6 @@ Describe 'Get-BroadcasterName' {
 #----------------------------------------------------------------------
 Describe 'Format-VideoInfoText' {
 	Context 'モックチェック' {
-		BeforeAll {
-			# Remove-SpecialNoteはtverrec_functions.ps1の関数のため、このテストでは簡易版で代用する
-			function Remove-SpecialNote { Param ([String]$text) return ($text -replace '《[^》]*》', '') }
-		}
 		BeforeEach { $script:removeSpecialNote = $false }
 		It 'エピソード番号が1桁のときは頭0埋めして2桁になること' {
 			(Format-VideoInfoText -seriesName 'S' -seasonName '' -episodeName 'T' -episodeNum '2' -broadcastDate '').episodeNum | Should -BeExactly '02'
@@ -621,9 +617,9 @@ Describe 'Format-VideoInfoText' {
 		It 'シリーズ名がシーズン名を含むときはシーズン名がクリアされること' {
 			(Format-VideoInfoText -seriesName 'ドラマ season2' -seasonName 'season2' -episodeName 'T' -episodeNum '3' -broadcastDate '').seasonName | Should -BeExactly ''
 		}
-		It '《》で挟まれた文字が設定有効時に除去されること' {
+		It '《》で挟まれた長い注記が設定有効時に除去されること' {
 			$script:removeSpecialNote = $true
-			(Format-VideoInfoText -seriesName 'S' -seasonName '' -episodeName 'T《再》' -episodeNum '3' -broadcastDate '').episodeName | Should -BeExactly 'T'
+			(Format-VideoInfoText -seriesName 'S' -seasonName '' -episodeName 'T《これは十一文字以上の特別な注記です》' -episodeNum '3' -broadcastDate '').episodeName | Should -BeExactly 'T'
 		}
 		It '放送日に年が補完されること' {
 			$result = Format-VideoInfoText -seriesName 'S' -seasonName '' -episodeName 'T' -episodeNum '3' -broadcastDate ((Get-Date).AddDays(-1).ToString('M月d日') + '(月)放送')
@@ -1374,5 +1370,97 @@ Describe 'Get-LinkFromKeywordの種類の指定なし / Get-LinkFromSiteMapの�
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.UnknownContentsType -f 'series', 'sr1') }
 			$lc.episodeLinks.ContainsKey('ep1') | Should -BeTrue
 		} finally { $script:sitemapParseEpisodeOnly = $true }
+	}
+}
+
+Describe 'Remove-SpecialNote' {
+	It '《》の間が10文字を超えるなら、《》とその間を削除すること' {
+		Remove-SpecialNote -text '番組名《これは十一文字以上の特別な注記です》' | Should -BeExactly '番組名'
+	}
+	It '【】の間が10文字を超えるなら、【】とその間を削除すること' {
+		Remove-SpecialNote -text '番組名【これは十一文字以上の特別な注記です】' | Should -BeExactly '番組名'
+	}
+	It '10文字以下なら削除しないこと(閾値の境界)' {
+		# * 《》の位置の差が10以下(間が9文字)なら残し、11以上(間が10文字)なら削除する
+		Remove-SpecialNote -text '番組名《123456789》' | Should -BeExactly '番組名《123456789》'
+		Remove-SpecialNote -text '番組名《1234567890》' | Should -BeExactly '番組名'
+	}
+	It '特殊文字がなければ、そのまま返すこと' {
+		Remove-SpecialNote -text '番組名 サブタイトル' | Should -BeExactly '番組名 サブタイトル'
+	}
+	It '削除したあと、連続する空白を1つにまとめ、前後の空白を取り除くこと' {
+		Remove-SpecialNote -text '  番組名  《これは十一文字以上の特別な注記です》  サブタイトル ' | Should -BeExactly '番組名 サブタイトル'
+	}
+	It '《》と【】の両方があれば、どちらも削除すること' {
+		Remove-SpecialNote -text '番組名《これは十一文字以上の特別な注記です》【これも十一文字以上の特別な注記です】' | Should -BeExactly '番組名'
+	}
+	It '引数なし・空文字でも例外にならず、空文字を返すこと' {
+		Remove-SpecialNote | Should -BeExactly ''
+		Remove-SpecialNote -text '' | Should -BeExactly ''
+	}
+	It '-WhatIfでは、削除対象でも変更しないこと' {
+		$text = '番組名《これは十一文字以上の特別な注記です》'
+		Remove-SpecialNote -text $text -WhatIf | Should -BeExactly $text
+	}
+	It '短い注釈だけなら、何も削除せず、空白もそのままにすること' {
+		Remove-SpecialNote -text ' 【再】番組名  《字》 ' | Should -BeExactly ' 【再】番組名  《字》 '
+	}
+	It '長い《》と短い【】があれば、長い《》だけを削除し、短い【】は残すこと' {
+		Remove-SpecialNote -text '【再】第1話 《この回だけの長い特別サブタイトル付き》' | Should -BeExactly '【再】第1話'
+	}
+	It '長い【】と短い《》があれば、長い【】だけを削除し、短い《》は残すこと' {
+		Remove-SpecialNote -text '番組名《字》【これは十一文字以上の特別な注記です】 第1話' | Should -BeExactly '番組名《字》 第1話'
+	}
+	It '長い注釈が複数あれば、すべて削除すること' {
+		Remove-SpecialNote -text '《これは十一文字以上の特別な注記です》番組名《これも十一文字以上の特別な注記です》【再】' | Should -BeExactly '番組名【再】'
+	}
+	It '閉じ括弧だけ・開き括弧だけなら、短い注釈を削除せず、そのまま返すこと' {
+		# * 以前は「》」だけがあると位置の差が大きくなり、短い【再】まで削除していた
+		Remove-SpecialNote -text 'これは長いタイトルです》【再】' | Should -BeExactly 'これは長いタイトルです》【再】'
+		Remove-SpecialNote -text '【再】《これは長いタイトルです' | Should -BeExactly '【再】《これは長いタイトルです'
+	}
+}
+
+Describe 'Show-VideoInfo / Show-VideoDebugInfo' {
+	BeforeEach {
+		$script:videoContainerFormat = 'mp4'
+		$script:svi = [PSCustomObject]@{
+			fileName        = 'Episode.mp4'
+			broadcastDate   = '2025-04-18'
+			mediaName       = 'Media'
+			endTime         = '2025/05/01 23:59'
+			descriptionText = '説明文'
+			episodePageURL  = 'https://tver.jp/episodes/epSV000001'
+		}
+	}
+	It 'Show-VideoInfo: 番組名(拡張子なし)・放送日・テレビ局・配信終了・番組説明を、この順に出力すること' {
+		$out = @(Show-VideoInfo -videoInfo $script:svi)
+		$out | Should -Be @(
+			($script:msg.EpisodeName -f 'Episode')
+			($script:msg.BroadcastDate -f '2025-04-18')
+			($script:msg.MediaName -f 'Media')
+			($script:msg.EndDate -f '2025/05/01 23:59')
+			($script:msg.EpisodeDetail -f '説明文')
+		)
+	}
+	It 'Show-VideoInfo: 番組名の中の「mp4」「ts」は消さず、末尾の拡張子だけを取り除くこと' -ForEach @(
+		@{ Format = 'mp4' ; FileName = 'mp4スペシャル.mp4' ; Expected = 'mp4スペシャル' }
+		@{ Format = 'mp4' ; FileName = 'ABCmp4.mp4' ; Expected = 'ABCmp4' }
+		@{ Format = 'ts' ; FileName = 'ts.ts' ; Expected = 'ts' }
+		@{ Format = 'ts' ; FileName = 'ドラマts特集.ts' ; Expected = 'ドラマts特集' }
+		@{ Format = 'mp4' ; FileName = '拡張子なし' ; Expected = '拡張子なし' }
+	) {
+		$script:videoContainerFormat = $Format
+		$script:svi.fileName = $FileName
+		@(Show-VideoInfo -videoInfo $script:svi)[0] | Should -BeExactly ($script:msg.EpisodeName -f $Expected)
+	}
+	It 'Show-VideoDebugInfo: エピソードページのURLをデバッグ出力すること' {
+		Mock Write-Debug {}
+		Show-VideoDebugInfo -videoInfo $script:svi
+		Should -Invoke Write-Debug -Times 1 -Exactly -ParameterFilter { $Message -eq 'https://tver.jp/episodes/epSV000001' }
+	}
+	It 'Show-VideoDebugInfo: 標準出力には何も出さないこと' {
+		Mock Write-Debug {}
+		@(Show-VideoDebugInfo -videoInfo $script:svi).Count | Should -Be 0
 	}
 }

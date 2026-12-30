@@ -51,7 +51,9 @@
 		- tverrec_ignore_functions.ps1 ......... ダウンロード対象外リスト
 		- tverrec_match_functions.ps1 .......... ダウンロード済み・登録済みの除外
 		- tverrec_ytdl_functions.ps1 ........... youtube-dlの起動・プロセス管理
-		- tverrec_download_functions.ps1 ....... ダウンロード処理・失敗ファイルの削除
+		- tverrec_download_functions.ps1 ....... ダウンロード処理
+		- tverrec_schedule_functions.ps1 ....... 停止時間帯の待機
+		- tverrec_cleanup_functions.ps1 ........ 失敗ファイルの削除
 		- tverrec_integrity_functions.ps1 ...... ffmpeg・字幕修復・整合性チェック
 		- tverrec_environment_functions.ps1 .... 環境情報・設定・統計情報
 		- tverrec_move_functions.ps1 ........... 番組ファイルの移動
@@ -75,6 +77,8 @@ Add-Type -AssemblyName 'System.Globalization' | Out-Null
 . (Join-Path $PSScriptRoot 'tverrec_match_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_ytdl_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_download_functions.ps1')
+. (Join-Path $PSScriptRoot 'tverrec_schedule_functions.ps1')
+. (Join-Path $PSScriptRoot 'tverrec_cleanup_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_integrity_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_environment_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_move_functions.ps1')

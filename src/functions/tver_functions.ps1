@@ -57,7 +57,7 @@
 		- tver_api_functions.ps1 ......... APIトークン・日本のIPアドレス
 		- tver_link_functions.ps1 ........ 番組リンク・エピソードIDの取得
 		- tver_format_functions.ps1 ...... 番組情報の整形・番組情報オブジェクトの生成
-		- tver_info_functions.ps1 ........ 番組情報の取得(新旧API)
+		- tver_info_functions.ps1 ........ 番組情報の取得(新旧API)と表示
 
 	.LINK
 		https://github.com/dongaba/TVerRec

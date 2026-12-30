@@ -1224,8 +1224,9 @@ Describe 'Invoke-VideoDownloadの字幕の分岐(#312)' {
 		}
 		$script:vdDir = Join-Path ([IO.Path]::GetTempPath()) ('TVerRecVd{0}' -f [Guid]::NewGuid().ToString('N'))
 		New-Item -ItemType Directory -Path $script:vdDir | Out-Null
-		# Get-VideoInfoはtver_functions.ps1にあり、このテストでは読み込まないため、Mockできるようにスタブを用意する
+		# Get-VideoInfoとShow-VideoInfoはtver_functions.ps1にあり、このテストでは読み込まないため、Mockできるようにスタブを用意する
 		if (-not (Get-Command Get-VideoInfo -ErrorAction Ignore)) { function script:Get-VideoInfo { Param ($episodeID) } }
+		if (-not (Get-Command Show-VideoInfo -ErrorAction Ignore)) { function script:Show-VideoInfo { Param ($videoInfo) } }
 		function script:New-TestVideoInfo {
 			Param ([String]$Id)
 			[PSCustomObject]@{ episodeID = $Id ; episodePageURL = "https://tver.jp/episodes/$Id" ; seriesPageURL = 'https://tver.jp/series/sr1' ; seriesName = 'テスト番組' ; seasonName = '' ; episodeName = '第1話' ; episodeNum = '1' ; mediaName = 'テスト局' ; broadcastDate = '2026年01月01日放送' ; isSubtitle = $null }
@@ -1713,8 +1714,9 @@ Describe 'Update-VideoList' {
 		foreach ($n in 'listFilePath', 'listLockFilePath', 'extractDescTextToList') {
 			$script:ulSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
 		}
-		# Get-VideoInfoはtver_functions.ps1にあり、このテストでは読み込まないため、Mockできるようにスタブを用意する
+		# Get-VideoInfoとShow-VideoInfoはtver_functions.ps1にあり、このテストでは読み込まないため、Mockできるようにスタブを用意する
 		if (-not (Get-Command Get-VideoInfo -ErrorAction Ignore)) { function script:Get-VideoInfo { Param ($episodeID) } }
+		if (-not (Get-Command Show-VideoInfo -ErrorAction Ignore)) { function script:Show-VideoInfo { Param ($videoInfo) } }
 		function script:New-TestListVideoInfo {
 			Param ([String]$Id = 'epLIST0001')
 			[PSCustomObject]@{
@@ -3609,98 +3611,6 @@ Describe 'Read-IgnoreList' {
 	}
 }
 
-Describe 'Remove-SpecialNote' {
-	It '《》の間が10文字を超えるなら、《》とその間を削除すること' {
-		Remove-SpecialNote -text '番組名《これは十一文字以上の特別な注記です》' | Should -BeExactly '番組名'
-	}
-	It '【】の間が10文字を超えるなら、【】とその間を削除すること' {
-		Remove-SpecialNote -text '番組名【これは十一文字以上の特別な注記です】' | Should -BeExactly '番組名'
-	}
-	It '10文字以下なら削除しないこと(閾値の境界)' {
-		# * 《》の位置の差が10以下(間が9文字)なら残し、11以上(間が10文字)なら削除する
-		Remove-SpecialNote -text '番組名《123456789》' | Should -BeExactly '番組名《123456789》'
-		Remove-SpecialNote -text '番組名《1234567890》' | Should -BeExactly '番組名'
-	}
-	It '特殊文字がなければ、そのまま返すこと' {
-		Remove-SpecialNote -text '番組名 サブタイトル' | Should -BeExactly '番組名 サブタイトル'
-	}
-	It '削除したあと、連続する空白を1つにまとめ、前後の空白を取り除くこと' {
-		Remove-SpecialNote -text '  番組名  《これは十一文字以上の特別な注記です》  サブタイトル ' | Should -BeExactly '番組名 サブタイトル'
-	}
-	It '《》と【】の両方があれば、どちらも削除すること' {
-		Remove-SpecialNote -text '番組名《これは十一文字以上の特別な注記です》【これも十一文字以上の特別な注記です】' | Should -BeExactly '番組名'
-	}
-	It '引数なし・空文字でも例外にならず、空文字を返すこと' {
-		Remove-SpecialNote | Should -BeExactly ''
-		Remove-SpecialNote -text '' | Should -BeExactly ''
-	}
-	It '-WhatIfでは、削除対象でも変更しないこと' {
-		$text = '番組名《これは十一文字以上の特別な注記です》'
-		Remove-SpecialNote -text $text -WhatIf | Should -BeExactly $text
-	}
-	It '短い注釈だけなら、何も削除せず、空白もそのままにすること' {
-		Remove-SpecialNote -text ' 【再】番組名  《字》 ' | Should -BeExactly ' 【再】番組名  《字》 '
-	}
-	It '長い《》と短い【】があれば、長い《》だけを削除し、短い【】は残すこと' {
-		Remove-SpecialNote -text '【再】第1話 《この回だけの長い特別サブタイトル付き》' | Should -BeExactly '【再】第1話'
-	}
-	It '長い【】と短い《》があれば、長い【】だけを削除し、短い《》は残すこと' {
-		Remove-SpecialNote -text '番組名《字》【これは十一文字以上の特別な注記です】 第1話' | Should -BeExactly '番組名《字》 第1話'
-	}
-	It '長い注釈が複数あれば、すべて削除すること' {
-		Remove-SpecialNote -text '《これは十一文字以上の特別な注記です》番組名《これも十一文字以上の特別な注記です》【再】' | Should -BeExactly '番組名【再】'
-	}
-	It '閉じ括弧だけ・開き括弧だけなら、短い注釈を削除せず、そのまま返すこと' {
-		# * 以前は「》」だけがあると位置の差が大きくなり、短い【再】まで削除していた
-		Remove-SpecialNote -text 'これは長いタイトルです》【再】' | Should -BeExactly 'これは長いタイトルです》【再】'
-		Remove-SpecialNote -text '【再】《これは長いタイトルです' | Should -BeExactly '【再】《これは長いタイトルです'
-	}
-}
-
-Describe 'Show-VideoInfo / Show-VideoDebugInfo' {
-	BeforeEach {
-		$script:videoContainerFormat = 'mp4'
-		$script:svi = [PSCustomObject]@{
-			fileName        = 'Episode.mp4'
-			broadcastDate   = '2025-04-18'
-			mediaName       = 'Media'
-			endTime         = '2025/05/01 23:59'
-			descriptionText = '説明文'
-			episodePageURL  = 'https://tver.jp/episodes/epSV000001'
-		}
-	}
-	It 'Show-VideoInfo: 番組名(拡張子なし)・放送日・テレビ局・配信終了・番組説明を、この順に出力すること' {
-		$out = @(Show-VideoInfo -videoInfo $script:svi)
-		$out | Should -Be @(
-			($script:msg.EpisodeName -f 'Episode')
-			($script:msg.BroadcastDate -f '2025-04-18')
-			($script:msg.MediaName -f 'Media')
-			($script:msg.EndDate -f '2025/05/01 23:59')
-			($script:msg.EpisodeDetail -f '説明文')
-		)
-	}
-	It 'Show-VideoInfo: 番組名の中の「mp4」「ts」は消さず、末尾の拡張子だけを取り除くこと' -ForEach @(
-		@{ Format = 'mp4' ; FileName = 'mp4スペシャル.mp4' ; Expected = 'mp4スペシャル' }
-		@{ Format = 'mp4' ; FileName = 'ABCmp4.mp4' ; Expected = 'ABCmp4' }
-		@{ Format = 'ts' ; FileName = 'ts.ts' ; Expected = 'ts' }
-		@{ Format = 'ts' ; FileName = 'ドラマts特集.ts' ; Expected = 'ドラマts特集' }
-		@{ Format = 'mp4' ; FileName = '拡張子なし' ; Expected = '拡張子なし' }
-	) {
-		$script:videoContainerFormat = $Format
-		$script:svi.fileName = $FileName
-		@(Show-VideoInfo -videoInfo $script:svi)[0] | Should -BeExactly ($script:msg.EpisodeName -f $Expected)
-	}
-	It 'Show-VideoDebugInfo: エピソードページのURLをデバッグ出力すること' {
-		Mock Write-Debug {}
-		Show-VideoDebugInfo -videoInfo $script:svi
-		Should -Invoke Write-Debug -Times 1 -Exactly -ParameterFilter { $Message -eq 'https://tver.jp/episodes/epSV000001' }
-	}
-	It 'Show-VideoDebugInfo: 標準出力には何も出さないこと' {
-		Mock Write-Debug {}
-		@(Show-VideoDebugInfo -videoInfo $script:svi).Count | Should -Be 0
-	}
-}
-
 Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗の分岐' {
 	BeforeAll {
 		$script:vbSaved = @{}
@@ -3709,8 +3619,9 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 		}
 		$script:vbDir = Join-Path ([IO.Path]::GetTempPath()) ('TVerRecVb{0}' -f [Guid]::NewGuid().ToString('N'))
 		New-Item -ItemType Directory -Path $script:vbDir | Out-Null
-		# Get-VideoInfoはtver_functions.ps1にあり、このテストでは読み込まないため、Mockできるようにスタブを用意する
+		# Get-VideoInfoとShow-VideoInfoはtver_functions.ps1にあり、このテストでは読み込まないため、Mockできるようにスタブを用意する
 		if (-not (Get-Command Get-VideoInfo -ErrorAction Ignore)) { function script:Get-VideoInfo { Param ($episodeID) } }
+		if (-not (Get-Command Show-VideoInfo -ErrorAction Ignore)) { function script:Show-VideoInfo { Param ($videoInfo) } }
 		function script:New-VbVideoInfo {
 			Param ([String]$Id)
 			[PSCustomObject]@{ episodeID = $Id ; episodePageURL = "https://tver.jp/episodes/$Id" ; seriesPageURL = 'https://tver.jp/series/sr1' ; seriesName = 'テスト番組' ; seasonName = '' ; episodeName = '第1話' ; episodeNum = '1' ; mediaName = 'テスト局' ; broadcastDate = '2026年01月01日放送' ; isSubtitle = $null }

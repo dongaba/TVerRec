@@ -61,7 +61,7 @@
 	- common_system_functions.ps1 ... ガベージコレクション・ディスク容量・Base64画像・GUI更新間隔
 	- common_time_functions.ps1 ..... タイムスタンプ・UNIX時間の変換
 	- common_string_functions.ps1 ... ファイル名の無効文字・全角半角・特殊文字の処理
-	- common_file_functions.ps1 ..... ファイルの削除・ZIPの展開・ファイルロック
+	- common_file_functions.ps1 ..... ファイルの削除・ZIPの展開・実在する名前のパスへの解決・ファイルロック
 	- common_toast_functions.ps1 .... トースト通知・進捗表示
 
 	.EXAMPLE

@@ -250,68 +250,6 @@ function Start-YtdlProcess {
 }
 
 #----------------------------------------------------------------------
-# 実在する名前のパスへの解決
-#----------------------------------------------------------------------
-function Resolve-ExistingPath {
-	<#
-		.SYNOPSIS
-			指定したパスを、ファイルシステム上に実在する名前(Unicodeの正規化形式を含む)のパスに解決して返します。
-
-		.DESCRIPTION
-			同じSMB共有をMac・Linux・Windowsから使うと、Macが作成した濁点・半濁点を含む名前は分解形式(NFD)で保存され、
-			WindowsやLinuxが作成した名前は合成形式(NFC)のままになります(どちらのOSも名前を正規化しません)。
-			このとき、合成形式(NFC)のパスは、存在確認(stat)が通る場合でも、ファイルを開く・削除するなどの処理に失敗することがあります。
-			そのため、パスの各階層について、親ディレクトリの一覧から正規化後に同じ名前のものを探し、
-			一覧に実際に出てくる名前を使ったパスを返します(一覧と完全に一致する名前があれば、それを優先します)。
-			次の場合は、指定のパスをそのまま返します。
-			- パスがASCII文字だけの場合(正規化の違いによる問題が起きないため)
-			- 親ディレクトリが存在しない場合
-			同じ名前が見つからない場合は、親ディレクトリだけを実在する名前に解決したパスを返します。
-
-		.PARAMETER Path
-			ファイルまたはディレクトリのパスを指定します。
-			区切り文字は「/」です。Windowsでは「\」も使えます。
-
-		.OUTPUTS
-			[String]
-			実在する名前のパス。見つからなければ指定のパス。
-			区切り文字は、指定のパスで使われているものをそのまま使います(Windowsで「\」と「/」が混ざらないようにするため)。
-	#>
-	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][String]$Path)
-	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if ($Path -cmatch '^[\x00-\x7F]*$') { return $Path }
-	# * Split-Pathは、Windowsでは区切り文字を「\」に変えてしまい、「/」で指定したパスと「\」が混ざるため使わない
-	# * macOS・Linuxでは「\」はファイル名に使える文字のため、区切り文字として扱わない
-	$separators = if ($IsWindows) { [Char[]]@('/', '\') } else { [Char[]]@('/') }
-	$trimmedPath = $Path.TrimEnd($separators)
-	$sepIndex = $trimmedPath.LastIndexOfAny($separators)
-	if (($trimmedPath.Length -eq 0) -or ($sepIndex -lt 0)) { return $Path }
-	$separator = $trimmedPath[$sepIndex]
-	$leaf = $trimmedPath.Substring($sepIndex + 1)
-	$parent = $trimmedPath.Substring(0, $sepIndex)
-	# * ルート(「/」や「C:\」)が親の場合は、区切り文字も含めて親とする(「C:」だけではカレントディレクトリを指すため)
-	if (($parent.Length -eq 0) -or $parent.EndsWith(':')) { $parent = $trimmedPath.Substring(0, $sepIndex + 1) }
-	$resolvedParent = Resolve-ExistingPath -Path $parent
-	if (!(Test-Path -LiteralPath $resolvedParent -PathType Container)) { return $Path }
-	$leafNfc = $leaf.Normalize([System.Text.NormalizationForm]::FormC)
-	$matchedName = $null
-	try {
-		foreach ($entry in [System.IO.Directory]::EnumerateFileSystemEntries($resolvedParent)) {
-			$name = [System.IO.Path]::GetFileName($entry)
-			if ($name -ceq $leaf) { $matchedName = $name ; break }
-			if (($null -eq $matchedName) -and ($name.Normalize([System.Text.NormalizationForm]::FormC) -ceq $leafNfc)) { $matchedName = $name }
-		}
-	} catch { Write-Verbose $_.Exception.Message }
-	if ($null -eq $matchedName) {
-		# 同じ名前がなくても、親ディレクトリが実在する名前に解決できていれば、それを使ったパスを返す(これから作成・移動する先のため)
-		if ($resolvedParent -ceq $parent) { return $Path }
-		return ('{0}{1}{2}' -f $resolvedParent.TrimEnd($separators), $separator, $leaf)
-	}
-	return ('{0}{1}{2}' -f $resolvedParent.TrimEnd($separators), $separator, $matchedName)
-}
-
-#----------------------------------------------------------------------
 # youtube-dlプロセスの起動
 #----------------------------------------------------------------------
 function Invoke-Ytdl {

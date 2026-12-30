@@ -155,6 +155,59 @@ function Add-BroadcasterMapping {
 }
 
 #----------------------------------------------------------------------
+# 「《」と「》」、「【」と「】」で挟まれた文字を除去
+#----------------------------------------------------------------------
+function Remove-SpecialNote {
+	<#
+		.SYNOPSIS
+			特定の特殊文字で囲まれた文字列を削除します。
+
+		.DESCRIPTION
+			入力テキストから特定の特殊文字（《》、【】）で囲まれた文字列を削除します。
+			ただし、括弧の組ごとに判定し、括弧の間が10文字以上ある組だけを削除します（短い組は残します）。
+
+		.PARAMETER text
+			処理対象のテキストを指定します。
+
+		.OUTPUTS
+			[String]
+			特殊文字で囲まれた文字列が削除されたテキスト。
+
+		.EXAMPLE
+			$cleanedText = Remove-SpecialNote -text "これは【テスト】です"
+
+		.NOTES
+			この関数は以下の処理を行います：
+			1. 《》と【】の組を1組ずつ検出
+			2. 括弧の間が10文字以上ある組だけを削除(括弧を含めた長さが11文字を超えるもの。従来の「開き括弧と閉じ括弧の位置の差が10を超える」と同じ基準)
+			3. 1組でも削除した場合は、余分な空白を除去(何も削除しなければ元のテキストのまま)
+			4. 処理後のテキストを返す
+	#>
+	[CmdletBinding(SupportsShouldProcess = $true)]
+	Param ([Parameter(Mandatory = $false)][String]$text = '')
+	begin {
+		Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	}
+	process {
+		if ($PSCmdlet.ShouldProcess($text, 'Trim characters')) {
+			# 括弧の組ごとに、間が10文字以上ある組だけを削除する(長い組が1つあるだけで、【再】のような短い組まで消さないため)
+			# * 括弧を含めた長さ-1が、従来の「開き括弧と閉じ括弧の位置の差」にあたる
+			# * 置換のスクリプトブロックの中から削除の有無を伝えるため、ハッシュテーブルを使う
+			$state = @{ Removed = $false }
+			$result = [regex]::Replace($text, '《.*?》|【.*?】', {
+					Param ($m)
+					if (($m.Value.Length - 1) -gt 10) { $state.Removed = $true ; return '' }
+					return $m.Value
+				})
+			if ($state.Removed) { $text = ($result -replace '\s+', ' ').Trim() }
+		}
+	}
+	end {
+		return $text
+	}
+}
+
+#----------------------------------------------------------------------
 # 番組情報のシーズン名・エピソード番号・放送日を整形
 #----------------------------------------------------------------------
 function Format-VideoInfoText {

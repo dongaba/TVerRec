@@ -1,11 +1,11 @@
 ################################################################################
 #
-#		TVer固有関数スクリプト(番組情報の取得)
+#		TVer固有関数スクリプト(番組情報の取得と表示)
 #
 ################################################################################
 <#
 	.SYNOPSIS
-		TVerのAPI(新旧)から番組の詳細情報を取得する関数を定義します。
+		TVerのAPI(新旧)から番組の詳細情報を取得する関数と、番組情報を表示する関数を定義します。
 
 	.NOTES
 		このファイルはtver_functions.ps1から読み込まれます。
@@ -359,4 +359,83 @@ function Get-VideoInfoLegacy {
 	} catch { Write-Warning ($script:msg.VideoInfoRetrievalFailed -f $_.Exception.Message) ; return }
 
 	return Build-VideoInfoObject -SeriesName $videoSeries -SeriesID $videoSeriesID -SeasonName $videoSeason -SeasonID $videoSeasonID -EpisodeNum $videoEpisodeNum -EpisodeID $videoEpisodeID -EpisodeName $episodeName -MediaName $mediaName -ProviderName $providerName -BroadcastDate $broadcastDate -EndTime $endTime -VersionNum $versionNum -IsSubtitle $isSubtitle -VideoInfoURL $tverVideoInfoURL -DescriptionText $descriptionText
+}
+
+#----------------------------------------------------------------------
+# 番組情報表示
+#----------------------------------------------------------------------
+function Show-VideoInfo {
+	<#
+		.SYNOPSIS
+			番組の基本情報をコンソールに表示します。
+
+		.DESCRIPTION
+			指定されたビデオ情報から、番組名、放送日、メディア名、終了日時、
+			エピソード詳細などの情報をコンソールに表示します。
+
+		.PARAMETER videoInfo
+			表示する番組情報を含むオブジェクトを指定します。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。
+
+		.EXAMPLE
+			Show-VideoInfo -videoInfo $videoInfo
+
+		.NOTES
+			この関数は以下の情報を表示します：
+			1. エピソード名（ファイル名から拡張子を除いたもの）
+			2. 放送日
+			3. メディア名
+			4. 終了日時
+			5. エピソード詳細（説明文）
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# 末尾の「.拡張子」だけを取り除く(Replaceだと、番組名の中の「mp4」「ts」まで消えてしまうため)
+	$ext = ('.{0}' -f $script:videoContainerFormat)
+	$episodeName = if ($videoInfo.fileName.EndsWith($ext, [StringComparison]::OrdinalIgnoreCase)) { $videoInfo.fileName.Substring(0, $videoInfo.fileName.Length - $ext.Length) } else { $videoInfo.fileName }
+	Write-Output ($script:msg.EpisodeName -f $episodeName)
+	Write-Output ($script:msg.BroadcastDate -f $videoInfo.broadcastDate)
+	Write-Output ($script:msg.MediaName -f $videoInfo.mediaName)
+	Write-Output ($script:msg.EndDate -f $videoInfo.endTime)
+	<#
+		Write-Output ($script:msg.IsBrightcove -f $videoInfo.isBrightcove)
+		Write-Output ($script:msg.IsStreaks -f $videoInfo.isStreaks)
+	#>
+	Write-Output ($script:msg.EpisodeDetail -f $videoInfo.descriptionText)
+}
+
+#----------------------------------------------------------------------
+# 番組情報デバッグ表示
+#----------------------------------------------------------------------
+function Show-VideoDebugInfo {
+	<#
+		.SYNOPSIS
+			番組のデバッグ情報をコンソールに表示します。
+
+		.DESCRIPTION
+			指定されたビデオ情報から、デバッグ用の情報（エピソードページURL）を
+			コンソールに表示します。
+
+		.PARAMETER videoInfo
+			表示する番組情報を含むオブジェクトを指定します。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。
+
+		.EXAMPLE
+			Show-VideoDebugInfo -videoInfo $videoInfo
+
+		.NOTES
+			この関数は以下の情報を表示します：
+			1. エピソードページのURL
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	Write-Debug $videoInfo.episodePageURL
 }
