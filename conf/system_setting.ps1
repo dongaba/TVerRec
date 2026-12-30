@@ -39,7 +39,7 @@ $script:downloadWorkDir = ''
 #　$script:saveBaseDir = 'C:\TverLibrary' と設定します。
 #　複数のディレクトリを移動先として指定する場合には
 #　$script:saveBaseDir = 'V:;X:' のようにセミコロン区切りで複数指定可能です。
-#　ただし、複数のディレクトリに同名のディレクトリがある場合には、先に指定したディレクトリが優先されます。
+#　ただし、移動先の中に同じ名前の番組フォルダが2つ以上ある場合には、どちらに移動するかを決められないため、その番組は移動しません。
 #　MacOSやLinuxでは $script:saveBaseDir = '/var/Video' や
 #　$script:saveBaseDir = '/Volumes/RamDrive/Video' などのように設定します。
 $script:saveBaseDir = ''
@@ -210,7 +210,7 @@ $script:addEpisodeNumber = $true
 #　「$false」の場合はTVerで配信されているとおりに番組名を設定
 #　「$true」の場合は「《」と「》」、「【」と「】」で挟まれた部分を削除
 #　《ドラマ特区》、《新シリーズ放送記念》、《ドラマParavi》、《〇〇出演 「〇〇」スタート記念》などを除去する目的
-#　「《」と「》」、「【」と「】」で挟まれた部分が10文字以下の場合は削除されません
+#　「《」と「》」、「【」と「】」で挟まれた部分が9文字以下の場合は削除されません
 $script:removeSpecialNote = $true
 
 # 番組ファイルへの字幕データの埋め込み
