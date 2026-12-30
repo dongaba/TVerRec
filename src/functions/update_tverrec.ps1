@@ -449,8 +449,8 @@ if (!$IsWindows) {
 	Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 	Write-Output ('実行権限の付与します')
 	# * パスに空白を含むと、外部コマンドに渡した「*」は展開されないため、ファイルを1つずつ渡す
-	foreach ($file in @(Get-ChildItem -LiteralPath (Join-Path $script:scriptRoot '../unix') -Filter '*.sh' -File)) { & chmod a+x $file.FullName }
-	(& chmod a+x (Join-Path $script:scriptRoot '../TVerRec.command'))
+	$launchers = @(Get-ChildItem -LiteralPath (Join-Path $script:scriptRoot '../unix') -File).Where({ $_.Extension -in '.sh', '.command' })
+	foreach ($file in $launchers) { & chmod a+x $file.FullName }
 }
 
 # 履歴ファイルのレイアウト変更(v3.4.8→v3.4.9)

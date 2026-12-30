@@ -122,7 +122,7 @@ Describe '実行権限の付与' -Skip:$IsWindows {
 		$root = Join-Path $TestDrive $name
 		[IO.Directory]::CreateDirectory((Join-Path $root 'src')) | Out-Null
 		[IO.Directory]::CreateDirectory((Join-Path $root 'unix')) | Out-Null
-		$files = @('unix/a.sh', 'unix/b.sh', 'TVerRec.command').ForEach({ Join-Path $root $_ })
+		$files = @('unix/a.sh', 'unix/b.sh', 'unix/c.command').ForEach({ Join-Path $root $_ })
 		foreach ($file in $files) { [IO.File]::WriteAllText($file, '') ; [IO.File]::SetUnixFileMode($file, [IO.UnixFileMode]'UserRead, UserWrite') }
 		$script:scriptRoot = Join-Path $root 'src'
 		& $script:chmodBlock | Out-Null

@@ -18,7 +18,7 @@ for dir in /usr/local/bin /opt/homebrew/bin ; do
 done
 export PATH
 
-bash unix/TVerRec.sh "$@"
+bash ./TVerRec.sh "$@"
 status=$?
 
 # エラーで終了したときは、内容を読めるように、ウィンドウを閉じずに待つ
