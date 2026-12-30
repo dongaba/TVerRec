@@ -65,7 +65,7 @@ Start TVerRec with the file below, and the screen opens in your web browser. The
 | OS | File to start |
 | --- | --- |
 | Windows | `win/TVerRec.cmd` |
-| Mac | `TVerRec.command` |
+| Mac | `unix/TVerRec.command` |
 | Linux | `unix/TVerRec.sh` |
 
 - If you close the screen, start TVerRec again to reopen it.
@@ -132,7 +132,6 @@ Your TVer IDs and tokens, folder and file paths, proxy URL, and the names of the
 You normally use only the files that start TVerRec, and the `conf`, `db` and `log` folders.
 
     TVerRec/
-    ├─ TVerRec.command ... Opens the screen on Mac
     ├─ win/ .............. Files to start on Windows
     ├─ unix/ ............. Files to start on Mac and Linux
     ├─ conf/ ............. Settings

@@ -17,7 +17,7 @@
 - ブラウザーで操作するGUIで、一括ダウンロードとループ実行の対象(`keyword.conf`)を、ファイルを編集せずに選べる画面を追加。TVerの番組・エピソード・タレントのページのURLを貼り付けると、名前つきで登録する(エピソードのURLは、その番組として登録する)。ジャンルや放送局などは一覧から選ぶ(一覧は`keyword.sample.conf`から作成)。変えた行だけを書き換え、ほかの行の並び順やコメントは変えない。これまでどおり、ファイルを直接編集することもできる
 - ブラウザーで操作するGUIの設定画面(マイページ)に、マイページの番組のダウンロードに使う認証情報(`myPlatformUID`・`myPlatformToken`・`myMemberSID`)を、TVerのページから受け取る「TVerと連携」を追加。画面のボタンをブックマークに登録し、TVerのページで押すと、設定画面に値が入る。Chrome拡張機能(TVerRec Assistant)を使わずに、SafariやFirefoxでも使える。認証情報は、画面では伏せて表示する
 - ブラウザーで操作するGUIに、起動中にもう一度起動すると、2つ目を起動せずに、起動中の画面をブラウザーで開き直す動作を追加。ブラウザーを閉じてしまったときに、TVerRecをもう一度起動すれば、画面に戻れる。開き直すだけのときは、更新の確認などの初期化を行わない。GUIを起動し直すとき(TVerRecを更新した後など)は、画面の「終了」ボタンで終了してから起動する。起動中のGUIの情報(ポート番号と合言葉)は、TVerRecのフォルダではなく、PCのユーザー専用のフォルダ(Windowsは`%LOCALAPPDATA%\TVerRec`、macOSは`~/Library/Application Support/TVerRec`、Linuxは`~/.local/share/TVerRec`)に置く(`src/gui/gui_web_instance_functions.ps1`)
-- Macで、Finderからダブルクリックしてブラウザー版のGUIを起動できる`TVerRec.command`を追加。`TVerRec.command`と`unix/TVerRec.sh`は、画面を開く前に、PowerShellと、yt-dlpが使うPythonのバージョン(3.11以上)を確かめ、足りなければ入れ方を表示する。MacでHomebrewがある場合は、確認してからインストールする。アップデート処理では、`TVerRec.command`にも実行権限を付ける
+- Macで、Finderからダブルクリックしてブラウザー版のGUIを起動できる`unix/TVerRec.command`を追加。`unix/TVerRec.command`と`unix/TVerRec.sh`は、画面を開く前に、PowerShellと、yt-dlpが使うPythonのバージョン(3.11以上)を確かめ、足りなければ入れ方を表示する。MacでHomebrewがある場合は、確認してからインストールする。アップデート処理では、`unix/TVerRec.command`にも実行権限を付ける
 - リリースを公開すると、配布用のzip(`TVerRec-<バージョン>.zip`)を作ってリリースに添付するワークフロー(`.github/workflows/release-zip.yml`)を追加。テストやDocker用など、使うだけなら不要なファイルを除いている
 - ブラウザーで操作するGUIの番組選びの画面で、番組名で検索して、候補から選べるように変更(`Search-WebKeyword`)。配信中の回がある番組が見つかる。URLを貼り付ける方法も、同じ入力欄で使える
 - ブラウザーで操作するGUIの番組選びの画面に、TVerのお気に入りに登録した番組・タレントを対象にする項目(`mypage/favorite`)を追加。TVerと連携していないときは、連携の画面を案内する

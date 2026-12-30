@@ -65,7 +65,7 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 | OS | 起動するファイル |
 | --- | --- |
 | Windows | `win/TVerRec.cmd` |
-| Mac | `TVerRec.command` |
+| Mac | `unix/TVerRec.command` |
 | Linux | `unix/TVerRec.sh` |
 
 - 画面を閉じてしまったときは、もう一度起動すると、同じ画面を開き直せます。
@@ -131,7 +131,6 @@ TVerのIDやトークン、保存先のフォルダやファイルのパス、�
 ふだん使うのは、起動するファイルと、`conf`、`db`、`log`です。
 
     TVerRec/
-    ├─ TVerRec.command ... Macで画面を開くファイル
     ├─ win/ .............. Windowsで起動するファイル
     ├─ unix/ ............. Mac・Linuxで起動するファイル
     ├─ conf/ ............. 設定
