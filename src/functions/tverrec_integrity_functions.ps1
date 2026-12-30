@@ -104,9 +104,16 @@ function Invoke-FFmpegProcess {
 	else { $commonParams.RedirectStandardOutput = '/dev/null' }
 	try {
 		# プロセスの開始
-		$process = Start-Process @commonParams
-		$process.Handle | Out-Null  # プロセスハンドルをキャッシュ。PS7.4.0の終了コードを捕捉しないバグのために必要
-		$process.WaitForExit()
+		if ($IsWindows -and ($script:windowShowStyle -eq 'Minimized')) {
+			# * Start-Processで最小化すると、入力中のウィンドウからフォーカスが移るため、アクティブにしないで起動する
+			$process = Start-MinimizedProcess -FilePath $filePath -ArgumentList $ffmpegArgs -RedirectStandardError $script:ffmpegErrorLogPath
+			# * 引数なしのWaitForExit()は、終了するまで中断(Ctrl+Cや、GUIの強制停止)を受け付けないため、区切りながら待つ
+			do { $exited = $process.WaitForExit(500) } until ($exited)
+		} else {
+			$process = Start-Process @commonParams
+			$process.Handle | Out-Null  # プロセスハンドルをキャッシュ。PS7.4.0の終了コードを捕捉しないバグのために必要
+			$process.WaitForExit()
+		}
 	} catch { Write-Warning ($script:msg.ExecFailed -f $execName) ; return }
 	return $process.ExitCode
 }

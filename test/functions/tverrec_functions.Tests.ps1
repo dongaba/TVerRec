@@ -579,6 +579,10 @@ Describe 'サムネイル埋め込み設定(embedThumbnail)' {
 			$script:capturedYtdlArgs = $ArgumentList
 			return [PSCustomObject]@{ Id = 1 ; ExitCode = 0 ; Handle = 0 }
 		}
+		Mock Start-MinimizedProcess {
+			$script:capturedYtdlArgs = $ArgumentList
+			return [PSCustomObject]@{ Id = 1 ; ExitCode = 0 ; Handle = 0 }
+		}
 		$script:backup = @{}
 		foreach ($name in @('debugMode', 'ytdlTimeoutSec', 'ytdlPath', 'ytdlStdOutLogPath', 'ytdlStdErrLogPath', 'videoContainerFormat', 'downloadWorkDir', 'ffmpegPath', 'embedThumbnail', 'embedSubtitle', 'embedMetatag', 'jobList')) {
 			$script:backup[$name] = if (Test-Path ('Variable:Script:{0}' -f $name)) { (Get-Variable -Name $name -Scope Script).Value } else { '__UNDEFINED__' }
@@ -2893,6 +2897,25 @@ Describe 'Invoke-FFmpegProcess' {
 		Invoke-FFmpegProcess -filePath 'ffmpeg-x' -ffmpegArgs '-i a' -execName 'ffmpeg' | Out-Null
 		Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { $WindowStyle -eq 'Hidden' }
 	}
+	It 'WindowsでMinimizedなら、フォーカスを奪わない方法で起動し、終了を待って、終了コードを返すこと' -Skip:(-not $IsWindows) {
+		$script:windowShowStyle = 'Minimized'
+		$script:ffWaits = 0
+		Mock Start-MinimizedProcess {
+			$p = [PSCustomObject]@{ Handle = 1 ; ExitCode = 5 }
+			# * 3回目の確認で終了する
+			$p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { $script:ffWaits++ ; return ($script:ffWaits -ge 3) } -PassThru
+		}
+		Invoke-FFmpegProcess -filePath 'ffmpeg-x' -ffmpegArgs '-i a' -execName 'ffmpeg' | Should -Be 5
+		$script:ffWaits | Should -BeGreaterOrEqual 3
+		Should -Invoke Start-MinimizedProcess -Times 1 -Exactly -ParameterFilter { ($FilePath -eq 'ffmpeg-x') -and ($ArgumentList -eq '-i a') -and ($RedirectStandardError -eq $script:ffmpegErrorLogPath) }
+		Should -Invoke Start-Process -Times 0 -Exactly
+	}
+	It 'WindowsでMinimizedのとき、起動に失敗したら警告を出し、何も返さないこと' -Skip:(-not $IsWindows) {
+		$script:windowShowStyle = 'Minimized'
+		Mock Start-MinimizedProcess { throw 'cannot start' }
+		Invoke-FFmpegProcess -filePath 'ffmpeg-x' -ffmpegArgs '-i a' -execName 'ffprobe' | Should -BeNullOrEmpty
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ExecFailed -f 'ffprobe') }
+	}
 	It '起動に失敗したときは警告を出し、何も返さないこと' {
 		Mock Start-Process { throw 'cannot start' }
 		$result = Invoke-FFmpegProcess -filePath 'ffmpeg-x' -ffmpegArgs '-i a' -execName 'ffprobe'
@@ -3918,6 +3941,12 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			$script:spParams = @{ ArgumentList = $ArgumentList ; Wait = $Wait ; RedirectStandardOutput = $RedirectStandardOutput ; RedirectStandardError = $RedirectStandardError ; WindowStyle = $WindowStyle }
 			return [PSCustomObject]@{ Id = 1 ; ExitCode = 0 ; Handle = 0 ; StartTime = $script:ysStartTime }
 		}
+		# * WindowsでMinimizedのときは、Start-Processの代わりにこちらで起動する。ほかの項目の確認は、どちらで起動しても同じように行えるようにする
+		Mock Start-MinimizedProcess {
+			$script:minimizedCalls++
+			return (Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru)
+		}
+		$script:minimizedCalls = 0
 		Mock Start-Job { return [PSCustomObject]@{ Id = 77 } }
 		$script:ysStartTime = [DateTime]::new(2026, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
 	}
@@ -4003,15 +4032,33 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 		}
 	}
 	Context 'Windowsのウィンドウ表示' {
-		It '<Name>: 非表示以外の設定なら、そのウィンドウスタイルで起動し、ログへはリダイレクトしないこと' -Skip:(-not $IsWindows) -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+		It '<Name>: 最小化なら、フォーカスを奪わない方法で起動し、ログへはリダイレクトしないこと(タイムアウト <Timeout>秒)' -Skip:(-not $IsWindows) -ForEach @(
+			@{ Name = 'Invoke-Ytdl' ; Timeout = 0 }, @{ Name = 'Invoke-Ytdl' ; Timeout = 30 }, @{ Name = 'Invoke-NonTverYtdl' ; Timeout = 0 }, @{ Name = 'Invoke-NonTverYtdl' ; Timeout = 30 }
+		) {
 			$script:windowShowStyle = 'Minimized'
+			$script:ytdlTimeoutSec = $Timeout
 			Invoke-YtdlVariant -Name $Name 6>$null
-			$script:spParams['WindowStyle'] | Should -Be 'Minimized'
+			$script:minimizedCalls | Should -Be 1
+			Should -Invoke Start-MinimizedProcess -Times 1 -Exactly -ParameterFilter { ($FilePath -eq 'yt-dlp') -and ($ArgumentList -match '--output') -and !$RedirectStandardError }
+		}
+		It '<Name>: <Style>なら、そのウィンドウスタイルで起動し、ログへはリダイレクトしないこと' -Skip:(-not $IsWindows) -ForEach @(
+			@{ Name = 'Invoke-Ytdl' ; Style = 'Normal' }, @{ Name = 'Invoke-Ytdl' ; Style = 'Maximized' }, @{ Name = 'Invoke-NonTverYtdl' ; Style = 'Normal' }, @{ Name = 'Invoke-NonTverYtdl' ; Style = 'Maximized' }
+		) {
+			$script:windowShowStyle = $Style
+			Invoke-YtdlVariant -Name $Name 6>$null
+			$script:spParams['WindowStyle'] | Should -Be $Style
 			$script:spParams['RedirectStandardOutput'] | Should -BeNullOrEmpty
+			$script:minimizedCalls | Should -Be 0
+		}
+		It '<Name>: 最小化で起動に失敗したときは、警告を出すこと' -Skip:(-not $IsWindows) -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
+			Mock Start-MinimizedProcess { throw 'cannot start' }
+			Invoke-YtdlVariant -Name $Name 6>$null
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ExecFailed -f 'youtube-dl') }
 		}
 		It '<Name>: 非表示なら、Hiddenで起動し、ログへリダイレクトすること' -Skip:(-not $IsWindows) -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
 			$script:windowShowStyle = 'Hidden'
 			Invoke-YtdlVariant -Name $Name 6>$null
+			$script:minimizedCalls | Should -Be 0
 			$script:spParams['WindowStyle'] | Should -Be 'Hidden'
 			$script:spParams['RedirectStandardOutput'] | Should -Match 'ytdl_stdout_\d{16}\.log$'
 		}

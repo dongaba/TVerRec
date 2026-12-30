@@ -690,6 +690,152 @@ function Remove-StaleToolTempFile {
 }
 #endregion ツールの更新の作業
 
+#region プロセスの起動
+#----------------------------------------------------------------------
+# 最小化して起動するための部品の用意(Windows)
+#----------------------------------------------------------------------
+function Initialize-MinimizedLauncher {
+	<#
+		.SYNOPSIS
+			Windowsで、最小化したウィンドウを、アクティブにしないで起動するための部品([TVerRec.MinimizedLauncher])を用意します。
+
+		.DESCRIPTION
+			WindowsのCreateProcessを直接呼び出す小さなクラスを、初回だけコンパイルします。
+
+		.OUTPUTS
+			[Boolean]
+			使える場合は$true、コンパイルが禁止されているなどの理由で使えない場合は$falseを返します。
+	#>
+	[OutputType([Boolean])]
+	Param ()
+	if ('TVerRec.MinimizedLauncher' -as [Type]) { return $true }
+	try {
+		Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace TVerRec {
+	public static class MinimizedLauncher {
+		[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+		private struct STARTUPINFO {
+			public int cb;
+			public string lpReserved, lpDesktop, lpTitle;
+			public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+			public short wShowWindow, cbReserved2;
+			public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+		}
+		[StructLayout(LayoutKind.Sequential)]
+		private struct PROCESS_INFORMATION {
+			public IntPtr hProcess, hThread;
+			public int dwProcessId, dwThreadId;
+		}
+		private const int STARTF_USESHOWWINDOW = 0x1, STARTF_USESTDHANDLES = 0x100;
+		private const int CREATE_SUSPENDED = 0x4, CREATE_NEW_CONSOLE = 0x10;
+		private const short SW_SHOWMINNOACTIVE = 7;
+
+		[DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+		private static extern bool CreateProcessW(string applicationName, StringBuilder commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles, int creationFlags, IntPtr environment, string currentDirectory, ref STARTUPINFO startupInfo, out PROCESS_INFORMATION processInformation);
+		[DllImport("kernel32.dll", SetLastError = true)]
+		private static extern uint ResumeThread(IntPtr thread);
+		[DllImport("kernel32.dll")]
+		private static extern bool TerminateProcess(IntPtr process, uint exitCode);
+		[DllImport("kernel32.dll")]
+		private static extern bool CloseHandle(IntPtr handle);
+		[DllImport("kernel32.dll")]
+		private static extern IntPtr GetStdHandle(int stdHandle);
+
+		public static Process Start(string filePath, string arguments, string workingDirectory, string standardErrorPath) {
+			var startupInfo = new STARTUPINFO();
+			startupInfo.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+			startupInfo.dwFlags = STARTF_USESHOWWINDOW;
+			startupInfo.wShowWindow = SW_SHOWMINNOACTIVE;
+			var commandLine = new StringBuilder("\"" + filePath + "\" " + arguments);
+			PROCESS_INFORMATION processInformation;
+			bool redirect = !string.IsNullOrEmpty(standardErrorPath);
+			using (var errorStream = redirect ? new FileStream(standardErrorPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Inheritable) : null) {
+				if (redirect) {
+					startupInfo.dwFlags |= STARTF_USESTDHANDLES;
+					startupInfo.hStdInput = GetStdHandle(-10);
+					startupInfo.hStdOutput = GetStdHandle(-11);
+					startupInfo.hStdError = errorStream.SafeFileHandle.DangerousGetHandle();
+				}
+				// すぐに終了するプロセスでも、終了コードを取得できるように、止めた状態で起動し、プロセスのハンドルを開いてから動かす
+				if (!CreateProcessW(null, commandLine, IntPtr.Zero, IntPtr.Zero, redirect, CREATE_SUSPENDED | CREATE_NEW_CONSOLE, IntPtr.Zero, workingDirectory, ref startupInfo, out processInformation)) throw new Win32Exception(Marshal.GetLastWin32Error());
+			}
+			try {
+				var process = Process.GetProcessById(processInformation.dwProcessId);
+				GC.KeepAlive(process.SafeHandle);
+				if (ResumeThread(processInformation.hThread) == uint.MaxValue) throw new Win32Exception(Marshal.GetLastWin32Error());
+				return process;
+			} catch {
+				TerminateProcess(processInformation.hProcess, 1);
+				throw;
+			} finally {
+				CloseHandle(processInformation.hThread);
+				CloseHandle(processInformation.hProcess);
+			}
+		}
+	}
+}
+'@
+		return $true
+	} catch { Write-Debug ('MinimizedLauncher unavailable: {0}' -f $_.Exception.Message) ; return $false }
+}
+
+#----------------------------------------------------------------------
+# アクティブにしないで、最小化したウィンドウでプロセスを起動(Windows)
+#----------------------------------------------------------------------
+function Start-MinimizedProcess {
+	<#
+		.SYNOPSIS
+			Windowsで、入力中のウィンドウからフォーカスを移さないように、最小化したウィンドウでプロセスを起動します。
+
+		.DESCRIPTION
+			Start-Processの「-WindowStyle Minimized」は、最小化したウィンドウをアクティブにする表示方法(SW_SHOWMINIMIZED)で起動するため、入力中のウィンドウからフォーカスが移ります。
+			アクティブにしない表示方法(SW_SHOWMINNOACTIVE)は、Start-Processでは指定できないので、WindowsのCreateProcessを直接呼び出します。
+			終了は待ちません。
+
+		.PARAMETER FilePath
+			起動するプログラムのパスを指定します。
+
+		.PARAMETER ArgumentList
+			プログラムに渡す引数の文字列を指定します。
+
+		.PARAMETER RedirectStandardError
+			標準エラーを書き出すファイルのパスを指定します。省略すると、起動したウィンドウに表示されます。
+
+		.OUTPUTS
+			[System.Diagnostics.Process]
+			起動したプロセス。起動できなかったときは、例外を発生させます。
+
+		.NOTES
+			Windows以外では使えません。
+			Add-Typeが使えない環境では、フォーカスは移りますが、これまでと同じStart-Processで起動します。
+
+		.EXAMPLE
+			$process = Start-MinimizedProcess -FilePath $script:ytdlPath -ArgumentList '--version'
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'yt-dlpとffmpegの起動の処理からのみ呼び出す')]
+	[OutputType([System.Diagnostics.Process])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$FilePath,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$ArgumentList,
+		[Parameter(Mandatory = $false)][String]$RedirectStandardError = ''
+	)
+	if (!(Initialize-MinimizedLauncher)) {
+		$startProcessParams = @{ FilePath = $FilePath ; ArgumentList = $ArgumentList ; WindowStyle = 'Minimized' ; PassThru = $true }
+		if ($RedirectStandardError) { $startProcessParams.RedirectStandardError = $RedirectStandardError }
+		return (Start-Process @startProcessParams)
+	}
+	$currentDir = (Get-Location -PSProvider FileSystem).ProviderPath
+	return [TVerRec.MinimizedLauncher]::Start($FilePath, $ArgumentList, $currentDir, $RedirectStandardError)
+}
+#endregion プロセスの起動
+
 #region プロセスの終了
 #----------------------------------------------------------------------
 # プロセスを、子孫ごと、後片付けさせてから終了

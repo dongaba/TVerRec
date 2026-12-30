@@ -1496,3 +1496,82 @@ Describe 'Stop-ProcessTree' -Skip:$IsWindows {
 		{ Stop-ProcessTree -Id $process.Id } | Should -Not -Throw
 	}
 }
+
+#----------------------------------------------------------------------
+# アクティブにしないで、最小化したウィンドウでプロセスを起動(Windows)
+#----------------------------------------------------------------------
+Describe 'Start-MinimizedProcess' -Skip:(-not $IsWindows) {
+	BeforeAll {
+		$script:smCmd = Join-Path $env:SystemRoot 'System32\cmd.exe'
+		$script:smPwsh = (Get-Process -Id $PID).Path
+	}
+	It '最小化し、アクティブにしない表示方法(SW_SHOWMINNOACTIVE)を、起動するプロセスに渡すこと' {
+		# * 起動したプロセス自身に、受け取った起動情報(STARTUPINFO)を書き出させる
+		$outFile = Join-Path $TestDrive 'startupinfo.txt'
+		$script = @'
+$type = Add-Type -PassThru -Name 'StartupInfoReader' -Namespace 'TVerRecTest' -MemberDefinition '[DllImport("kernel32.dll")] public static extern void GetStartupInfoW(System.IntPtr info);'
+$info = [Runtime.InteropServices.Marshal]::AllocHGlobal(104)
+$type::GetStartupInfoW($info)
+[IO.File]::WriteAllText('{0}', ('{{0}},{{1}}' -f ([Runtime.InteropServices.Marshal]::ReadInt32($info, 60) -band 1), [Runtime.InteropServices.Marshal]::ReadInt16($info, 64)))
+'@ -f $outFile
+		$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+		$process = Start-MinimizedProcess -FilePath $script:smPwsh -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $encoded"
+		$process.WaitForExit(60000) | Should -BeTrue
+		Get-Content -LiteralPath $outFile | Should -Be '1,7'
+	}
+	It '起動したプロセスのID・開始時刻・終了コードを取得できること(すぐに終了したときも)' {
+		$process = Start-MinimizedProcess -FilePath $script:smCmd -ArgumentList '/c exit 3'
+		$process.WaitForExit(10000) | Should -BeTrue
+		$process.Id | Should -BeGreaterThan 0
+		([DateTime]::Now - $process.StartTime).TotalMinutes | Should -BeLessThan 5
+		$process.ExitCode | Should -Be 3
+	}
+	It '引用符を含む引数と、空白・日本語を含むパスを、そのまま渡すこと' {
+		$dir = Join-Path $TestDrive '番組 フォルダ'
+		New-Item -ItemType Directory -Path $dir | Out-Null
+		$exe = Join-Path $dir 'my cmd.exe'
+		Copy-Item -LiteralPath $script:smCmd -Destination $exe
+		$outFile = Join-Path $dir '結果 1.txt'
+		$process = Start-MinimizedProcess -FilePath $exe -ArgumentList ('/d /s /c "echo ok> "{0}""' -f $outFile)
+		$process.WaitForExit(10000) | Should -BeTrue
+		(Get-Content -LiteralPath $outFile).Trim() | Should -Be 'ok'
+	}
+	It 'PowerShellの現在の場所で起動すること' {
+		$dir = Join-Path $TestDrive 'cwd'
+		New-Item -ItemType Directory -Path $dir | Out-Null
+		Push-Location -LiteralPath $dir
+		try { $process = Start-MinimizedProcess -FilePath $script:smCmd -ArgumentList '/d /c echo ok> here.txt' } finally { Pop-Location }
+		$process.WaitForExit(10000) | Should -BeTrue
+		Test-Path -LiteralPath (Join-Path $dir 'here.txt') | Should -BeTrue
+	}
+	It '標準エラーだけを、指定したファイルに上書きで書き出すこと' {
+		$logFile = Join-Path $TestDrive 'エラー 1.log'
+		Set-Content -LiteralPath $logFile -Value ('old' * 100)
+		$process = Start-MinimizedProcess -FilePath $script:smCmd -ArgumentList '/d /c echo to-err 1>&2& exit 4' -RedirectStandardError $logFile
+		$process.WaitForExit(10000) | Should -BeTrue
+		$process.ExitCode | Should -Be 4
+		(Get-Content -LiteralPath $logFile -Raw).Trim() | Should -Be 'to-err'
+		# ログファイルを開いたままにしないこと
+		{ Remove-Item -LiteralPath $logFile -ErrorAction Stop } | Should -Not -Throw
+	}
+	It '起動できないときは、例外にすること' {
+		$errorRecord = { Start-MinimizedProcess -FilePath (Join-Path $TestDrive 'none.exe') -ArgumentList '-a' } | Should -Throw -PassThru
+		$errorRecord.Exception.GetBaseException() | Should -BeOfType ([System.ComponentModel.Win32Exception])
+		$errorRecord.Exception.GetBaseException().NativeErrorCode | Should -Be 2
+	}
+	It '起動用の部品を用意できない環境では、これまでと同じStart-Processで、最小化して起動すること' {
+		Mock Initialize-MinimizedLauncher { return $false }
+		Mock Start-Process { return 'fallback' }
+		Start-MinimizedProcess -FilePath 'x.exe' -ArgumentList '-a' -RedirectStandardError 'e.log' | Should -Be 'fallback'
+		Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter { ($FilePath -eq 'x.exe') -and ($ArgumentList -eq '-a') -and ($WindowStyle -eq 'Minimized') -and ($RedirectStandardError -eq 'e.log') -and $PassThru }
+	}
+}
+
+Describe 'Initialize-MinimizedLauncher' -Skip:(-not $IsWindows) {
+	It '用意できれば$trueを返し、2回目からは作り直さないこと' {
+		Initialize-MinimizedLauncher | Should -BeTrue
+		Mock Add-Type { throw 'called' }
+		Initialize-MinimizedLauncher | Should -BeTrue
+		Should -Invoke Add-Type -Times 0 -Exactly
+	}
+}

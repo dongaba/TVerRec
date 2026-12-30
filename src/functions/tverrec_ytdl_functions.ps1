@@ -178,7 +178,12 @@ function Start-YtdlProcess {
 		ArgumentList = $ArgumentString
 		PassThru     = $true
 	}
-	if ($IsWindows -and ($script:windowShowStyle -ne 'Hidden')) { $startProcessParams.WindowStyle = $script:windowShowStyle }
+	$startCommand = 'Start-Process'
+	if ($IsWindows -and ($script:windowShowStyle -eq 'Minimized')) {
+		# * Start-Processで最小化すると、入力中のウィンドウからフォーカスが移るため、アクティブにしないで起動する
+		$startCommand = 'Start-MinimizedProcess'
+		$startProcessParams.Remove('PassThru')
+	} elseif ($IsWindows -and ($script:windowShowStyle -ne 'Hidden')) { $startProcessParams.WindowStyle = $script:windowShowStyle }
 	else {
 		if ($IsWindows -and ($script:windowShowStyle -eq 'Hidden')) { $startProcessParams.WindowStyle = $script:windowShowStyle }
 		$randomNum = -join (1..16 | ForEach-Object { Get-Random -Minimum 0 -Maximum 10 })
@@ -196,7 +201,7 @@ function Start-YtdlProcess {
 	if ($script:ytdlTimeoutSec -ne 0) {
 		try {
 			# youtube-dl プロセスを起動
-			$ytdlProcess = Start-Process @startProcessParams
+			$ytdlProcess = & $startCommand @startProcessParams
 			$processId = $ytdlProcess.Id
 			$ytdlProcess.Handle | Out-Null
 			Write-Debug ('youtube-dl Process ID: {0}' -f $processId)
@@ -241,7 +246,7 @@ function Start-YtdlProcess {
 		} catch { Write-Warning ($script:msg.ExecFailed -f 'youtube-dl') ; return }
 	} else {
 		try {
-			$ytdlProcess = Start-Process @startProcessParams
+			$ytdlProcess = & $startCommand @startProcessParams
 			$processId = $ytdlProcess.Id
 			$ytdlProcess.Handle | Out-Null
 			Write-Debug ('youtube-dl Process ID: {0}' -f $processId)
