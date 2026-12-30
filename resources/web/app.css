@@ -240,6 +240,65 @@ h2, h3, p { margin: 0; }
 .kw-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .kw-group summary { cursor: pointer; font-weight: 600; }
 
+/* 統計。グラフの棒は、TVerRecのアクセントカラー */
+.stats { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 28px 28px; }
+.stats-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; }
+.stats-head h2 { font-size: 20px; }
+.stats-head p { flex: 1; min-width: 12em; color: var(--muted); font-size: 13px; }
+.stats-body { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; max-width: 1800px; }
+.stats h3 { font-size: 15px; }
+.stats-tile { grid-column: span 3; padding: 14px 18px; }
+.stats-tile h3 { color: var(--muted); font-size: 13px; font-weight: 400; }
+.stats-tile strong { display: block; font-size: 28px; font-weight: 600; line-height: 1.35; }
+.stats-tile p, .stats-note { color: var(--muted); font-size: 12.5px; }
+.stats-panel { padding: 16px 20px 18px; }
+.stats-note { min-height: 1.55em; margin-bottom: 10px; }
+.stats-panel.is-wide { grid-column: span 8; display: flex; flex-direction: column; }
+.stats-panel.is-third { grid-column: span 4; }
+.stats-panel.is-half { grid-column: span 6; }
+.stats-panel.is-quarter { grid-column: span 3; }
+.stats-empty { grid-column: 1 / -1; padding: 40px 0; color: var(--muted); text-align: center; }
+.stats-chart { flex: 1; display: flex; min-height: 220px; margin: 0; padding: 0; list-style: none; }
+.stats-chart li { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.stats-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 0; padding-top: 22px; border-bottom: 1px solid var(--line-strong); }
+.stats-bar i { flex: none; width: min(24px, 70%); border-radius: 4px 4px 0 0; background: var(--brand-strong); }
+.stats-bar span { font-size: 12.5px; line-height: 20px; }
+.stats-bar i.is-current { opacity: 0.55; }
+.stats-chart em { display: flex; justify-content: center; height: 26px; padding-top: 5px; color: var(--muted); font-size: 12px; font-style: normal; white-space: nowrap; }
+.stats-panel > .btn { margin-bottom: 8px; background: var(--btn); }
+.stats-panel > .btn[aria-pressed="true"] { background: var(--selected); color: var(--selected-ink); }
+.is-quarter .stats-table th { width: 48%; }
+.stats-scroll { max-height: 440px; overflow-y: auto; }
+.stats-table, .stats-result { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.stats-table { table-layout: fixed; }
+.stats-table th { width: 42%; padding: 5px 12px 5px 0; overflow: hidden; font-weight: 400; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.stats-table thead th { position: sticky; top: 0; background: var(--panel); color: var(--muted); font-size: 12px; }
+.stats-table thead th:nth-child(2) { width: auto; }
+.stats-table thead th:nth-child(3) { width: 9.5em; padding-right: 4px; text-align: right; }
+.stats-count { white-space: nowrap; }
+.stats-count i { display: inline-block; height: 14px; border-radius: 0 4px 4px 0; background: var(--brand-strong); vertical-align: middle; }
+.stats-count span { margin-left: 7px; font-size: 12.5px; vertical-align: middle; }
+.stats-last { padding-right: 4px; color: var(--muted); font-size: 12.5px; text-align: right; white-space: nowrap; }
+.stats-last.is-none { color: var(--log-Warning); font-weight: 600; }
+.stats-result tr { border-bottom: 1px solid var(--line); }
+.stats-result th { padding: 6px 0; font-weight: 400; text-align: left; }
+.stats-result td { font-weight: 600; text-align: right; }
+.stats-result .icon { margin-right: 7px; color: var(--muted); }
+.stats-result .is-error .icon { color: inherit; }
+.stats-last .icon { margin-right: 4px; }
+.stats-result .is-error th { color: var(--log-Error); }
+.stats h4 { margin: 14px 0 4px; font-size: 13px; }
+.stats-failures { margin: 0; padding: 0; color: var(--muted); font-size: 12.5px; list-style: none; overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+	.stats-tile, .stats-panel.is-quarter { grid-column: span 6; }
+	.stats-panel.is-wide, .stats-panel.is-third, .stats-panel.is-half { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+	.stats-panel.is-quarter { grid-column: 1 / -1; }
+	/* 日付が隣と重ならないように、最後から1つおきに出す */
+	.stats-chart li:nth-last-child(even) em { visibility: hidden; }
+}
+
 /* ダイアログ */
 .dialog { width: min(520px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); }
 /* ファイルの編集とフォルダ選び。広い画面では、幅と、編集する欄の高さを広げる */
@@ -293,6 +352,7 @@ h2, h3, p { margin: 0; }
 
 /* 幅の狭いウィンドウ。状態と強制停止を上に固定し、処理の一覧、実行ログの順に縦に並べる */
 @media (max-width: 900px) {
+	.stats { padding: 14px 12px 20px; }
 	body { height: auto; min-height: 100%; }
 	.brand { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
 	.top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }

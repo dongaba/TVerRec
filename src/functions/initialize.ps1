@@ -189,6 +189,10 @@ $script:histFilePath = Join-Path $script:dbDir 'history.csv'
 $script:histFileSamplePath = Join-Path $script:sampleDir 'history.sample.csv'
 $script:histLockFilePath = Join-Path $script:lockDir 'history.lock'
 
+# ダウンロードの記録(統計)のパス
+$script:statsFilePath = Join-Path $script:dbDir 'download_stats.csv'
+$script:statsLockFilePath = Join-Path $script:lockDir 'stats.lock'
+
 # ダウンロードリストのパス
 $script:listFilePath = Join-Path $script:listDir 'list.csv'
 $script:listFileSamplePath = Join-Path $script:sampleDir 'list.sample.csv'

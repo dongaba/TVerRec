@@ -436,10 +436,12 @@ function Invoke-VideoDownload {
 	}
 	# ダウンロード履歴CSV書き出し
 	$historySaved = $false
+	Initialize-DownloadStats
 	Save-VideoHistory -NewVideo $newVideo -Result ([Ref]$historySaved) -SkipIfRegistered:$skipIfRegistered -SubtitleRecheck:$subtitleCheck.Recheck
 	if (!$historySaved) { return }
 	# スキップ対象やダウンロード対象外は飛ばして次のファイルへ
 	if ($skipDownload) { return }
+	Add-DownloadStats -Hist @($newVideo) -EventName 'download'
 	# 番組ディレクトリの作成とyoutube-dlの起動
 	Start-VideoDownloadProcess -VideoInfo $videoInfo
 	Remove-Variable -Name newVideo, skipDownload, histFileData, subtitleTracking, subtitleCheck, subtitleStatus, decision, historySaved -ErrorAction SilentlyContinue

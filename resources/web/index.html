@@ -40,6 +40,8 @@
 	<symbol id="i-error" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M9 9l6 6"/><path d="M15 9l-6 6"/></symbol>
 	<symbol id="i-info" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
 	<symbol id="i-skipped" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M8.3 12h7.4"/></symbol>
+	<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16.5V11"/><path d="M12 16.5V5"/><path d="M17 16.5V8.5"/></symbol>
+	<symbol id="i-pending" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M12 7.5V12l3.2 2"/></symbol>
 	<symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 5.5H9v13H7.5z"/><path d="M15 5.5h1.5v13H15z"/></symbol>
 	<symbol id="i-latest" viewBox="0 0 24 24"><path d="M12 3.5V15"/><path d="M7 10.2l5 5 5-5"/><path d="M5 20h14"/></symbol>
 	<symbol id="i-copy" viewBox="0 0 24 24"><path d="M9.5 8.5h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M15.5 5.5v-1a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></symbol>
@@ -48,6 +50,7 @@
 	<img src="/logo.png" alt="TVerRec" width="173" height="62">
 	<div class="brand-meta"><span id="hostName"></span><span id="lblVersion"></span></div>
 	<nav class="top-nav">
+		<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
 		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
 		<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
 		<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
@@ -142,6 +145,20 @@
 		<span class="spacer"></span>
 		<button type="button" class="btn btn-primary" id="kwSave" data-label="btnSave"></button>
 	</div>
+</main>
+
+<main id="viewStats" class="stats" hidden>
+	<div class="stats-head">
+		<h2 data-label="WebStatsTitle"></h2>
+		<p id="statsNote" role="status"></p>
+		<div class="theme-switch" id="statsPeriod" role="group" data-aria-label="WebStatsPeriod">
+			<button type="button" data-period="12w" data-label="WebStatsPeriod12w"></button>
+			<button type="button" data-period="1y" data-label="WebStatsPeriod1y"></button>
+			<button type="button" data-period="all" data-label="WebStatsPeriodAll"></button>
+		</div>
+		<button type="button" class="btn" id="statsClose" data-label="WebWizardClose"></button>
+	</div>
+	<div class="stats-body" id="statsBody"></div>
 </main>
 
 <main id="viewWizard" class="wizard" hidden>

@@ -47,6 +47,7 @@
 		関数は用途ごとに次のファイルへ分割しています。このファイルは、それらを順に読み込みます。
 		- tverrec_startup_functions.ps1 ........ 起動時の確認処理
 		- tverrec_history_functions.ps1 ........ ダウンロード履歴
+		- tverrec_stats_functions.ps1 .......... ダウンロードの記録(統計)
 		- tverrec_list_functions.ps1 ........... ダウンロードリスト・キーワード
 		- tverrec_ignore_functions.ps1 ......... ダウンロード対象外リスト
 		- tverrec_match_functions.ps1 .......... ダウンロード済み・登録済みの除外
@@ -72,6 +73,7 @@ Add-Type -AssemblyName 'System.Globalization' | Out-Null
 #----------------------------------------------------------------------
 . (Join-Path $PSScriptRoot 'tverrec_startup_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_history_functions.ps1')
+. (Join-Path $PSScriptRoot 'tverrec_stats_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_list_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_ignore_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_match_functions.ps1')

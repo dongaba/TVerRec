@@ -73,6 +73,7 @@ const ICONS = {
 	btnDelete: 'trash', btnValidate: 'verify', btnMove: 'folder-move',
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
+	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings',
 	btnCancel: 'close', btnSave: 'save',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash',
@@ -875,14 +876,14 @@ async function saveSetting() {
 const wizard = { step: 1, ready: false, picking: false, creating: false, diagnosing: false, trial: false, starting: false };
 
 function showView(id) {
-	for (const view of ['viewMain', 'viewSetting', 'viewWizard', 'viewKeyword']) $(view).hidden = view !== id;
+	for (const view of ['viewMain', 'viewSetting', 'viewWizard', 'viewKeyword', 'viewStats']) $(view).hidden = view !== id;
 	updateNav();
 }
 
 // 上のメニュー。設定や初期設定の画面を開いている間は、その画面を閉じるまで、ほかの画面へ移れないようにする(入力中の内容を、誤って捨てないため)
 function updateNav() {
 	const onMain = !$('viewMain').hidden;
-	for (const [button, view] of [['btnWizard', 'viewWizard'], ['btnSetting', 'viewSetting']]) {
+	for (const [button, view] of [['btnStats', 'viewStats'], ['btnWizard', 'viewWizard'], ['btnSetting', 'viewSetting']]) {
 		$(button).disabled = !onMain;
 		if ($(view).hidden) $(button).removeAttribute('aria-current'); else $(button).setAttribute('aria-current', 'page');
 	}
@@ -1188,6 +1189,123 @@ async function stopJob() {
 	try { await api('POST', '/api/stop', {}); await refresh(); } catch (error) { showMessage(error.message); }
 }
 
+// ---------------------------------------------------------------- 統計
+const stats = { period: '12w', request: 0 };
+const formatNumber = (value) => value.toLocaleString(document.documentElement.lang);
+const shortDate = (text) => { const [, month, day] = text.split('-').map(Number); return `${month}/${day}`; };
+const longDate = (text) => text.split('-').map(Number).join('/');
+
+function formatBytes(bytes) {
+	const units = ['MB', 'GB', 'TB'];
+	let value = bytes / 1024 ** 2;
+	let unit = 0;
+	while (value >= 1000 && unit < units.length - 1) { value /= 1024; unit += 1; }
+	return `${value.toLocaleString(document.documentElement.lang, { maximumFractionDigits: value < 100 && unit ? 1 : 0 })} ${units[unit]}`;
+}
+
+function buildStatsTile(title, value, note) {
+	return el('section', { className: 'panel stats-tile' }, [el('h3', { textContent: title }), el('strong', { textContent: value }), el('p', { textContent: note })]);
+}
+
+function buildStatsPanel(className, title, note, children) {
+	return el('section', { className: `panel stats-panel ${className}` }, [el('h3', { textContent: title }), el('p', { className: 'stats-note', textContent: note }), ...children]);
+}
+
+function buildStatsChart(data) {
+	const max = Math.max(1, ...data.buckets.map((bucket) => bucket.count));
+	// 棒が多いときは、いちばん多いものと最後だけに、本数を書く(ほかは、棒に合わせると表示する)
+	const all = data.buckets.length <= 12;
+	const last = data.buckets.length - 1;
+	const columns = data.buckets.map((bucket, index) => {
+		const [year, month] = bucket.start.split('-').map(Number);
+		const name = { week: shortDate(bucket.start), month: `${year}/${month}`, year: String(year) }[data.unit];
+		const bar = el('i', { className: index === last ? 'is-current' : '' });
+		bar.style.height = `${bucket.count / max * 100}%`;
+		const tick = all || index % 3 === last % 3 ? name : '';
+		return el('li', { title: `${name}: ${formatNumber(bucket.count)}` }, [
+			el('div', { className: 'stats-bar' }, [el('span', { textContent: all || index === last || bucket.count === max ? formatNumber(bucket.count) : '' }), bar]),
+			el('em', { textContent: tick }),
+		]);
+	});
+	return el('ul', { className: 'stats-chart' }, columns);
+}
+
+// 横棒つきの表。rowsは、name、count、note(右端に書く文言。無くてもよい)
+function buildStatsTable(rows, noteTitle) {
+	const max = Math.max(1, ...rows.map((row) => row.count));
+	const table = el('table', { className: 'stats-table' });
+	if (noteTitle) table.append(el('thead', {}, el('tr', {}, [el('th', { textContent: label('WebStatsKeyword') }), el('th', { textContent: label('WebStatsCount') }), el('th', { textContent: noteTitle })])));
+	table.append(el('tbody', {}, rows.map((row) => {
+		const bar = el('i');
+		bar.style.width = `calc((100% - 4em) * ${row.count / max})`;
+		const cells = [el('th', { scope: 'row', textContent: row.name, title: row.id || row.name }), el('td', { className: 'stats-count' }, [bar, el('span', { textContent: formatNumber(row.count) })])];
+		if (noteTitle) cells.push(el('td', { className: row.count ? 'stats-last' : 'stats-last is-none' }, [...(row.count ? [] : [buildIcon(ICONS.WebStatsNoRecord)]), row.last ? longDate(row.last) : label('WebStatsNoRecord')]));
+		return el('tr', {}, cells);
+	})));
+	return table;
+}
+
+function buildStatsKeyword(rows) {
+	const box = el('div', { className: 'stats-scroll', tabIndex: 0 }, buildStatsTable(rows, label('WebStatsLast')));
+	const none = rows.filter((row) => !row.count);
+	const children = [box];
+	// キーワードが多いと、0本のものは下に隠れるので、先に並べられるようにする
+	if (none.length) {
+		const button = el('button', { type: 'button', className: 'btn btn-small', textContent: label('WebStatsNoneFirst', none.length) });
+		button.setAttribute('aria-pressed', 'false');
+		button.addEventListener('click', () => {
+			const first = button.getAttribute('aria-pressed') !== 'true';
+			button.setAttribute('aria-pressed', String(first));
+			box.replaceChildren(buildStatsTable(first ? [...none, ...rows.filter((row) => row.count)] : rows, label('WebStatsLast')));
+			box.scrollTop = 0;
+		});
+		children.unshift(button);
+	}
+	return buildStatsPanel('is-half', label('WebStatsByKeyword'), label('WebStatsByKeywordNote'), children);
+}
+
+function buildStatsResult(data) {
+	const row = (key, count, className) => el('tr', { className: count && className ? className : '' }, [setLabel(el('th', { scope: 'row' }), key), el('td', { textContent: formatNumber(count) })]);
+	const children = [el('table', { className: 'stats-result' }, el('tbody', {}, [
+		row('WebStatsOk', data.results.ok), row('WebStatsNg', data.results.ng, 'is-error'), row('WebStatsMissing', data.results.missing), row('WebStatsPending', data.results.pending),
+	]))];
+	if (data.failures.length) {
+		children.push(el('h4', { textContent: label('WebStatsFailures') }));
+		children.push(el('ul', { className: 'stats-failures' }, data.failures.map((item) => el('li', { textContent: `${shortDate(item.date)} ${item.series} ${item.title}` }))));
+	}
+	return buildStatsPanel('is-third', label('WebStatsResult'), label('WebStatsResultNote', formatNumber(data.total)), children);
+}
+
+function showStats(data) {
+	if (!data.since) { $('statsNote').textContent = ''; $('statsBody').replaceChildren(el('p', { className: 'stats-empty', textContent: label('WebStatsEmpty') })); return; }
+	$('statsNote').textContent = label('WebStatsSince', longDate(data.since));
+	const count = (value) => label('WebStatsUnit', formatNumber(value));
+	const measured = data.measured ? label('WebStatsMeasured', formatNumber(data.measured)) : label('WebStatsNotMeasured');
+	$('statsBody').replaceChildren(
+		buildStatsTile(label('WebStatsThisWeek'), count(data.thisWeek), label('WebStatsLastWeek', formatNumber(data.lastWeek))),
+		buildStatsTile(label('WebStatsTotal'), count(data.total), label('WebStatsAverage', formatNumber(data.average))),
+		buildStatsTile(label('WebStatsDuration'), data.measured ? label('WebStatsHours', formatNumber(Math.round(data.seconds / 3600))) : '－', measured),
+		buildStatsTile(label('WebStatsSize'), data.measured ? formatBytes(data.bytes) : '－', measured),
+		buildStatsPanel('is-wide', label({ week: 'WebStatsByWeek', month: 'WebStatsByMonth', year: 'WebStatsByYear' }[data.unit]), label(data.unit === 'week' ? 'WebStatsByWeekNote' : 'WebStatsByMonthNote'), [buildStatsChart(data)]),
+		buildStatsResult(data),
+		buildStatsKeyword(data.keywords),
+		buildStatsPanel('is-quarter', label('WebStatsBySeries'), label('WebStatsBySeriesNote'), [buildStatsTable(data.series)]),
+		buildStatsPanel('is-quarter', label('WebStatsByMedia'), '', [buildStatsTable(data.media.map((row) => ({ ...row, name: row.name || label('WebStatsOther') })))]),
+	);
+}
+
+async function loadStats(period) {
+	stats.period = period;
+	for (const button of $('statsPeriod').children) button.setAttribute('aria-pressed', String(button.dataset.period === period));
+	const request = ++stats.request;
+	$('statsNote').textContent = label('WebStatsLoading');
+	try {
+		const data = await api('GET', `/api/stats?period=${period}`);
+		// 続けて期間を選び直したときは、最後に選んだものだけを表示する
+		if (request === stats.request) showStats(data);
+	} catch (error) { if (request === stats.request) { $('statsNote').textContent = ''; showMessage(error.message); } }
+}
+
 // ---------------------------------------------------------------- 起動
 async function loadInit() {
 	const init = await api('GET', '/api/init');
@@ -1233,6 +1351,9 @@ async function start() {
 	$('kwEdit').addEventListener('click', () => { showView('viewMain'); openFile('btnKeywordOpen'); });
 	$('kwCancel').addEventListener('click', () => showView('viewMain'));
 	$('kwSave').addEventListener('click', saveKeyword);
+	$('btnStats').addEventListener('click', () => { showView('viewStats'); loadStats(stats.period); });
+	for (const button of $('statsPeriod').children) button.addEventListener('click', () => loadStats(button.dataset.period));
+	$('statsClose').addEventListener('click', () => showView('viewMain'));
 	$('btnWizard').addEventListener('click', async () => {
 		try { await openWizard(!(await api('GET', '/api/init')).needSetting); } catch (error) { showMessage(error.message); }
 	});

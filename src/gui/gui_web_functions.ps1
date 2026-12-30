@@ -1814,6 +1814,11 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data $result)
 		}
+		'GET /api/stats' {
+			# 記録がまだなければ、いまの履歴から作る(新しい版にして、まだ1本もダウンロードしていないとき)
+			Initialize-DownloadStats
+			return (New-WebJsonResponse -Data (Get-WebStats -Period ([String]$Request.Query['period'])))
+		}
 		'GET /api/settings' { return (New-WebJsonResponse -Data (Get-WebSettingSchema)) }
 		'POST /api/settings' {
 			$reason = Save-WebUserSetting -Values $body['values'] -Schedule $body['schedule']

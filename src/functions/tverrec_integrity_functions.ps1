@@ -323,6 +323,7 @@ function Invoke-IntegrityCheck {
 	try { New-Item -Path $script:ffmpegErrorLogPath -ItemType File -Force -ErrorAction Stop | Out-Null }
 	catch { Write-Warning ($script:msg.FfmpegErrFileInitializeFailed) ; return }
 
+	Initialize-DownloadStats
 	# これからチェックする番組のステータスをチェック
 	$latestHists = Get-LatestHistory
 	$targetHist = $latestHists.Where({ $_.videoPage -eq $videoHist.videoPage }) | Select-Object -First 1
@@ -412,6 +413,8 @@ function Invoke-IntegrityCheck {
 			try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
 			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
 			finally { Unlock-File $script:histLockFilePath | Out-Null }
+			# 削除できなかった番組は、次回もう一度チェックするので、まだ記録しない
+			if ($isDeleted) { Add-DownloadStats -Hist @($targetHist) -EventName 'ng' }
 		} else {
 			# 終了コードが0のときはダウンロード履歴にチェック済フラグを立てる
 			# * 出力が多い場合は、原因調査のために警告と先頭の数行を残す(ファイルは削除しない)
@@ -423,6 +426,7 @@ function Invoke-IntegrityCheck {
 			try { $targetHist | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
 			catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
 			finally { Unlock-File $script:histLockFilePath | Out-Null }
+			Add-DownloadStats -Hist @($targetHist) -EventName 'ok' -VideoPath $videoFilePath
 		}
 	} else {
 		Write-Warning ($script:msg.HistRecordNotFound)
@@ -504,10 +508,12 @@ function Update-MissingVideoHistory {
 			$hist.videoValidated = '3'
 			$hist.downloadDate = Get-TimeStamp
 		}
+		Initialize-DownloadStats
 		Wait-FileLock $script:histLockFilePath
 		try { $missingHists | Add-CsvRecordWithRetry -Path $script:histFilePath }
 		catch { throw ($script:msg.UpdateFailed -f $script:msg.HistFile) }
 		finally { Unlock-File $script:histLockFilePath | Out-Null }
+		Add-DownloadStats -Hist $missingHists.ToArray() -EventName 'missing'
 	}
 	return $existingHists.ToArray()
 }

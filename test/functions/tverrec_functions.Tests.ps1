@@ -3713,6 +3713,29 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 		Mock Invoke-Ytdl { $script:ytdlCalls++ }
 		Mock Get-VideoSubtitleStatus { '1' }
 	}
+	Context '統計用の記録' {
+		BeforeEach {
+			$script:statsFilePath = Join-Path $script:vbDir ('stats{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+			$script:statsLockFilePath = Join-Path $script:vbDir 'stats.lock'
+		}
+		AfterEach { $script:statsFilePath = '' ; $script:statsLockFilePath = '' }
+		It 'ダウンロードを始めた番組を、これまでの履歴に続けて1回だけ記録すること' {
+			Add-VbHistoryRow -Id 'ep_old' -RelPath 'd/other.mp4'
+			Invoke-VideoDownload -Keyword 'tag/anime' -episodeID 'ep00000001' -Force $false 6>$null
+			$script:ytdlCalls | Should -Be 1
+			$rows = @(Import-Csv -LiteralPath $script:statsFilePath -Encoding UTF8)
+			$rows.event | Should -Be @('download', 'ok', 'download')
+			$rows[2].videoPage | Should -Be 'https://tver.jp/episodes/ep00000001'
+			$rows[2].keyword | Should -Be 'tag/anime'
+			$rows[2].series | Should -Be 'テスト番組'
+			$rows[2].media | Should -Be 'テスト局'
+		}
+		It 'ダウンロード対象外の番組は記録しないこと' {
+			$script:ignoreToReturn = @('*テスト番組*')
+			Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null
+			@(Import-Csv -LiteralPath $script:statsFilePath -Encoding UTF8).Count | Should -Be 0
+		}
+	}
 	Context 'エピソードIDが変わったときもダウンロードする設定(downloadWhenEpisodeIdChanged)' {
 		It '同名の番組が履歴にあっても、ダウンロード対象外リストに合致すれば、ダウンロードせず対象外として履歴に記録すること' {
 			Add-VbHistoryRow -Id 'ep_old' -RelPath $script:vbRelPath
