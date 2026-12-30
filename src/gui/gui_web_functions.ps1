@@ -490,7 +490,7 @@ function Stop-WebJobChildProcess {
 			ユーザーが開いたエディタやブラウザーなどを巻き込まないよう、対象は上記の実行ファイルに限ります。
 
 			対象は、プロセスの名前に加えて、コマンドラインでも見分けます。
-			macOS・Linuxのyt-dlpはPythonのスクリプトで、プロセスの名前がインタープリターの名前(macOSでは「Python」)になり、
+			macOS・Linuxで、Pythonを内蔵していないyt-dlp(ytdl-patchedなど)を使うと、プロセスの名前がインタープリターの名前(macOSでは「Python」)になり、
 			名前だけでは見つけられないためです(見つけられないと、強制停止しても、ダウンロードが裏で続きます)。
 
 		.OUTPUTS

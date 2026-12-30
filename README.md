@@ -93,7 +93,7 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 
 | | Windows | Mac・Linux |
 | --- | --- | --- |
-| PowerShell Core(バージョン7以降) | なければ、起動したときにインストールを案内します | [先にインストール](https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB)してください |
+| PowerShell Core(バージョン7以降) | なければ、起動したときにインストールを案内します | [先にインストール](https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB)してください(HomebrewのあるMacやDebian・Ubuntu系のLinuxでは、GUIの起動時にインストールを案内します) |
 | youtube-dl、ffmpeg | 自動でダウンロードします | 自動でダウンロードします |
 
 - Windowsに最初から入っている「Windows PowerShell」では動きません。
@@ -185,6 +185,7 @@ TVerのIDやトークン、保存先のフォルダやファイルのパス、�
     │  └─ system_setting.ps1  設定の初期値(変更しない)
     ├─ db/ ............... 記録
     │  ├─ history.csv ....... ダウンロードの履歴
+    │  ├─ download_stats.csv  統計の記録
     │  └─ list.csv .......... リストダウンロードの一覧
     ├─ log/ .............. ログ(一定の時間が過ぎると自動で削除)
     ├─ bin/ .............. youtube-dlとffmpeg(自動でダウンロード)

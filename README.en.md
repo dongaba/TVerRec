@@ -93,7 +93,7 @@ For details, see [Main features](https://github.com/dongaba/TVerRec/wiki/%E4%B8%
 
 | | Windows | Mac and Linux |
 | --- | --- | --- |
-| PowerShell Core (version 7 or later) | If it is missing, TVerRec offers to install it at startup | [Install it first](https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB) |
+| PowerShell Core (version 7 or later) | If it is missing, TVerRec offers to install it at startup | [Install it first](https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB) (on Macs with Homebrew and on Debian/Ubuntu-based Linux, TVerRec offers to install it when you start the GUI) |
 | youtube-dl, ffmpeg | Downloaded automatically | Downloaded automatically |
 
 - TVerRec does not run on "Windows PowerShell", which comes with Windows.
@@ -186,6 +186,7 @@ You normally use only the files that start TVerRec, and the `conf`, `db` and `lo
     │  └─ system_setting.ps1  Default settings (do not change)
     ├─ db/ ............... Records
     │  ├─ history.csv ....... Download history
+    │  ├─ download_stats.csv  Statistics records
     │  └─ list.csv .......... List for downloading from a list
     ├─ log/ .............. Logs (deleted automatically after a while)
     ├─ bin/ .............. youtube-dl and ffmpeg (downloaded automatically)
