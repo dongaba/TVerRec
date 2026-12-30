@@ -1276,6 +1276,15 @@ Describe 'Invoke-VideoDownloadの字幕の分岐(#312)' {
 		$rows[0].subtitle | Should -Be '1'
 		$rows[0].videoValidated | Should -Be '0'
 	}
+	It '番組を集めたあとに、別のPCが先に始めていれば、-SkipIfRegistered のときだけ、ダウンロードしない' {
+		$row = '"https://tver.jp/episodes/ep00000001","","k","テスト番組","","第1話","テスト局","b","2026-01-01 00:00:00","d","n.mp4","x.mp4","0","1"'
+		Add-Content -LiteralPath $script:histFilePath -Value $row -Encoding UTF8
+		Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false -SkipIfRegistered 6>$null 3>$null
+		$script:ytdlCalls | Should -Be 0
+		@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 1
+		Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null 3>$null
+		$script:ytdlCalls | Should -Be 1
+	}
 	It '新規のダウンロード: 設定が無効なら字幕の確認をしない' {
 		$script:redownloadWhenSubtitleAdded = $false
 		Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null 3>$null
@@ -5363,6 +5372,62 @@ Describe 'Save-VideoHistory' {
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.HistUpdateFailed }
 		Should -Invoke Add-LatestHistoryCache -Times 0 -Exactly
 		Should -Invoke Unlock-File -Times 1 -Exactly
+	}
+	Context '別の処理が、先に同じ番組を登録しているとき(-SkipIfRegistered)' {
+		BeforeEach {
+			$script:svhSavedHist = if (Test-Path Variable:Script:histFilePath) { $script:histFilePath } else { $null }
+			$script:histFilePath = Join-Path $TestDrive ('svh{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+			$script:svhRow = { param($id, $subtitle = '') [PSCustomObject]@{ videoPage = "https://tver.jp/episodes/$id" ; videoName = 'a.mp4' ; videoPath = 'a.mp4' ; downloadDate = '2026-01-01 00:00:00' ; videoValidated = '0' ; subtitle = $subtitle } }
+			Mock Wait-FileLock {}
+			Mock Unlock-File {}
+			Mock Start-Sleep {}
+			Mock Write-Warning {}
+			Mock Add-CsvRecordWithRetry {}
+		}
+		AfterEach { $script:histFilePath = $script:svhSavedHist }
+		It '追記せず、警告を出し、Resultを$falseにして、ロックを解除すること' {
+			(& $script:svhRow 'ep1') | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+			$ok = $true
+			Save-VideoHistory -NewVideo (& $script:svhRow 'ep1') -Result ([Ref]$ok) -SkipIfRegistered
+			$ok | Should -BeFalse
+			Should -Invoke Add-CsvRecordWithRetry -Times 0 -Exactly
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.DownloadStartedByOther }
+			Should -Invoke Unlock-File -Times 1 -Exactly
+		}
+		It '別の番組だけが登録されていれば、追記すること' {
+			(& $script:svhRow 'ep2') | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+			$ok = $false
+			Save-VideoHistory -NewVideo (& $script:svhRow 'ep1') -Result ([Ref]$ok) -SkipIfRegistered
+			$ok | Should -BeTrue
+			Should -Invoke Add-CsvRecordWithRetry -Times 1 -Exactly
+		}
+		It '指定しなければ(個別ダウンロードなど)、これまでどおり追記すること' {
+			(& $script:svhRow 'ep1') | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+			$ok = $false
+			Save-VideoHistory -NewVideo (& $script:svhRow 'ep1') -Result ([Ref]$ok)
+			$ok | Should -BeTrue
+		}
+		It '字幕の追加による再ダウンロードは、履歴が「<subtitle>」なら、追記が<expected>になること' -ForEach @(
+			@{ subtitle = '0' ; expected = $true }
+			@{ subtitle = '2' ; expected = $false }
+		) {
+			(& $script:svhRow 'ep1' $subtitle) | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+			$ok = $null
+			Save-VideoHistory -NewVideo (& $script:svhRow 'ep1' '2') -Result ([Ref]$ok) -SkipIfRegistered -SubtitleRecheck
+			$ok | Should -Be $expected
+		}
+		It '字幕なし(0)で登録されたばかりの番組は、字幕の追加による再ダウンロードでなければ、追記しないこと' {
+			(& $script:svhRow 'ep1' '0') | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+			$ok = $true
+			Save-VideoHistory -NewVideo (& $script:svhRow 'ep1' '0') -Result ([Ref]$ok) -SkipIfRegistered
+			$ok | Should -BeFalse
+		}
+		It '履歴を読めなければ、追記せず、警告を出すこと(ダウンロードも始めない)' {
+			$ok = $true
+			Save-VideoHistory -NewVideo (& $script:svhRow 'ep1') -Result ([Ref]$ok) -SkipIfRegistered
+			$ok | Should -BeFalse
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.HistUpdateFailed }
+		}
 	}
 }
 

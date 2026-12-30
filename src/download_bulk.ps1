@@ -211,7 +211,7 @@ try {
 		Suspend-Process
 
 		# ビデオのダウンロード
-		Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $false
+		Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $false -SkipIfRegistered
 	}
 
 	#======================================================================

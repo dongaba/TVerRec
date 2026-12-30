@@ -159,7 +159,7 @@ try {
 		Suspend-Process
 
 		# TVer番組ダウンロードのメイン処理
-		Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $false
+		Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $false -SkipIfRegistered
 	}
 	#----------------------------------------------------------------------
 

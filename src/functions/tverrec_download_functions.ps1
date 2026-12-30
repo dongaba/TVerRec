@@ -273,9 +273,17 @@ function Save-VideoHistory {
 
 		.DESCRIPTION
 			履歴ファイルのロックを取得して追記し、履歴のキャッシュにも反映します。ロックは、成功・失敗にかかわらず解除します。
+			SkipIfRegisteredを指定すると、追記する直前に、ロックの中で履歴を読み直し、別の処理(別のPCなど)がすでに同じ番組を登録していれば、追記しません。
+			(番組を集めてからダウンロードを始めるまでの間に、別の処理が先に始めた番組を、二重にダウンロードしないため)
 
 		.PARAMETER NewVideo
 			追記する履歴の行を指定します。
+
+		.PARAMETER SkipIfRegistered
+			同じ番組がすでに履歴にあれば、追記しません。このとき、Resultは$falseになります。
+
+		.PARAMETER SubtitleRecheck
+			字幕が追加された番組の再ダウンロードのときに指定します。履歴の番組が「0:字幕なし」のままなら、追記します。
 
 		.PARAMETER Result
 			追記できたかどうか($true/$false)を受け取る変数を参照で指定します。
@@ -287,12 +295,26 @@ function Save-VideoHistory {
 	[OutputType([Void])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowNull()]$NewVideo,
-		[Parameter(Mandatory = $true)][Ref]$Result
+		[Parameter(Mandatory = $true)][Ref]$Result,
+		[Switch]$SkipIfRegistered,
+		[Switch]$SubtitleRecheck
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$Result.Value = $false
 	Wait-FileLock $script:histLockFilePath
 	try {
+		if ($SkipIfRegistered -and $NewVideo) {
+			# * キャッシュや更新日時では、別のPCの追記にすぐ気付けないことがあるため、必ず履歴ファイルを読む
+			# * 履歴の件数が多いと集計に数秒かかり、その間ほかの処理を待たせるため、番組のURLが含まれているときだけ集計する
+			$registered = @()
+			if ([IO.File]::ReadAllText($script:histFilePath).Contains([String]$NewVideo.videoPage)) {
+				$registered = @(@(Import-LatestHistoryRecord).Where({ $_ -and ($_.videoPage -eq $NewVideo.videoPage) }, 'First'))
+			}
+			if (($registered.Count -ne 0) -and !($SubtitleRecheck -and $registered[0].PSObject.Properties['subtitle'] -and ($registered[0].subtitle -eq '0'))) {
+				Write-Warning ($script:msg.DownloadStartedByOther)
+				return
+			}
+		}
 		# キャッシュ作成後に他から追記されていなければ、自分の追記後の状態を記録する(自分の追記だけでキャッシュを読み直さないため)
 		$stampBefore = Get-HistoryFileStamp
 		$NewVideo | Add-CsvRecordWithRetry -Path $script:histFilePath
@@ -368,6 +390,10 @@ function Invoke-VideoDownload {
 			強制的にダウンロードを実行するかどうかを指定します。
 			デフォルトは$falseです。
 
+		.PARAMETER skipIfRegistered
+			別の処理(別のPCなど)が、先に同じ番組のダウンロードを始めていれば、ダウンロードしません。
+			履歴にない番組だけを集めてから順にダウンロードする、一括ダウンロードとリストダウンロードで指定します。
+
 		.OUTPUTS
 			[Void]
 			この関数は値を返しません。
@@ -396,7 +422,8 @@ function Invoke-VideoDownload {
 	Param (
 		[Parameter(Mandatory = $false)][String]$keyword,
 		[Parameter(Mandatory = $true)][String]$episodeID,
-		[Parameter(Mandatory = $false)][Boolean]$force = $false
+		[Parameter(Mandatory = $false)][Boolean]$force = $false,
+		[Switch]$skipIfRegistered
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$newVideo = $null
@@ -462,7 +489,7 @@ function Invoke-VideoDownload {
 	}
 	# ダウンロード履歴CSV書き出し
 	$historySaved = $false
-	Save-VideoHistory -NewVideo $newVideo -Result ([Ref]$historySaved)
+	Save-VideoHistory -NewVideo $newVideo -Result ([Ref]$historySaved) -SkipIfRegistered:$skipIfRegistered -SubtitleRecheck:$subtitleCheck.Recheck
 	if (!$historySaved) { return }
 	# スキップ対象やダウンロード対象外は飛ばして次のファイルへ
 	if ($skipDownload) { return }
