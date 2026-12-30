@@ -179,7 +179,7 @@ docker compose restart
 番組を1本だけダウンロードするときは、次のコマンドを実行し、番組のURLを貼り付けます。
 
 ```shell
-docker exec -it TVerRec-loop bash z.download_single.sh
+docker exec -it TVerRec-loop bash cui/z.download_single.sh
 ```
 
 ## うまく動かないとき
