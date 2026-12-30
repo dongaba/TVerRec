@@ -394,6 +394,12 @@ h2, h3, p { margin: 0; }
 .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--overlay); z-index: 10; }
 .overlay p { max-width: 40ch; padding: 20px; font-size: 16px; text-align: center; white-space: pre-line; }
 
+/* 上の帯が1段に収まらない幅(iPadの横向きなど)。メニューを2段目に送る */
+@media (max-width: 1160px) {
+	.brand { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
+	.top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
+}
+
 /* 幅の狭いウィンドウ。状態と強制停止を上に固定し、処理の一覧、実行ログの順に縦に並べる */
 @media (max-width: 900px) {
 	.stats { padding: 14px 12px 20px; }
@@ -403,8 +409,6 @@ h2, h3, p { margin: 0; }
 	.video-library { flex: none; }
 	.video-list { overflow: visible; }
 	body { height: auto; min-height: 100%; }
-	.brand { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
-	.top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
 	.main { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
 	.work { display: contents; }
 	.status-row { order: 1; position: sticky; top: 8px; z-index: 2; }
