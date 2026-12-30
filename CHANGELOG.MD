@@ -2,149 +2,126 @@
 
 ## [3.5.0](https://github.com/dongaba/TVerRec/releases/tag/v3.5.0)
 
+### 3.5.0 アップデートするときの注意
+
+- Windowsの`win/TVerRec.cmd`は、ブラウザーで操作するGUIを開くように変わる。これまでの専用のウィンドウのGUIは、`win/TVerRec_Legacy.cmd`で起動できる
+- 番組名に含まれる`$`とバッククォートは、全角(`＄`、`｀`)に置き換えてファイル名・フォルダ名にする
+- 移動先の不要ファイルの削除(`$script:cleanupSaveBaseDir`)を有効にしている場合は、v3.4.6から止まっていた`*.jpg`・`*.webp`・`*.srt`・`*.vtt`などの削除が、再び行われる
+- ffmpegとyt-dlpの置き場所が、`bin`の直下から`bin/<OS>-<アーキテクチャ>`に変わる。いま使っているものは、起動時に自動で移す
+- 無限一括ダウンロードのPIDファイルの置き場所が、`win`・`unix`フォルダから`log`フォルダに変わる。古い版で起動したままのものも、`stop_tverrec`で停止できる
+
 ### 3.5.0 Added
 
-- GUI設定画面に、起動時のPowerShellの新バージョン確認を無効化する設定(`$script:disableCheckPowerShellUpdate`)を追加
-- 新世代API(`contents-api.tver.jp`)が返す放送局IDと放送局名の対応表`resources/broadcaster/broadcaster.conf`と、対応表から放送局名を取得する`Get-BroadcasterName`を追加。放送局名は放送局別フォルダ名などに使われるため、旧APIの`BroadcasterName`と同じ名称を登録している。対応表にない放送局IDの場合は、旧APIで放送局名を取得して警告を表示し、取得できた放送局名を対応表のID順の位置に自動で追記する(`Add-BroadcasterMapping`)。読み込み済みの対応表にも反映するため、次の番組からは警告も旧APIの呼び出しもなくなる
-- 番組情報のシーズン名・エピソード番号・放送日の整形処理を新旧のAPIで共通にする`Format-VideoInfoText`と、JSONの入れ子のプロパティを安全に取得する`Get-JsonProperty`を追加
-- ダウンロード対象外リストにマッチする番組名を一括で特定する`Find-IgnoreMatchedIndex`を追加
-- 一括ダウンロードとリストダウンロードで、配信終了が近い番組から順にダウンロードするように変更(`Sort-EpisodeIDByEndAt`)。一括ダウンロードでは、キーワードごとではなく全キーワードを通して並べ替える。配信終了日時が分からない番組は番組情報を並列に先読みして取得し、それでも分からない番組は最後に回す
-- 番組移動時に、移動先に同名で字幕付きのファイルがあり、移動元のファイルに字幕がない場合に、移動元のファイルを削除できる設定`$script:deleteSubtitleLessOnMove`を追加(GUI設定画面からも設定可能)。既定は従来どおり削除せず、ダウンロードディレクトリに残す(`$false`)
-- 検索結果の件数表示で、ダウンロード履歴に字幕なしで記録されている番組(字幕の再確認の対象)があるときは、「新規ダウンロード対象」と「字幕の再確認対象」を分けて表示するように変更(`Get-VideoCountMessage`)。字幕の再確認の対象がなければ従来どおりの表示
-- 放送局名の対応表(`broadcaster.conf`)に、秋田朝日放送(`aab`)、福井テレビ(`ftb`)、北陸朝日放送(`hab`)、京都放送(`kbs`)、福島放送(`kfb`)、山口放送(`kry`)、静岡朝日テレビ(`satv`)、山形放送(`ybc`)を追加
-- TVerRecを動かすための準備ができているかを確認する診断(`win/diagnose.cmd`、`unix/diagnose.sh`)を追加。PowerShellのバージョン、TVerRecの置き場所、設定ファイル、フォルダへの書き込み、yt-dlp・ffmpeg・ffprobeの起動、Python(macOS・Linuxで、Pythonのスクリプトのyt-dlpを使う場合のみ)、キーワード、TVerへの接続を確認し、問題があれば直し方を表示する。設定ファイルがない状態でも実行でき、設定の変更や番組のダウンロードは行わない。最後に、GitHubのIssueなどに貼れる形でも結果を表示する(ユーザー名、フォルダの場所、トークン、プロキシのURLは伏せる)
-- ブラウザーで操作するGUIを追加(Windowsは`win/TVerRec.cmd`、macOS・Linuxは`unix/TVerRec.sh`で起動)。Windowsの、これまでの専用のウィンドウで表示するGUIと同じく、各処理の実行と強制停止、実行ログの表示、個別ダウンロードのURLの入力、キーワード・ダウンロード対象外・ダウンロードリストのファイルの編集や表示、各フォルダを開く操作、設定画面(項目・説明・選択肢は、Windowsの設定画面の定義から作成)が使える。メイン画面は、左に処理の一覧(処理ごとに説明つき)、右に状態と実行ログを表示する。配色は、OSに合わせる・ライト・ダークから選べる(選んだ配色は、ブラウザーが覚える)。TVerRecを起動したPCのブラウザーからだけ開ける(`127.0.0.1`でのみ待ち受け、起動のたびに変わる合言葉を付けたURLで開く)。設定ファイル(`user_setting.ps1`)がまだ無い場合など、必要な設定が済んでいないときは、起動後に、フォルダの指定(無いフォルダは確認してから作成)、診断、試しに1本ダウンロード、番組選び、の順に案内する。この案内と診断は、画面の上の「初期設定と診断」からも開ける(`src/gui/gui_web.ps1`、`src/gui/gui_web_functions.ps1`、`resources/web`)
-- ブラウザーで操作するGUIで、一括ダウンロードとループ実行の対象(`keyword.conf`)を、ファイルを編集せずに選べる画面を追加。TVerの番組・エピソード・タレントのページのURLを貼り付けると、名前つきで登録する(エピソードのURLは、その番組として登録する)。ジャンルや放送局などは一覧から選ぶ(一覧は`keyword.sample.conf`から作成)。変えた行だけを書き換え、ほかの行の並び順やコメントは変えない。これまでどおり、ファイルを直接編集することもできる
-- ブラウザーで操作するGUIの設定画面(マイページ)に、マイページの番組のダウンロードに使う認証情報(`myPlatformUID`・`myPlatformToken`・`myMemberSID`)を、TVerのページから受け取る「TVerと連携」を追加。画面のボタンをブックマークに登録し、TVerのページで押すと、設定画面に値が入る。Chrome拡張機能(TVerRec Assistant)を使わずに、SafariやFirefoxでも使える。認証情報は、画面では伏せて表示する
-- ブラウザーで操作するGUIに、起動中にもう一度起動すると、2つ目を起動せずに、起動中の画面をブラウザーで開き直す動作を追加。ブラウザーを閉じてしまったときに、TVerRecをもう一度起動すれば、画面に戻れる。開き直すだけのときは、更新の確認などの初期化を行わない。GUIを起動し直すとき(TVerRecを更新した後など)は、画面の「終了」ボタンで終了してから起動する。起動中のGUIの情報(ポート番号と合言葉)は、TVerRecのフォルダではなく、PCのユーザー専用のフォルダ(Windowsは`%LOCALAPPDATA%\TVerRec`、macOSは`~/Library/Application Support/TVerRec`、Linuxは`~/.local/share/TVerRec`)に置く(`src/gui/gui_web_instance_functions.ps1`)
-- ブラウザーで操作するGUIのクイックリンクに、ダウンロード履歴(`history.csv`)とユーザー設定ファイル(`user_setting.ps1`)を追加。ダウンロードリスト(`list.csv`)と履歴は表で開き、絞り込みと並べ替えができる。リストは、番組ごとのダウンロードする・しないの切り替え、行の削除、項目の編集ができ、保存の前の内容を`list.csv.bak`に残す(履歴は表示だけ)。ユーザー設定ファイルは、PowerShellのスクリプトとして読めるときだけ保存する
-- ブラウザーで操作するGUIの実行ログに、スクロールを止めるボタン、最新行に追いついて自動スクロールに戻すボタン、ログをコピーするボタンを追加
-- Macで、Finderからダブルクリックしてブラウザー版のGUIを起動できる`unix/TVerRec.command`を追加。`unix/TVerRec.command`と`unix/TVerRec.sh`は、画面を開く前にPowerShellを確かめ、なければ入れ方を表示する。MacでHomebrewがある場合と、Debian・Ubuntuとその派生のLinuxの場合は、確認してからインストールする(Linuxでは、Microsoftの配布元を登録して`apt`で入れる。配布元にないUbuntu 25.04やARM版のUbuntuでは、公式の`.deb`を使う)。アップデート処理では、`unix/TVerRec.command`にも実行権限を付ける
-- リリースを公開すると、配布用のzip(`TVerRec-<バージョン>.zip`)を作ってリリースに添付するワークフロー(`.github/workflows/release-zip.yml`)を追加。テストやDocker用など、使うだけなら不要なファイルを除いている
-- ブラウザーで操作するGUIの番組選びの画面で、番組名で検索して、候補から選べるように変更(`Search-WebKeyword`)。配信中の回がある番組が見つかる。URLを貼り付ける方法も、同じ入力欄で使える
-- ブラウザーで操作するGUIの番組選びの画面に、TVerのお気に入りに登録した番組・タレントを対象にする項目(`mypage/favorite`)を追加。TVerと連携していないときは、連携の画面を案内する
-- リストダウンロードで、ダウンロードリスト(`list.csv`)の配信終了日時を過ぎた番組をスキップする設定`$script:skipEndedEpisodeInList`を追加(GUI設定画面からも設定可能)。スキップした本数を表示し、ダウンロードリストの内容は変更しない。配信終了日時が空の番組や、日時として読み取れない番組はスキップしない。リストの作成後に配信期間が延長された番組もスキップされるため、既定は従来どおりスキップしない(`$false`) #327
-- 一括・リスト・個別ダウンロード、リスト作成、不要ファイル削除、整合性チェック、番組移動の各処理で、開始日時と終了日時を表示するように変更 #288
-- ブラウザーで操作するGUIに、ダウンロードの統計を見る画面を追加。画面の上の「統計」から開き、週ごとの本数、キーワードごとの本数と最後にダウンロードした日(1本もダウンロードしていないキーワードも表示)、検証の結果と最近の失敗、番組の長さとファイルの大きさの合計、多い番組、放送局ごとの本数を、12週間・1年・全期間で表示する。ダウンロードと検証のたびに、履歴とは別のファイル(`db/download_stats.csv`)に1行ずつ記録し、履歴の保存期間を過ぎても残る。最初の1回は、いまの履歴から件数を引き継ぐ(過去の検証の失敗、長さ、大きさは引き継げない)。記録は外部に送信しない(`src/functions/tverrec_stats_functions.ps1`、`src/gui/gui_web_stats_functions.ps1`)
+- ブラウザーで操作するGUI
+  - Windows・Mac・Linuxで使えるGUIを追加。各処理の実行と強制停止、実行ログの表示、設定、各ファイルの編集ができる。起動するファイルは、Windowsは`win/TVerRec.cmd`、Macは`unix/TVerRec.command`、Linuxは`unix/TVerRec.sh`。TVerRecを起動したPCのブラウザーからだけ開ける
+  - 初めて起動したときに、フォルダの指定、診断、試しに1本ダウンロード、番組選びの順に案内する。フォルダには、おすすめの場所を最初から入れてある
+  - ダウンロードする番組を、番組名の検索、TVerのページのURL、ジャンルや放送局の一覧から選べる画面を追加。`keyword.conf`を直接編集しなくてよい。TVerのお気に入り(`mypage/favorite`)も選べる
+  - マイページの番組のダウンロードに使う認証情報を、TVerのページから受け取る「TVerと連携」を追加。Chrome拡張機能を使わずに、SafariやFirefoxでも使える
+  - ダウンロードリストとダウンロード履歴を、表で表示する。絞り込みと並べ替えができ、リストは編集もできる(保存の前の内容は`list.csv.bak`に残る)
+  - 実行ログに、スクロールを止めるボタン、最新行へ移動するボタン、コピーするボタンを追加
+  - ダウンロードの統計を見る画面を追加。週ごとの本数、キーワード・番組・放送局ごとの本数、検証の結果などを表示する。記録は`db/download_stats.csv`に残し、外部に送信しない
+  - 配色を、OSに合わせる・ライト・ダークから選べる
+  - ブラウザーを閉じても、もう一度起動すると、起動中の画面を開き直す。TVerRecを更新した後などに起動し直すときは、画面の「終了」ボタンで終了してから起動する
+- 準備と診断
+  - TVerRecを動かす準備ができているかを確かめ、問題があれば直し方を表示する診断(`win/diagnose.cmd`、`unix/diagnose.sh`)を追加。結果は、個人の情報を伏せて、GitHubのIssueなどに貼れる形でも表示する
+  - Mac・LinuxでGUIを起動するときに、PowerShellを確かめ、なければ入れ方を表示する。HomebrewのあるMacと、Debian・Ubuntu系のLinuxでは、確認してからインストールする
+  - リリースに、使うだけなら不要なファイルを除いた配布用のzipを添付するようにした
+- ダウンロードと整理
+  - ダウンロードリストの配信終了日時を過ぎた番組をスキップする設定`$script:skipEndedEpisodeInList`を追加。既定はスキップしない(`$false`) ([Issue #327](https://github.com/dongaba/TVerRec/issues/327))
+  - 番組移動で、移動先に字幕付きの同名のファイルがあるときに、字幕のない移動元のファイルを削除する設定`$script:deleteSubtitleLessOnMove`を追加。既定は削除しない(`$false`)
+  - 起動時のPowerShellの新しいバージョンの確認を止める設定(`$script:disableCheckPowerShellUpdate`)を、GUIの設定画面に追加
+  - キーワードサンプルファイルに、ニュースのジャンルと放送局のtagを追加
 
 ### 3.5.0 Changed
 
-- macOS・Linuxで、Pythonを内蔵したyt-dlpをダウンロードするように変更し、Pythonとpycryptodomexのインストールを不要にした。これまでのPythonのスクリプトのyt-dlpは、次の更新確認のときに自動で入れ替わる(ファイルは約40MBになる)。`ytdl-patched`を使う場合と、内蔵したものが配布されていない32ビットのLinuxでは、これまでどおりPythonが必要
-- GUIのラベル設定を、部品ごとに1行ずつ書く方式から、XAMLのName属性と`messages.json`の同名のキーを突き合わせて設定する方式(`Initialize-GuiLabel`)に変更。GUI部品を増やすときは、XAMLと`messages.json`の両言語に同じ名前を追加するだけでよい。`gui_main.ps1`と`gui_setting.ps1`で重複していた`Sync-WpfEvent`を`gui_wpf_functions.ps1`に共通化
-- GUI設定画面(`gui_setting.ps1`)の、`user_setting.ps1`の読み書きの処理を、`user_setting_functions.ps1`の関数(`ConvertTo-SettingDisplayText`・`ConvertTo-UserSettingLine`・`Merge-UserSettingContent`・`ConvertTo-StopScheduleLine`・`Get-StopScheduleFromSetting`)に切り出し。画面(WPF)に依存しないため、WPFの無い環境でもテストできる。保存時に言語設定の入力欄が一時的に`ja-JP`に書き換わる副作用はなくなった
-- Chrome拡張機能「TVerRec Assistant」をv0.2.1に更新。TVerの通信をブロックしてURLから`platform_uid`・`platform_token`・`member_sid`を拾う方式をやめ、開いているTVerのページが提供するSDK(`window.TVer.getStatus()`)から取得するように変更。TVerのAPI仕様変更の影響を受けにくくなり、Refreshボタンやエラーモーダルの自動クリックが不要になった。未ログインの場合は`platform_uid`・`platform_token`、TVer IDにログイン中の場合は`member_sid`を表示し、`user_settings.ps1`用の形式でコピーできる
-- 字幕の有無を、エピソード情報のJSON(`isSubtitle`)から取得するように変更(`Get-VideoInfo`が`isSubtitle`を返し、`Get-VideoSubtitleStatus`が優先して使用)。取得できない場合は従来どおりyt-dlpで確認する
-- 不要ファイルやリネームに失敗したファイルを削除する際に、削除するファイル名を表示するように変更
-- GUI設定画面の各設定の説明に、既定値を追記
-- キーワードサンプルファイル(`keyword.sample.conf`)に、ニュースのジャンルと放送局のtagを追加
-- 番組検索のHTTPエラー(404など)の警告に、失敗したAPIのURLを併記するように変更(`platform_uid`・`platform_token`・`member_sid`は伏せ字)。tagなどの検索結果から再帰的に呼ばれるAPIで失敗した場合も、原因となったIDを特定しやすくした
-- `Get-VideoInfo`が新世代API(`contents-api.tver.jp`の`v2/episodes`)から番組情報を取得するように変更。従来は`callEpisode`と`statics.tver.jp`の2回のAPI呼び出しが必要だったが1回になり、`platform_uid`・`platform_token`も不要。新世代APIから取得できない場合や、放送局IDが対応表にない場合は、従来の処理(`Get-VideoInfoLegacy`)にフォールバックする。新世代APIで取得した場合、戻り値の`versionNum`は`$null`になる(`Get-VideoInfo`の外では使用していない)
-- 一括ダウンロードの待ち時間を短縮。youtube-dlの同時実行数が上限に達したときの空き確認の間隔を60秒から10秒に、番組ごとのyoutube-dl起動後の待機を5秒から1秒に変更(`Wait-YtdlProcess`、`Invoke-VideoDownload`)
-- 一括ダウンロードで、番組ごとにダウンロード履歴(`history.csv`)の全件読み込みとダウンロード対象外リストの読み込みを行っていたのを、実行開始時に1回だけ読み込んで使い回すように変更(`Get-LatestHistoryCached`、`Add-LatestHistoryCache`、`Get-IgnoreListCached`を追加)。ダウンロードした番組の履歴はキャッシュにも反映する。履歴ファイルを共有している環境で、実行中に他のPCや別の処理が履歴ファイルを更新した場合は、更新日時とサイズの変化を検知して読み直す(`Sync-LatestHistoryCache`)
-- 一括ダウンロードの番組抽出を高速化。キーワードごとに履歴の全件を処理して突き合わせていたのを、ダウンロード済みのエピソードIDをHashSetにして使い回すように変更(`Invoke-HistoryMatchCheck`)。あわせて、シリーズ・シーズン・タレントのAPI(`callSeriesSeasons`、`callSeasonEpisodes`、`callTalentEpisode`)の結果を、実行中だけ使い回すように変更し、キーワード間で同じIDを何度も取得しないようにした(`Get-SearchResult`)。実行中に追加された番組は、その実行中は反映されない
-- 不要ファイル削除の「ダウンロード対象外の番組を削除します」で、ダウンロード先のフォルダ数 x ダウンロード対象外リストの行数だけ`Test-IgnoreMatch`を呼んでいたのを、`Find-IgnoreMatchedIndex`による一括判定に変更し短縮(`delete_trash.ps1`)。あわせて、一致したフォルダごとに行っていたダウンロード対象外リストの並べ替え(`Update-IgnoreList`)を、一致したタイトルごとに1回だけ行うように変更
-- `update_ffmpeg.ps1`と`update_youtube-dl.ps1`の更新処理を、それぞれ`Update-Ffmpeg`・`Update-Ytdl`の関数にまとめ、スクリプトとして実行したときだけ環境設定と更新処理を行うように変更(動作は同じ。ドット読み込みでは更新処理を実行しないため、テストできるようになった)
-- `tverrec_functions.ps1`(約3,500行)を用途別の12ファイル(`tverrec_startup_functions.ps1`、`tverrec_history_functions.ps1`、`tverrec_list_functions.ps1`、`tverrec_ignore_functions.ps1`、`tverrec_match_functions.ps1`、`tverrec_ytdl_functions.ps1`、`tverrec_download_functions.ps1`、`tverrec_schedule_functions.ps1`、`tverrec_cleanup_functions.ps1`、`tverrec_integrity_functions.ps1`、`tverrec_environment_functions.ps1`、`tverrec_move_functions.ps1`)に分割。`tverrec_functions.ps1`は、これらを順に読み込む。関数の中身は変更していない
-- `common_functions.ps1`(約1,660行)を用途別の5ファイル(`common_system_functions.ps1`、`common_time_functions.ps1`、`common_string_functions.ps1`、`common_file_functions.ps1`、`common_toast_functions.ps1`)に分割し、`common_functions.ps1`はそれらを読み込む入口にした(関数の中身は変更なし)
-- `Invoke-VideoDownload`(約180行)を、字幕の再確認(`Resolve-SubtitleRecheck`)、ダウンロード要否の判定(`Resolve-DownloadDecision`)、履歴の追記(`Save-VideoHistory`)、ディレクトリ作成とyoutube-dl起動(`Start-VideoDownloadProcess`)に分割し、本体は流れだけを書く形にした(動作は変更なし)
-- `tver_functions.ps1`(約1,200行)を用途別の4ファイル(`tver_access_functions.ps1`、`tver_link_functions.ps1`、`tver_format_functions.ps1`、`tver_info_functions.ps1`)に分割し、`tver_functions.ps1`はそれらを読み込む入口にした(関数の中身は変更なし)
-- `Update-Ffmpeg`(約270行)のOSごとの処理を、`Update-FfmpegWindows`・`Update-FfmpegLinux`・`Update-FfmpegMac`に分割し、`Update-Ffmpeg`は`-WhatIf`の確認とOSによる振り分けだけにした(動作は変更なし)
-- `Invoke-VideoDownload`で3か所に重複していたダウンロード対象外リストとの照合を`Register-IgnoredVideo`に集約し、履歴・実ファイルの有無による分岐を整理(動作は変更していない)。`Invoke-Ytdl`と`Invoke-NonTverYtdl`で重複していた引数の組み立てとプロセス起動を`Get-YtdlCommonArgument`・`Get-YtdlMp4Argument`・`Start-YtdlProcess`に集約
-- `Get-VideoInfo`と`Get-VideoInfoLegacy`で重複していた番組情報の整形とオブジェクト生成を、`Format-TitleText`・`Format-NarrowText`・`Format-BroadcastDateLabel`・`Format-DescriptionText`・`ConvertFrom-UnixTimeToJst`・`Build-VideoInfoObject`に集約。旧API側で項目が`$null`の場合に、メソッド呼び出しのエラーにならず空文字として扱うようになった
-- `Get-VideoInfoLegacy`内の、コメントアウトされていたStreaks・BrightcoveからのM3U8取得処理(約70行)を削除
-- `download_bulk.ps1`・`download_list.ps1`・`download_single.ps1`で重複していた、スクリプト終了時にバックグラウンドジョブを停止する処理の登録を`Register-JobCleanup`に集約
-- `Register-JobCleanup`の終了時処理が、`-Action`内では`$script:jobList`を参照できず実際には何も停止していなかったため、`Get-Job`で対象を取得する方式に修正
-- `Invoke-Ytdl`・`Format-VideoFileInfo`・`Show-VideoInfo`・`Show-VideoDebugInfo`・`Format-ListRecord`の引数`videoInfo`から不要な`[Ref]`を削除(オブジェクトの中身を読み書きするだけで、変数自体は差し替えていないため)
-- `resources/lang/messages.json`から、使われていないメッセージ(`GenerateList`、`InvokeFfmpegDownloadFailed`、`followOSSetting`と、削除済みのStreaks・Brightcove関連4件)を削除
-- `resources/lang/messages.json`の英語版に不足していた`UpdateFailed`を追加し、`ToolArchitectureNotIdentified2`で同じ引数が2回表示される誤りを修正
-- リスト作成(`generate_list.ps1`)を高速化。一括ダウンロードと同じく、ダウンロード履歴・ダウンロード対象外リスト・検索結果を実行中だけ使い回し、履歴やリストとの照合を`Compare-Object`からHashSetに変更(`Select-UnregisteredEpisodeID`、`Get-DownloadedEpisodeIDSet`、`Get-ListedEpisodeIDSet`)。番組情報は、同時ダウンロードファイル数ずつ並列に先読みする(`Request-VideoInfoBatch`。先読みに失敗した番組は従来どおり個別に取得)
-- ダウンロード履歴のキャッシュに、番組URL(`videoPage`)と保存先(`videoPath`)の索引を追加し、字幕の再確認と履歴の照合で番組ごとに全件を調べていたのをやめた(`Get-HistoryCacheIndex`、`Get-LatestHistoryRecord`)。履歴の追加は配列の作り直しからListへの追加に変更
-- ffmpeg・ffprobe・yt-dlpの配置先を、`bin`直下から`bin/<OS>-<アーキテクチャ>`(`bin/windows-x64`、`bin/macos-arm64`、`bin/linux-x64`など)に変更(`Get-FfmpegBinDir`、`Get-YtdlBinDir`)。TVerRecのフォルダを複数のOSで共有していても、互いのffmpeg・yt-dlpを上書きしない。旧配置(`bin`直下)のものがその環境で起動できる場合は、起動時に新しい配置先へ引き継ぎ、旧配置のものは削除する(`Initialize-FfmpegBinDir`、`Initialize-YtdlBinDir`)。yt-dlpのプラグインは`bin/yt-dlp-plugins`のままで、`--plugin-dirs`で読み込む(yt-dlp・yt-dlp-nightlyのみ)
-- ffmpeg・yt-dlpの更新で、ダウンロードと展開をOSの一時フォルダで行い、起動を確認できたものだけを配置先に入れ替えるように変更(`New-ToolWorkDir`、`Install-ToolFile`)。更新に失敗しても、配置先のファイルは壊れない
-- ファイル名・フォルダ名に含まれる`$`とバッククォートを、全角(`＄`、`｀`)に置換するように変更(`Remove-SpecialCharacter`)。macOS・Linuxでは、ダウンロード後のリネームのコマンドがシェルに展開されて失敗していたため。同じ共有フォルダを複数のOSで使っても同じ名前になるよう、OSに関係なく置換する
-- ダウンロード履歴の整合性チェック(`validate_video.ps1`)で、番組ファイルが存在しない番組はffprobe・ffmpegで検証せず、警告を出してまとめて「チェック失敗」として履歴に記録するように変更(`Update-MissingVideoHistory`)。保存先のフォルダにアクセスできない場合は、全件を失敗扱いにしないよう中断する
-- ダウンロード履歴の更新に失敗したときの警告に、例外の内容も表示するように変更
-- ダウンロード後のリネームに失敗したときに、エラーの内容をyoutube-dlのログに残すように変更。`debug_console.ps1`の終了時にタイムアウト監視ジョブが残らないようにし、`Get-VideoInfoLegacy`の案内を追加
-- `resources/geoip/jp.csv`を最新のAPNICの割り当て情報に更新
-- 改行コードをLFに統一する`.gitattributes`を追加(Windows用の`cmd`・`bat`・`wsb`・`xaml`はCRLFのまま)
-- テストをPester 6にそろえ、GitHub ActionsでもPester 6をインストールして実行するように変更
-- GitHub Actionsの`actions/checkout`、`docker/metadata-action`、`docker/setup-qemu-action`、`docker/setup-buildx-action`、`docker/login-action`、`docker/build-push-action`を更新し、DependabotのPRを`dev`ブランチに作成するように設定
-- 設定やツールの不備などで処理を終了するときに、エラーの内容に加えて、確認する場所・直し方・Wikiのリンクを表示するように変更(`New-GuidedError`)。対象は、ユーザ設定の未完了、ダウンロード先・作業ディレクトリの未指定や不在、youtube-dl・ffmpeg・ffprobeの不在、キーワードの未設定、TVerのトークンの取得失敗(場所やWikiのリンクは、案内できるものがある場合だけ表示)。これらのエラーでは、スタックトレースを表示しない
-- 無限一括ダウンロードの起動時に作成するPIDファイル(`pid-<ホスト名>.txt`)の作成先を、`win`・`unix`フォルダから`log`フォルダに変更(`start_tverrec`・`stop_tverrec`)。旧バージョンで起動したままのものも、`win`・`unix`フォルダのPIDファイルを使って`stop_tverrec`で停止できる。`win`・`unix`フォルダに残ったPIDファイルは、次に`start_tverrec`で起動したときか、`stop_tverrec`で停止に使ったときに削除する
-- youtube-dlとffmpegのウィンドウの表示方法(`$script:windowShowStyle`、Windowsのみ)の説明に、既定値の`Minimized`では、ウィンドウが作成されるたびに入力中のウィンドウからフォーカスが移ることと、`Hidden`を設定すると避けられることを追記。既定値は変更なし #299
-- Windowsの`win/TVerRec.cmd`で起動するGUIを、専用のウィンドウで表示するGUIから、ブラウザーで操作するGUIに変更。これまでのGUIは、`win/TVerRec_Legacy.cmd`で起動できる(画面と動作は変更なし)。`win/TVerRec.cmd`へのショートカットは、更新後は、ブラウザーで操作するGUIを開く。ブラウザーで操作するGUIでは、起動用のウィンドウ(コンソール)が、GUIを使っている間、表示されたままになる
-- 整合性検証の設定の説明を変更。ffmpegのデコードオプション(`$script:ffmpegDecodeOption`)とソフトウェアデコードの強制(`$script:forceSoftwareDecodeFlag`)に、ハードウェアアクセラレーションで検証が速くなるか遅くなるかは環境によって異なることと、その目安を追記。番組検証の簡素化(`$script:simplifiedValidation`)に、途中のデータが壊れた番組や、末尾が欠けた番組を見逃すことがあることを追記
-- ブラウザーで操作するGUIの初期設定で、保存先と作業用のフォルダに、おすすめの場所を最初から入れておくように変更。そのまま「次へ」を押すと、フォルダを自動で作る
-- Windowsの`win/TVerRec.cmd`で、PowerShell Coreをインストールした後、起動し直さなくても、そのまま続けてGUIを開くように変更。インストールしたものが見つからない場合は、これまでどおり再実行を案内する。インストールの案内は、日本語に加えて英語でも表示する
-- PowerShellの新しいバージョンの案内に、入れ方に合わせた更新のコマンド(winget、Homebrew、apt)を表示するように変更。入れ方が分からない場合は、入れ方を説明したページのURLを表示する(`Get-PowerShellUpdateCommand`を追加)
-- パスに空白を含むフォルダに置いても、TVerRecを使えるように変更
-- 使われていないスクリプト(`src/generate_list_child.ps1`、`src/functions/initialize_child.ps1`)を削除。更新したときに、利用者の環境からも削除する
-- デバッグ用コンソールの起動ファイル(`win/debug_console.cmd`、`unix/debug_console.sh`)を削除。開発で使うときは、`src/debug_console.ps1`をPowerShellから実行する
-- ブラウザーで操作するGUIのボタンの絵文字を、OSによって見た目の変わらないアイコン(`resources/web/index.html`の中のSVG)に変更
+- ダウンロード
+  - 一括ダウンロードとリストダウンロードで、配信終了が近い番組から順にダウンロードするように変更
+  - 一括ダウンロード、リスト作成、不要ファイル削除を高速化。履歴・ダウンロード対象外リスト・検索結果を、実行中は使い回し、番組情報を並列に取得する。ダウンロードの空きを確かめる間隔も短くした
+  - 番組情報を、TVerの新しいAPIから取得するように変更。取得できない場合は、これまでのAPIを使う
+  - 字幕の有無を、番組情報から判定するように変更。yt-dlpを起動しないので、字幕の追加の確認が速くなる ([Discussion #12](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20877154))
+- ffmpeg・yt-dlp
+  - ffmpegとyt-dlpの置き場所を、OSとアーキテクチャごとに分けた。TVerRecのフォルダを複数のOSで共有していても、互いに上書きしない ([PR #329](https://github.com/dongaba/TVerRec/pull/329))
+  - macOS・Linuxで、Pythonを内蔵したyt-dlpを使うように変更。Pythonとpycryptodomexのインストールが不要になる(`ytdl-patched`を使う場合と、32ビットのLinuxを除く)
+  - ffmpegとyt-dlpの更新で、起動を確かめたものだけを入れ替えるように変更。更新に失敗しても、いま使っているものは壊れない
+- 表示と説明
+  - 各処理の開始日時と終了日時を表示するように変更 ([Issue #288](https://github.com/dongaba/TVerRec/issues/288))
+  - 字幕の再確認の対象があるときは、新規のダウンロードの対象と分けて件数を表示するように変更
+  - 整合性チェックで、番組ファイルがない場合は「ファイルが見つかりません」と表示し、ファイルが壊れている場合と区別するように変更。保存先のフォルダにアクセスできない場合は、チェックを中断する ([Discussion #320](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-20875983))
+  - 設定やツールの不備で終了するときに、確認する場所・直し方・Wikiのリンクを表示するように変更
+  - PowerShellの新しいバージョンの案内に、入れ方に合わせた更新のコマンドを表示するように変更 ([Issue #313](https://github.com/dongaba/TVerRec/issues/313))
+  - ウィンドウの表示方法(`$script:windowShowStyle`)の説明に、`Hidden`にすると、ダウンロードのたびに入力中のウィンドウからフォーカスが移るのを避けられることを追記。既定値は変更なし ([Issue #299](https://github.com/dongaba/TVerRec/issues/299))
+  - 設定の説明に、既定値と、整合性チェックのハードウェアアクセラレーション・簡素化の注意点を追記
+  - 番組検索のエラーの警告に失敗したAPIのURLを、ファイルの削除のときに削除するファイル名を、履歴の更新の失敗の警告に原因を表示するように変更
+- 起動と設定
+  - Windowsで、PowerShellをインストールした後、起動し直さなくても、続けてGUIを開くように変更。インストールの案内は、英語でも表示する
+  - 空白を含むパスのフォルダに置いても使えるように変更
+  - Chrome拡張機能「TVerRec Assistant」をv0.2.1に更新。認証情報を、通信からではなく、開いているTVerのページから取得する
+  - デバッグ用コンソールの起動ファイル(`win/debug_console.cmd`、`unix/debug_console.sh`)と、使われていないスクリプトを削除
 
 ### 3.5.0 Fixed
 
-- GUI設定画面で、値に単一引用符(`'`)を含む設定を保存すると、`user_setting.ps1`が壊れる問題を修正。保存時に`''`にエスケープし、読み込み時に元に戻すようにした
-- ダウンロード履歴(`history.csv`)を整理する`Optimize-HistoryFile`と`Limit-HistoryFile`が、履歴ファイルを直接上書きしていたため、書き込み中にGUIの「処理停止」などで強制停止されると履歴が途中で切れる恐れがあった問題を修正。一時ファイルに書き出してから置換する`Save-HistoryFile`を追加し、書き込みに失敗・中断しても元の履歴を保持するように変更(置換時は直前の履歴を`history.csv.bak`に退避)。整理の結果が0件になる場合は、空ファイルではなくCSVヘッダーだけを残す
-- ダウンロードスケジュールによる停止(`Suspend-Process`)で、停止時間帯に23時台を含めると、翌日0時ではなく約24時間後まで待機してしまう問題を修正
-- `Save-HistoryFile`に`$null`を渡すと例外になる問題を修正(0件として扱い、ヘッダーのみを残す)
-- `Wait-DownloadProcess`が参照するメッセージ`WaitingDownloadProcess`が`messages.json`に存在しなかった問題を修正
-- yt-dlpのタイムアウト監視ジョブ(`Invoke-Ytdl`、`Invoke-NonTverYtdl`)にプロセスIDなどが渡されておらず、タイムアウトしてもyt-dlpが強制終了されなかった問題を修正
-- デバッグモードでyt-dlpの起動に失敗すると、後処理で例外が発生して元のエラーが隠れる問題を修正(`Invoke-Ytdl`)
-- ダウンロード対象外リスト(`ignore.conf`)が存在しない場合に、`Read-IgnoreList`が読み込み失敗の例外にならず空として扱っていた問題を修正(読み込み失敗として例外にする)
-- `Get-FileNameWoInvalidChar`が、Windowsでは`*?<>|`をファイル名から単純に除去し、macOS・Linuxと結果が異なっていた問題を修正(OSによらず`-`に置換)
-- 新バージョンの通知で表示する変更履歴の対象を、文字列比較で判定していたため、`3.10.0`が`3.9.0`より古いと扱われ、変更履歴が表示されない問題を修正(`Invoke-TVerRecUpdateCheck`。`Compare-Version`で比較する)
-- `update_ffmpeg.ps1`で、WindowsとLinuxのffmpegのバージョン表記が想定外の形式(ディストリビューション版の`6.1.1-3ubuntu5`など)だと、バージョン不明として扱わずに例外で終了する問題を修正
-- ダウンロード履歴(`history.csv`)を読み込めなかった場合に、`Get-LatestHistory`が警告だけで空の履歴として続行し、全番組が未ダウンロード扱いになる恐れがあった問題を修正(読み込み失敗として例外にして中断する)
-- 放送局名の対応表(`broadcaster.conf`)を読み込めなかった場合に、`Get-BroadcasterName`が警告を出さず(読み込み失敗が捕捉されず)に処理が続行していた問題を修正(読み込み失敗として扱う)
-- 履歴ファイル(`history.csv`)が存在しない場合に、`Optimize-HistoryFile`の読み込み失敗が捕捉されず、警告ではなくエラーが画面に出ていた問題を修正
-- ffmpegの更新で、配布物にffmpegが含まれていないなどで配置(`Move-Item`)に失敗しても、ワイルドカードが何にも一致しないとエラーにならず、失敗が警告されないまま「更新後のバージョン取得に失敗」などの別のエラーになっていた問題を修正(配置前に対象の有無を確認し、なければ配置の失敗として警告して中断する)
-- ffmpegの整合性チェック、yt-dlpの起動時のログファイル作成、番組フォルダの作成に失敗しても、`New-Item`の失敗が捕捉されず、警告を出して中断する処理に入らないまま後続の処理が続行していた問題を修正(`-ErrorAction Stop`を指定)
-- `Get-LinkFromKeyword`でリンクの種類を指定しなかった場合に、警告を出したあとも空のURLで検索を呼び出して引数エラーになっていた問題を修正(警告を出して終了する)
-- `move_video.ps1`と`delete_trash.ps1`の空フォルダ・無視フォルダの削除で、削除に失敗してもエラーが捕捉されず警告が出ない問題を修正(`-ErrorAction Stop`を指定)。空フォルダ削除の逐次処理は従来エラーを握りつぶしていたが、失敗時に警告を出すようになる
-- GUI設定(`gui_setting.ps1`)で設定ファイル末尾の読み込みに失敗しても警告が出ない問題を修正
-- 整合性チェック(`Invoke-IntegrityCheck`)が、ffmpegの出力が30行を超えただけで、終了コードが0の正常な番組ファイルをNGと判定して削除していた問題を修正。出力には警告や非推奨の通知などエラーではない行も含まれ、ffmpegのバージョンで増減するため、合否は終了コードだけで判定する。出力が30行を超えた場合は、行数と先頭の数行を警告に表示するだけで、ファイルは削除しない。ffmpegのエラーログを読み込めなかった場合も、警告を出して終了コードだけで判定する
-- `Invoke-IntegrityCheck`と`Remove-UnMovedTempFile`で、ファイルの削除に失敗しても警告が出ない問題を修正(`-ErrorAction SilentlyContinue`により`catch`に届いていなかった)
-- `Remove-Variable`が`return`の後ろにあり実行されないコードを削除(`common_functions.ps1`、`tver_functions.ps1`、`tverrec_functions.ps1`)
-- ffprobe・ffmpegを起動できない場合(更新中で存在しない、別のOS・アーキテクチャ用のバイナリ、実行権限がないなど)に、整合性チェックがNGと判定して番組ファイルを削除していた問題を修正。履歴を未チェックに戻して検証を中断し、次回の実行で再検証する
-- 整合性チェックでNGになった番組ファイルを削除できなかったときに、履歴を未チェックに戻し、原因を警告に表示するように修正(`Remove-VideoFileSafely`)。削除できなかった番組は、同じ実行の中では繰り返しチェックせず、次回の実行で再チェックする(`Select-UnvalidatedHistory`)
-- macOSでSMBの共有フォルダを使っている場合に、濁点・半濁点付きの名前の番組でダウンロード・整合性チェック・削除に失敗する問題を修正。SMB上の名前は各OSが正規化しないため、macOSが作る分解形式(NFD)の名前と、Windows・Linuxが作る合成形式(NFC)の名前が混在する。親フォルダの一覧から実在する名前に解決する`Resolve-ExistingPath`を追加し、整合性チェック・ダウンロード・移動の存在確認とパスに適用した。あわせて、ファイル名・フォルダ名の切り詰めをNFDのバイト数で数えるように変更(`Get-FileNameByteCount`)
-- 番組名に`[`や`]`を含む場合に、ファイルやフォルダの存在確認・列挙でワイルドカードとして扱われる問題を修正(`-LiteralPath`を指定)
-- 長いファイル名・フォルダ名の切り詰めで、絵文字などを途中で切って例外になる問題を修正(`Limit-FileNameByteCount`)
-- 半角カタカナの濁点・半濁点が、実行によっては全角に置換されず残ることがある問題を修正(`Get-NarrowChar`。「ｶﾞ」より先に「ｶ」が置換されることがあったため、長いものから置換する)
-- `Remove-SpecialNote`が、《》や【】で囲まれた長い注釈が1つあると、`【再】`などの短い注釈まで削除していた問題を修正(括弧の組ごとに長さを判定する)
-- 番組情報の表示で、番組名の中の`mp4`・`ts`という文字まで消えていた問題を修正(`Show-VideoInfo`。末尾の拡張子だけを取り除く)
-- GUIの「処理強制停止」で処理が止まらず、GUIが固まる問題を修正。ジョブの停止を非同期で要求し、ジョブを止めても残るyoutube-dl・ffmpeg・ffprobe・タイムアウト監視のプロセスを、プロセスツリーごと終了する。強制停止後のステータス表示が「処理完了」で上書きされないようにした
-- 終了時やCtrl+Cでの中断時に、`Register-JobCleanup`の終了時処理がイベント購読のジョブ(PSEventJob)まで破棄し、PowerShellが異常終了する問題を修正。あわせて、`Register-JobCleanup`を呼ぶたびに終了時処理の購読が増えないようにした
-- yt-dlpのタイムアウト監視が、プロセスIDだけで監視対象を判定していたため、yt-dlpの終了後に同じプロセスIDが再利用されると、別のプロセスを強制終了する恐れがあった問題を修正(プロセスの開始時刻も確認する)
-- 帯域制限(`$script:rateLimit`)が、yt-dlpに渡すときに整数のMB/sに切り上げられ、設定値が小さいと設定より何倍も速くなる問題を修正(1スレッドあたりのバイト/秒で渡す)。同時ダウンロード数(`$script:parallelDownloadNumPerFile`)が0や空の場合にゼロ除算になる問題も修正
-- Windowsでダウンロード先や作業ディレクトリが`D:`のようにドライブ名だけの場合に、末尾に`\\`を付けてyt-dlpに渡す処理が機能していなかった問題を修正(`Format-YtdlDirPath`)
-- 共有フォルダ上の履歴ファイル(`history.csv`)が他のPCの処理などに一時的に開かれていると、追記に失敗して履歴を取りこぼすことがある問題を修正。間隔をあけて最大5回再試行する`Add-CsvRecordWithRetry`を追加
-- 同じ秒に追記された履歴レコードのうち、`videoValidated`の値が大きいほうを最新として扱っていたため、先に追記された「チェック失敗」が、後から追記された「チェック済」を覆ってしまう問題を修正(後から追記したほうを最新とする)
-- リネームに失敗したファイルの列挙を、`cmd`・`find`経由から.NETによる列挙に変更。コードページ932などで表せない文字を含むパスが文字化けし、削除できない警告が出続ける問題を修正(`Remove-UnRenamedTempFile`)
-- ffmpeg・yt-dlpの更新で、最新バージョンを読み取れなかった場合に、未導入でも「最新です」と表示して導入されない問題を修正(取得失敗として警告を出して中断する)
-- ループ処理(`loop.ps1`)で、待機時間(`$script:loopCycle`)の100秒未満の端数を待たず、100秒未満を指定すると待機なしで繰り返していた問題を修正
-- 不要ファイル削除(`delete_trash.ps1`)で、移動先の不要ファイルの削除(`$script:cleanupSaveBaseDir`)が、v3.4.6以降エラーになり、何も削除していなかった問題を修正。この設定を有効にしている場合は、移動先の`*.jpg`・`*.webp`・`*.srt`・`*.vtt`などが、再び削除されるようになる
-- 不要ファイル削除(`delete_trash.ps1`)で、ダウンロード先が空の場合や、ダウンロード対象外リストに番組が登録されていない場合に、以降の空フォルダの削除と完了の表示を行わずに終了していた問題を修正
-- GUI設定画面で、`$`・`{`・`}`を含む値(`\\nas\video$\TVer`のようなパス、パスワードに`$`を含むプロキシのURL、`--exec "touch {}"`のようなオプションなど)を保存すると、引用符なしで書き出され、`user_setting.ps1`を読み込めなくなる問題を修正。PowerShellの式として解釈できる値(`$env:TEMP`、`"$HOME/TVer"`、`Join-Path $HOME 'TVer'`など)だけをそのまま書き出し、それ以外は文字列として書き出す(`Test-UserSettingExpression`)。あわせて、ディレクトリやTVerのIDなどの文字列の設定に数字だけの値を入力すると、数値として書き出されていた問題を修正(数値として書き出すのは、数値の設定項目のときだけ)
-- GUI設定画面で、`user_setting.ps1`の手で書き換えた行を読み込んで保存すると、値が変わってしまう問題を修正。二重引用符で囲んだ文字列(`"D:\TVer"`)は引用符ごと、行末にコメントのある行(`3600 # 1時間`)はコメントごと、文字列として書き出されていた。行をPowerShellとして解釈し、値の部分だけを画面に表示する(`Get-UserSettingAssignment`)。また、`[Environment]::GetFolderPath('MyVideos')`や`5 * 1024`のように`$`・`{`・`}`を含まない式は、文字列として書き出されていたため、画面で変更していなければ式のまま書き出す。あわせて、`’`などPowerShellが単一引用符として扱う文字を含む値を保存すると、`user_setting.ps1`を読み込めなくなる問題を修正
-- ダウンロード対象外リスト(`ignore.conf`)の並べ替え(`Update-IgnoreList`)で、リストの読み込みに失敗すると、番組が1件もない内容で上書きし、登録済みの番組をすべて失う問題を修正(警告を出して、元のファイルを変更しない)
-- 字幕が追加された番組の再ダウンロード(`$script:redownloadWhenSubtitleAdded`)で、TVerでは字幕ありなのに、ダウンロードしたファイルに字幕が入らない番組を、実行のたびに再ダウンロードし続ける問題を修正。字幕の追加による再ダウンロードは1番組につき1回だけにし、ダウンロード履歴の`subtitle`列に`2`(再ダウンロード済み)を記録して、以後は再確認の対象にしない
-- TVerRecを置いたフォルダのパスに`gui`という文字が含まれていると(ユーザー名が`guido`の場合など)、起動時のロゴの表示と、youtube-dl・ffmpeg・PowerShellの更新確認、pycryptodomexの導入確認が行われない問題を修正(スクリプトのファイル名で判定する`Test-GuiScriptPath`を追加)
-- 統計情報として送信する設定値に、プロキシのURL(`$script:proxyUrl`)、youtube-dlの追加オプション(`$script:ytdlOption`)、HTTPヘッダ(`$script:ytdlHttpHeader`)が含まれていた問題を修正。自由に記述できて認証情報を書ける項目のため、送信しない(`Get-StatisticsEventParam`)。あわせて、`user_setting.ps1`に利用者が独自に定義した変数も送信の対象になっていたため、`system_setting.ps1`にある設定項目だけを対象にするように変更(`Get-Setting`)
-- 統計情報として送信する設定値が31項目あり、Googleアナリティクスが1つのイベントで記録できる上限(25項目)を超えていた問題を修正。数値の調整項目(`$script:loopCycle`、`$script:multithreadNum`、`$script:guiRefreshIntervalMs`、`$script:rateLimit`)、ffmpegのデコードオプション(`$script:ffmpegDecodeOption`)、ウィンドウの表示方法(`$script:windowShowStyle`)を送信しないようにして、25項目に収めた(`Get-StatisticsEventParam`)
-- GUIで、処理が終了する直前に出力した内容が、実行ログに表示されないことがある問題を修正。ジョブの出力を取得した後で終了を確認していたため、取得から確認までの間に出力して終了したジョブを、その出力を取得しないまま削除していた。終了の確認を、出力の取得より前に行うように変更
-- `unix`フォルダのシェルスクリプトを、`unix`フォルダ以外をカレントディレクトリにして実行すると動かない問題を修正。あわせて、処理がエラーで終了しても「Completed ...」と表示して終了コード0を返していたのを、エラーで終了したことを表示してPowerShellの終了コードを返すように変更し、PowerShell(`pwsh`)が入っていない場合は、入れ方を案内して終了するようにした(共通処理を`unix/common.sh`に追加)
-- ダウンロード履歴(`history.csv`)とダウンロード対象外リスト(`ignore.conf`)の更新で、ファイルの置き換えに失敗し続けた場合に、内容のコピーで上書きするように変更(`Move-TempFileOver`)。置き換えに対応していない共有フォルダなどで、履歴を保存できない問題への対策。コピーにも失敗した場合は、元の内容に戻してエラーにする #320
-- macOSで、ffmpeg 9.0以降に更新すると番組をダウンロードできず、整合性チェックがNGになることがある問題を修正。ffmpeg 9.0から接続先の証明書の検証が既定で有効になったが、macOS用のffmpegは証明書の一覧を見つけられず、pycryptodomexがなくffmpegがダウンロードを受け持つ場合に接続が失敗していた。起動時に、macOSの証明書の一覧(`/etc/ssl/cert.pem`)を環境変数`SSL_CERT_FILE`で指定する(`Initialize-FfmpegCertificate`。利用者が`SSL_CERT_FILE`か`SSL_CERT_DIR`を設定している場合は変更しない) #308
-- 無限一括ダウンロードの停止(`stop_tverrec`)が、PIDファイルのプロセスIDだけで停止する対象を判定していたため、`stop_tverrec`を使わずに終了したあとに同じプロセスIDが再利用されると、別のプロセスを強制終了する恐れがあった問題を修正(無限一括ダウンロードを実行しているプロセスであることを確認してから停止する。Windowsは`find_loop_process.ps1`で確認する)。あわせて、macOS・Linuxで、起動したターミナルを閉じたあとや、同じシェルから他のプログラムも起動しているときに停止できない問題を修正(PIDファイルに`start_tverrec.sh`自身のプロセスIDを記録する)
-- macOS・Linuxで、無限一括ダウンロードを`stop_tverrec.sh`で停止しても、実行中のyt-dlpやffmpegは止まらず、そのダウンロードが終わるまで動き続けていた問題を修正(無限一括ダウンロードが起動したプロセスも、あわせて停止する。Windowsは、以前から停止していた)
-- macOS・Linuxで、yt-dlpのタイムアウト監視がyt-dlpを強制終了しても、yt-dlpが起動したffmpegなどのプロセスは終了せず、動き続けることがあった問題を修正(yt-dlpが起動したプロセスも、あわせて強制終了する。Windowsは、以前から終了していた)
-- yt-dlpのタイムアウト監視がyt-dlpを強制終了しても、強制終了したことを知らせる警告が表示されていなかった問題を修正(ダウンロードの空きを待つときと、ダウンロードの終了を待つときに表示する)
-- 整合性チェックの途中でTVerRecやPCが止まると、履歴に「チェック中」のまま残った番組が、ほかに未チェックの番組がない限り、チェックし直されない問題を修正(チェックを始めてから6時間が過ぎた番組を、未チェックに戻してチェックする。`Reset-StalledValidation`)
-- 無限一括ダウンロードの起動(`start_tverrec`)を、同じPCで2回実行すると、二重に動き、先に起動したほうを`stop_tverrec`で停止できなくなる問題を修正(すでに動いていれば、メッセージを表示して起動しない)
-- 複数のPCなどで、一括ダウンロードやリストダウンロードを同時に実行すると、同じ番組を二重にダウンロードすることがある問題を修正(ダウンロードを始める直前に履歴を確認し、ほかの処理が先に始めた番組はスキップする)
-- アップデート(`update_tverrec`)で、上書きできないファイルがあっても、古いファイルを残したまま「アップデートを終了しました」と表示して正常終了していた問題を修正(配置できなかったファイルを表示して、失敗として終了し、バージョンは古いままにする。TVerRecを終了してから、もう一度アップデートすれば完了する)
+- 番組ファイルやデータが失われる問題
+  - ffprobe・ffmpegを起動できないときに、整合性チェックが正常な番組ファイルを削除する問題を修正。次回の実行でチェックし直す ([PR #329](https://github.com/dongaba/TVerRec/pull/329))
+  - ffmpegの出力が30行を超えただけで、整合性チェックが正常な番組ファイルを削除する問題を修正。合否は、ffmpegの終了コードだけで判定する
+  - 処理を強制停止したときに、ダウンロード履歴が途中で切れることがある問題を修正。直前の履歴は`history.csv.bak`に残る
+  - ダウンロード履歴を読み込めないときに、すべての番組を未ダウンロードとして扱う恐れがある問題を修正。エラーを表示して中断する
+  - ダウンロード対象外リストを読み込めないときに、登録済みの番組がすべて消えることがある問題を修正
+  - 共有フォルダなどで、ダウンロード履歴とダウンロード対象外リストを更新できないことがある問題への対策として、ファイルを置き換えられない場合は、内容をコピーして保存するように変更 ([Discussion #320](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-19543220))
+  - 他のPCなどが履歴を開いていると、履歴の追記に失敗することがある問題を修正。間隔をあけて再試行する
+- ダウンロード
+  - macOSで、ffmpeg 9.0以降に更新するとダウンロードできず、整合性チェックがNGになることがある問題を修正 ([Issue #308](https://github.com/dongaba/TVerRec/issues/308))
+  - 字幕が追加された番組の再ダウンロードで、字幕が入らない番組を、実行のたびに再ダウンロードし続ける問題を修正。再ダウンロードは、1番組につき1回だけにする
+  - 複数のPCなどで同時に実行すると、同じ番組を二重にダウンロードすることがある問題を修正
+  - 帯域制限(`$script:rateLimit`)に小さい値を設定すると、設定より何倍も速くなる問題を修正
+  - Windowsで、ダウンロード先や作業ディレクトリが`D:`のようなドライブ名だけのときに、正しく扱えない問題を修正
+  - ダウンロードを止める時間帯に23時台を含めると、約24時間後まで待ち続ける問題を修正
+  - 無限一括ダウンロードの待機時間(`$script:loopCycle`)の、100秒未満の分を待っていなかった問題を修正
+- ファイル名と移動・削除
+  - macOSの共有フォルダ(SMB)で、濁点・半濁点の付いた名前の番組のダウンロード・整合性チェック・移動・削除に失敗する問題を修正
+  - 番組名に`$`・`[`・`]`・絵文字・半角カタカナの濁点を含むときに、リネームやファイルの検索に失敗したり、名前が正しく変換されなかったりする問題を修正
+  - 番組名の`【再】`などの短い注釈まで削除することがある問題を修正
+  - ファイル名に使えない文字の置き換え方が、OSによって違っていた問題を修正
+  - リネームに失敗したファイルのパスが文字化けし、削除できない警告が出続ける問題を修正
+  - 不要ファイル削除で、移動先の不要ファイル(`$script:cleanupSaveBaseDir`)が削除されない問題と、ダウンロード先が空のときに途中で終了する問題を修正
+- 整合性チェック
+  - NGになった番組ファイルを削除できないときに、同じ番組を繰り返しチェックする問題を修正。次回の実行でチェックし直す
+  - チェックの途中でTVerRecやPCが止まると、「チェック中」のまま残る問題を修正。6時間が過ぎたら、チェックし直す
+  - 同じ秒に記録された履歴で、古いほうの結果が残ることがある問題を修正
+- 起動・停止・強制終了
+  - yt-dlpが、タイムアウトしても強制終了されない問題を修正。yt-dlpが起動したffmpegなども終了し、終了したことを知らせる警告を表示する
+  - `stop_tverrec`とyt-dlpのタイムアウトで、無関係なプログラムを終了する恐れがある問題を修正
+  - macOS・Linuxで、`stop_tverrec.sh`で停止しても、yt-dlpやffmpegが動き続ける問題と、ターミナルを閉じた後などに停止できない問題を修正
+  - `start_tverrec`を同じPCで2回実行すると、二重に動く問題を修正
+  - 終了したときに、バックグラウンドの処理が残る問題を修正
+  - macOS・Linuxで、`unix`フォルダ以外から実行すると、シェルスクリプトが動かない問題を修正。エラーで終了したときは、エラーの終了コードを返す
+  - TVerRecを置いたフォルダのパスに`gui`という文字が含まれると、起動時の更新確認などが行われない問題を修正
+- 更新
+  - アップデートで、上書きできないファイルがあっても、成功と表示していた問題を修正。配置できなかったファイルを表示して、失敗として終了する。TVerRecを終了してから、もう一度アップデートすれば完了する
+  - ffmpeg・yt-dlpの最新バージョンを確認できないときに、入っていなくても「最新です」と表示する問題と、ffmpegのバージョンの表記によっては、エラーで終了する問題を修正
+  - 新しいバージョンの案内で、`3.10.0`のような版の変更履歴が表示されない問題を修正
+- GUI(専用のウィンドウ)と設定
+  - 「処理強制停止」で処理が止まらず、GUIが固まる問題を修正
+  - 処理の終わりに出力した内容が、実行ログに表示されないことがある問題を修正
+  - 設定画面で、`'`・`$`・`{`・`}`を含む値を保存すると、`user_setting.ps1`を読み込めなくなる問題を修正
+  - 設定画面で、`user_setting.ps1`の手で書き換えた行(引用符で囲んだ値、コメントのある行、式)を読み込んで保存すると、値が変わる問題を修正
+- 利用状況の統計
+  - 送信する設定値に、認証情報を書ける項目(プロキシのURL、youtube-dlの追加オプション、HTTPヘッダ)と、利用者が独自に定義した変数が含まれていた問題を修正
+  - 送信する設定値の数が、Googleアナリティクスの上限を超えていた問題を修正
+- その他
+  - フォルダの作成やファイルの削除などに失敗しても、警告を出さずに続行する問題を修正
+  - 番組情報の表示で、番組名の中の`mp4`などの文字が消える問題を修正
+  - 足りないメッセージや、誤ったメッセージを修正
+
+### 3.5.0 Internal
+
+- 大きなファイル(`tverrec_functions.ps1`、`common_functions.ps1`、`tver_functions.ps1`)を、用途別のファイルに分割。元の名前のファイルが、分割したファイルを読み込む
+- 番組のダウンロード、番組情報の取得、ffmpeg・yt-dlpの更新、GUIのラベルと設定ファイルの読み書きの処理を、テストできる関数に分けて整理
+- 放送局IDと放送局名の対応表(`resources/broadcaster/broadcaster.conf`)を追加。対応表にない放送局は、これまでのAPIで調べて、自動で追記する
+- 使われていないメッセージとコードを削除
+- `resources/geoip/jp.csv`を、最新の割り当て情報に更新
+- 改行コードをLFにそろえる`.gitattributes`を追加(`cmd`・`bat`・`wsb`・`xaml`はCRLF)
+- テストをPester 6にそろえた
+- GitHub Actionsの各アクションを更新し、DependabotのPRを`dev`ブランチに作成するように設定 ([PR #321](https://github.com/dongaba/TVerRec/pull/321)、[#322](https://github.com/dongaba/TVerRec/pull/322)、[#323](https://github.com/dongaba/TVerRec/pull/323)、[#324](https://github.com/dongaba/TVerRec/pull/324)、[#325](https://github.com/dongaba/TVerRec/pull/325)、[#326](https://github.com/dongaba/TVerRec/pull/326))
 
 ## [3.4.9](https://github.com/dongaba/TVerRec/releases/tag/v3.4.9)
 
