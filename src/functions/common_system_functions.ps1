@@ -603,6 +603,7 @@ function New-ToolWorkDir {
 		.EXAMPLE
 			$workDir = New-ToolWorkDir -Prefix 'tverrec-ffmpeg'
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'OSの一時ディレクトリに作業用のディレクトリを作るだけの内部関数のため')]
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][String]$Prefix)
 	$workDir = Join-Path ([System.IO.Path]::GetTempPath()) ('{0}-{1}' -f $Prefix, [Guid]::NewGuid().ToString('N'))
@@ -677,6 +678,7 @@ function Remove-StaleToolTempFile {
 		.EXAMPLE
 			Remove-StaleToolTempFile -Path $binDir -Filter 'ff*.tmp'
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '古い一時ファイルを削除するだけの内部関数のため')]
 	[OutputType([Void])]
 	Param (
 		[Parameter(Mandatory = $true)][String]$Path,

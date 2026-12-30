@@ -170,6 +170,8 @@ function Start-YtdlProcess {
 			[Void]
 			この関数は値を返しません。
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = '監視ジョブのスクリプトブロックの中で使っている(ProcessStartTicks)')]
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseUsingScopeModifierInNewRunspaces', '', Justification = '監視ジョブには、-ArgumentListで値を渡している')]
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][String]$ArgumentString)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)

@@ -165,6 +165,7 @@ function Add-DownloadStats {
 		.OUTPUTS
 			[Void]
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(EventName)')]
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Statsは「統計」の意味で、複数形ではない')]
 	[OutputType([Void])]
 	Param (

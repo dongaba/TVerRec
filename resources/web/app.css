@@ -1,35 +1,42 @@
 /* TVerRec ブラウザー版GUI。色と角の丸みは、すべて下の変数で決める(ライトの配色とダークの配色を、変数の値だけで切り替える) */
 :root, :root[data-theme="light"] {
 	color-scheme: light;
+
 	--brand-strong: #c93a33; --brand-deep: #ae2f29; --brand-ink: #b5332d; --brand-tint: #fdecea;
-	--bg: #f3f4f6; --panel: #ffffff; --field: #ffffff;
+	--bg: #f3f4f6; --panel: #fff; --field: #fff;
 	--line: #e3e5e9; --line-strong: #c9ced6;
 	--ink: #1d2127; --muted: #5b626d; --disabled-ink: #a3a9b2;
 	--btn: #eff1f3; --btn-hover: #e4e7eb; --btn-active: #d6dae0; --btn-disabled: #f5f6f7;
 	--selected: #fdecea; --selected-ink: #8f2620; --focus: #c93a33;
-	--video: #000000; --overlay: rgba(243, 244, 246, 0.94); --backdrop: rgba(0, 0, 0, 0.4);
+	--video: #000; --overlay: rgba(243, 244, 246, 0.94); --backdrop: rgba(0, 0, 0, 0.4);
 	--log-Output: #25313a; --log-Error: #c62828; --log-Warning: #a2500f; --log-Verbose: #5f6b7a; --log-Debug: #2f62c4; --log-Information: #68707b;
 }
+
 /* ダークの配色。data-themeは、app.jsが、選ばれた配色(「OSに合わせる」ではOSの配色)に合わせて付ける */
 :root[data-theme="dark"] {
 	color-scheme: dark;
+
 	--brand-strong: #cf4039; --brand-deep: #b5332d; --brand-ink: #ff8a80; --brand-tint: #3a211f;
 	--bg: #17191c; --panel: #1f2226; --field: #17191c;
 	--line: #30343a; --line-strong: #4a5059;
 	--ink: #e7e9ec; --muted: #9aa2ad; --disabled-ink: #606771;
 	--btn: #2b2f35; --btn-hover: #353a41; --btn-active: #40464e; --btn-disabled: #24272b;
 	--selected: #3a211f; --selected-ink: #ffb4ab; --focus: #ff8a80;
-	--video: #000000; --overlay: rgba(23, 25, 28, 0.94); --backdrop: rgba(0, 0, 0, 0.6);
+	--video: #000; --overlay: rgba(23, 25, 28, 0.94); --backdrop: rgba(0, 0, 0, 0.6);
 	--log-Output: #d6dbe1; --log-Error: #ff7b72; --log-Warning: #f0a45d; --log-Verbose: #8b97a6; --log-Debug: #7aa7f7; --log-Information: #9aa3ad;
 }
+
 :root {
 	--radius: 12px; --radius-s: 8px;
+
 	/* 文字を入れる欄の幅の上限。置いた場所の幅に対する割合なので、画面が広いほど大きくなる */
 	--field-long: clamp(40rem, 72%, 80rem);
 	--ui: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Noto Sans JP", system-ui, sans-serif;
 	--mono: "HackGen Console NF", "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK JP", "MS Gothic", monospace;
+
 	/* 見出しの大きさ。画面の名前と、その中のまとまりの名前。どちらも、本文(14px)より大きく太くする */
 	--title-view: 20px; --title: 16px;
+
 	accent-color: var(--brand-strong);
 }
 
@@ -46,6 +53,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .btn:active:not(:disabled) { background: var(--btn-active); }
 .btn:disabled { background: var(--btn-disabled); color: var(--disabled-ink); cursor: default; }
 .btn:focus-visible, .log:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .theme-switch button:focus-visible, .setting-tabs button:focus-visible, .wizard-steps button:focus-visible, .folder-list button:focus-visible, .item-label:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
 /* アイコン。大きさは文字に、色は文字の色に合わせる */
 .icon { flex: none; width: 1.3em; height: 1.3em; vertical-align: -0.28em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon-set { position: absolute; }
@@ -80,11 +88,13 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .chip { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--btn); font-size: 17px; line-height: 1; }
 .job-name { display: block; font-weight: 600; line-height: 1.35; }
 .job-desc { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; line-height: 1.4; }
+
 /* 「ループ実行」は、ふだん使う処理なので、色で塗って目立たせる */
 .btn.job-loop { margin-bottom: 4px; background: var(--brand-strong); color: #fff; }
 .btn.job-loop:hover:not(:disabled) { background: var(--brand-deep); }
 .btn.job-loop .chip { background: rgba(255, 255, 255, 0.18); }
 .btn.job-loop .job-desc { color: rgba(255, 255, 255, 0.92); }
+
 /* 実行中は、ほかの処理を選べない。実行している処理だけ、枠で示す */
 .btn.job:disabled { background: transparent; color: var(--disabled-ink); }
 .btn.job:disabled .job-desc { color: var(--disabled-ink); }
@@ -106,12 +116,15 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .status-row[data-kind="running"] .status::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 10px; border-radius: 50%; background: var(--brand-strong); animation: pulse 1.2s ease-in-out infinite; }
 .status-row[data-kind="failed"] .status { color: var(--log-Error); }
 .status-row[data-kind="stopped"] .status { color: var(--log-Warning); }
+
 /* 強制停止は、実行中だけ表示する */
 #btnKillAll { flex: none; min-height: 40px; background: var(--brand-strong); color: #fff; font-weight: 600; }
 #btnKillAll::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
 #btnKillAll:hover:not(:disabled) { background: var(--brand-deep); }
 #btnKillAll:disabled { display: none; }
+
 @keyframes pulse { 50% { opacity: 0.25; } }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* 実行ログ */
@@ -120,6 +133,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .bar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; padding: 12px 12px 8px 18px; }
 .log-tools { display: flex; flex-wrap: wrap; gap: 4px; }
 .log-tools [aria-pressed="true"] { background: var(--btn); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+
 /* 止めている間は、止まっていることに気付けるよう、色を付ける */
 #logPause[aria-pressed="true"] { background: var(--brand-tint); color: var(--selected-ink); box-shadow: inset 0 0 0 1px var(--brand-strong); }
 .log { flex: 1; min-height: 240px; overflow-anchor: none; padding: 4px 18px 16px; overflow: auto; border-radius: 0 0 var(--radius) var(--radius); color: var(--log-Output); font: 13px/1.6 var(--mono); white-space: pre-wrap; word-break: break-all; }
@@ -146,11 +160,13 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .setting-tabs button[aria-selected="true"] { background: var(--selected); color: var(--selected-ink); font-weight: 600; }
 .setting-body { overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 22px 20px; }
 .setting-file { margin: 10px 0 4px; color: var(--muted); font-size: 12px; word-break: break-all; }
+
 /* 設定の項目。左に項目名、そのすぐ右に入力欄を、左端をそろえて並べる。項目名の列の幅は、その分類でいちばん長い項目名に合わせるので、広い画面でも入力欄が項目名から離れない */
 #settingItems section { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); }
 #settingItems section > :not(.item) { grid-column: 1 / -1; }
 .item { display: contents; }
 .item-label, .item-value { border-bottom: 1px solid var(--line); }
+
 /* 上の余白は、1行の項目名が、入力欄(高さ36px)の中央にそろう大きさ */
 .item-label { appearance: none; display: flex; align-items: flex-start; gap: 8px; max-width: 30rem; margin: 0; padding: 21px 24px 14px 0; border-width: 0 0 1px; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .item-label::before { content: ""; flex: none; margin-top: calc((1.55em - 9px) / 2); border-style: solid; border-width: 4.5px 0 4.5px 7px; border-color: transparent transparent transparent currentColor; transition: transform 0.12s; }
@@ -158,6 +174,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .item-label:hover { color: var(--brand-ink); }
 .item-label:focus-visible { outline-offset: -2px; }
 .item-value { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 0; }
+
 /* 文字を入れる欄(フォルダ、引数など)は、画面の幅に合わせて広げる。選択肢と数値の欄(is-short)は、広げない */
 .item .field { display: flex; gap: 6px; min-width: 0; max-width: var(--field-long); }
 .item .field.is-short { max-width: 22.5rem; }
@@ -165,10 +182,13 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .item .desc { color: var(--muted); font-size: 13px; white-space: pre-line; max-width: 70ch; }
 .item input[type="text"], .item select, .wizard .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
 .item input.is-expr, .item select.is-expr { font-family: var(--mono); font-size: 13px; }
+
 /* 薄く表示する既定値が入力欄に収まらないときは、末尾を「…」にする(全文は、説明を開くと読める) */
 .item input[type="text"]:placeholder-shown { text-overflow: ellipsis; }
+
 /* 認証情報。文字を伏せて表示する */
 .is-secret:not(:placeholder-shown) { -webkit-text-security: disc; }
+
 /* TVerとの連携 */
 .connect { padding: 14px 0 18px; border-bottom: 1px solid var(--line); }
 .connect .notice { margin: 0 0 14px !important; }
@@ -291,12 +311,15 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .stats-result .is-error th { color: var(--log-Error); }
 .stats h4 { margin: 14px 0 4px; font-size: 14px; }
 .stats-failures { margin: 0; padding: 0; color: var(--muted); font-size: 12.5px; list-style: none; overflow-wrap: anywhere; }
+
 @media (max-width: 1100px) {
 	.stats-tile, .stats-panel.is-quarter { grid-column: span 6; }
 	.stats-panel.is-wide, .stats-panel.is-third, .stats-panel.is-half { grid-column: 1 / -1; }
 }
+
 @media (max-width: 600px) {
 	.stats-panel.is-quarter { grid-column: 1 / -1; }
+
 	/* 日付が隣と重ならないように、最後から1つおきに出す */
 	.stats-chart li:nth-last-child(even) em { visibility: hidden; }
 }
@@ -346,6 +369,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 
 /* ダイアログ */
 .dialog { width: min(520px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); }
+
 /* ファイルの編集とフォルダ選び。広い画面では、幅と、編集する欄の高さを広げる */
 .dialog-wide { width: min(clamp(760px, 60vw, 1200px), calc(100vw - 40px)); }
 #fileText { height: clamp(20em, 55vh, 60em); }
@@ -356,6 +380,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .dialog .path { color: var(--muted); font-size: 12px; word-break: break-all; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .dialog .file-note { color: var(--muted); font-size: 12.5px; }
+
 /* リスト・履歴を表で開く画面。画面いっぱいに近い大きさで開き、表の中だけをスクロールする */
 .dialog-table { width: min(1800px, calc(100vw - 32px)); max-width: none; height: min(1100px, calc(100vh - 32px)); max-height: none; }
 .dialog-table form { height: 100%; }
@@ -371,6 +396,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .table-wrap th button { appearance: none; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; white-space: nowrap; cursor: pointer; }
 .table-wrap th button:hover { background: var(--btn-hover); }
 .table-wrap th button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
 /* 行の操作(対象のチェック、編集、削除)の列は、横にスクロールしても左に残す */
 .table-wrap .col-tools { position: sticky; left: 0; z-index: 1; overflow: visible; padding: 3px 8px; background: var(--field); box-shadow: inset -1px 0 0 var(--line); font-size: 12.5px; }
 .table-wrap th.col-tools { z-index: 3; padding: 6px 10px; background: var(--btn); color: var(--ink); font-weight: 600; }
@@ -380,6 +406,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .table-wrap tr.is-off td:not(.col-tools), .table-wrap tr.is-deleted td:not(.col-tools), .table-wrap tr.is-moved td:not(.col-tools) { color: var(--muted); }
 .table-wrap tr.is-deleted td:not(.col-tools) { text-decoration: line-through; }
 .table-wrap .table-mark { margin: 0 6px; color: var(--brand-ink); font-weight: 600; }
+
 /* 保存していない変更のある行と、書き換えた項目 */
 .table-wrap tr.is-changed td.col-tools { box-shadow: inset 3px 0 0 var(--brand-strong), inset -1px 0 0 var(--line); }
 .table-wrap td.is-edited { background: var(--brand-tint); }

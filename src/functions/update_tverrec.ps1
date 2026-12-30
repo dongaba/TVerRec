@@ -468,7 +468,7 @@ if ((Test-Path -LiteralPath $testToolsDir) -and !(Get-ChildItem -LiteralPath $te
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../resources/docker/beta/Dockerfile')
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../resources/docker/dev/Dockerfile')
 foreach ($name in 'beta', 'dev') {
-	$dockerDir = Join-Path $script:scriptRoot '../resources/docker' $name
+	$dockerDir = Join-Path $script:scriptRoot ('../resources/docker/{0}' -f $name)
 	if ((Test-Path -LiteralPath $dockerDir) -and !(Get-ChildItem -LiteralPath $dockerDir -Force)) { Remove-IfExist -Path $dockerDir }
 }
 
@@ -489,8 +489,8 @@ $movedLaunchers = @(
 	foreach ($launcher in $launchers) {
 		$oldLauncher = '{0}/{1}' -f $launcher.dir, $launcher.old
 		$newLauncher = '{0}/{1}' -f $launcher.dir, $launcher.new
-		if ((Test-Path -LiteralPath (Join-Path $script:scriptRoot '../' $oldLauncher)) -and (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../' $newLauncher))) {
-			Remove-Item -LiteralPath (Join-Path $script:scriptRoot '../' $oldLauncher) -Force
+		if ((Test-Path -LiteralPath (Join-Path $script:scriptRoot ('../{0}' -f $oldLauncher))) -and (Test-Path -LiteralPath (Join-Path $script:scriptRoot ('../{0}' -f $newLauncher)))) {
+			Remove-Item -LiteralPath (Join-Path $script:scriptRoot ('../{0}' -f $oldLauncher)) -Force
 			# 案内には、いま使っているOSのものだけを表示する
 			if (($launcher.dir -eq 'win') -eq $IsWindows) { '{0} → {1}' -f $oldLauncher, $newLauncher }
 		}

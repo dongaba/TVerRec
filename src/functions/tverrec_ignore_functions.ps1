@@ -187,6 +187,7 @@ function Update-IgnoreList {
 			5. リストを更新
 			6. ロックを解除
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(IgnoreTitle)')]
 	[CmdletBinding(SupportsShouldProcess = $true)]
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][String]$IgnoreTitle)

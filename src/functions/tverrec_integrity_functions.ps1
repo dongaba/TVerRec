@@ -478,6 +478,7 @@ function Update-MissingVideoHistory {
 			3. ファイルがない番組を、警告を出して「3:チェック失敗」で履歴に追記
 			4. ファイルがある番組のみ返す
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'ダウンロード履歴に追記するだけの内部関数のため')]
 	[OutputType([Object[]])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$VideoHists)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
@@ -600,6 +601,7 @@ function Reset-StalledValidation {
 			2. 履歴ファイルをロックし、最新の履歴を読み直す(確認してからロックするまでに、別のPCがチェックを始めていることがあるため)
 			3. 途中で止まった番組を「0:未チェック」に変更したレコードを追記(downloadDateは現在日時)
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(StalledHours)')]
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'ダウンロード履歴に追記するだけの内部関数のため')]
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $false)][Int]$StalledHours = 6)

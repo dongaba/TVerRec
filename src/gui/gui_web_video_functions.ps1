@@ -144,6 +144,7 @@ function Find-WebVideoFile {
 			folders(中のフォルダの名前)、files(中の番組。名前、大きさ、更新日時(1970年からのミリ秒)の配列)。
 			名前は、OSによって濁点が別の文字に分かれていることがあるので、そろえて返します。
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseLiteralInitializerForHashtable', '', Justification = '大文字と小文字を区別するハッシュテーブルが必要')]
 	[OutputType([Hashtable])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$Root,
@@ -243,6 +244,7 @@ function New-WebVideoIndex {
 			Sizes(番組の番号と、ファイルの大きさ)、Order(番組の番号を、一覧と同じ順に並べたもの)。
 			Savedを指定したときは、残した一覧も、このPCで使える結果もなければ、何も返しません。
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseLiteralInitializerForHashtable', '', Justification = '大文字と小文字を区別するハッシュテーブルが必要')]
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'GUIの中だけで使う一覧を作るだけで、システムの状態は変更しない')]
 	[OutputType([PSCustomObject])]
 	Param (
@@ -606,6 +608,7 @@ function Update-WebVideoDetail {
 		.OUTPUTS
 			[Void]
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(Path、Found)')]
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'GUIの中だけで使う情報を集めるだけで、システムの状態は変更しない')]
 	[OutputType([Void])]
 	Param (
@@ -823,6 +826,7 @@ function Get-WebWatchRecord {
 			[Hashtable]
 			番組の名前ごとに、at(見た位置。秒)、of(番組の長さ。秒)、done(最後まで見たかどうか)。
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseLiteralInitializerForHashtable', '', Justification = '大文字と小文字を区別するハッシュテーブルが必要')]
 	[OutputType([Hashtable])]
 	Param ()
 	$file = [System.IO.FileInfo]::new($script:watchFilePath)

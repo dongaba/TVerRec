@@ -191,7 +191,7 @@ function Clear-VideoInfoPrefetch {
 #----------------------------------------------------------------------
 # エピソードIDを配信終了日時の昇順(終了が近い順)に並べ替え
 #----------------------------------------------------------------------
-function Sort-EpisodeIDByEndAt {
+function Get-EpisodeIDSortedByEndAt {
 	<#
 		.SYNOPSIS
 			エピソードIDを、配信終了が近い順に並べ替えます。

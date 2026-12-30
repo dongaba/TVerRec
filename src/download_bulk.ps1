@@ -130,7 +130,7 @@ try {
 
 	# 全キーワードを通して、配信終了が近いものから順にダウンロード(終了日時が不明なものは最後、同条件なら収集順)
 	$endAtMap = if (Get-Variable -Name videoEndAtMap -Scope Script -ErrorAction SilentlyContinue) { $script:videoEndAtMap } else { @{} }
-	$sortedEpisodeIDs = @(Sort-EpisodeIDByEndAt -EpisodeIDs @($uniqueEpisodeIDs) -EndAtMap $endAtMap -FetchUnknown)
+	$sortedEpisodeIDs = @(Get-EpisodeIDSortedByEndAt -EpisodeIDs @($uniqueEpisodeIDs) -EndAtMap $endAtMap -FetchUnknown)
 	Invoke-EpisodeDownload -EpisodeID $sortedEpisodeIDs -KeywordMap $videoKeywordMap -StartTime $downloadStartTime -ToastGroup 'Bulk'
 
 	# 最終進捗表示

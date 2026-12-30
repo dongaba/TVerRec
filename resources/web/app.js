@@ -728,7 +728,7 @@ const CONNECT_ITEMS = { member_sid: 'myMemberSID', platform_uid: 'myPlatformUID'
 // Chrome拡張機能(resources/crx)のpopup.jsと同じく、TVerのページが公開しているSDK(window.TVer)から読み取る
 async function sendFromTVer(address, text) {
 	if (location.protocol !== 'https:' || !/(^|\.)tver\.jp$/.test(location.hostname)) {
-		if (confirm(text.notTVer)) location.href = 'https://tver.jp/mypage/fav';
+		if (confirm(text.notTVer)) location.assign('https://tver.jp/mypage/fav');
 		return;
 	}
 	try {
@@ -739,7 +739,7 @@ async function sendFromTVer(address, text) {
 		if (status.login) values.member_sid = status.session_id || (typeof tver.getSessionID === 'function' ? await tver.getSessionID() : '');
 		else { values.platform_uid = status.platform_uid; values.platform_token = status.platform_token; }
 		if (Object.values(values).some((value) => !value)) throw new Error('empty');
-		location.href = `${address}#${new URLSearchParams(values)}`;
+		location.assign(`${address}#${new URLSearchParams(values)}`);
 	} catch (error) { alert(text.failed); }
 }
 
@@ -1635,7 +1635,6 @@ function closeVideo() {
 }
 
 function playVideo(item) {
-	const screen = $('videoScreen');
 	stopVideo();
 	video.current = item;
 	video.retry = 0;
@@ -1643,7 +1642,7 @@ function playVideo(item) {
 	$('videoName').textContent = item.name;
 	$('videoNote').textContent = item.playable ? [item.series, formatDay(item.time), formatBytes(item.size)].filter(Boolean).join(' · ') : label(item.size < 0 ? 'WebVideoUnreadableText' : 'WebVideoNotPlayableText');
 	$('videoText').textContent = '';
-	api('GET', `/api/videos/detail?id=${item.id}`).then(({ text }) => { if (video.current === item) $('videoText').textContent = text; }).catch(() => {});
+	api('GET', `/api/videos/detail?id=${item.id}`).then(({ text }) => { if (video.current === item) $('videoText').textContent = text; }).catch(() => { /* 説明文は空のままにする */ });
 	$('videoBlank').hidden = true;
 	$('videoPlayer').scrollIntoView({ block: 'nearest' });
 	showWatchButton();
@@ -1658,7 +1657,7 @@ function startVideo(from) {
 	screen.hidden = false;
 	screen.src = `/api/video/${video.current.id}`;
 	// 自動では始められないブラウザーでは、再生ボタンを押してもらう
-	screen.play().catch(() => {});
+	screen.play().catch(() => { /* 再生ボタンが押されるのを待つ */ });
 }
 
 function watchVideo(screen) {

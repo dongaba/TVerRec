@@ -117,7 +117,7 @@ try {
 	Register-JobCleanup
 
 	# 配信終了が近いものから順にダウンロード(終了日時はまとめて並列取得し、ダウンロード時にも再利用する)
-	$episodeIDs = @(Sort-EpisodeIDByEndAt -EpisodeIDs @($episodeIDs) -FetchUnknown)
+	$episodeIDs = @(Get-EpisodeIDSortedByEndAt -EpisodeIDs @($episodeIDs) -FetchUnknown)
 	Invoke-EpisodeDownload -EpisodeID $episodeIDs -Keyword $script:msg.KeywordForListDownload -StartTime $totalStartTime -ToastTitle $script:msg.ListDownloading -ToastGroup 'List'
 
 	$toastUpdateParams = @{

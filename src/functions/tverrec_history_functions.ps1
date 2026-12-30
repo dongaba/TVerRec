@@ -860,6 +860,7 @@ function Limit-HistoryFile {
 			2. 指定期間より古いレコードをフィルタリング
 			3. フィルタリングされたレコードを履歴ファイルに保存
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(RetentionPeriod)')]
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][Int32]$RetentionPeriod)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
