@@ -129,3 +129,191 @@ Describe '実行権限の付与' -Skip:$IsWindows {
 		foreach ($file in $files) { [IO.File]::GetUnixFileMode($file).HasFlag([IO.UnixFileMode]::UserExecute) | Should -BeTrue -Because $file }
 	}
 }
+
+#----------------------------------------------------------------------
+# スクリプトとして実行したときの動作(ダウンロードから配置、旧バージョンからの移行まで)
+#----------------------------------------------------------------------
+Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
+	BeforeAll {
+		function script:Set-UtText { Param ([String]$Path, [String]$Text) ; [IO.Directory]::CreateDirectory((Split-Path $Path -Parent)) | Out-Null ; [IO.File]::WriteAllText($Path, $Text) }
+		function script:Get-UtText { Param ([String]$Path) ; [IO.File]::ReadAllText((Join-Path $script:utRoot $Path)) }
+		function script:Test-UtPath { Param ([String]$Path) ; Test-Path -LiteralPath (Join-Path $script:utRoot $Path) }
+		# フォルダの中の全ファイルの「相対パス=内容」の一覧(何も変わっていないことの確認用。作業ディレクトリは除く)
+		function script:Get-UtSnapshot {
+			$root = [IO.Path]::GetFullPath($script:utRoot)
+			@([IO.Directory]::GetFiles($root, '*', [IO.SearchOption]::AllDirectories).Where({ $_ -notmatch 'tverrec-update-temp' }) | Sort-Object | ForEach-Object { '{0}={1}' -f $_.Substring($root.Length), [IO.File]::ReadAllText($_) })
+		}
+		# * 本物のTVerRecのフォルダに触れないよう、一時ディレクトリに旧バージョンのTVerRecを作り、その中のupdate_tverrec.ps1を実行する
+		function script:Initialize-UtInstall {
+			Param ([String]$Name = 'TVerRec', [String]$Channel = 'release')
+			$script:utRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N')) $Name
+			$updater = Join-Path $script:utRoot 'src/functions/update_tverrec.ps1'
+			[IO.Directory]::CreateDirectory((Split-Path $updater -Parent)) | Out-Null
+			Copy-Item -LiteralPath $targetFile -Destination $updater
+			$files = @{
+				'VERSION'                     = '3.4.9'
+				'src/loop.ps1'                = 'old-loop'
+				'src/functions/old.ps1'       = 'old-func'
+				'unix/a.sh'                   = 'old-sh'
+				'unix/update_tverrec.sh'      = 'old-launcher'
+				'win/a.cmd'                   = 'old-cmd'
+				'log/my.log'                  = 'my-log'
+				'bin/ffmpeg'                  = 'my-ffmpeg'
+				'conf/system_setting.ps1'     = "`$script:timeoutSec = 5`n"
+				'conf/user_setting.ps1'       = "# 自分の設定`n`$script:updateChannel = '$Channel'`n`$script:downloadBaseDir = '/保存先/a b'`n"
+				'conf/keyword.conf'           = "キーワード`n"
+				'conf/ignore.conf'            = "除外`n"
+			}
+			foreach ($file in $files.Keys) { Set-UtText (Join-Path $script:utRoot $file) $files[$file] }
+		}
+		# * 更新処理は、テストを実行する側の$ErrorActionPreferenceを引き継ぐ(GitHub Actionsのpwshでは、Stopになっている)
+		#   利用者が実行するとき(pwsh -NoProfile update_tverrec.ps1)は既定のContinueなので、それに合わせる
+		#   (Stopのままだと、Move-Itemの失敗で処理が止まるため、「エラーが出ても先へ進んでしまう」という利用者の環境での動きを確認できない)
+		function script:Invoke-UtUpdater { $ErrorActionPreference = 'Continue' ; & (Join-Path $script:utRoot 'src/functions/update_tverrec.ps1') *>&1 | ForEach-Object { [String]$_ } }
+
+		# 配布物のzip(GitHubのzipと同じく、先頭にフォルダが1つある)
+		$script:utZip = Join-Path $TestDrive 'ut-release.zip'
+		$zipSource = Join-Path $TestDrive 'ut-zip'
+		$newFiles = @{
+			'VERSION'                          = '3.5.0'
+			'.gitignore'                       = 'new'
+			'src/loop.ps1'                     = 'new-loop'
+			'src/functions/added.ps1'          = 'new-func'
+			'src/functions/update_tverrec.ps1' = 'new-updater'
+			'src/gui/added/deep.ps1'           = 'new-deep'
+			'unix/a.sh'                        = 'new-sh'
+			'unix/b.sh'                        = 'new-sh'
+			'unix/TVerRec.command'             = 'new'
+			'unix/update_tverrec.sh'           = 'new-launcher'
+			'win/a.cmd'                        = 'new-cmd'
+			'conf/system_setting.ps1'          = "`$script:timeoutSec = 60`n"
+			'resources/sample/list.sample.csv' = 'sample'
+		}
+		foreach ($file in $newFiles.Keys) { Set-UtText (Join-Path $zipSource 'dongaba-TVerRec-0123abc' $file) $newFiles[$file] }
+		[IO.Compression.ZipFile]::CreateFromDirectory($zipSource, $script:utZip)
+	}
+	BeforeEach {
+		Push-Location
+		$script:utDownloaded = [System.Collections.Generic.List[String]]::new()
+		Mock Invoke-RestMethod { @([PSCustomObject]@{ prerelease = $true ; zipball_url = 'https://example.test/pre.zip' }, [PSCustomObject]@{ prerelease = $false ; zipball_url = 'https://example.test/release.zip' }, [PSCustomObject]@{ prerelease = $false ; zipball_url = 'https://example.test/older.zip' }) }
+		# * $script:を付けると、呼び出し元のupdate_tverrec.ps1の変数を指すため、付けない
+		Mock Invoke-WebRequest { $utDownloaded.Add([String]$Uri) ; Copy-Item -LiteralPath $utZip -Destination $OutFile }
+	}
+	AfterEach { Pop-Location }
+
+	It 'フォルダのパスが「<name>」でも、新しいファイルを配置し、作業ディレクトリを残さないこと' -ForEach @(@{ name = 'TVerRec' }, @{ name = 'TVer Rec' }) {
+		Initialize-UtInstall -Name $name
+		$out = Invoke-UtUpdater
+		Get-UtText 'VERSION' | Should -Be '3.5.0'
+		Get-UtText '.gitignore' | Should -Be 'new'
+		Get-UtText 'src/loop.ps1' | Should -Be 'new-loop'
+		Get-UtText 'src/functions/added.ps1' | Should -Be 'new-func'
+		Get-UtText 'src/gui/added/deep.ps1' | Should -Be 'new-deep'
+		Get-UtText 'win/a.cmd' | Should -Be 'new-cmd'
+		(Get-UtText 'conf/system_setting.ps1').Trim() | Should -Be '$script:timeoutSec = 60'
+		Test-UtPath 'tverrec-update-temp' | Should -BeFalse
+		($out -join "`n") | Should -Match 'アップデートを終了しました'
+	}
+	It '利用者の設定・キーワード・ログ・ツールは、そのまま残すこと' {
+		Initialize-UtInstall
+		$paths = 'conf/user_setting.ps1', 'conf/keyword.conf', 'conf/ignore.conf', 'log/my.log', 'bin/ffmpeg'
+		$before = $paths.ForEach({ (Get-UtText $_).TrimEnd() })
+		Invoke-UtUpdater | Out-Null
+		$after = $paths.ForEach({ (Get-UtText $_).TrimEnd() -replace "`r`n", "`n" })
+		$after | Should -Be $before
+	}
+	It 'アップデータ自身は置き換えず、次の起動時に更新するための目印のファイルを作ること' {
+		Initialize-UtInstall
+		$updaterBefore = Get-UtText 'src/functions/update_tverrec.ps1'
+		Invoke-UtUpdater | Out-Null
+		Get-UtText 'src/functions/update_tverrec.ps1' | Should -Be $updaterBefore
+		Get-UtText 'unix/update_tverrec.sh' | Should -Be 'old-launcher'
+		Test-UtPath 'log/updater_update.txt' | Should -BeTrue
+	}
+	It '更新チャンネルが「<channel>」なら、<url> を取得すること' -ForEach @(
+		@{ channel = 'release' ; url = 'https://example.test/release.zip' }
+		@{ channel = 'prerelease' ; url = 'https://example.test/pre.zip' }
+		@{ channel = 'master' ; url = 'https://github.com/dongaba/TVerRec/archive/refs/heads/master.zip' }
+		@{ channel = 'beta' ; url = 'https://github.com/dongaba/TVerRec/archive/refs/heads/beta.zip' }
+		@{ channel = 'dev' ; url = 'https://github.com/dongaba/TVerRec/archive/refs/heads/dev.zip' }
+	) {
+		Initialize-UtInstall -Channel $channel
+		Invoke-UtUpdater | Out-Null
+		@($script:utDownloaded) | Should -Be @($url)
+	}
+	It 'user_setting.ps1がなくても、安定版に更新し、user_setting.ps1を作らないこと' {
+		Initialize-UtInstall
+		Remove-Item -LiteralPath (Join-Path $script:utRoot 'conf/user_setting.ps1')
+		Invoke-UtUpdater | Out-Null
+		@($script:utDownloaded) | Should -Be @('https://example.test/release.zip')
+		Get-UtText 'VERSION' | Should -Be '3.5.0'
+		Test-UtPath 'conf/user_setting.ps1' | Should -BeFalse
+	}
+	It 'リリースの情報を取得できなければ、例外にして、何も変えないこと' {
+		Initialize-UtInstall
+		Mock Invoke-RestMethod { throw 'network down' }
+		$before = Get-UtSnapshot
+		{ Invoke-UtUpdater } | Should -Throw '*ダウンロードに失敗しました*'
+		Get-UtSnapshot | Should -Be $before
+	}
+	It 'zipのダウンロードに失敗したら、例外にして、何も変えないこと' {
+		Initialize-UtInstall
+		Mock Invoke-WebRequest { throw 'network down' }
+		$before = Get-UtSnapshot
+		{ Invoke-UtUpdater } | Should -Throw '*ダウンロードに失敗しました*'
+		Get-UtSnapshot | Should -Be $before
+	}
+	It 'ダウンロードしたzipが壊れていたら、例外にして何も変えず、もう一度実行すれば更新できること' {
+		Initialize-UtInstall
+		Mock Invoke-WebRequest { Set-Content -LiteralPath $OutFile -Value 'not a zip' -NoNewline }
+		$before = Get-UtSnapshot
+		{ Invoke-UtUpdater } | Should -Throw '*解凍に失敗しました*'
+		Get-UtSnapshot | Should -Be $before
+		Mock Invoke-WebRequest { Copy-Item -LiteralPath $utZip -Destination $OutFile }
+		Invoke-UtUpdater | Out-Null
+		Get-UtText 'VERSION' | Should -Be '3.5.0'
+		Test-UtPath 'tverrec-update-temp' | Should -BeFalse
+	}
+	It 'シェルスクリプトに実行権限を付けること' -Skip:$IsWindows {
+		Initialize-UtInstall
+		Invoke-UtUpdater | Out-Null
+		foreach ($file in 'unix/a.sh', 'unix/b.sh', 'unix/TVerRec.command') { [IO.File]::GetUnixFileMode((Join-Path $script:utRoot $file)).HasFlag([IO.UnixFileMode]::UserExecute) | Should -BeTrue -Because $file }
+	}
+	It '履歴にsubtitle列がなければ、内容を変えずに列を足し、元の履歴を.bakに残すこと' {
+		Initialize-UtInstall
+		$history = "`"videoPage`",`"title`"`n`"https://example.test/1`",`"題,`"`"引用`"`"`"`n`"https://example.test/2`",`"題2`"`n"
+		Set-UtText (Join-Path $script:utRoot 'db/history.csv') $history
+		Invoke-UtUpdater | Out-Null
+		$rows = @(Import-Csv -LiteralPath (Join-Path $script:utRoot 'db/history.csv') -Encoding UTF8)
+		$rows.videoPage | Should -Be @('https://example.test/1', 'https://example.test/2')
+		$rows.title | Should -Be @('題,"引用"', '題2')
+		$rows.subtitle | Should -Be @('', '')
+		Get-UtText 'db/history.csv.bak' | Should -Be $history
+	}
+	It '履歴にsubtitle列があれば、履歴を書き換えないこと' {
+		Initialize-UtInstall
+		$history = "`"videoPage`",`"subtitle`"`n`"https://example.test/1`",`"1`"`n"
+		Set-UtText (Join-Path $script:utRoot 'db/history.csv') $history
+		Invoke-UtUpdater | Out-Null
+		Get-UtText 'db/history.csv' | Should -Be $history
+		Test-UtPath 'db/history.csv.bak' | Should -BeFalse
+	}
+	It '古い版(v2.9.7以前)のリストをdbフォルダに移して足りない列を足し、使わなくなったファイルとフォルダを削除すること' {
+		Initialize-UtInstall
+		Set-UtText (Join-Path $script:utRoot 'list/list.csv') "seriesName,seriesID,seasonName,seasonID,episodeNo,episodeName,episodeID,media,provider,broadcastDate,endTime,keyword,ignoreWord`n番組,sr1,本編,ss1,1,第1話,ep1,局,系列,1月1日,1月8日,キーワード,`n"
+		foreach ($file in 'lib/a.txt', 'img/a.png', 'docker/a', 'db/history.lock', 'src/tverrec_bulk.ps1') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
+		Invoke-UtUpdater | Out-Null
+		$row = @(Import-Csv -LiteralPath (Join-Path $script:utRoot 'db/list.csv') -Encoding UTF8)
+		$row.Count | Should -Be 1
+		$row[0].seriesName | Should -Be '番組'
+		$row[0].episodeID | Should -Be 'ep1'
+		$row[0].PSObject.Properties.Name | Should -Contain 'descriptionText'
+		foreach ($path in 'list', 'lib', 'img', 'docker', 'db/history.lock', 'src/tverrec_bulk.ps1') { Test-UtPath $path | Should -BeFalse -Because $path }
+	}
+	It '設定の変数名の誤り(addBrodcastDate)を直し、ほかの行は変えないこと' {
+		Initialize-UtInstall
+		Set-UtText (Join-Path $script:utRoot 'conf/user_setting.ps1') "# 自分の設定`n`$script:addBrodcastDate = `$true`n`$script:timeoutSec = 7`n"
+		Invoke-UtUpdater | Out-Null
+		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be @('# 自分の設定', '$script:addBroadcastDate = $true', '$script:timeoutSec = 7')
+	}
+}
