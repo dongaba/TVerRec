@@ -879,6 +879,8 @@ function Stop-ProcessTree {
 	& /bin/sh -c 'kill -TERM "$@" 2> /dev/null' sh @targetIds
 	$limit = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
 	while (([DateTime]::UtcNow -lt $limit) -and (@($processes.Where({ !$_.HasExited })).Count -gt 0)) { Start-Sleep -Milliseconds 100 }
-	foreach ($process in $processes) { try { if (!$process.HasExited) { $process.Kill($true) } } catch { Write-Debug $_ } }
+	# * GitHubのmacOSで、Kill($true)を使うと処理が戻らなくなったため、調べておいたIDを指定して強制終了する
+	$remainingIds = @($processes.Where({ !$_.HasExited }).ForEach({ $_.Id }))
+	if ($remainingIds.Count -gt 0) { & /bin/sh -c 'kill -KILL "$@" 2> /dev/null' sh @remainingIds }
 }
 #endregion プロセスの終了
