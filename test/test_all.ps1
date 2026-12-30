@@ -14,3 +14,4 @@ Invoke-Pester ./test/functions/gui_web_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_instance_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_keyword_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/start_stop_tverrec.Tests.ps1 -Output Detailed
+Invoke-Pester ./test/functions/unix_common.Tests.ps1 -Output Detailed
