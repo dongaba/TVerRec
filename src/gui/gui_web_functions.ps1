@@ -189,8 +189,11 @@ function Initialize-WebGuiState {
 	$script:webContainer = $false
 	# 番組を見る画面(gui_web_video_functions.ps1)。Videosは見つけた番組、VideoScanは番組を探している処理、StreamPumpは番組を送る処理
 	$script:webVideoIndex = $null
+	$script:webWatch = @{}
+	$script:webWatchStamp = ''
 	$script:webVideoRoots = @()
 	$script:webVideoScan = $null
+	$script:webVideoDetail = @{ Version = '' ; Known = [System.Collections.Concurrent.ConcurrentDictionary[String, Object]]::new() ; Found = @{} ; Shared = @{ Checked = 0 ; IsDone = $false ; Stop = $false } ; Background = $null }
 	$script:webStreamPump = $null
 	$script:webStreamShared = $null
 	# ほかの端末から開くとき(gui_web_remote_functions.ps1)。Gateは、中継を通った要求かどうかを見分ける合図
@@ -2023,6 +2026,17 @@ function Invoke-WebRequestHandler {
 		}
 		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1'))) }
 		'GET /api/videos/list' { return (New-WebVideoListResponse) }
+		'GET /api/videos/details' { return (New-WebVideoDetailResponse) }
+		'GET /api/videos/search' { return (New-WebJsonResponse -Data @{ ids = @(Find-WebVideoText -Text ([String]$Request.Query['text'])) }) }
+		'GET /api/videos/detail' {
+			$detail = $script:webVideoDetail.Found[[String]$Request.Query['id']]
+			return (New-WebJsonResponse -Data @{ text = $(if ($null -ne $detail) { $detail[2] } else { '' }) })
+		}
+		'GET /api/videos/watch' { return (New-WebJsonResponse -Data (Get-WebWatchRecord)) }
+		'POST /api/videos/watch' {
+			$status = Save-WebWatchRecord -Data $body
+			return (New-WebJsonResponse -Status $status -Data @{ ok = $status -eq 200 })
+		}
 		'GET /api/remote' {
 			if ($isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			return (New-WebJsonResponse -Data @{ urls = @(Get-WebRemoteUrl) })

@@ -316,7 +316,7 @@ Describe 'diagnose.ps1' {
 		$r.Result.Where({ $_.Id -eq 'Keyword' }).Location | Should -BeLike '*container-data*'
 		# 残しておきたいファイルが、すべて container-data に置かれること
 		$initialize = Get-Content -LiteralPath (Join-Path $root 'src/functions/initialize.ps1') -Raw
-		foreach ($name in 'keyword.conf', 'ignore.conf', 'history.csv', 'download_stats.csv', 'list.csv') { $initialize | Should -Match ([Regex]::Escape(('$script:containerDir ''{0}''' -f $name))) }
+		foreach ($name in 'keyword.conf', 'ignore.conf', 'history.csv', 'download_stats.csv', 'watch_history.csv', 'list.csv') { $initialize | Should -Match ([Regex]::Escape(('$script:containerDir ''{0}''' -f $name))) }
 	}
 	It '移動先が複数あれば、番号で見分けられる' {
 		Set-Content -LiteralPath $script:userSetting -Value @(('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'video')), ('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work')), ('$script:saveBaseDir = ''{0};{1}''' -f (Join-Path $script:sandbox 'log'), (Join-Path $script:sandbox 'missing')))

@@ -189,6 +189,7 @@ You normally use only the files that start TVerRec, and the `conf`, `db` and `lo
     ├─ db/ ............... Records
     │  ├─ history.csv ....... Download history
     │  ├─ download_stats.csv  Statistics records
+    │  ├─ watch_history.csv . Watch records
     │  └─ list.csv .......... List for downloading from a list
     ├─ log/ .............. Logs (deleted automatically after a while)
     ├─ bin/ .............. youtube-dl and ffmpeg (downloaded automatically)

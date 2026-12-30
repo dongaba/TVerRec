@@ -193,6 +193,10 @@ $script:histLockFilePath = Join-Path $script:lockDir 'history.lock'
 $script:statsFilePath = Join-Path $script:dbDir 'download_stats.csv'
 $script:statsLockFilePath = Join-Path $script:lockDir 'stats.lock'
 
+# 番組を見た記録のパス(ブラウザー版のGUIで使う)
+$script:watchFilePath = Join-Path $script:dbDir 'watch_history.csv'
+$script:watchLockFilePath = Join-Path $script:lockDir 'watch.lock'
+
 # ダウンロードリストのパス
 $script:listFilePath = Join-Path $script:listDir 'list.csv'
 $script:listFileSamplePath = Join-Path $script:sampleDir 'list.sample.csv'

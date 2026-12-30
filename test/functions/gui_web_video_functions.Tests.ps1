@@ -12,6 +12,8 @@ BeforeAll {
 	$script:confDir = $TestDrive
 	# 終了するときに使う、プロセスを終了する関数
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
+	# 見た記録を書くときに使う、ロックと追記の関数
+	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
@@ -32,6 +34,10 @@ BeforeAll {
 		$script:saveBaseDir = '{0};{1}' -f (Join-Path $script:tvRoot 'save'), (Join-Path $script:tvRoot 'つながっていない')
 		$script:downloadBaseDir = Join-Path $script:tvRoot 'dl'
 		$script:downloadWorkDir = $script:tvRoot
+		$script:fileInfo = @{}
+		$script:fileStream = @{}
+		$script:watchFilePath = Join-Path $script:tvRoot 'watch_history.csv'
+		$script:watchLockFilePath = Join-Path $script:tvRoot 'watch.lock'
 		$script:guiRemoteHost = ''
 		$script:ytdlPath = '/opt/tverrec/bin/yt-dlp'
 		$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
@@ -217,6 +223,189 @@ Describe '番組の一覧' -Skip:$IsWindows {
 	It '一覧を残せなくても、一覧は返すこと' {
 		[System.IO.File]::WriteAllText((Join-Path $script:tvRoot 'private'), 'フォルダを作れないようにする')
 		(Wait-TestVideoList).items.Count | Should -Be 2
+	}
+}
+
+Describe '番組の長さと説明文' -Skip:$IsWindows {
+	BeforeAll {
+		# 必要なボックスだけの、小さなmp4を作る
+		function script:New-TestBox { Param ([String]$Name, [Byte[]]$Data) $size = [BitConverter]::GetBytes([UInt32]($Data.Length + 8)) ; [Array]::Reverse($size) ; return [Byte[]]($size + [System.Text.Encoding]::GetEncoding(28591).GetBytes($Name) + $Data) }
+		function script:New-TestNumber { Param ([UInt32]$Value) $bytes = [BitConverter]::GetBytes($Value) ; [Array]::Reverse($bytes) ; return [Byte[]]$bytes }
+		function script:New-TestMp4 {
+			Param ([String]$Path, [Int]$Seconds, [String]$Text, [String]$Date, [Switch]$IsLast, [Switch]$IsLong)
+			$text4 = { Param ($Name, $Value) New-TestBox $Name (New-TestBox 'data' ([Byte[]]((New-TestNumber 1) + (New-TestNumber 0) + [System.Text.Encoding]::UTF8.GetBytes($Value)))) }
+			$ilst = [Byte[]]((& $text4 'desc' '短い') + (& $text4 'ldes' $Text) + (& $text4 "$([Char]0xA9)day" $Date))
+			$mvhd = if ($IsLong) { [Byte[]](@([Byte]1) + [Byte[]]::new(19) + (New-TestNumber 1000) + (New-TestNumber 0) + (New-TestNumber ($Seconds * 1000)) + [Byte[]]::new(80)) } else { [Byte[]]([Byte[]]::new(12) + (New-TestNumber 1000) + (New-TestNumber ($Seconds * 1000)) + [Byte[]]::new(80)) }
+			$moov = New-TestBox 'moov' ([Byte[]]((New-TestBox 'mvhd' $mvhd) + (New-TestBox 'trak' ([Byte[]]::new(50))) + (New-TestBox 'udta' (New-TestBox 'meta' ([Byte[]]([Byte[]]::new(4) + (New-TestBox 'ilst' $ilst)))))))
+			$mdat = New-TestBox 'mdat' ([Byte[]]::new(5000))
+			[System.IO.File]::WriteAllBytes($Path, [Byte[]]((New-TestBox 'ftyp' ([Byte[]]::new(8))) + $(if ($IsLast) { $mdat + $moov } else { $moov + $mdat })))
+		}
+		function script:Wait-TestDetail {
+			Wait-TestVideoList | Out-Null
+			foreach ($i in 1..200) { if ((Get-WebVideoState).detailed -lt 0) { return } ; Start-Sleep -Milliseconds 50 }
+			throw '調べ終わらない'
+		}
+		$script:tvDetailId = { Param ($Name) (Get-TestVideoItem).Where({ $_.name -eq $Name })[0].id }
+	}
+	BeforeEach { Reset-TestVideo ; New-TestMp4 -Path $script:tvFile -Seconds 1500 -Text '港町の食堂。ゲスト: 山田花子' -Date '20250206' }
+	AfterEach { Stop-WebVideo }
+
+	It '長さ、放送日の年、長いほうの説明文を読むこと(<Name>)' -ForEach @(
+		@{ Name = '情報が先頭' ; Option = @{} }
+		@{ Name = '情報が末尾' ; Option = @{ IsLast = $true } }
+		@{ Name = '長い番組の形式' ; Option = @{ IsLong = $true } }
+	) {
+		New-TestMp4 -Path $script:tvFile -Seconds 1500 -Text '港町の食堂' -Date '20250206' @Option
+		Read-WebVideoDetail -Path $script:tvFile | Should -Be 1500, 2025, '港町の食堂'
+	}
+
+	It 'mp4でない内容でも、例外にも、終わらない処理にもならないこと(<Name>)' -ForEach @(
+		@{ Name = '空' ; Bytes = @() }
+		@{ Name = '大きさが0の並び' ; Bytes = [Byte[]]::new(100) }
+		@{ Name = '大きさがファイルより大きい' ; Bytes = [Byte[]](0x7F, 0xFF, 0xFF, 0xFF, 0x6D, 0x6F, 0x6F, 0x76, 0, 0) }
+		@{ Name = '大きさが見出しより小さい' ; Bytes = [Byte[]](0, 0, 0, 2, 0x6D, 0x6F, 0x6F, 0x76, 0, 0) }
+	) {
+		[System.IO.File]::WriteAllBytes($script:tvFile, [Byte[]]$Bytes)
+		Read-WebVideoDetail -Path $script:tvFile | Should -Be 0, 0, ''
+	}
+
+	It '名前と説明文のどちらからも探せて、すべての言葉が入っている番組だけを返すこと' {
+		Wait-TestDetail
+		$id = & $script:tvDetailId '番組A 第1話'
+		Find-WebVideoText -Text '山田花子' | Should -Be $id
+		Find-WebVideoText -Text '番組a　食堂' | Should -Be $id -Because '全角の空白で区切れて、大文字と小文字を区別しない'
+		Find-WebVideoText -Text '山田花子 いない人' | Should -BeNullOrEmpty
+		Find-WebVideoText -Text ' ' | Should -BeNullOrEmpty
+	}
+
+	It '長さと年を、番組の番号ごとに返すこと' {
+		Wait-TestDetail
+		$response = New-WebVideoDetailResponse
+		$reader = [System.IO.StreamReader]::new([System.IO.Compression.GZipStream]::new($response.Stream, [System.IO.Compression.CompressionMode]::Decompress))
+		$details = $reader.ReadToEnd() | ConvertFrom-Json -AsHashtable
+		$details.Count | Should -Be 1 -Because '分からない番組は送らない'
+		$details[(& $script:tvDetailId '番組A 第1話')] | Should -Be 1500, 2025
+	}
+
+	It '調べた結果を残し、番組を移しても、読み直さないこと' {
+		Wait-TestDetail
+		Stop-WebVideo
+		$cache = $script:tvCache -replace 'json\z', 'tsv'
+		(Get-Item -LiteralPath $cache).UnixFileMode | Should -Be ([System.IO.UnixFileMode]'UserRead, UserWrite')
+		# 書きかけの行があっても、ほかの行は使えること
+		[System.IO.File]::AppendAllText($cache, "123`t書きかけ")
+		# 中身を壊した同じ大きさのファイルに替える。読み直していれば、長さが0になる
+		$size = (Get-Item -LiteralPath $script:tvFile).Length
+		Remove-Item -LiteralPath $script:tvFile
+		New-Item -ItemType Directory -Path (Join-Path $script:tvRoot 'save/ドラマ/番組A') -Force | Out-Null
+		[System.IO.File]::WriteAllBytes((Join-Path $script:tvRoot 'save/ドラマ/番組A/番組A 第1話.mp4'), [Byte[]]::new($size))
+		Initialize-WebGuiState
+		Wait-TestDetail
+		$script:webVideoDetail.Found[(& $script:tvDetailId '番組A 第1話')][0] | Should -Be 1500
+	}
+
+	It '番組を分けているフォルダを返すこと(番組のフォルダそのものは、含めない)' {
+		New-Item -ItemType Directory -Path (Join-Path $script:tvRoot 'save/ドラマ/2025年/番組B') -Force | Out-Null
+		[System.IO.File]::WriteAllText((Join-Path $script:tvRoot 'save/ドラマ/2025年/番組B/番組B.mp4'), 'x')
+		$items = (Wait-TestVideoList).items
+		$items.Where({ $_.name -eq '番組B' })[0].group | Should -Be 'ドラマ'
+		$items.Where({ $_.name -eq '番組A 第1話' })[0].group | Should -Be ''
+		$items.Where({ $_.name -eq '新しい番組' })[0].group | Should -Be ''
+	}
+}
+
+Describe '番組を見た記録' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestVideo
+		$script:tvId = (Wait-TestVideoList).items.Where({ $_.name -eq '番組A 第1話' })[0].id
+	}
+
+	It '記録がなければ、空を返すこと' { (Get-WebWatchRecord).Count | Should -Be 0 }
+
+	It '番組の名前ごとに、最後の記録を返すこと' {
+		Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'watching' ; at = 10 ; of = 300 } | Should -Be 200
+		(Get-WebWatchRecord)['番組A 第1話'].at | Should -Be 10
+		Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'watching' ; at = 120 ; of = 300 } | Should -Be 200
+		$seen = (Get-WebWatchRecord)['番組A 第1話']
+		$seen.at | Should -Be 120
+		$seen.of | Should -Be 300
+		$seen.done | Should -BeFalse
+		Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'watched' ; at = 0 ; of = 300 } | Should -Be 200
+		(Get-WebWatchRecord)['番組A 第1話'].done | Should -BeTrue
+	}
+
+	It '記録を消せること' {
+		Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'watched' ; at = 0 ; of = 300 } | Should -Be 200
+		Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'none' ; at = 0 ; of = 0 } | Should -Be 200
+		(Get-WebWatchRecord).Count | Should -Be 0
+	}
+
+	It 'ほかのPCのTVerRecが書いた記録も、読み直すこと' {
+		(Get-WebWatchRecord).Count | Should -Be 0
+		Set-Content -LiteralPath $script:watchFilePath -Encoding UTF8 -Value '"updateDate","videoName","position","duration","status"', '"2026-01-01 00:00:00","番組B","5","60","watching"'
+		(Get-WebWatchRecord)['番組B'].at | Should -Be 5
+	}
+
+	It '濁点が分かれているファイル名も、同じ名前として記録すること' {
+		$name = 'ドラマ「が」'
+		[System.IO.File]::WriteAllText((Join-Path $script:tvRoot ('save/{0}.mp4' -f $name.Normalize([System.Text.NormalizationForm]::FormD))), 'x')
+		$id = (Wait-TestVideoList -Refresh).items.Where({ $_.name.Normalize() -ceq $name })[0].id
+		Save-WebWatchRecord -Data @{ id = $id ; status = 'watched' ; at = 0 ; of = 1 } | Should -Be 200
+		(Get-WebWatchRecord).ContainsKey($name) | Should -BeTrue
+	}
+
+	It '一覧にない番組は404、正しくない内容は400にして、何も書かないこと(<Name>)' -ForEach @(
+		@{ Name = '番号がない' ; Data = @{ status = 'watched' ; at = 0 ; of = 1 } ; Expected = 404 }
+		@{ Name = '知らない番号' ; Data = @{ id = 'ffffffffffffffff' ; status = 'watched' ; at = 0 ; of = 1 } ; Expected = 404 }
+		@{ Name = '知らない状態' ; Data = @{ id = '*' ; status = 'x' ; at = 0 ; of = 1 } ; Expected = 400 }
+		@{ Name = '負の位置' ; Data = @{ id = '*' ; status = 'watching' ; at = -1 ; of = 1 } ; Expected = 400 }
+		@{ Name = '数字でない長さ' ; Data = @{ id = '*' ; status = 'watching' ; at = 1 ; of = '=1+1' } ; Expected = 400 }
+	) {
+		if ($Data['id'] -eq '*') { $Data['id'] = $script:tvId }
+		Save-WebWatchRecord -Data $Data | Should -Be $Expected
+		Test-Path -LiteralPath $script:watchFilePath | Should -BeFalse
+	}
+
+	It 'ほかの処理が書き込んでいるときは、409にして、記録を変えないこと' {
+		New-Item -ItemType File -Path $script:watchLockFilePath | Out-Null
+		Mock Wait-WebFileLock { $false }
+		Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'watched' ; at = 0 ; of = 1 } | Should -Be 409
+		Test-Path -LiteralPath $script:watchFilePath | Should -BeFalse
+	}
+
+	It '整理すると、番組ごとの最後の行だけが残ること' {
+		foreach ($at in 1..6) { Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'watching' ; at = $at ; of = 300 } | Out-Null }
+		Compress-WebWatchRecord -MinRows 7
+		@(Import-Csv -LiteralPath $script:watchFilePath).Count | Should -Be 6 -Because '行が少ないうちは、何もしない'
+		Compress-WebWatchRecord -MinRows 5
+		$rows = @(Import-Csv -LiteralPath $script:watchFilePath)
+		$rows.Count | Should -Be 1
+		$rows[0].position | Should -Be '6'
+		(Get-WebWatchRecord)['番組A 第1話'].at | Should -Be 6
+		@(Get-ChildItem -LiteralPath $script:tvRoot -Filter '*.tmp').Count | Should -Be 0
+	}
+}
+
+Describe '保存先の見分け' -Skip:$IsWindows {
+	BeforeEach { Reset-TestVideo }
+
+	It '番組ごとに、どの保存先にあるかを返すこと' {
+		$items = (Wait-TestVideoList).items
+		(Get-WebVideoState).places | Should -Be 'save', 'dl'
+		$items.Where({ $_.name -eq '番組A 第1話' })[0].place | Should -Be 0
+		$items.Where({ $_.name -eq '新しい番組' })[0].place | Should -Be 1
+	}
+
+	It '保存先が入れ子になっているときは、内側の保存先の番組にすること' {
+		$script:downloadBaseDir = Join-Path $script:tvRoot 'save/番組A'
+		(Wait-TestVideoList).items.Where({ $_.name -eq '番組A 第1話' })[0].place | Should -Be 1
+	}
+
+	It '同じ名前の保存先は、場所で見分けられること' {
+		New-Item -ItemType Directory -Path (Join-Path $script:tvRoot 'outside/dl') | Out-Null
+		$script:saveBaseDir = Join-Path $script:tvRoot 'outside/dl'
+		Wait-TestVideoList | Out-Null
+		(Get-WebVideoState).places | Should -Be $script:saveBaseDir, $script:downloadBaseDir
 	}
 }
 

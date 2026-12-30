@@ -19,9 +19,9 @@ function label(key, ...values) {
 	return text.replace(/\{(\d)\}/g, (mark, index) => (values[index] === undefined ? mark : values[index]));
 }
 
-async function api(method, path, body) {
+async function api(method, path, body, isKeepAlive = false) {
 	// X-TVerRecヘッダーは、この画面からの要求であることを示す(TVerRecは、このヘッダーの無い変更の要求を断る)
-	const options = { method, cache: 'no-store', headers: { 'X-TVerRec': '1' } };
+	const options = { method, cache: 'no-store', headers: { 'X-TVerRec': '1' }, keepalive: isKeepAlive };
 	if (body !== undefined) { options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
 	const response = await fetch(path, options);
 	const isJson = (response.headers.get('content-type') || '').includes('json');
@@ -1329,25 +1329,54 @@ async function loadStats(period) {
 
 // ---------------------------------------------------------------- 番組を見る
 const VIDEO_PAGE = 100;
-const RESUME_KEY = 'tverrec.resume';
-const video = { items: [], version: '', loaded: false, loading: false, sort: 'new', current: null, start: 0, savedAt: 0, retry: 0 };
+const video = { items: [], places: [], filters: {}, details: {}, detailed: 0, found: new Set(), foundFor: '', timer: 0, version: '', loaded: false, loading: false, sort: 'new', current: null, start: 0, watch: {}, savedAt: 0, isMarked: false, retry: 0 };
 
-// 見た位置は、このブラウザーに覚えさせる(番組の番号ごとに、at=位置(秒)、of=長さ(秒)、done=最後まで見たか、on=最後に見た日時)
-function readResume() {
-	try { return JSON.parse(localStorage.getItem(RESUME_KEY)) || {}; } catch (error) { return {}; }
+// 番組を見た記録(番組の名前ごとに、at=見た位置(秒)、of=長さ(秒)、done=最後まで見たか)。
+// どの端末からも続きを見られるように、TVerRecの側に保存する。場所ではなく名前で記録するので、番組を移動しても引き継がれる
+const watchName = (item) => item.name.normalize('NFC');
+const watchOf = (item) => video.watch[watchName(item)];
+
+async function loadWatch() {
+	// 読み込めないときは、いまの記録のまま続ける
+	try { video.watch = await api('GET', '/api/videos/watch'); } catch (error) { return; }
+	if (video.loaded) showVideos(true);
+	showWatchButton();
 }
 
-function saveResume(isEnded = false) {
-	const screen = $('videoScreen');
-	// 前回の位置に移る前に、最初の位置で上書きしない
-	if (!video.current || !(screen.duration > 0) || video.start) return;
-	const all = readResume();
-	const done = isEnded || screen.currentTime > screen.duration * 0.95;
-	all[video.current.id] = { at: done ? 0 : Math.floor(screen.currentTime), of: Math.floor(screen.duration), done, on: Date.now() };
-	// 増え続けないように、最近見た500本だけを残す
-	const recent = Object.entries(all).sort((a, b) => b[1].on - a[1].on).slice(0, 500);
-	try { localStorage.setItem(RESUME_KEY, JSON.stringify(Object.fromEntries(recent))); } catch (error) { /* 覚えられないだけで、再生は続ける */ }
+// status: watching=途中まで見た、watched=最後まで見た、none=記録を消す
+async function sendWatch(status, at, of) {
+	const item = video.current;
+	if (status === 'none') delete video.watch[watchName(item)]; else video.watch[watchName(item)] = { at, of, done: status === 'watched' };
 	video.savedAt = Date.now();
+	showWatchButton();
+	// 画面を閉じるときも、最後まで送る。保存できなくても、再生は続ける(次に送るときに保存される)
+	try { await api('POST', '/api/videos/watch', { id: item.id, status, at, of }, true); } catch (error) { console.warn(error); }
+}
+
+function saveWatch(isEnded = false) {
+	const screen = $('videoScreen');
+	// 前回の位置に移る前に、最初の位置で上書きしない。ボタンで変えた記録も、上書きしない
+	if (!video.current || !(screen.duration > 0) || video.start || video.isMarked) return;
+	const at = Math.floor(screen.currentTime);
+	const seen = watchOf(video.current);
+	const done = isEnded || screen.currentTime > screen.duration * 0.95;
+	// 開いただけの番組や、変わっていない記録は送らない。最後まで見た番組は、しばらく見直すまでは、視聴済みのままにする
+	if (done ? seen && seen.done : at < (!seen ? 5 : seen.done ? 60 : 0) || (seen && !seen.done && seen.at === at)) return;
+	sendWatch(done ? 'watched' : 'watching', done ? 0 : at, Math.floor(screen.duration));
+}
+
+function showWatchButton() {
+	const button = $('videoWatched');
+	const seen = video.current && watchOf(video.current);
+	button.hidden = !video.current;
+	setLabel(button, seen && seen.done ? 'WebVideoMarkUnwatched' : 'WebVideoMarkWatched');
+}
+
+function toggleWatched() {
+	const seen = watchOf(video.current);
+	video.isMarked = true;
+	if (seen && seen.done) sendWatch('none', 0, 0); else sendWatch('watched', 0, Math.floor($('videoScreen').duration) || 0);
+	showVideos(true);
 }
 
 const formatClock = (seconds) => {
@@ -1357,13 +1386,132 @@ const formatClock = (seconds) => {
 
 const formatDay = (time) => new Date(time).toLocaleDateString(document.documentElement.lang, { year: 'numeric', month: 'numeric', day: 'numeric' });
 
-function buildVideoItem(item, resume) {
-	const seen = resume[item.id];
-	const facts = [video.sort === 'series' ? '' : item.series, formatDay(item.time), formatBytes(item.size)].filter(Boolean).join(' · ');
+// 絞り込みの条件。choicesは選べる値と名前、testは番組が条件に合うかどうか。選べる値が1つだけの条件は、出さない
+const DAY = 86400000;
+const VIDEO_FILTERS = [
+	{
+		id: 'watch', name: 'WebVideoFilterWatch',
+		choices: () => [['new', label('WebVideoWatchNew')], ['watching', label('WebVideoWatchWatching')], ['done', label('WebVideoWatched')]],
+		test: (item, value) => { const seen = watchOf(item); return value === (!seen ? 'new' : seen.done ? 'done' : 'watching'); }
+	},
+	{
+		id: 'saved', name: 'WebVideoFilterSaved',
+		choices: () => [1, 7, 30, 365].map((days) => [String(days), label(`WebVideoSaved${days}`)]),
+		test: (item, value) => item.time >= new Date().setHours(0, 0, 0, 0) - (Number(value) - 1) * DAY
+	},
+	{
+		id: 'place', name: 'WebVideoFilterPlace',
+		choices: () => video.places.map((place, index) => [String(index), place]),
+		test: (item, value) => item.place === Number(value)
+	},
+	{
+		id: 'group', name: 'WebVideoFilterGroup',
+		// 「/」はフォルダの名前に使えないので、フォルダで分けていない番組を表すのに使う
+		choices: () => {
+			const groups = videoValues((item) => item.group).sort((a, b) => a.localeCompare(b, document.documentElement.lang)).map((group) => [group, group]);
+			return groups.length ? [...groups, ['/', label('WebVideoNoGroup')]] : [];
+		},
+		test: (item, value) => (item.group || '/') === value
+	},
+	{
+		id: 'year', name: 'WebVideoFilterYear',
+		choices: () => videoValues(videoYear).sort().reverse().map((year) => [year, year]),
+		test: (item, value) => videoYear(item) === value
+	},
+	{
+		id: 'length', name: 'WebVideoFilterLength',
+		choices: () => VIDEO_LENGTHS.map((from) => [String(from), label(`WebVideoLength${from}`)]),
+		test: (item, value) => {
+			const minutes = videoLength(item) / 60;
+			const to = VIDEO_LENGTHS[VIDEO_LENGTHS.indexOf(Number(value)) + 1] || Infinity;
+			return minutes > 0 && minutes >= Number(value) && minutes < to;
+		}
+	}
+];
+const VIDEO_LENGTHS = [0, 10, 30, 60, 120];
+
+// 番組に出てくる値を、重ならないように集める
+const videoValues = (read) => [...new Set(video.items.map(read))].filter(Boolean);
+const videoLength = (item) => (video.details[item.id] || [0])[0];
+
+// 放送年。名前に入っている放送日、ファイルに書き込まれた放送日、名前に入っている年の順に使う
+function videoYear(item) {
+	if (item.date === undefined) {
+		item.date = (/((?:19|20)\d\d)年\d{1,2}月\d{1,2}日/.exec(item.name.normalize('NFKC')) || [])[1] || '';
+		item.year = (/((?:19|20)\d\d)年/.exec(item.name.normalize('NFKC')) || [])[1] || '';
+	}
+	return item.date || String((video.details[item.id] || [])[1] || '') || item.year;
+}
+
+// 番組の長さと放送日の年。ファイルを読んで調べるので、初めてのときは時間がかかり、少しずつ増える
+async function loadVideoDetails(detailed) {
+	try { video.details = await api('GET', '/api/videos/details'); } catch (error) { return; }
+	video.detailed = detailed;
+	video.foundFor = '';
+	buildVideoFilters();
+	showVideos(true);
+	if ($('videoFilter').value.trim()) searchVideoText();
+}
+
+function showVideoStatus() {
+	$('videoStatus').hidden = video.detailed < 0 || !video.items.length;
+	$('videoStatus').textContent = label('WebVideoChecking', formatNumber(Math.max(video.detailed, 0)), formatNumber(video.items.length));
+}
+
+// 画面を開いている間、調べ終わった数を確かめる
+async function watchVideoDetails() {
+	clearTimeout(video.timer);
+	if ($('viewVideo').hidden || !video.loaded || video.loading) return;
+	try {
+		const data = await api('GET', '/api/videos');
+		if (data.version && data.version !== video.version) { loadVideos(false); return; }
+		if (data.detailed !== video.detailed) await loadVideoDetails(data.detailed);
+		if (data.detailed < 0) return;
+	} catch (error) { /* つながらないときは、次にもう一度確かめる */ }
+	video.timer = setTimeout(watchVideoDetails, video.detailed > 0 ? 30000 : 3000);
+}
+
+// 説明文は大きいので、TVerRecの側で探す
+async function searchVideoText() {
+	const text = $('videoFilter').value.trim();
+	if (!text || video.foundFor === text) return;
+	try {
+		const { ids } = await api('GET', `/api/videos/search?text=${encodeURIComponent(text)}`);
+		if ($('videoFilter').value.trim() !== text) return;
+		Object.assign(video, { found: new Set(ids), foundFor: text });
+		showVideos(true);
+	} catch (error) { console.warn(error); }
+}
+
+function buildVideoFilters() {
+	const box = $('videoFilters');
+	showVideoStatus();
+	const fields = VIDEO_FILTERS.map((filter) => ({ filter, choices: filter.choices() })).filter(({ choices }) => choices.length > 1).map(({ filter, choices }) => {
+		if (!choices.some(([value]) => value === video.filters[filter.id])) delete video.filters[filter.id];
+		const select = el('select', {}, [el('option', { value: '', textContent: label('WebVideoFilterAll') }), ...choices.map(([value, name]) => el('option', { value, textContent: name }))]);
+		select.value = video.filters[filter.id] || '';
+		select.addEventListener('change', () => { if (select.value) video.filters[filter.id] = select.value; else delete video.filters[filter.id]; showVideos(); });
+		return el('label', {}, [el('span', { textContent: label(filter.name) }), select]);
+	});
+	const clear = setLabel(el('button', { type: 'button', className: 'btn', id: 'videoFilterClear' }), 'WebVideoFilterClear');
+	clear.addEventListener('click', () => { video.filters = {}; buildVideoFilters(); showVideos(); });
+	box.replaceChildren(...fields, clear);
+}
+
+function toggleVideoFilters() {
+	const box = $('videoFilters');
+	box.hidden = !box.hidden;
+	$('videoFilterOpen').setAttribute('aria-expanded', String(!box.hidden));
+}
+
+function buildVideoItem(item) {
+	const seen = watchOf(item);
+	const facts = [video.sort === 'series' ? '' : item.series, formatDay(item.time), videoLength(item) ? formatClock(videoLength(item)) : '', item.size < 0 ? '' : formatBytes(item.size)].filter(Boolean).join(' · ');
 	const button = el('button', { type: 'button', className: 'video-item' }, [el('span', { className: 'video-name', textContent: item.name }), el('span', { className: 'video-facts', textContent: facts })]);
 	button.dataset.id = item.id;
 	if (video.current && video.current.id === item.id) button.setAttribute('aria-current', 'true');
-	if (!item.playable) button.append(setLabel(el('span', { className: 'video-mark' }), 'WebVideoNotPlayable'));
+	if (video.foundFor && !video.foundFor.normalize('NFKC').toLowerCase().split(/\s+/).every((word) => videoText(item).includes(word))) button.append(setLabel(el('span', { className: 'video-mark' }), 'WebVideoTextMatch'));
+	if (!item.playable) button.append(setLabel(el('span', { className: 'video-mark' }), item.size < 0 ? 'WebVideoUnreadable' : 'WebVideoNotPlayable'));
 	else if (seen && seen.done) button.append(setLabel(el('span', { className: 'video-mark' }), 'WebVideoWatched'));
 	else if (seen && seen.at) {
 		const bar = el('i');
@@ -1376,9 +1524,8 @@ function buildVideoItem(item, resume) {
 
 // 番組が多いと、並べるだけで時間がかかるので、少しずつ並べる
 function appendVideos(box, items, from = 0, count = VIDEO_PAGE) {
-	const resume = readResume();
 	const to = from + count;
-	box.append(...items.slice(from, to).map((item) => buildVideoItem(item, resume)));
+	box.append(...items.slice(from, to).map((item) => buildVideoItem(item)));
 	if (items.length <= to) return;
 	const more = el('button', { type: 'button', className: 'btn video-more', textContent: label('WebVideoMore') });
 	more.addEventListener('click', () => { more.remove(); appendVideos(box, items, to); });
@@ -1395,12 +1542,19 @@ function videoText(item) {
 function showVideos(isUpdate = false) {
 	for (const button of $('videoSort').children) button.setAttribute('aria-pressed', String(button.dataset.sort === video.sort));
 	const words = $('videoFilter').value.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
-	const items = words.length ? video.items.filter((item) => words.every((word) => videoText(item).includes(word))) : video.items;
+	const text = $('videoFilter').value.trim();
+	const isNamed = (item) => words.every((word) => videoText(item).includes(word));
+	const filters = VIDEO_FILTERS.filter((filter) => video.filters[filter.id]);
+	const isFiltered = words.length > 0 || filters.length > 0;
+	const items = isFiltered ? video.items.filter((item) => filters.every((filter) => filter.test(item, video.filters[filter.id])) && (isNamed(item) || (video.foundFor === text && video.found.has(item.id)))) : video.items;
+	// 条件を閉じていても、絞り込んでいることが分かるようにする
+	setLabel($('videoFilterOpen'), filters.length ? 'WebVideoFilterOn' : 'WebVideoFilterOpen', filters.length);
+	if ($('videoFilterClear')) $('videoFilterClear').disabled = !filters.length;
 	const box = $('videoList');
 	const top = isUpdate ? box.scrollTop : 0;
 	const shown = isUpdate ? box.querySelectorAll(':scope > .video-item').length : 0;
 	const opened = new Set(isUpdate ? [...box.querySelectorAll('details[open]')].map((details) => details.dataset.series) : []);
-	$('videoCount').textContent = words.length ? label('WebVideoCountFiltered', formatNumber(items.length), formatNumber(video.items.length)) : label('WebVideoCount', formatNumber(items.length));
+	$('videoCount').textContent = isFiltered ? label('WebVideoCountFiltered', formatNumber(items.length), formatNumber(video.items.length)) : label('WebVideoCount', formatNumber(items.length));
 	if (video.loading) $('videoCount').textContent += ` · ${label('WebVideoScanning')}`;
 	if (!items.length) { box.replaceChildren(el('p', { className: 'video-empty', textContent: label(video.items.length ? 'WebVideoNoMatch' : video.hasFolder ? 'WebVideoEmpty' : 'WebVideoNoFolder') })); return; }
 	box.replaceChildren();
@@ -1434,10 +1588,12 @@ async function loadVideos(isRefresh) {
 		let data = await api('GET', `/api/videos${isRefresh ? '?refresh=1' : ''}`);
 		for (;;) {
 			video.hasFolder = data.hasFolder;
+			video.places = data.places;
 			if (data.version && data.version !== video.version) {
 				const items = await api('GET', '/api/videos/list');
 				const isUpdate = video.loaded;
 				Object.assign(video, { items, version: data.version, loaded: true });
+				buildVideoFilters();
 				showVideos(isUpdate);
 			}
 			if (!data.scanning) break;
@@ -1447,18 +1603,21 @@ async function loadVideos(isRefresh) {
 	} catch (error) { showMessage(error.message); }
 	video.loading = false;
 	$('videoRefresh').disabled = false;
-	if (video.loaded) showVideos(true); else $('videoCount').textContent = '';
+	if (video.loaded) { showVideos(true); watchVideoDetails(); } else $('videoCount').textContent = '';
 }
 
 function openVideo() {
 	showView('viewVideo');
-	if (video.loaded) showVideos(true); else loadVideos(false);
+	loadWatch();
+	if (video.loaded) { showVideos(true); watchVideoDetails(); } else loadVideos(false);
 }
 
 function stopVideo() {
 	const screen = $('videoScreen');
-	saveResume();
+	saveWatch();
 	video.current = null;
+	video.isMarked = false;
+	showWatchButton();
 	screen.pause();
 	// 読み込みも止める
 	screen.removeAttribute('src');
@@ -1471,6 +1630,7 @@ function closeVideo() {
 	$('videoBlank').hidden = false;
 	$('videoName').textContent = '';
 	$('videoNote').textContent = '';
+	$('videoText').textContent = '';
 	showView('viewMain');
 }
 
@@ -1481,11 +1641,14 @@ function playVideo(item) {
 	video.retry = 0;
 	for (const button of document.querySelectorAll('.video-item')) { if (button.dataset.id === item.id) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current'); }
 	$('videoName').textContent = item.name;
-	$('videoNote').textContent = item.playable ? [item.series, formatDay(item.time), formatBytes(item.size)].filter(Boolean).join(' · ') : label('WebVideoNotPlayableText');
+	$('videoNote').textContent = item.playable ? [item.series, formatDay(item.time), formatBytes(item.size)].filter(Boolean).join(' · ') : label(item.size < 0 ? 'WebVideoUnreadableText' : 'WebVideoNotPlayableText');
+	$('videoText').textContent = '';
+	api('GET', `/api/videos/detail?id=${item.id}`).then(({ text }) => { if (video.current === item) $('videoText').textContent = text; }).catch(() => {});
 	$('videoBlank').hidden = true;
 	$('videoPlayer').scrollIntoView({ block: 'nearest' });
+	showWatchButton();
 	if (!item.playable) return;
-	const seen = readResume()[item.id];
+	const seen = watchOf(item);
 	startVideo(seen && !seen.done ? seen.at : 0);
 }
 
@@ -1500,9 +1663,9 @@ function startVideo(from) {
 
 function watchVideo(screen) {
 	screen.addEventListener('loadedmetadata', () => { if (video.start) { screen.currentTime = Math.min(video.start, screen.duration - 1); video.start = 0; } });
-	screen.addEventListener('timeupdate', () => { if (Date.now() - video.savedAt > 5000) saveResume(); });
-	screen.addEventListener('pause', () => saveResume());
-	screen.addEventListener('ended', () => saveResume(true));
+	screen.addEventListener('timeupdate', () => { if (Date.now() - video.savedAt > 30000) saveWatch(); });
+	screen.addEventListener('pause', () => saveWatch());
+	screen.addEventListener('ended', () => saveWatch(true));
 	screen.addEventListener('playing', () => { video.retry = 0; });
 	// 端末を休ませたときや、通信が切れたときは、続きから読み込み直す
 	screen.addEventListener('error', () => {
@@ -1515,7 +1678,8 @@ function watchVideo(screen) {
 		} else $('videoNote').textContent = label('WebVideoError');
 	});
 	// タブを閉じたり、ほかのアプリに切り替えたりする前に、位置を覚える
-	document.addEventListener('visibilitychange', () => { if (document.hidden) saveResume(); });
+	// 戻ってきたときは、ほかの端末で見た記録を受け取る
+	document.addEventListener('visibilitychange', () => { if (document.hidden) saveWatch(); else if (!$('viewVideo').hidden) { loadWatch(); watchVideoDetails(); } });
 }
 
 async function openRemote() {
@@ -1584,8 +1748,14 @@ async function start() {
 	$('btnVideo').addEventListener('click', openVideo);
 	$('videoClose').addEventListener('click', closeVideo);
 	$('videoRefresh').addEventListener('click', () => loadVideos(true));
+	$('videoFilterOpen').addEventListener('click', toggleVideoFilters);
+	$('videoWatched').addEventListener('click', toggleWatched);
 	$('videoRemote').addEventListener('click', openRemote);
-	$('videoFilter').addEventListener('input', () => showVideos());
+	$('videoFilter').addEventListener('input', () => {
+		showVideos();
+		clearTimeout(video.searchTimer);
+		video.searchTimer = setTimeout(searchVideoText, 300);
+	});
 	for (const button of $('videoSort').children) button.addEventListener('click', () => { video.sort = button.dataset.sort; showVideos(); });
 	watchVideo($('videoScreen'));
 	$('btnStats').addEventListener('click', () => { showView('viewStats'); loadStats(stats.period); });

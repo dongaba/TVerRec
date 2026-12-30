@@ -164,6 +164,8 @@
 		<p class="video-blank" id="videoBlank" data-label="WebVideoChoose"></p>
 		<h3 id="videoName"></h3>
 		<p class="video-note" id="videoNote"></p>
+		<button type="button" class="btn video-watched" id="videoWatched" hidden></button>
+		<p class="video-text" id="videoText"></p>
 	</section>
 	<section class="panel video-library">
 		<div class="video-tools">
@@ -172,9 +174,12 @@
 				<button type="button" data-sort="new" data-label="WebVideoSortNew" aria-pressed="true"></button>
 				<button type="button" data-sort="series" data-label="WebVideoSortSeries" aria-pressed="false"></button>
 			</div>
+			<button type="button" class="btn btn-small" id="videoFilterOpen" aria-expanded="false" aria-controls="videoFilters"></button>
 			<span class="video-count" id="videoCount" role="status"></span>
 			<button type="button" class="btn btn-small" id="videoRefresh" data-label="WebVideoRefresh"></button>
 		</div>
+		<div class="video-filters" id="videoFilters" hidden></div>
+		<p class="video-status" id="videoStatus" hidden></p>
 		<div class="video-list" id="videoList"></div>
 	</section>
 </main>
