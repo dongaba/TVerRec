@@ -146,6 +146,7 @@
 - 残り時間の計算、フォルダの削除、検証結果の履歴への書き込み、番組集めとダウンロードの繰り返し、設定項目の一覧など、複数の場所にあった同じ処理を共通化
 - ブラウザー版GUIの関数(`gui_web_functions.ps1`)とテスト(`tverrec_functions.Tests.ps1`)を、用途別のファイルに分割
 - `master`・`beta`・`dev`用に分かれていたDockerfileを、1つに統合
+- ソースコードの書き方(引数の名前、否定、結果の捨て方、字下げなど)を統一し、GitHub Actionsで確認する決まりを追加
 - 放送局IDと放送局名の対応表(`resources/broadcaster/broadcaster.conf`)を追加。対応表にない放送局は、従来のAPIで調べて、自動で追記
 - 使われていないメッセージとコードを削除
 - `resources/geoip/jp.csv`を、最新の割り当て情報に更新
