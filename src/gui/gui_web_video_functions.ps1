@@ -238,6 +238,9 @@ function New-WebVideoIndex {
 		.PARAMETER Saved
 			探さずに、残してある一覧を返します。
 
+		.PARAMETER Rebuild
+			前に調べた結果を使わずに、すべてのフォルダを調べ直します。調べ終わるまで、残してある一覧はそのままです。
+
 		.OUTPUTS
 			[PSCustomObject]
 			Version(一覧の中身から作った番号)、Paths(番組の番号と、ファイルの場所)、Bytes(画面に送る一覧。gzipで圧縮したJSON)、
@@ -251,7 +254,8 @@ function New-WebVideoIndex {
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$Root,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$CachePath,
 		[Parameter(Mandatory = $true)][String]$SharedPath,
-		[Parameter(Mandatory = $false)][Switch]$Saved
+		[Parameter(Mandatory = $false)][Switch]$Saved,
+		[Parameter(Mandatory = $false)][Switch]$Rebuild
 	)
 	$rootText = $Root -join "`n"
 	$cache = $null
@@ -306,7 +310,7 @@ function New-WebVideoIndex {
 	} else {
 		# 同じ名前のまま中身が変わったファイルは、フォルダの日時では分からないので、週に1度は、すべて調べ直す
 		$now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-		$isReusable = ($null -ne $shared) -and ([Math]::Abs($now - $shared['full']) -lt 7 * 86400)
+		$isReusable = !$Rebuild -and ($null -ne $shared) -and ([Math]::Abs($now - $shared['full']) -lt 7 * 86400)
 		$fullTime = if ($isReusable) { $shared['full'] } else { $now }
 		$folders = Find-WebVideoFile -Root $Root -RootKey $rootKeys -Known $(if ($isReusable) { $known } else { @{} })
 		# このPCから開けない保存先の結果は、ほかのPCのために、そのまま残す
@@ -405,15 +409,19 @@ function Get-WebVideoState {
 			画面は、versionが変わったら一覧を受け取り直し、scanningが$falseになるまで、繰り返し確かめます。
 
 		.PARAMETER Refresh
-			もう一度探します。
+			もう一度探します。前に探したときから変わっていないフォルダは、調べ直しません。
+
+		.PARAMETER Rebuild
+			すべてのフォルダを、最初から調べ直します。探している途中なら、それが終わってから始めます。
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			scanning、hasFolder(番組を保存しているフォルダがあるかどうか)、places(保存先の名前)、version(一覧の番号。まだ一覧がなければ空文字列)、
+			scanning、rebuilding(最初から調べ直しているかどうか)、hasFolder(番組を保存しているフォルダがあるかどうか)、places(保存先の名前)、version(一覧の番号。まだ一覧がなければ空文字列)、
 			detailed(長さと説明文を調べ終わった番組の数。すべて終わっていれば-1)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
-	Param ([Switch]$Refresh)
+	Param ([Switch]$Refresh, [Switch]$Rebuild)
+	if ($Rebuild) { $script:webVideoRebuild = $true }
 	$isScanNeeded = $Refresh -or ($null -eq $script:webVideoIndex)
 	$isFirst = $null -eq $script:webVideoIndex
 	if ($isFirst -and ($null -eq $script:webVideoScan)) { Compress-WebWatchRecord }
@@ -425,27 +433,31 @@ function Get-WebVideoState {
 		if ($null -ne $index) { $script:webVideoIndex = $index }
 		# 残した一覧を読み込んだあとは、いまのフォルダを探して、新しくする
 		$isScanNeeded = $scan.IsSaved
+		if ($scan.IsRebuild) { $script:webVideoRebuild = $false }
 		$isFirst = $false
 	}
-	if (($null -eq $script:webVideoScan) -and $isScanNeeded) {
+	if (($null -eq $script:webVideoScan) -and ($isScanNeeded -or $script:webVideoRebuild)) {
 		$script:webVideoRoots = @(Get-WebVideoRoot)
 		$arguments = @{ Root = $script:webVideoRoots ; CachePath = ((Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'videos-$1.json') ; SharedPath = $script:videoIndexFilePath }
+		$isRebuild = $script:webVideoRebuild -and !$isFirst
 		if ($isFirst) { $arguments.Saved = $true }
+		if ($isRebuild) { $arguments.Rebuild = $true }
 		$script:webVideoScan = Start-WebBackground -Name 'New-WebVideoIndex', 'Find-WebVideoFile', 'Get-WebVideoRootName' -Arguments $arguments
-		$script:webVideoScan | Add-Member -NotePropertyName 'IsSaved' -NotePropertyValue $isFirst
+		$script:webVideoScan | Add-Member -NotePropertyMembers @{ IsSaved = $isFirst ; IsRebuild = $isRebuild }
 	}
 	Start-WebVideoDetail
 	return [Ordered]@{
-		scanning  = $null -ne $script:webVideoScan
-		hasFolder = $script:webVideoRoots.Count -gt 0
+		scanning   = $null -ne $script:webVideoScan
+		rebuilding = $script:webVideoRebuild
+		hasFolder  = $script:webVideoRoots.Count -gt 0
 		# 絞り込みに使う、保存先の名前。同じ名前のフォルダがあれば、場所で見分ける
-		places    = @($script:webVideoRoots.ForEach({
+		places     = @($script:webVideoRoots.ForEach({
 					$name = Get-WebVideoRootName -Path $_
 					if (($name -eq '') -or (@($script:webVideoRoots.Where({ (Get-WebVideoRootName -Path $_) -eq $name })).Count -gt 1)) { $_ } else { $name }
 				}))
-		version   = if ($null -ne $script:webVideoIndex) { $script:webVideoIndex.Version } else { '' }
+		version    = if ($null -ne $script:webVideoIndex) { $script:webVideoIndex.Version } else { '' }
 		# 長さと説明文を調べ終わった番組の数。調べ終わっていれば-1
-		detailed  = if ($script:webVideoDetail.Shared.IsDone) { -1 } else { $script:webVideoDetail.Shared.Checked }
+		detailed   = if ($script:webVideoDetail.Shared.IsDone) { -1 } else { $script:webVideoDetail.Shared.Checked }
 	}
 }
 

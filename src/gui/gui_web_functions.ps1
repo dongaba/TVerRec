@@ -125,6 +125,7 @@ function Initialize-WebGuiState {
 	$script:webWatchStamp = ''
 	$script:webVideoRoots = @()
 	$script:webVideoScan = $null
+	$script:webVideoRebuild = $false
 	$script:webVideoDetail = @{ Version = '' ; Known = [System.Collections.Concurrent.ConcurrentDictionary[String, Object]]::new() ; Found = @{} ; Shared = @{ Checked = 0 ; IsDone = $false ; Stop = $false } ; Background = $null }
 	$script:webStreamPump = $null
 	$script:webStreamShared = $null

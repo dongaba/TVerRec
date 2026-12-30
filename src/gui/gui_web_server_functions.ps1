@@ -444,7 +444,7 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data $result)
 		}
-		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1'))) }
+		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1') -Rebuild:([String]$Request.Query['rebuild'] -eq '1'))) }
 		'GET /api/videos/list' { return (New-WebVideoListResponse) }
 		'GET /api/videos/details' { return (New-WebVideoDetailResponse) }
 		'GET /api/videos/search' { return (New-WebJsonResponse -Data @{ ids = @(Find-WebVideoText -Text ([String]$Request.Query['text'])) }) }

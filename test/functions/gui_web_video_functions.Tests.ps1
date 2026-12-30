@@ -181,6 +181,38 @@ Describe '番組の一覧' -Skip:$IsWindows {
 		(Wait-TestVideoList -Refresh).items.name | Should -Contain '気づかない'
 	}
 
+	It '最初から作り直すと、変わっていないように見えるフォルダも調べ直し、終わるまでは前の一覧を返すこと' {
+		$old = [DateTime]::UtcNow.AddDays(-2)
+		$folder = Join-Path $script:tvRoot 'save/番組A'
+		[System.IO.Directory]::SetLastWriteTimeUtc($folder, $old)
+		$before = Wait-TestVideoList
+		[System.IO.File]::WriteAllText((Join-Path $folder '気づかない.mp4'), 'x')
+		[System.IO.Directory]::SetLastWriteTimeUtc($folder, $old)
+		(Wait-TestVideoList -Refresh).items.name | Should -Not -Contain '気づかない'
+		$state = Get-WebVideoState -Rebuild
+		$state.rebuilding | Should -BeTrue
+		$state.version | Should -Be $before.version
+		(Wait-TestVideoList).items.name | Should -Contain '気づかない'
+		$state = Get-WebVideoState
+		$state.rebuilding | Should -BeFalse
+		$state.scanning | Should -BeFalse
+	}
+
+	It '探している途中や、起動した直後に頼んでも、そのあとで最初から作り直すこと' {
+		$old = [DateTime]::UtcNow.AddDays(-2)
+		$folder = Join-Path $script:tvRoot 'save/番組A'
+		[System.IO.Directory]::SetLastWriteTimeUtc($folder, $old)
+		Wait-TestVideoList | Out-Null
+		[System.IO.File]::WriteAllText((Join-Path $folder '気づかない.mp4'), 'x')
+		[System.IO.Directory]::SetLastWriteTimeUtc($folder, $old)
+		Stop-WebVideo
+		Initialize-WebGuiState
+		(Get-WebVideoState).rebuilding | Should -BeFalse
+		(Get-WebVideoState -Rebuild).rebuilding | Should -BeTrue
+		(Wait-TestVideoList).items.name | Should -Contain '気づかない'
+		(Get-WebVideoState).rebuilding | Should -BeFalse
+	}
+
 	It '同じ日時の番組が並んでいても、一覧の番号が変わらないこと' {
 		$same = [DateTime]::new(2026, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
 		foreach ($i in 1..30) {

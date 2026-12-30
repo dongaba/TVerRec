@@ -1454,8 +1454,8 @@ async function loadVideoDetails(detailed) {
 }
 
 function showVideoStatus() {
-	$('videoStatus').hidden = video.detailed < 0 || !video.items.length;
-	$('videoStatus').textContent = label('WebVideoChecking', formatNumber(Math.max(video.detailed, 0)), formatNumber(video.items.length));
+	$('videoStatus').hidden = !video.rebuilding && (video.detailed < 0 || !video.items.length);
+	$('videoStatus').textContent = video.rebuilding ? label('WebVideoRebuilding') : label('WebVideoChecking', formatNumber(Math.max(video.detailed, 0)), formatNumber(video.items.length));
 }
 
 // 画面を開いている間、調べ終わった数を確かめる
@@ -1464,7 +1464,7 @@ async function watchVideoDetails() {
 	if ($('viewVideo').hidden || !video.loaded || video.loading) return;
 	try {
 		const data = await api('GET', '/api/videos');
-		if (data.version && data.version !== video.version) { loadVideos(false); return; }
+		if (data.version && data.version !== video.version) { loadVideos(); return; }
 		if (data.detailed !== video.detailed) await loadVideoDetails(data.detailed);
 		if (data.detailed < 0) return;
 	} catch (error) { /* つながらないときは、次にもう一度確かめる */ }
@@ -1578,17 +1578,20 @@ function showVideos(isUpdate = false) {
 	box.scrollTop = top;
 }
 
-async function loadVideos(isRefresh) {
+// mode: 空なら今の一覧、refreshなら変わったところだけ、rebuildなら最初からすべてを調べ直す
+async function loadVideos(mode = '') {
 	if (video.loading) return;
 	video.loading = true;
-	$('videoRefresh').disabled = true;
+	$('videoRefresh').disabled = $('videoRebuild').disabled = true;
 	if (video.loaded) showVideos(true); else $('videoCount').textContent = label('WebVideoScanning');
 	try {
 		// 起動した直後は、前に残した一覧が先に届き、探し終わると、新しい一覧に変わる
-		let data = await api('GET', `/api/videos${isRefresh ? '?refresh=1' : ''}`);
+		let data = await api('GET', `/api/videos${mode ? `?${mode}=1` : ''}`);
 		for (;;) {
 			video.hasFolder = data.hasFolder;
 			video.places = data.places;
+			video.rebuilding = data.rebuilding;
+			showVideoStatus();
 			if (data.version && data.version !== video.version) {
 				const items = await api('GET', '/api/videos/list');
 				const isUpdate = video.loaded;
@@ -1602,14 +1605,16 @@ async function loadVideos(isRefresh) {
 		}
 	} catch (error) { showMessage(error.message); }
 	video.loading = false;
-	$('videoRefresh').disabled = false;
+	video.rebuilding = false;
+	$('videoRefresh').disabled = $('videoRebuild').disabled = false;
+	showVideoStatus();
 	if (video.loaded) { showVideos(true); watchVideoDetails(); } else $('videoCount').textContent = '';
 }
 
 function openVideo() {
 	showView('viewVideo');
 	loadWatch();
-	if (video.loaded) { showVideos(true); watchVideoDetails(); } else loadVideos(false);
+	if (video.loaded) { showVideos(true); watchVideoDetails(); } else loadVideos();
 }
 
 function stopVideo() {
@@ -1746,7 +1751,9 @@ async function start() {
 	$('kwSave').addEventListener('click', saveKeyword);
 	$('btnVideo').addEventListener('click', openVideo);
 	$('videoClose').addEventListener('click', closeVideo);
-	$('videoRefresh').addEventListener('click', () => loadVideos(true));
+	$('videoRefresh').addEventListener('click', () => loadVideos('refresh'));
+	$('videoRebuild').addEventListener('click', () => { $('rebuildText').textContent = label('WebVideoRebuildText'); $('dlgRebuild').showModal(); });
+	$('rebuildOk').addEventListener('click', () => { $('dlgRebuild').close(); loadVideos('rebuild'); });
 	$('videoFilterOpen').addEventListener('click', toggleVideoFilters);
 	$('videoWatched').addEventListener('click', toggleWatched);
 	$('videoRemote').addEventListener('click', openRemote);

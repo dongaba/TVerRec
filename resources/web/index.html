@@ -179,6 +179,7 @@
 			<button type="button" class="btn btn-small" id="videoFilterOpen" aria-expanded="false" aria-controls="videoFilters"></button>
 			<span class="video-count" id="videoCount" role="status"></span>
 			<button type="button" class="btn btn-small" id="videoRefresh" data-label="WebVideoRefresh"></button>
+			<button type="button" class="btn btn-small" id="videoRebuild" data-label="WebVideoRebuild"></button>
 		</div>
 		<div class="video-filters" id="videoFilters" hidden></div>
 		<p class="video-status" id="videoStatus" hidden></p>
@@ -350,6 +351,17 @@
 		<p id="remoteText"></p>
 		<div id="remoteUrls"></div>
 		<div class="dialog-buttons"><button type="submit" class="btn btn-primary" data-label="WebWizardClose"></button></div>
+	</form>
+</dialog>
+
+<dialog id="dlgRebuild" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebVideoRebuildTitle"></h3>
+		<p id="rebuildText"></p>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="btnCancel"></button>
+			<button type="button" class="btn btn-primary" id="rebuildOk" data-label="WebVideoRebuildStart"></button>
+		</div>
 	</form>
 </dialog>
 
