@@ -102,6 +102,7 @@ For details, see [Main features](https://github.com/dongaba/TVerRec/wiki/%E4%B8%
 ## How to use
 
 If this is your first time, see [How to use TVerRec](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) on the Wiki. It covers everything from getting TVerRec to saving your first program.
+If you already know what you want to do, such as saving a weekly program automatically or skipping programs you do not need, see [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) for step-by-step guides by goal.
 
 ### From your web browser
 
@@ -139,6 +140,7 @@ Run the `.cmd` files in the `win` folder on Windows, or the `.sh` files in the `
 
 | Topic | Page |
 | --- | --- |
+| Guides by goal | [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) |
 | Using the screen | [GUI版の使い方](https://github.com/dongaba/TVerRec/wiki/GUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | Using the command line | [CUI版の使い方](https://github.com/dongaba/TVerRec/wiki/CUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | Choosing programs to download | [ダウンロード対象番組の設定](https://github.com/dongaba/TVerRec/wiki/%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E5%AF%BE%E8%B1%A1%E7%95%AA%E7%B5%84%E3%81%AE%E8%A8%AD%E5%AE%9A) |

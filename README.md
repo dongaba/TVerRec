@@ -102,6 +102,7 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 ## 使い方
 
 はじめて使うときは、Wikiの[TVerRecの使い方](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9)に、入手してから最初の1本を保存するまでの手順があります。
+「毎週見ている番組を自動で保存したい」「いらない番組を除きたい」のように、したいことが決まっているときは、[やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99)から、目的ごとの手順を開けます。
 
 ### ブラウザーの画面で使う
 
@@ -139,6 +140,7 @@ Windowsは`win`フォルダの`.cmd`、Mac・Linuxは`unix`フォルダの`.sh`�
 
 | 知りたいこと | ページ |
 | --- | --- |
+| 目的ごとの手順 | [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) |
 | 画面の使い方 | [GUI版の使い方](https://github.com/dongaba/TVerRec/wiki/GUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | コマンドの使い方 | [CUI版の使い方](https://github.com/dongaba/TVerRec/wiki/CUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | ダウンロードする番組の決め方 | [ダウンロード対象番組の設定](https://github.com/dongaba/TVerRec/wiki/%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E5%AF%BE%E8%B1%A1%E7%95%AA%E7%B5%84%E3%81%AE%E8%A8%AD%E5%AE%9A) |
