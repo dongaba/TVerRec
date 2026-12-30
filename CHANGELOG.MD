@@ -51,7 +51,7 @@
   - 整合性チェックで、番組ファイルがない場合は「ファイルが見つかりません」と表示し、ファイルが壊れている場合と区別するように変更。保存先のフォルダにアクセスできない場合は、チェックを中断する ([Discussion #320](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-20875983))
   - 設定やツールの不備で終了するときに、確認する場所・直し方・Wikiのリンクを表示するように変更
   - PowerShellの新しいバージョンの案内に、入れ方に合わせた更新のコマンドを表示するように変更 ([Issue #313](https://github.com/dongaba/TVerRec/issues/313))
-  - ウィンドウの表示方法(`$script:windowShowStyle`)の説明に、`Hidden`にすると、ダウンロードのたびに入力中のウィンドウからフォーカスが移るのを避けられることを追記。既定値は変更なし ([Issue #299](https://github.com/dongaba/TVerRec/issues/299))
+  - Windowsで、yt-dlpとffmpegのウィンドウを最小化で開くとき(`$script:windowShowStyle`が`Minimized`。既定値)に、入力中のウィンドウからフォーカスを移さないように起動する ([Issue #299](https://github.com/dongaba/TVerRec/issues/299))
   - 設定の説明に、既定値と、整合性チェックのハードウェアアクセラレーション・簡素化の注意点を追記
   - 番組検索のエラーの警告に失敗したAPIのURLを、ファイルの削除のときに削除するファイル名を、履歴の更新の失敗の警告に原因を表示するように変更
 - 起動と設定
