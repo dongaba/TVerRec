@@ -2108,6 +2108,20 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 		$titles | Should -Be @('title TVerRec GUI')
 	}
 
+	It '<name> の、文字コードをUTF8にした後の、実行される範囲のコメントに、日本語を書かないこと' -ForEach @(@{ name = 'win/TVerRec.cmd' }, @{ name = 'win/stop_tverrec.cmd' }) {
+		Set-StrictMode -Version Latest
+		# cmd.exeは、UTF8の日本語の行のあとで読む位置を間違えて、コメントの途中からコマンドとして実行することがある(Windowsの実機で発生)。
+		# 日本語の説明は、最後の exit より後ろ(実行されない範囲)に書く
+		$lines = @((Get-LauncherText -RelativePath $name) -split "`r`n")
+		$first = [Array]::IndexOf($lines, 'chcp 65001 > nul')
+		$first | Should -BeGreaterThan 0
+		$last = [Array]::FindLastIndex([String[]]$lines, [Predicate[String]] { param ($line) $line.Trim() -eq 'exit' })
+		$last | Should -BeGreaterThan $first
+		@($lines[$first..$last] -match '^\s*rem .*[^\x00-\x7F]') | Should -BeNullOrEmpty
+		# 後ろに書いた説明は、すべてコメントであること
+		@($lines[($last + 1)..($lines.Count - 1)] -notmatch '^(rem .*)?$') | Should -BeNullOrEmpty
+	}
+
 	It 'v3.4.x以前のTVerRec.cmdで開いたGUIを、更新後に閉じても、ブラウザー版GUIを起動せずに終了すること' {
 		Set-StrictMode -Version Latest
 		# cmd.exeは、バッチファイルを1行実行するたびに開き直して、覚えておいたバイト位置から続きを読む。

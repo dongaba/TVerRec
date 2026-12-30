@@ -14,13 +14,12 @@ cd /d %~dp0
 
 for /f %%i in ('hostname') do set HostName=%%i
 set PIDFile=..\log\pid-%HostName%.txt
-rem 旧バージョンで起動したものは、PIDファイルがこのフォルダにあるので、そちらを使う
+rem Older versions put the PID file in this folder
 if not exist %PIDFile% if exist pid-%HostName%.txt set PIDFile=pid-%HostName%.txt
 
 if not exist %PIDFile% goto :NOT_RUNNING
 
-rem 無限一括ダウンロードを実行しているプロセスを探して、止める対象を決める
-rem (PIDファイルは、このスクリプトを使わずに終了すると残る。そのあと番号が別のプロセスに使い回されていても、そのプロセスを止めないように)
+rem Find the loop process to stop (*1)
 set targetPID=
 set killOption=
 for /f %%i in ('pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "..\src\find_loop_process.ps1" "%PIDFile%" "%CD%\start_tverrec.cmd"') do (
@@ -42,3 +41,10 @@ if not defined targetPID goto :NOT_RUNNING
 
 :END
 	exit
+
+rem ###################################################################################
+rem 補足(ここより後ろは実行されない)
+rem ・文字コードをUTF8にした後の、実行される範囲のコメントは、日本語で書かない。
+rem   cmd.exeが読む位置を間違えて、コメントの途中からコマンドとして実行することがある(Windowsの実機で発生)
+rem ・(*1) 無限一括ダウンロードを実行しているプロセスを探して、止める対象を決める
+rem   (PIDファイルは、このスクリプトを使わずに終了すると残る。そのあと番号が別のプロセスに使い回されていても、そのプロセスを止めないように)
