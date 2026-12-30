@@ -85,10 +85,40 @@ function Test-IgnoreMatch {
 	foreach ($item in $targets) {
 		switch ($Mode) {
 			'Literal' { if ($item -cmatch [RegEx]::Escape($Pattern)) { return $true } }
-			'Wildcard' { if ($item -like ('*{0}*' -f $Pattern)) { return $true } }
+			'Wildcard' { if ($item -like ('*{0}*' -f (Protect-IgnoreWildcard $Pattern))) { return $true } }
 		}
 	}
 	return $false
+}
+
+#----------------------------------------------------------------------
+# ダウンロード対象外リストの1行に含まれる「[」「]」などを、ただの文字として扱うための変換
+#----------------------------------------------------------------------
+function Protect-IgnoreWildcard {
+	<#
+		.SYNOPSIS
+			ダウンロード対象外リストの1行に含まれる「[」「]」「`」を、ワイルドカードとして扱われないように変換します。
+
+		.DESCRIPTION
+			ダウンロード対象外リストで使えるワイルドカードは「*」と「?」だけです。
+			PowerShellのワイルドカードでは「[字]」が「字」の1文字を表すため、変換しないと、名前に「字」を含むすべての番組が対象外になり、フォルダも削除されます。
+			また「[」だけがあって「]」がない行では、判定がエラーになり、処理全体が止まります。
+
+		.PARAMETER Pattern
+			ダウンロード対象外リストの1行(「regex:」で始まらない行)。
+
+		.OUTPUTS
+			[String]
+			-likeやWildcardPatternに渡せる文字列。「*」と「?」はそのまま残ります。
+
+		.EXAMPLE
+			Protect-IgnoreWildcard '[字]番組*'
+
+			「`[字`]番組*」を返します。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Pattern)
+	return ($Pattern -replace '[\[\]`]', '`$0')
 }
 
 #----------------------------------------------------------------------
@@ -172,8 +202,9 @@ function Update-IgnoreList {
 			# * 読み込みに失敗したら、ここで中断する(-ErrorAction Stop)。続行すると、番組が1件もない内容で上書きしてしまう
 			$ignoreLists = @((Get-Content $script:ignoreFilePath -Encoding UTF8 -ErrorAction Stop).Where( { $_ -notmatch '^\s*$|^(;;.*)$' }))
 			$ignoreComment = @(Get-Content $script:ignoreFileSamplePath -Encoding UTF8)
-			$ignoreTarget = @($ignoreLists.Where({ $_ -eq $ignoreTitle }) | Sort-Object -Unique)
-			$ignoreElse = @($ignoreLists.Where({ $_ -notin $ignoreTitle }))
+			# * 大文字小文字も区別して比べる(区別しないと、「regex:\d」と「regex:\D」のように大文字小文字だけが違う行が、1行にまとめられて消えてしまう)
+			$ignoreTarget = @($ignoreLists.Where({ $_ -ceq $ignoreTitle }) | Select-Object -Unique)
+			$ignoreElse = @($ignoreLists.Where({ $_ -cne $ignoreTitle }))
 			if ($ignoreComment) { $ignoreListNew += $ignoreComment }
 			if ($ignoreTarget) { $ignoreListNew += $ignoreTarget }
 			if ($ignoreElse) { $ignoreListNew += $ignoreElse }
@@ -244,8 +275,8 @@ function Find-IgnoreMatchedIndex {
 			for ($i = 0 ; $i -lt $names.Count ; $i++) {
 				if (Test-IgnoreMatch -Pattern $title -Target @($names[$i]) -Mode Wildcard) { [void]$matchedIdx.Add($i) ; $hit = $true }
 			}
-		} elseif ([Management.Automation.WildcardPattern]::ContainsWildcardCharacters($title)) {
-			$wildcard = [Management.Automation.WildcardPattern]::new(('*{0}*' -f $title), [Management.Automation.WildcardOptions]::IgnoreCase)
+		} elseif ($title.IndexOfAny([Char[]]@('*', '?')) -ge 0) {
+			$wildcard = [Management.Automation.WildcardPattern]::new(('*{0}*' -f (Protect-IgnoreWildcard $title)), [Management.Automation.WildcardOptions]::IgnoreCase)
 			for ($i = 0 ; $i -lt $names.Count ; $i++) {
 				if ($names[$i] -and $wildcard.IsMatch($names[$i])) { [void]$matchedIdx.Add($i) ; $hit = $true }
 			}

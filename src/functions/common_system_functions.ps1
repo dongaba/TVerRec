@@ -126,8 +126,8 @@ function Get-RemainingCapacity {
 			} catch { Write-Information ($script:msg.CapacityUnknown -f $targetDir) ; $freeSpace = 9999999999 }
 		} else {
 			try {
-				$dfCmd = "df -P `"$targetDir`""
-				$freeSpace = [int64](((& sh -c $dfCmd) | Select-Object -Skip 1) -split '\s+')[3] * 1024
+				# * macOSのdfは、-Pだけだと512バイト単位で返すため、-kで1024バイト単位を指定する
+				$freeSpace = [int64](((& df -Pk $targetDir) | Select-Object -Skip 1) -split '\s+')[3] * 1024
 			} catch { Write-Information ($script:msg.CapacityUnknown -f $targetDir) ; $freeSpace = 9999999999 }
 		}
 		return [int64]($freeSpace / 1MB)

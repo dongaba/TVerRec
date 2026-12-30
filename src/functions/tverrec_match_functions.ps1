@@ -47,7 +47,7 @@ function Read-KeywordList {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$keywords = @()
 	# コメントと空行を除いて抽出
-	try { $keywords = @((Get-Content $script:keywordFilePath -Encoding UTF8 -ErrorAction Stop).Where({ $_ -notmatch '^\s*$|^#.*$' })) }
+	try { $keywords = @((Get-Content $script:keywordFilePath -Encoding UTF8 -ErrorAction Stop).Where({ $_ -notmatch '^\s*(#.*)?$' })) }
 	catch { throw ($script:msg.LoadFailed -f $script:msg.KeywordFile) }
 	return $keywords
 }

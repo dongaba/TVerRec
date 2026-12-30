@@ -401,7 +401,7 @@ function Test-DiagnosisKeyword {
 	Param ([Parameter(Mandatory = $true)][String]$Path)
 	$param = @{ Id = 'Keyword' ; Name = $script:msg.DiagKeyword ; Location = $Path }
 	if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return (New-DiagnosisResult @param -Status 'Warning' -Detail $script:msg.DiagKeywordFileNotYet -Fix $script:msg.FixDiagKeywordFileNotYet) }
-	try { $count = @((Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop).Where({ $_ -notmatch '^\s*$|^#.*$' })).Count }
+	try { $count = @((Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop).Where({ $_ -notmatch '^\s*(#.*)?$' })).Count }
 	catch { return (New-DiagnosisResult @param -Status 'Error' -Detail $_.Exception.Message -Fix $script:msg.FixDiagNotReadable) }
 	if ($count -eq 0) { return (New-DiagnosisResult @param -Status 'Warning' -Detail $script:msg.DiagKeywordEmpty -Fix $script:msg.FixKeywordListEmpty) }
 	return (New-DiagnosisResult @param -Status 'OK' -Detail ($script:msg.DiagKeywordCount -f $count))

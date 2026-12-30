@@ -254,9 +254,16 @@ Describe 'Find-IgnoreMatchedIndex' {
 			$r = Find-IgnoreMatchedIndex -Name @('あいかきくけこえお', 'あいえお') -IgnoreTitle @('あい*えお')
 			$r.Index | Should -Be @(0, 1)
 		}
-		It '[ ]を含む行は-likeと同じ扱い(文字クラス)' {
-			$r = Find-IgnoreMatchedIndex -Name @('a1', 'b1', '[新]a') -IgnoreTitle @('[ab]1')
-			$r.Index | Should -Be @(0, 1)
+		It '[ ]は、ただの文字として扱うこと(中の1文字だけで、関係のない番組にマッチしないこと)' {
+			$r = Find-IgnoreMatchedIndex -Name @('数字の番組', '[字]の番組', '解説の番組') -IgnoreTitle @('[字]')
+			$r.Index | Should -Be @(1)
+		}
+		It '[ ]と*を両方含む行では、*だけがワイルドカードになること' {
+			$r = Find-IgnoreMatchedIndex -Name @('[字]A番組', '字A番組') -IgnoreTitle @('[字]*番組')
+			$r.Index | Should -Be @(0)
+		}
+		It '「[」だけがある行でも、エラーにならないこと' {
+			(Find-IgnoreMatchedIndex -Name @('[新番組', '新番組') -IgnoreTitle @('[新*')).Index | Should -Be @(0)
 		}
 		It 'regex:行はTest-IgnoreMatchと同じ判定' {
 			$r = Find-IgnoreMatchedIndex -Name @('冷凍庫に眠っている 第3話', '冷凍庫に眠っている 特別編') -IgnoreTitle @('regex:冷凍庫に眠っている (第|最終)')
@@ -318,6 +325,11 @@ Describe 'Find-IgnoreMatchedIndex' {
 }
 
 Describe 'Test-IgnoreMatch' {
+	It 'ワイルドカードの判定で、[ ]を文字として扱い、「[」だけでもエラーにならないこと' {
+		Test-IgnoreMatch -Pattern '[字]' -Target '数字の番組' -Mode Wildcard | Should -BeFalse
+		Test-IgnoreMatch -Pattern '[字]*回' -Target '番組[字]第1回' -Mode Wildcard | Should -BeTrue
+		Test-IgnoreMatch -Pattern '[新番組' -Target '[新番組] 第1回' -Mode Wildcard | Should -BeTrue
+	}
 	BeforeEach { $script:ignoreRegexCache = @{} }
 
 	Context 'regex:で始まらない行(従来動作)' {
@@ -402,6 +414,11 @@ Describe 'Update-IgnoreList' {
 		($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) | Should -BeFalse
 		$text = [IO.File]::ReadAllText($script:ignoreFilePath)
 		$text | Should -Be ";; sample`n番組B`n番組A`n番組C`n"
+	}
+	It '大文字小文字だけが違う行を、消さずに残すこと' {
+		[IO.File]::WriteAllText($script:ignoreFilePath, "番組A`nregex:\d話`nregex:\D話`n", [Text.UTF8Encoding]::new($false))
+		Update-IgnoreList -ignoreTitle 'regex:\D話' -WarningAction SilentlyContinue
+		[IO.File]::ReadAllText($script:ignoreFilePath) | Should -BeExactly ";; sample`nregex:\D話`n番組A`nregex:\d話`n"
 	}
 	It '一時ファイルが残らず、ロックも解放されること' {
 		Update-IgnoreList -ignoreTitle '番組C' -WarningAction SilentlyContinue
@@ -1003,6 +1020,12 @@ Describe 'Get-ProcessCountByPath / Get-YtdlProcessCount / Get-FfmpegProcessCount
 }
 
 Describe 'Group-DirectoryPathByLeaf' {
+	It '名前の濁点などの形式(NFC・NFD)が違っても、同じ合成形式(NFC)のキーにし、パスは元の形式のまま返すこと' {
+		$nfd = '/lib/がぎ番組'.Normalize([Text.NormalizationForm]::FormD)
+		$r = Group-DirectoryPathByLeaf -Path @($nfd)
+		$r.ContainsKey('がぎ番組'.Normalize([Text.NormalizationForm]::FormC)) | Should -BeTrue
+		[String]::Equals(@($r.Values)[0][0], $nfd, [StringComparison]::Ordinal) | Should -BeTrue
+	}
 	It '同じフォルダ名のパスをすべて保持する' {
 		$r = Group-DirectoryPathByLeaf -Path @('/lib/ドラマ/地獄先生', '/lib/アニメ/地獄先生', '/lib/ドラマ/別番組')
 		@($r['地獄先生']).Count | Should -Be 2
@@ -2248,6 +2271,10 @@ Describe 'ダウンロードリストとキーワードリスト' {
 	}
 
 	Context 'Read-KeywordList' {
+		It '先頭に空白やタブがあるコメントの行も、読み飛ばすこと' {
+			[IO.File]::WriteAllText($script:keywordFilePath, " # コメント`n`t#コメント`n　`nドラマ`t#x`n")
+			Read-KeywordList | Should -Be @("ドラマ`t#x")
+		}
 		It 'コメント行と空行を除き、キーワードだけを返す' {
 			Set-Content -LiteralPath $script:keywordFilePath -Encoding UTF8 -Value @('# コメント', '', 'tag/ドラマ', '   ', 'series/sr1', '#tag/無効', 'episodes/epAAAAAAAA')
 			Read-KeywordList | Should -Be @('tag/ドラマ', 'series/sr1', 'episodes/epAAAAAAAA')
@@ -3012,6 +3039,11 @@ Describe 'Repair-SubtitleTiming' {
 			[PSCustomObject]@{ ExitCode = $exit }
 		}
 	}
+	It '言語が設定されていない字幕でも、エラーにならずに修復すること' {
+		$script:rsProbeLines = @('2')
+		Repair-SubtitleTiming -VideoPath $script:rsVideo | Should -BeTrue
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
 	It '映像ファイルがなければ、何も起動せず$falseを返すこと' {
 		Repair-SubtitleTiming -VideoPath (Join-Path $TestDrive 'nothing.mp4') | Should -BeFalse
 		Should -Invoke Start-Process -Times 0 -Exactly
@@ -3144,6 +3176,11 @@ Describe 'Invoke-IntegrityCheck' {
 			if ($script:icErrLines -gt 0) { [IO.File]::WriteAllLines($script:ffmpegErrorLogPath, [string[]]@(1..$script:icErrLines | ForEach-Object { "error $_" })) }
 			return $script:icExit
 		}
+	}
+	It '履歴から消えた番組のファイルを削除したときに、削除の結果(True)を画面に出さないこと' {
+		Mock Get-LatestHistory { @() }
+		@(Invoke-IntegrityCheck -videoHist $script:icVideoHist).Where({ $_ -is [Boolean] }).Count | Should -Be 0
+		Test-Path -LiteralPath $script:icVideo | Should -BeFalse
 	}
 	It '未チェックの番組は、チェック中(2)を記録してからチェックし、問題がなければチェック済み(1)を記録して、ファイルを残すこと' {
 		$out = @(Invoke-IntegrityCheck -videoHist $script:icVideoHist)

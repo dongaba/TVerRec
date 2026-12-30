@@ -1,0 +1,96 @@
+Import-Module Pester -MinimumVersion 6.0
+
+#----------------------------------------------------------------------
+# move_video.ps1・delete_trash.ps1 を、別のPowerShellで最初から最後まで実行するテスト
+# * 通信・ツールの確認は、dev_functions.ps1で差し替える
+#----------------------------------------------------------------------
+BeforeAll {
+	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
+	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+	$script:pwshPath = (Get-Process -Id $PID).Path
+
+	# TVerRecの写しを作ってスクリプトを実行し、画面の出力を返す
+	function Invoke-ScriptInSandbox {
+		Param ([String]$Name, [String[]]$Setting)
+		$appDir = Join-Path $script:sandbox 'app'
+		foreach ($dir in 'src', 'conf', 'resources', 'win', 'unix') { Copy-Item -LiteralPath (Join-Path $script:repoRoot $dir) -Destination (Join-Path $appDir $dir) -Recurse }
+		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'VERSION') -Destination $appDir
+		foreach ($dir in 'bin', 'db', 'log', 'dev') { New-Item -ItemType Directory -Path (Join-Path $appDir $dir) | Out-Null }
+		Set-Content -LiteralPath (Join-Path $appDir 'dev/dev_functions.ps1') -Encoding UTF8 -Value @(
+			'function Get-JpIP { ''127.0.0.1'' }'
+			'function Invoke-TVerRecUpdateCheck {}'
+			'function Invoke-StatisticsCheck {}'
+			'function Invoke-TverrecPathCheck {}'
+		)
+		Set-Content -LiteralPath (Join-Path $appDir 'conf/user_setting.ps1') -Encoding UTF8 -Value (@(
+				('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'down'))
+				('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work'))
+				'$script:disableUpdateYoutubedl = $true'
+				'$script:disableUpdateFfmpeg = $true'
+				'$script:disableToastNotification = $true'
+			) + $Setting)
+		# 通常は起動時の確認(Invoke-TverrecPathCheck)が作る、除外リストと履歴を用意する
+		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/ignore.sample.conf') -Destination (Join-Path $appDir 'conf/ignore.conf')
+		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/history.sample.csv') -Destination (Join-Path $appDir 'db/history.csv')
+		$pesterEnv = $env:PESTER
+		$env:PESTER = '1'
+		try { return @(& $script:pwshPath -NoProfile -File (Join-Path $appDir ('src/{0}.ps1' -f $Name)) 'web' 2>&1 | ForEach-Object { [String]$_ }) }
+		finally { $env:PESTER = $pesterEnv }
+	}
+	function New-TestVideo {
+		[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'テスト用のファイルを作るだけのため')]
+		Param ([String]$Path)
+		$fullPath = Join-Path $script:sandbox $Path
+		New-Item -ItemType Directory -Path (Split-Path $fullPath) -Force | Out-Null
+		Set-Content -LiteralPath $fullPath -Value 'video'
+	}
+}
+
+Describe 'move_video.ps1' {
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work', 'save') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It '並列処理が無効で、移動する番組がなく、空のフォルダがあっても、エラーを出さずにフォルダを削除すること' {
+		foreach ($dir in 'down/empty1', 'down/empty2') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) | Out-Null }
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting '$script:enableMultithread = $false', ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		($output -join "`n") | Should -Not -Match 'toastUpdateParams|cannot be retrieved'
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Count | Should -Be 0
+	}
+	It '「$」や空白を含む移動先や、濁点の形式が違う名前のフォルダへも移動し、ダウンロード先の中の移動先にある番組の名前は変えないこと' {
+		$nfd = 'がぎ番組'.Normalize([Text.NormalizationForm]::FormD)
+		$nfc = 'がぎ番組'.Normalize([Text.NormalizationForm]::FormC)
+		New-TestVideo ('down/{0}/a.mp4' -f $nfd)
+		New-TestVideo 'down/normal/b.mp4'
+		New-TestVideo 'down/saved/same/c.mp4'
+		foreach ($dir in ('save/{0}' -f $nfc), 'save $HOME x/normal') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+		$saveDirs = @('save', 'save $HOME x', 'down/saved').ForEach({ Join-Path $script:sandbox $_ }) -join ';'
+		Invoke-ScriptInSandbox -Name 'move_video' -Setting '$script:moveConflictAction = ''Rename''', ('$script:saveBaseDir = ''{0}''' -f $saveDirs) | Out-Null
+		Test-Path -LiteralPath (Join-Path $script:sandbox ('save/{0}/a.mp4' -f $nfc)) | Should -BeTrue
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'save $HOME x/normal/b.mp4') | Should -BeTrue
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/saved/same')).Name | Should -Be @('c.mp4')
+	}
+	It '移動先がシンボリックリンクでも移動すること(macOS・Linux)' -Skip:$IsWindows {
+		New-TestVideo 'down/normal/b.mp4'
+		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'save/normal') | Out-Null
+		New-Item -ItemType SymbolicLink -Path (Join-Path $script:sandbox 'link') -Target (Join-Path $script:sandbox 'save') | Out-Null
+		Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'link')) | Out-Null
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'save/normal/b.mp4') | Should -BeTrue
+	}
+}
+
+Describe 'delete_trash.ps1' {
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It '途中のファイルと空のフォルダを削除し、番組は残すこと(並列処理: <multithread>)' -ForEach @(@{ multithread = '$true' }, @{ multithread = '$false' }) {
+		New-TestVideo 'down/番組/a.mp4'
+		New-TestVideo 'work/epabcdefgh.mp4.part'
+		foreach ($dir in 'down/empty1', 'down/empty2') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) | Out-Null }
+		$output = Invoke-ScriptInSandbox -Name 'delete_trash' -Setting ('$script:enableMultithread = {0}' -f $multithread)
+		($output -join "`n") | Should -Not -Match 'cannot be retrieved'
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Name | Should -Be @('番組')
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'work')).Count | Should -Be 0
+	}
+}

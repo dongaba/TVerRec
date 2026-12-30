@@ -102,6 +102,13 @@ Describe 'ブラウザー版GUIのキーワード' {
 			Get-TestKeywordFile | Should -BeExactly "# 自分のメモ`ntag/anime`t#アニメ`n`n#tag/drama #好き`n#tag/news`n#tag/anime`nスペシャル`n"
 		}
 
+		It '先頭に空白がある「#」の行も、無効の行として扱い、有効に戻せること' {
+			Set-TestKeywordFile " #tag/anime`t#アニメ`n # メモ`n"
+			(Get-WebKeyword).others.Count | Should -Be 0
+			Set-TestKeyword @(@{ keyword = 'tag/anime' ; on = $true }) | Should -Be 'saved'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime`t#アニメ`n # メモ`n"
+		}
+
 		It 'ファイルに無いキーワードは、最後に足すこと(最後に改行が無いときも、前の行とつながらないこと)' {
 			Set-TestKeywordFile "tag/anime`nスペシャル"
 			Set-TestKeyword @(@{ keyword = 'series/sr1' ; on = $true ; name = "番組`n1" }, @{ keyword = 'series/sr2' ; on = $true }) | Should -Be 'saved'

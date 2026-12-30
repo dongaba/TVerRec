@@ -135,6 +135,12 @@ Describe 'Get-EpisodeIDFromURL' {
 # キーワードから番組のリンクへの変換
 #----------------------------------------------------------------------
 Describe 'Get-VideoLinksFromKeyword' {
+	It '空の行や、IDのない「<keyword>」は、検索せずに飛ばすこと(エラーで処理全体を止めない)' -ForEach @(@{ keyword = '' }, @{ keyword = 'series/' }, @{ keyword = 'episodes/' }) {
+		Mock Invoke-RestMethod {}
+		Mock Write-Warning {}
+		@(Get-VideoLinksFromKeyword $keyword).Count | Should -Be 0
+		Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+	}
 	Context 'モックチェック' {
 		BeforeEach {
 			Mock Get-LinkFromKeyword {}
@@ -1096,6 +1102,20 @@ Describe 'Get-VideoInfoLegacy' {
 		Should -Invoke Invoke-RestMethod -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://statics.tver.jp/content/episode/ep1.json?v=3' }
 		Should -Invoke Write-Warning -Times 0 -Exactly
 	}
+	It '応答に番組の情報が入っていないときは、警告して何も返さないこと' {
+		Mock Invoke-RestMethod { '{"code":0,"result":null}' | ConvertFrom-Json }
+		Get-VideoInfoLegacy -episodeID 'ep1' | Should -BeNullOrEmpty
+		Should -Invoke Write-Warning -Times 1 -Exactly
+	}
+	It 'シーズンの情報がない番組でも、番組情報を取得できること' {
+		Mock Invoke-RestMethod {
+			if ($Uri -like '*callEpisode*') { $r = New-LegacyEpisodeResponse ; $r.Result.PSObject.Properties.Remove('Season') ; $r }
+			else { New-LegacyStaticsResponse }
+		}
+		$info = Get-VideoInfoLegacy -episodeID 'ep1'
+		$info.episodeName | Should -BeExactly 'T'
+		$info.seasonName | Should -BeExactly ''
+	}
 	It '配信終了日時が実行環境のタイムゾーンに関係なくJSTで返ること' {
 		# 1800622799 = 2027-01-22 12:59:59 UTC = 2027-01-22 21:59:59 JST
 		(Get-VideoInfoLegacy -episodeID 'ep1').endTime.ToString('yyyy-MM-dd HH:mm:ss') | Should -Be '2027-01-22 21:59:59'
@@ -1270,6 +1290,20 @@ Describe 'Get-SearchResult(エラー系・未対応の種類)' {
 		$lc = New-TestLinkCollection
 		Get-SearchResult -baseURL 'https://example/api' -LinkCollection ([Ref]$lc)
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*connection refused*' -and $Message -like '*platform_token=***' -and $Message -notlike '*test-token*' }
+	}
+	It '番組が0件や、想定と違う形の応答でも、エラーで止まらずに0件として扱うこと(種類「<type>」)' -ForEach @('', 'new', 'end', 'ranking', 'keyword', 'category', 'specialmain', 'specialdetail').ForEach({ @{ type = $_ } }) {
+		foreach ($json in '{"result":{"contents":[]}}', '{"result":{"contents":{"contents":[]}}}', '{"result":{"specialContents":[],"components":[]}}', '{"result":null}', '{}') {
+			Mock Invoke-RestMethod { $json | ConvertFrom-Json }
+			$lc = New-TestLinkCollection
+			{ Get-SearchResult -baseURL 'https://example/api' -Type $type -Keyword 'x' -LinkCollection ([Ref]$lc) } | Should -Not -Throw
+			$lc.episodeLinks.Count | Should -Be 0
+		}
+	}
+	It 'IDや終了日時がないコンテンツでも、他のコンテンツは処理すること' {
+		Mock Invoke-RestMethod { '{"result":{"contents":[{"type":"unknownType"},{"noType":1},{"type":"episode","content":{"id":"ep1"}}]}}' | ConvertFrom-Json }
+		$lc = New-TestLinkCollection
+		Get-SearchResult -baseURL 'https://example/api' -LinkCollection ([Ref]$lc)
+		@($lc.episodeLinks.Keys) | Should -Be @('ep1')
 	}
 	It '未対応のコンテンツの種類は、警告して読み飛ばし、他のコンテンツは処理すること' {
 		Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = @((New-Item 'unknownType' 'x1'), (New-Item 'episode' 'ep1' 5)) } } }

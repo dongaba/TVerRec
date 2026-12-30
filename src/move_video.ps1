@@ -130,8 +130,8 @@ function Get-DirectoriesWithPlatformCheck {
 	} else {
 		# 念の為、Linux/Macでもfindを使う
 		foreach ($path in $paths) {
-			$findCmd = "find `"$path`" -type d"
-			$resultTemp = [String[]](& sh -c $findCmd)
+			# * シェルを通すと、パスの中の「$」などが展開されてしまうため、findを直接呼ぶ。「-H」は、指定したパス自体がシンボリックリンクの場合に、リンク先を調べる指定
+			$resultTemp = [String[]](& find -H $path -type d)
 			if ($resultTemp) { $results.AddRange($resultTemp ) }
 		}
 	}
@@ -203,9 +203,8 @@ if ($moveDirs) {
 		}
 		Update-ProgressToast @toastUpdateParams
 
-		# .Normalize([Text.NormalizationForm]::FormC)
-		$moveFromPaths = @($moveFromPathsHash[$dir] ?? $moveFromPathsHash[$dir.Normalize([Text.NormalizationForm]::FormC)])
-		$moveToPaths = @($moveToPathsHash[$dir] ?? $moveToPathsHash[$dir.Normalize([Text.NormalizationForm]::FormC)])
+		$moveFromPaths = @($moveFromPathsHash[$dir])
+		$moveToPaths = @($moveToPathsHash[$dir])
 
 		# 移動先に同名のフォルダが複数ある場合は、どれに移動すべきか判断できないため移動しない
 		if ($moveToPaths.Count -gt 1) {
@@ -216,6 +215,8 @@ if ($moveDirs) {
 
 		# 同名ディレクトリが存在する場合は配下のファイルを移動(移動元に同名のフォルダが複数ある場合はすべて対象)
 		foreach ($moveFromPath in $moveFromPaths) {
+			# * 移動先がダウンロード先の中にあると、移動済みの番組も移動元として見つかる。同じフォルダへの移動は不要で、「別名で保存」の設定では実行のたびに名前が変わってしまう
+			if ([String]::Equals($moveFromPath, $moveToPath, $(if ($IsLinux) { 'Ordinal' } else { 'OrdinalIgnoreCase' }))) { continue }
 			if ((Test-Path -LiteralPath $moveFromPath) -and (Test-Path -LiteralPath $moveToPath)) {
 				Write-Output ('　{0}\* -> {1}' -f $moveFromPath, $moveToPath)
 				foreach ($moveFile in @(Get-ChildItem -LiteralPath $moveFromPath -File)) {
@@ -284,10 +285,15 @@ if ($script:emptyDownloadBaseDir) {
 					$progressRate = [Float]($emptyDirNum / $emptyDirTotal)
 				} else { $minRemaining = '' ; $progressRate = 0 }
 
-				$toastUpdateParams.Title = $dir
-				$toastUpdateParams.Rate = $progressRate
-				$toastUpdateParams.LeftText = ('{0}/{1}' -f $emptyDirNum, $emptyDirTotal)
-				$toastUpdateParams.RightText = $minRemaining
+				# * 移動する番組がなかった場合は$toastUpdateParamsがまだ作られていないため、ここで作り直す
+				$toastUpdateParams = @{
+					Title     = $dir
+					Rate      = $progressRate
+					LeftText  = ('{0}/{1}' -f $emptyDirNum, $emptyDirTotal)
+					RightText = $minRemaining
+					Tag       = $script:appName
+					Group     = 'Move'
+				}
 				Update-ProgressToast @toastUpdateParams
 
 				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $dir)

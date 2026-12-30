@@ -57,6 +57,48 @@ function Get-JsonProperty {
 }
 
 #----------------------------------------------------------------------
+# JSONの入れ子の一覧を安全に取得
+#----------------------------------------------------------------------
+function Select-JsonItem {
+	<#
+		.SYNOPSIS
+			JSONオブジェクトの入れ子の一覧をたどり、最後の一覧の中身を返します。
+
+		.DESCRIPTION
+			途中の一覧が空のときや、プロパティがないときは、何も返しません。
+			StrictModeでは「$result.Contents.Contents」のような書き方は、一覧が空だとエラーになります。
+			キーワードの番組がたまたま0件だっただけで処理全体が止まらないように、この関数を使います。
+
+		.PARAMETER object
+			取得元のオブジェクト。$nullを指定した場合は何も返しません。
+
+		.PARAMETER path
+			プロパティ名の配列(階層順)。途中に一覧があれば、その全件をたどります。
+
+		.OUTPUTS
+			[Object]
+			見つかった項目(0件以上)。
+
+		.EXAMPLE
+			Select-JsonItem $response @('Result', 'Contents', 'Contents')
+
+			response.Result.Contents の各項目の Contents を、まとめて返します。
+	#>
+	[OutputType([Object])]
+	Param (
+		[Parameter(Mandatory = $false)][AllowNull()][Object]$object,
+		[Parameter(Mandatory = $true)][String[]]$path
+	)
+	$items = @($object)
+	foreach ($name in $path) {
+		$items = @(foreach ($item in $items) {
+				if (($null -ne $item) -and $item.PSObject.Properties[$name]) { $item.$name }
+			})
+	}
+	return $items
+}
+
+#----------------------------------------------------------------------
 # 放送局IDから放送局名を取得
 #----------------------------------------------------------------------
 function Get-BroadcasterName {

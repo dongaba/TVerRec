@@ -147,7 +147,7 @@ Get-ChildItem @workDirParams -ErrorAction SilentlyContinue | Remove-File -DelPer
 
 # ダウンロード先
 $toastUpdateParams.Title = $script:downloadBaseDir
-$toastUpdateParams.Rate = [Float]( 3 / $totalCleanupSteps )
+$toastUpdateParams.Rate = [Float]([Math]::Min(3 / $totalCleanupSteps, 1))	# * 進捗率は1が上限
 Update-ProgressToast @toastUpdateParams
 # リネームに失敗したファイルを削除
 Remove-UnRenamedTempFile

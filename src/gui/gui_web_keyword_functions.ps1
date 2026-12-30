@@ -36,8 +36,8 @@ function ConvertFrom-WebKeywordLine {
 	[OutputType([Hashtable])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Line)
 	# 有効かどうかの判定は、Read-KeywordListと同じ(先頭が「#」の行と空行は無効)
-	$enabled = $Line -notmatch '^\s*$|^#'
-	$text = if ($enabled) { $Line.Trim() } else { ($Line -replace '^#+\s*', '').Trim() }
+	$enabled = $Line -notmatch '^\s*(#.*)?$'
+	$text = if ($enabled) { $Line.Trim() } else { ($Line -replace '^\s*#+\s*', '').Trim() }
 	if ($text -notmatch '^([^\s#]+)\s*(?:#+\s*(.*))?') { return $null }
 	$keyword = $Matches[1]
 	$name = if ($Matches.ContainsKey(2)) { $Matches[2].Trim() } else { '' }
@@ -203,7 +203,7 @@ function Set-WebKeyword {
 		}
 		if (!$enable) { foreach ($i in $active) { $lines[$i] = '#{0}' -f $lines[$i].TrimStart() } ; continue }
 		if ($active.Count -gt 0) { continue }
-		if ($inactive.Count -gt 0) { $lines[$inactive[0]] = $lines[$inactive[0]] -replace '^#+\s*', '' ; continue }
+		if ($inactive.Count -gt 0) { $lines[$inactive[0]] = $lines[$inactive[0]] -replace '^\s*#+\s*', '' ; continue }
 		$name = (([String]$change['name']) -replace '\s+', ' ').Trim()
 		$newLine = if ($name) { "{0}`t#{1}" -f $keyword, $name } else { $keyword }
 		# 最後の改行の手前に足す

@@ -46,7 +46,9 @@ function Get-SysInfo {
 	# 時差だけでは国を区別できないため、タイムゾーン名も取得(Windows独自の名前は、他のOSと同じAsia/Tokyoの形式に変換)
 	$script:tzId = [TimeZoneInfo]::Local.Id
 	$ianaId = ''
-	if ([TimeZoneInfo]::TryConvertWindowsIdToIanaId($script:tzId, [ref]$ianaId)) { $script:tzId = $ianaId }
+	# * PowerShell 7.0・7.1(.NET 5以前)にはこのメソッドがなく、エラーになると起動できないため、変換せずに続ける
+	try { if ([TimeZoneInfo]::TryConvertWindowsIdToIanaId($script:tzId, [ref]$ianaId)) { $script:tzId = $ianaId } }
+	catch { Write-Debug ('Failed to convert time zone ID') }
 	$progressPreference = 'SilentlyContinue'
 	$script:clientEnvs = @{}
 	try {

@@ -503,10 +503,13 @@ $script:appVersion = Get-Content '../VERSION'
 # デバッグレベル
 $VerbosePreference = 'SilentlyContinue'						#詳細メッセージなし
 $DebugPreference = 'SilentlyContinue'						#デバッグメッセージなし
-$PSStyle.Formatting.Error = $PSStyle.Foreground.BrightRed
-$PSStyle.Formatting.Warning = $PSStyle.Foreground.BrightYellow
-$PSStyle.Formatting.Verbose = $PSStyle.Foreground.BrightBlack
-$PSStyle.Formatting.Debug = $PSStyle.Foreground.BrightBlue
+# * $PSStyleはPowerShell 7.2で追加された。7.0・7.1で参照すると、エラーになり起動できない
+if (Test-Path Variable:PSStyle) {
+	$PSStyle.Formatting.Error = $PSStyle.Foreground.BrightRed
+	$PSStyle.Formatting.Warning = $PSStyle.Foreground.BrightYellow
+	$PSStyle.Formatting.Verbose = $PSStyle.Foreground.BrightBlack
+	$PSStyle.Formatting.Debug = $PSStyle.Foreground.BrightBlue
+}
 
 # ファイルシステムが許容するファイル名の最大長(byte)
 $script:fileNameLengthMax = 255

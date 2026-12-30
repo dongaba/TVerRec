@@ -313,6 +313,8 @@ function Get-VideoInfoLegacy {
 	$tverVideoInfoURL = ('{0}{1}?platform_uid={2}&platform_token={3}' -f $tverVideoInfoBaseURL, $episodeID, $script:platformUID, $script:platformToken)
 	try { $response = Invoke-RestMethod -Uri $tverVideoInfoURL -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec }
 	catch { Write-Warning ($script:msg.HttpOtherError -f $_.Exception.Message) ; return }
+	# * 応答に番組の情報が入っていないときは、この番組だけを飛ばす(そのまま続けると、エラーで処理全体が止まる)
+	if ($null -eq (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'EndAt'))) { Write-Warning ($script:msg.VideoInfoRetrievalFailed -f $episodeID) ; return }
 	# シリーズ
 	<#
 		* Series.Content.Titleだと複数シーズンがある際に現在メインで配信中のシリーズ名が返ってくることがある
@@ -320,26 +322,26 @@ function Get-VideoInfoLegacy {
 		* 3.2.2からEpisode.Content.SeriesTitleを採用することとする。
 		* 理由は、Series.Content.Titleだとファイル名が冗長になることがあることと、複数シーズン配信時に最新シーズン名になってしまうことがあるため。
 	#>
-	$videoSeries = Format-TitleText $response.Result.Episode.Content.SeriesTitle
-	$videoSeriesID = $response.Result.Series.Content.Id
+	$videoSeries = Format-TitleText (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'SeriesTitle'))
+	$videoSeriesID = Get-JsonProperty $response @('Result', 'Series', 'Content', 'Id')
 	# シーズン
-	$videoSeason = Format-TitleText $response.Result.Season.Content.Title
-	$videoSeasonID = $response.Result.Season.Content.Id
+	$videoSeason = Format-TitleText (Get-JsonProperty $response @('Result', 'Season', 'Content', 'Title'))
+	$videoSeasonID = Get-JsonProperty $response @('Result', 'Season', 'Content', 'Id')
 	# エピソード
-	$episodeName = Format-TitleText $response.Result.Episode.Content.Title
-	$videoEpisodeID = $response.Result.Episode.Content.Id
+	$episodeName = Format-TitleText (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'Title'))
+	$videoEpisodeID = Get-JsonProperty $response @('Result', 'Episode', 'Content', 'Id')
 	# 放送局
-	$mediaName = Format-NarrowText $response.Result.Episode.Content.BroadcasterName
-	$providerName = Format-NarrowText $response.Result.Episode.Content.ProductionProviderName
+	$mediaName = Format-NarrowText (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'BroadcasterName'))
+	$providerName = Format-NarrowText (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'ProductionProviderName'))
 	# 放送日
-	$broadcastDate = Format-BroadcastDateLabel $response.Result.Episode.Content.BroadcastDateLabel
+	$broadcastDate = Format-BroadcastDateLabel (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'BroadcastDateLabel'))
 	# 配信終了日時
 	# * 実行環境のタイムゾーンに依存せず常に日本時間(JST)で扱う。ローカル時刻変換後に+9hするとJST環境で9時間ずれる
-	$endTime = ConvertFrom-UnixTimeToJst -UnixSeconds $response.Result.Episode.Content.EndAt
+	$endTime = ConvertFrom-UnixTimeToJst -UnixSeconds (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'EndAt'))
 	#----------------------------------------------------------------------
 	# 番組説明
 	try {
-		$versionNum = $response.Result.Episode.Content.version
+		$versionNum = Get-JsonProperty $response @('Result', 'Episode', 'Content', 'version')
 		$tverVideoInfoBaseURL = 'https://statics.tver.jp/content/episode/'
 		$tverVideoInfoURL = ('{0}{1}.json?v={2}' -f $tverVideoInfoBaseURL, $episodeID, $versionNum)
 		$httpParams = @{

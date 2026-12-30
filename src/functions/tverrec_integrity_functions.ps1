@@ -234,7 +234,7 @@ function Repair-SubtitleTiming {
 		Write-Debug ($script:msg.ExecCommand -f 'ffprobe', $script:ffprobePath, $probeArgs)
 		$probe = Start-Process -FilePath $script:ffprobePath -ArgumentList $probeArgs -RedirectStandardOutput $probeOutPath -NoNewWindow -Wait -PassThru
 		if (($probe.ExitCode -ne 0) -or !(Test-Path -LiteralPath $probeOutPath)) { return $false }
-		$languages = @(Get-Content -LiteralPath $probeOutPath -Encoding UTF8 | Where-Object { $_.Trim() -ne '' } | ForEach-Object { ($_ -split ',')[1] })
+		$languages = @(Get-Content -LiteralPath $probeOutPath -Encoding UTF8 | Where-Object { $_.Trim() -ne '' } | ForEach-Object { ('{0},' -f $_).Split(',')[1] })	# * 言語が設定されていない字幕では「,」以降がない
 		if ($languages.Count -eq 0) { return $false }
 
 		# 字幕を取り出して0秒字幕をマージ
@@ -438,7 +438,7 @@ function Invoke-IntegrityCheck {
 	} else {
 		Write-Warning ($script:msg.HistRecordNotFound)
 		# 該当のレコードがない場合は履歴が削除済み。念の為ファイルも消しておく
-		Remove-VideoFileSafely -Path $videoFilePath
+		Remove-VideoFileSafely -Path $videoFilePath | Out-Null
 	}
 	Remove-Variable -Name videoFilePath, ffmpegProcessExitCode, errorCount, stderrLines, stderrHead, targetHist, checkStatus, latestHists -ErrorAction SilentlyContinue
 }

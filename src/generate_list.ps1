@@ -132,7 +132,7 @@ try {
 		$secElapsed = (Get-Date) - $totalStartTime
 		if ($keywordNum -ne 0) {
 			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $keywordNum) * ($keywordTotal - $keywordNum))
-			$minRemaining = ('{0}分' -f ([Int][Math]::Ceiling($secRemaining / 60)))
+			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
 		} else { $minRemaining = '' }
 
 		$toastUpdateParams = @{
@@ -182,7 +182,7 @@ try {
 		$secElapsed = (Get-Date) - $listGenStartTime
 		if ($videoNum -ne 0) {
 			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $videoNum) * ($videoTotal - $videoNum))
-			$minRemaining = ('{0}分' -f ([Int][Math]::Ceiling($secRemaining / 60)))
+			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
 		} else { $minRemaining = '' }
 
 		$toastUpdateParams = @{

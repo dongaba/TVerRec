@@ -57,8 +57,10 @@ function Get-VideoLinksFromKeyword {
 	#>
 	[CmdletBinding()]
 	[OutputType([System.Collections.Generic.List[String]])]
-	Param ([Parameter(Mandatory = $true)][String]$keyword)
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$keyword)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# * 「https://tver.jp/」だけの行などは、IDを取り除くと空になる。ここで終わらないと、エラーで処理全体が止まる
+	if ([String]::IsNullOrWhiteSpace($keyword)) { return }
 	# * 「lp/episodes/epxxxx」「lp/series/srxxxx」形式(TVerの共有URL由来)は「lp/」を除いて通常のIDとして扱う
 	$keyword = $keyword -replace '^lp/(?=(episodes|series)/)', ''
 	$linkCollection = [PSCustomObject]@{
@@ -77,6 +79,8 @@ function Get-VideoLinksFromKeyword {
 		$tverID = ($tverID -split '[?#]')[0].TrimEnd('/')
 	} else { $key = '' ; $tverID = '' }
 	if (($keyword -eq 'sitemap') -or ($keyword -eq 'toppage')) { $key = $keyword }
+	# * 「series/」のようにIDがない行は、検索できないため、この行だけを飛ばす
+	if (($tverID -eq '') -and ($key -in @('episodes', 'series', 'talents', 'tag', 'ranking', 'new', 'end', 'mypage'))) { Write-Warning $script:msg.InvalidTypeSpecified ; return }
 	Invoke-StatisticsCheck -Operation 'search'
 	switch ($key) {
 		'episodes' { $linkCollection.episodeLinks[$tverID] = 0 ; break }	# キーワードファイルにあるEpisodeはEndAtが不明なので0を設定
@@ -325,15 +329,15 @@ function Get-SearchResult {
 
 	# タイプ別に参照先を調整
 	$searchResults = switch ($type) {
-		'specialmain' { $searchResultsRaw.Result.specialContents ; break }
-		'specialdetail' { $searchResultsRaw.Result.Contents.Content.Contents ; break }
-		'category' { $searchResultsRaw.Result.components.contents ; break }
-		{ $_ -in 'new', 'end', 'ranking' } { $searchResultsRaw.Result.Contents.Contents ; break }
-		default { $searchResultsRaw.Result.Contents }
+		'specialmain' { Select-JsonItem $searchResultsRaw @('Result', 'specialContents') ; break }
+		'specialdetail' { Select-JsonItem $searchResultsRaw @('Result', 'Contents', 'Content', 'Contents') ; break }
+		'category' { Select-JsonItem $searchResultsRaw @('Result', 'components', 'contents') ; break }
+		{ $_ -in 'new', 'end', 'ranking' } { Select-JsonItem $searchResultsRaw @('Result', 'Contents', 'Contents') ; break }
+		default { Select-JsonItem $searchResultsRaw @('Result', 'Contents') }
 	}
 
 	# 早期フィルタリング - 処理不要なタイプを除外
-	$searchResults = $searchResults | Where-Object { $_.Type -notin @('live', 'banner') }
+	$searchResults = $searchResults | Where-Object { $_ -and $_.PSObject.Properties['Type'] -and ($_.Type -notin @('live', 'banner')) }
 
 	# searchResultsを並び替え
 	$order = @('specialMain', 'special', 'talent', 'series', 'season', 'episode')
@@ -341,7 +345,7 @@ function Get-SearchResult {
 	# タイプ別に再帰呼び出し
 	foreach ($searchResult in $sortedSearchResults) {
 		switch ($searchResult.Type) {
-			'episode' { $linkCollection.episodeLinks[$searchResult.Content.Id] = $searchResult.Content.EndAt ; break }
+			'episode' { $linkCollection.episodeLinks[$searchResult.Content.Id] = Get-JsonProperty $searchResult @('Content', 'EndAt') ; break }
 			'season' { $linkCollection.seasonLinks.Add($searchResult.Content.Id) ; break }
 			'series' { $linkCollection.seriesLinks.Add($searchResult.Content.Id) ; break }
 			'talent' { $linkCollection.talentLinks.Add($searchResult.Content.Id) ; break }
@@ -351,7 +355,7 @@ function Get-SearchResult {
 				break
 			}
 			'specialMain' { $linkCollection.specialMainLinks.Add($searchResult.Content.Id) ; break }
-			default { Write-Warning ($script:msg.UnknownContentsType -f $searchResult.Type, $searchResult.Content.Id) }
+			default { Write-Warning ($script:msg.UnknownContentsType -f $searchResult.Type, (Get-JsonProperty $searchResult @('Content', 'Id'))) }
 		}
 	}
 	Remove-Variable -Name baseURL, type, keyword, requireData, loginRequired, sid, uid, token, callSearchURL, maskedURL, errorDetail, searchResultsRaw, searchResults, order, sortedSearchResults, useSearchCache, searchResult -ErrorAction SilentlyContinue
@@ -394,7 +398,7 @@ function Get-LinkFromTopPage {
 	foreach ($component in $components) {
 		switch ($component.Type) {
 			{ $_ -in @('horizontal', 'richHorizontal', 'ranking', 'talents', 'billboard', 'episodeRanking', 'newer', 'ender', 'talent', 'special', 'specialContent', 'topics', 'spikeRanking', 'seasonEpisode') } {
-				$contents = if ($component.Type -eq 'topics') { $component.Contents.Content.Content } else { $component.Contents }
+				$contents = if ($component.Type -eq 'topics') { Select-JsonItem $component @('Contents', 'Content', 'Content') } else { Select-JsonItem $component @('Contents') }
 				foreach ($content in $contents) {
 					# * live/bannerはダウンロード対象外。breakだと残りのコンテンツを読み飛ばすためcontinue
 					if ($content.Type -in @('live', 'banner')) { continue }
@@ -405,7 +409,7 @@ function Get-LinkFromTopPage {
 						'talent' { $linkCollection.talentLinks.Add($content.Content.Id) ; break }
 						'specialMain' { $linkCollection.specialMainLinks.Add($content.Content.Id) ; break }
 						'special' { $linkCollection.specialLinks.Add($content.Content.Id) ; break }
-						default { Write-Warning ($script:msg.UnknownContentsType -f $content.Type, $content.Content.Id) }
+						default { Write-Warning ($script:msg.UnknownContentsType -f $content.Type, (Get-JsonProperty $content @('Content', 'Id'))) }
 					}
 				}
 				break

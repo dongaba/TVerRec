@@ -49,6 +49,8 @@ function Group-DirectoryPathByLeaf {
 		if (!$trimmedPath) { continue }
 		$leaf = Split-Path -Leaf $trimmedPath
 		if (!$leaf) { continue }
+		# * macOSの共有フォルダでは、濁点などが分解形式(NFD)の名前になることがある。移動元と移動先で形式が違っても一致するように、キーは合成形式(NFC)にそろえる
+		$leaf = $leaf.Normalize([Text.NormalizationForm]::FormC)
 		if (!$groups.ContainsKey($leaf)) { $groups[$leaf] = [Collections.Generic.List[String]]::new() }
 		if ($groups[$leaf] -inotcontains $trimmedPath) { $groups[$leaf].Add($trimmedPath) }
 	}
