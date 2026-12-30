@@ -97,7 +97,7 @@ For details, see [Main features](https://github.com/dongaba/TVerRec/wiki/%E4%B8%
 | youtube-dl, ffmpeg | Downloaded automatically | Downloaded automatically |
 
 - TVerRec does not run on "Windows PowerShell", which comes with Windows.
-- TVerRec also runs on Docker. All the necessary tools are included in the container. See [Docker container](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A) on the Wiki.
+- TVerRec also runs on Docker. PowerShell is included in the container, and ffmpeg and yt-dlp are installed automatically the first time it runs. See [Docker container](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A) on the Wiki.
 
 ## How to use
 

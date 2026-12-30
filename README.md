@@ -97,7 +97,7 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 | youtube-dl、ffmpeg | 自動でダウンロードします | 自動でダウンロードします |
 
 - Windowsに最初から入っている「Windows PowerShell」では動きません。
-- Dockerでも動かせます。必要なツールは、すべてコンテナに入っています。くわしくは、Wikiの[Dockerコンテナ](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A)を参照してください。
+- Dockerでも動かせます。PowerShellはコンテナに入っていて、ffmpegとyt-dlpは、最初に動かしたときに自動で入ります。くわしくは、Wikiの[Dockerコンテナ](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A)を参照してください。
 
 ## 使い方
 
