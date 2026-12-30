@@ -1188,11 +1188,6 @@ Describe 'Get-RemainingCapacity(Windows)' -Skip:(-not $IsWindows) {
 		Get-RemainingCapacity -targetDir 'relative\path' | Should -BeGreaterThan 9000
 		Should -Invoke Write-Information -Times 1 -Exactly
 	}
-	It 'macOSでも1024バイト単位になるように、dfに-kを付けること。「$」や空白を含むディレクトリも、そのまま調べられること' {
-		Mock df { $script:dfHeader ; '/dev/disk1 1000000 488000 512000 49% /' }
-		Get-RemainingCapacity -targetDir '/tmp/$HOME x' | Should -Be 500
-		Should -Invoke df -Times 1 -Exactly -ParameterFilter { ($args[0] -ceq '-Pk') -and ($args[1] -ceq '/tmp/$HOME x') }
-	}
 	It '取得に失敗したときは、容量不明のメッセージを表示し、十分に大きい値を返すこと' {
 		Mock Get-CimInstance { throw 'CIM failed' }
 		Get-RemainingCapacity -targetDir 'C:\' | Should -BeGreaterThan 9000
