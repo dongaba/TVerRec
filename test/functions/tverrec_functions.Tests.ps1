@@ -4705,6 +4705,8 @@ Describe 'Get-SysInfo' {
 		# * Windowsの「Tokyo Standard Time」のような名前が残っていないこと
 		$windowsId = ''
 		if ($IsWindows) { [TimeZoneInfo]::TryConvertIanaIdToWindowsId($script:tzId, [ref]$windowsId) | Should -BeTrue }
+		# * タイムゾーンが「UTC」の環境では、Windowsの名前と同じなので「Etc/UTC」に変換される
+		elseif ([TimeZoneInfo]::Local.Id -eq 'UTC') { $script:tzId | Should -BeExactly 'Etc/UTC' }
 		else { $script:tzId | Should -BeExactly ([TimeZoneInfo]::Local.Id) }
 	}
 	It 'OS・カーネル・アーキテクチャ・GUIDを、空でない文字列として設定すること' {
