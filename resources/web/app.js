@@ -169,7 +169,8 @@ function appendLogs(logs, box, isFollowing) {
 	else if (box.scrollHeight < height) box.scrollTop = top - (height - box.scrollHeight);
 }
 
-function applyState(data) {
+// 届いた実行ログを表示する
+function showLogs(data) {
 	if (data.gen !== state.gen) { $('tbOutText').replaceChildren(); state.gen = data.gen; state.seq = 0; setLogPause(''); }
 	// 処理が始まったら、止めていても、最新行に追いつく(始まったことが見えるように)
 	if (data.running && !state.running && logView.pause) setLogPause('');
@@ -179,26 +180,43 @@ function applyState(data) {
 	if (logs.length && wizard.trial) appendLogs(logs, $('trialLog'), isAtBottom($('trialLog')));
 	$('logCopy').disabled = !$('tbOutText').childElementCount;
 	state.seq = Math.max(state.seq, data.seq);
-	state.running = data.running;
-	const busy = Boolean(data.running);
+}
+
+// 実行中の処理に合わせて、処理のボタンと強制停止ボタンを切り替える
+function showRunning(running) {
+	const busy = Boolean(running);
 	for (const button of document.querySelectorAll('[data-job]')) {
 		button.disabled = busy;
-		button.classList.toggle('is-running', button.dataset.job === data.running);
+		button.classList.toggle('is-running', button.dataset.job === running);
 	}
 	$('btnKillAll').disabled = !busy;
-	updateNav();
+	document.title = busy ? '▶ TVerRec' : 'TVerRec';
+}
+
+function showStatus(data) {
 	// 何も実行していないときは、次にすることを案内する
 	const status = data.status ? stripEmoji(data.status) : label('WebStatusIdle');
 	// 同じ内容を書き直すと、読み上げソフトが何度も読むので、変わったときだけ書く
 	if ($('lblStatus').textContent !== status || $('statusRow').dataset.kind !== data.statusKind) $('lblStatus').replaceChildren(...(data.statusKind === 'failed' ? [buildIcon('error'), ' '] : []), status);
 	$('lblStatus').classList.toggle('is-idle', !data.status);
 	$('statusRow').dataset.kind = data.statusKind;
-	document.title = busy ? '▶ TVerRec' : 'TVerRec';
-	// 個別ダウンロードのURL入力欄。入力待ちの間だけ、実行ログの上に表示する(実行ログと強制停止ボタンは、そのまま使える)
+}
+
+// 個別ダウンロードのURL入力欄。入力待ちの間だけ、実行ログの上に表示する(実行ログと強制停止ボタンは、そのまま使える)
+function showInputPanel(isInput) {
 	const panel = $('inputPanel');
-	const waiting = data.input && !state.sendingInput;
+	const waiting = isInput && !state.sendingInput;
 	if (waiting && panel.hidden) { $('inputUrls').value = ''; panel.hidden = false; $('inputUrls').focus(); }
 	if (!waiting && !panel.hidden) panel.hidden = true;
+}
+
+function applyState(data) {
+	showLogs(data);
+	state.running = data.running;
+	showRunning(data.running);
+	updateNav();
+	showStatus(data);
+	showInputPanel(data.input);
 	updateTrial();
 }
 
@@ -276,41 +294,51 @@ const tableCollator = new Intl.Collator(undefined, { numeric: true });
 const table = { name: '', data: null, records: [], header: null, rows: [], view: [], order: [], shown: 0, sort: { column: -1, direction: 0 }, hasMark: false, newestFirst: false, editing: null, confirmClose: false };
 const tableRowOf = new WeakMap();
 
+// 引用符で囲んだ項目を、開く引用符の次の位置から読む(中の "" は、引用符1つ。改行やカンマも含められる)
+function parseQuoted(text, start) {
+	let value = '';
+	let pos = start;
+	for (;;) {
+		const close = text.indexOf('"', pos);
+		if (close < 0) return { value: value + text.slice(pos), pos: text.length };
+		value += text.slice(pos, close);
+		if (text[close + 1] !== '"') return { value, pos: close + 1 };
+		value += '"';
+		pos = close + 2;
+	}
+}
+
+// 項目を1つ読む(posは、項目のすぐ後ろの、カンマか改行の位置)
+function parseField(text, start) {
+	const quoted = text[start] === '"' ? parseQuoted(text, start + 1) : { value: '', pos: start };
+	let pos = quoted.pos;
+	while (pos < text.length && text[pos] !== ',' && text[pos] !== '\n' && text[pos] !== '\r') pos++;
+	return { value: quoted.value + text.slice(quoted.pos, pos), pos };
+}
+
+// 1行分を読む
+function parseRecord(text, start) {
+	const first = parseField(text, start);
+	const fields = [first.value];
+	let pos = first.pos;
+	while (text[pos] === ',') {
+		const field = parseField(text, pos + 1);
+		fields.push(field.value);
+		pos = field.pos;
+	}
+	const eol = text[pos] === '\r' && text[pos + 1] === '\n' ? '\r\n' : text.charAt(pos);
+	return { raw: text.slice(start, pos), eol, fields };
+}
+
 // CSVの文字を、行ごとに「元の文字(raw)・改行(eol)・項目(fields)」へ分ける。
 // 変えていない行は、保存するときに元の文字のまま書くので、1文字も変わらない
 function parseCsv(text) {
 	const records = [];
-	const length = text.length;
 	let pos = 0;
-	while (pos < length) {
-		const start = pos;
-		const fields = [];
-		let eol = '';
-		for (;;) {
-			let field = '';
-			if (text[pos] === '"') {
-				// 引用符で囲んだ項目(中の "" は、引用符1つ。改行やカンマも含められる)
-				pos++;
-				for (;;) {
-					const close = text.indexOf('"', pos);
-					if (close < 0) { field += text.slice(pos); pos = length; break; }
-					field += text.slice(pos, close);
-					if (text[close + 1] !== '"') { pos = close + 1; break; }
-					field += '"';
-					pos = close + 2;
-				}
-			}
-			let end = pos;
-			while (end < length && text[end] !== ',' && text[end] !== '\n' && text[end] !== '\r') end++;
-			fields.push(field + text.slice(pos, end));
-			pos = end;
-			if (pos >= length) break;
-			if (text[pos] === ',') { pos++; if (pos >= length) { fields.push(''); break; } continue; }
-			eol = text[pos] === '\r' && text[pos + 1] === '\n' ? '\r\n' : text[pos];
-			break;
-		}
-		records.push({ raw: text.slice(start, pos), eol, fields });
-		pos += eol.length;
+	while (pos < text.length) {
+		const record = parseRecord(text, pos);
+		records.push(record);
+		pos += record.raw.length + record.eol.length;
 	}
 	return records;
 }
@@ -373,6 +401,32 @@ function buildTableTools(row, isEditing) {
 	return td;
 }
 
+// 編集中の項目の入力欄を作る
+function buildTableInput(column, value) {
+	// 改行を含む項目は、改行が消えないように、複数行の入力欄にする
+	const isMulti = /[\r\n]/.test(value);
+	const input = el(isMulti ? 'textarea' : 'input', { value, spellcheck: false });
+	if (isMulti) input.rows = 3; else input.type = 'text';
+	input.dataset.column = column;
+	input.setAttribute('aria-label', table.header.fields[column]);
+	input.addEventListener('keydown', (event) => {
+		if (event.key === 'Enter' && (!isMulti || event.ctrlKey || event.metaKey)) { event.preventDefault(); finishTableEdit(true); }
+		if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finishTableEdit(false); }
+	});
+	return input;
+}
+
+// 1つの項目の表示を作る
+function buildTableCell(row, column, isEditing) {
+	const value = row.cells[column] ?? '';
+	if (isEditing) return el('td', { className: 'is-editing' }, buildTableInput(column, value));
+	const td = el('td', { title: value });
+	if (/^https?:\/\/\S+$/.test(value)) td.append(el('a', { href: value, target: '_blank', rel: 'noopener noreferrer', textContent: value }));
+	else td.textContent = value;
+	if (value !== (row.orig.cells[column] ?? '')) td.className = 'is-edited';
+	return td;
+}
+
 // 1行分の表示を作る(作り直すときは、同じ行の要素を使い回す)
 function buildTableRow(row) {
 	const tr = row.node || el('tr');
@@ -380,30 +434,7 @@ function buildTableRow(row) {
 	tr.replaceChildren();
 	tr.className = [row.deleted && 'is-deleted', row.moved && 'is-moved', row.off && 'is-off', isRowChanged(row) && 'is-changed'].filter(Boolean).join(' ');
 	if (table.data.editable) tr.append(buildTableTools(row, isEditing));
-	for (const column of table.order) {
-		const value = row.cells[column] ?? '';
-		const td = el('td');
-		if (isEditing) {
-			// 改行を含む項目は、改行が消えないように、複数行の入力欄にする
-			const isMulti = /[\r\n]/.test(value);
-			const input = el(isMulti ? 'textarea' : 'input', { value, spellcheck: false });
-			if (isMulti) input.rows = 3; else input.type = 'text';
-			input.dataset.column = column;
-			input.setAttribute('aria-label', table.header.fields[column]);
-			input.addEventListener('keydown', (event) => {
-				if (event.key === 'Enter' && (!isMulti || event.ctrlKey || event.metaKey)) { event.preventDefault(); finishTableEdit(true); }
-				if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finishTableEdit(false); }
-			});
-			td.className = 'is-editing';
-			td.append(input);
-		} else {
-			if (/^https?:\/\/\S+$/.test(value)) td.append(el('a', { href: value, target: '_blank', rel: 'noopener noreferrer', textContent: value }));
-			else td.textContent = value;
-			td.title = value;
-			if (value !== (row.orig.cells[column] ?? '')) td.className = 'is-edited';
-		}
-		tr.append(td);
-	}
+	for (const column of table.order) tr.append(buildTableCell(row, column, isEditing));
 	row.node = tr;
 	tableRowOf.set(tr, row);
 	return tr;
@@ -1353,16 +1384,23 @@ async function sendWatch(status, at, of) {
 	try { await api('POST', '/api/videos/watch', { id: item.id, status, at, of }, true); } catch (error) { console.warn(error); }
 }
 
+// 前回の位置に移る前に、最初の位置で上書きしない。ボタンで変えた記録も、上書きしない
+const canSaveWatch = (screen) => Boolean(video.current) && screen.duration > 0 && !video.start && !video.isMarked;
+
+// 開いただけの番組や、変わっていない記録は送らない。最後まで見た番組は、しばらく見直すまでは、視聴済みのままにする
+function isWatchToSend(seen, at, isDone) {
+	if (isDone) return !seen || !seen.done;
+	if (!seen) return at >= 5;
+	return seen.done ? at >= 60 : at !== seen.at;
+}
+
 function saveWatch(isEnded = false) {
 	const screen = $('videoScreen');
-	// 前回の位置に移る前に、最初の位置で上書きしない。ボタンで変えた記録も、上書きしない
-	if (!video.current || !(screen.duration > 0) || video.start || video.isMarked) return;
+	if (!canSaveWatch(screen)) return;
 	const at = Math.floor(screen.currentTime);
-	const seen = watchOf(video.current);
-	const done = isEnded || screen.currentTime > screen.duration * 0.95;
-	// 開いただけの番組や、変わっていない記録は送らない。最後まで見た番組は、しばらく見直すまでは、視聴済みのままにする
-	if (done ? seen && seen.done : at < (!seen ? 5 : seen.done ? 60 : 0) || (seen && !seen.done && seen.at === at)) return;
-	sendWatch(done ? 'watched' : 'watching', done ? 0 : at, Math.floor(screen.duration));
+	const isDone = isEnded || screen.currentTime > screen.duration * 0.95;
+	if (!isWatchToSend(watchOf(video.current), at, isDone)) return;
+	sendWatch(isDone ? 'watched' : 'watching', isDone ? 0 : at, Math.floor(screen.duration));
 }
 
 function showWatchButton() {
@@ -1504,20 +1542,37 @@ function toggleVideoFilters() {
 	$('videoFilterOpen').setAttribute('aria-expanded', String(!box.hidden));
 }
 
-function buildVideoItem(item) {
+// 検索の言葉を、全角・半角と大文字・小文字の違いをなくして、空白で分ける
+const splitWords = (text) => text.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
+const hasWords = (item, words) => words.every((word) => videoText(item).includes(word));
+
+// 番組の名前の下に並べる、シリーズ・日付・長さ・大きさ
+function videoFacts(item) {
+	const length = videoLength(item);
+	return [video.sort === 'series' ? '' : item.series, formatDay(item.time), length ? formatClock(length) : '', item.size < 0 ? '' : formatBytes(item.size)].filter(Boolean).join(' · ');
+}
+
+const buildVideoMark = (key) => setLabel(el('span', { className: 'video-mark' }), key);
+
+// 再生できない・視聴済みの印か、途中まで見た位置の棒を作る(どれでもなければnull)
+function buildVideoState(item) {
 	const seen = watchOf(item);
-	const facts = [video.sort === 'series' ? '' : item.series, formatDay(item.time), videoLength(item) ? formatClock(videoLength(item)) : '', item.size < 0 ? '' : formatBytes(item.size)].filter(Boolean).join(' · ');
-	const button = el('button', { type: 'button', className: 'video-item' }, [el('span', { className: 'video-name', textContent: item.name }), el('span', { className: 'video-facts', textContent: facts })]);
+	if (!item.playable) return buildVideoMark(item.size < 0 ? 'WebVideoUnreadable' : 'WebVideoNotPlayable');
+	if (!seen) return null;
+	if (seen.done) return buildVideoMark('WebVideoWatched');
+	if (!seen.at) return null;
+	const bar = el('i');
+	bar.style.width = `${seen.at / seen.of * 100}%`;
+	return el('span', { className: 'video-progress', title: `${formatClock(seen.at)} / ${formatClock(seen.of)}` }, bar);
+}
+
+function buildVideoItem(item) {
+	const button = el('button', { type: 'button', className: 'video-item' }, [el('span', { className: 'video-name', textContent: item.name }), el('span', { className: 'video-facts', textContent: videoFacts(item) })]);
 	button.dataset.id = item.id;
 	if (video.current && video.current.id === item.id) button.setAttribute('aria-current', 'true');
-	if (video.foundFor && !video.foundFor.normalize('NFKC').toLowerCase().split(/\s+/).every((word) => videoText(item).includes(word))) button.append(setLabel(el('span', { className: 'video-mark' }), 'WebVideoTextMatch'));
-	if (!item.playable) button.append(setLabel(el('span', { className: 'video-mark' }), item.size < 0 ? 'WebVideoUnreadable' : 'WebVideoNotPlayable'));
-	else if (seen && seen.done) button.append(setLabel(el('span', { className: 'video-mark' }), 'WebVideoWatched'));
-	else if (seen && seen.at) {
-		const bar = el('i');
-		bar.style.width = `${seen.at / seen.of * 100}%`;
-		button.append(el('span', { className: 'video-progress', title: `${formatClock(seen.at)} / ${formatClock(seen.of)}` }, bar));
-	}
+	if (video.foundFor && !hasWords(item, splitWords(video.foundFor))) button.append(buildVideoMark('WebVideoTextMatch'));
+	const mark = buildVideoState(item);
+	if (mark) button.append(mark);
 	button.addEventListener('click', () => playVideo(item));
 	return button;
 }
@@ -1538,31 +1593,32 @@ function videoText(item) {
 	return item.text;
 }
 
-// isUpdate: 選んでいる途中で一覧が新しくなったとき。並べた数、開いたフォルダ、見ている位置を変えない
-function showVideos(isUpdate = false) {
-	for (const button of $('videoSort').children) button.setAttribute('aria-pressed', String(button.dataset.sort === video.sort));
-	const words = $('videoFilter').value.normalize('NFKC').toLowerCase().split(/\s+/).filter(Boolean);
+// 検索の言葉と、選んだ条件のすべてに合う番組を選ぶ(説明文で見つけた番組は、今の検索の言葉で探したものだけを使う)
+function filterVideos(words, filters) {
 	const text = $('videoFilter').value.trim();
-	const isNamed = (item) => words.every((word) => videoText(item).includes(word));
-	const filters = VIDEO_FILTERS.filter((filter) => video.filters[filter.id]);
-	const isFiltered = words.length > 0 || filters.length > 0;
-	const items = isFiltered ? video.items.filter((item) => filters.every((filter) => filter.test(item, video.filters[filter.id])) && (isNamed(item) || (video.foundFor === text && video.found.has(item.id)))) : video.items;
-	// 条件を閉じていても、絞り込んでいることが分かるようにする
-	setLabel($('videoFilterOpen'), filters.length ? 'WebVideoFilterOn' : 'WebVideoFilterOpen', filters.length);
-	if ($('videoFilterClear')) $('videoFilterClear').disabled = !filters.length;
-	const box = $('videoList');
-	const top = isUpdate ? box.scrollTop : 0;
-	const shown = isUpdate ? box.querySelectorAll(':scope > .video-item').length : 0;
-	const opened = new Set(isUpdate ? [...box.querySelectorAll('details[open]')].map((details) => details.dataset.series) : []);
-	$('videoCount').textContent = isFiltered ? label('WebVideoCountFiltered', formatNumber(items.length), formatNumber(video.items.length)) : label('WebVideoCount', formatNumber(items.length));
+	const isFound = (item) => hasWords(item, words) || (video.foundFor === text && video.found.has(item.id));
+	return video.items.filter((item) => filters.every((filter) => filter.test(item, video.filters[filter.id])) && isFound(item));
+}
+
+function showVideoCount(count, isFiltered) {
+	$('videoCount').textContent = isFiltered ? label('WebVideoCountFiltered', formatNumber(count), formatNumber(video.items.length)) : label('WebVideoCount', formatNumber(count));
 	if (video.loading) $('videoCount').textContent += ` · ${label('WebVideoScanning')}`;
-	if (!items.length) { box.replaceChildren(el('p', { className: 'video-empty', textContent: label(video.items.length ? 'WebVideoNoMatch' : video.hasFolder ? 'WebVideoEmpty' : 'WebVideoNoFolder') })); return; }
-	box.replaceChildren();
-	if (video.sort === 'new') {
-		appendVideos(box, items, 0, Math.max(VIDEO_PAGE, shown));
-		box.scrollTop = top;
-		return;
-	}
+}
+
+// 条件を閉じていても、絞り込んでいることが分かるようにする
+function showFilterCount(count) {
+	setLabel($('videoFilterOpen'), count ? 'WebVideoFilterOn' : 'WebVideoFilterOpen', count);
+	if ($('videoFilterClear')) $('videoFilterClear').disabled = !count;
+}
+
+// 番組が1つも無いときの案内
+function buildVideoEmpty() {
+	const key = video.hasFolder ? 'WebVideoEmpty' : 'WebVideoNoFolder';
+	return el('p', { className: 'video-empty', textContent: label(video.items.length ? 'WebVideoNoMatch' : key) });
+}
+
+// シリーズごとのフォルダを並べる(openedは、開いておくシリーズの名前)
+function appendVideoGroups(box, items, opened) {
 	const groups = new Map();
 	for (const item of items) { if (!groups.has(item.series)) groups.set(item.series, []); groups.get(item.series).push(item); }
 	const names = [...groups.keys()].sort((a, b) => (!a - !b) || a.localeCompare(b, document.documentElement.lang));
@@ -1575,7 +1631,25 @@ function showVideos(isUpdate = false) {
 		if (groups.size === 1 || opened.has(name)) { details.open = true; appendVideos(details, list); }
 		box.append(details);
 	}
-	box.scrollTop = top;
+}
+
+// isUpdate: 選んでいる途中で一覧が新しくなったとき。並べた数、開いたフォルダ、見ている位置を変えない
+function showVideos(isUpdate = false) {
+	for (const button of $('videoSort').children) button.setAttribute('aria-pressed', String(button.dataset.sort === video.sort));
+	const words = splitWords($('videoFilter').value);
+	const filters = VIDEO_FILTERS.filter((filter) => video.filters[filter.id]);
+	const isFiltered = words.length > 0 || filters.length > 0;
+	const items = isFiltered ? filterVideos(words, filters) : video.items;
+	showFilterCount(filters.length);
+	showVideoCount(items.length, isFiltered);
+	const box = $('videoList');
+	if (!items.length) { box.replaceChildren(buildVideoEmpty()); return; }
+	// 並べ直す前に、今の並べた数、開いたフォルダ、見ている位置を控える
+	const kept = isUpdate ? { top: box.scrollTop, shown: box.querySelectorAll(':scope > .video-item').length, opened: [...box.querySelectorAll('details[open]')].map((details) => details.dataset.series) } : { top: 0, shown: 0, opened: [] };
+	box.replaceChildren();
+	if (video.sort === 'new') appendVideos(box, items, 0, Math.max(VIDEO_PAGE, kept.shown));
+	else appendVideoGroups(box, items, new Set(kept.opened));
+	box.scrollTop = kept.top;
 }
 
 // mode: 空なら今の一覧、refreshなら変わったところだけ、rebuildなら最初からすべてを調べ直す
@@ -1716,12 +1790,18 @@ async function loadInit() {
 	return init;
 }
 
-async function start() {
-	let init;
-	try { init = await loadInit(); } catch (error) { showOverlay(CONNECT_FAILED); return; }
+// ---------------------------------------------------------------- 画面ごとの、ボタンや入力欄の動き
+// 処理・フォルダ・配色のボタン
+function bindMain() {
 	for (const button of document.querySelectorAll('[data-job]')) button.addEventListener('click', () => runJob(button.dataset.job));
 	for (const button of document.querySelectorAll('[data-open]')) button.addEventListener('click', () => openFolder(button.dataset.open));
 	for (const button of document.querySelectorAll('[data-file]')) button.addEventListener('click', () => openFile(button.dataset.file));
+	for (const button of document.querySelectorAll('[data-theme-choice]')) button.addEventListener('click', () => chooseTheme(button.dataset.themeChoice));
+	$('btnKillAll').addEventListener('click', stopJob);
+}
+
+// 表形式(リスト・履歴)の画面
+function bindTable() {
 	for (const button of document.querySelectorAll('[data-table]')) button.addEventListener('click', () => openTable(button.dataset.table));
 	for (const button of document.querySelectorAll('[data-bulk]')) button.addEventListener('click', () => bulkTable(button.dataset.bulk));
 	$('tableFilter').addEventListener('input', applyTableView);
@@ -1738,9 +1818,10 @@ async function start() {
 	$('dlgTable').addEventListener('cancel', (event) => { event.preventDefault(); closeTable(); });
 	// 閉じたら、読み込んだ内容を手放す(履歴は大きいことがある)
 	$('dlgTable').addEventListener('close', () => { Object.assign(table, { records: [], rows: [], view: [], editing: null }); $('tableGrid').tBodies[0].replaceChildren(); });
-	for (const button of document.querySelectorAll('[data-theme-choice]')) button.addEventListener('click', () => chooseTheme(button.dataset.themeChoice));
-	$('btnKillAll').addEventListener('click', stopJob);
-	$('trialStop').addEventListener('click', stopJob);
+}
+
+// キーワードの画面
+function bindKeyword() {
 	$('btnKeywordOpen').addEventListener('click', () => { showView('viewKeyword'); loadKeyword($('keywordHost')); });
 	$('kwAddForm').addEventListener('submit', (event) => { event.preventDefault(); if (!$('kwAdd').disabled) addKeyword(); });
 	$('kwUrl').addEventListener('input', updateKeywordButton);
@@ -1749,6 +1830,10 @@ async function start() {
 	$('kwEdit').addEventListener('click', () => { showView('viewMain'); openFile('btnKeywordOpen'); });
 	$('kwCancel').addEventListener('click', () => showView('viewMain'));
 	$('kwSave').addEventListener('click', saveKeyword);
+}
+
+// 「番組を見る」の画面
+function bindVideo() {
 	$('btnVideo').addEventListener('click', openVideo);
 	$('videoClose').addEventListener('click', closeVideo);
 	$('videoRefresh').addEventListener('click', () => loadVideos('refresh'));
@@ -1764,9 +1849,17 @@ async function start() {
 	});
 	for (const button of $('videoSort').children) button.addEventListener('click', () => { video.sort = button.dataset.sort; showVideos(); });
 	watchVideo($('videoScreen'));
+}
+
+// ダウンロード統計の画面
+function bindStats() {
 	$('btnStats').addEventListener('click', () => { showView('viewStats'); loadStats(stats.period); });
 	for (const button of $('statsPeriod').children) button.addEventListener('click', () => loadStats(button.dataset.period));
 	$('statsClose').addEventListener('click', () => showView('viewMain'));
+}
+
+// 初期設定の画面
+function bindWizard() {
 	$('btnWizard').addEventListener('click', async () => {
 		try { await openWizard(!(await api('GET', '/api/init')).needSetting); } catch (error) { showMessage(error.message); }
 	});
@@ -1780,6 +1873,11 @@ async function start() {
 	$('diagRetry').addEventListener('click', startDiagnosis);
 	$('diagCopy').addEventListener('click', copyReport);
 	$('trialForm').addEventListener('submit', (event) => { event.preventDefault(); startTrial(); });
+	$('trialStop').addEventListener('click', stopJob);
+}
+
+// 実行ログ
+function bindLog() {
 	$('logPause').addEventListener('click', () => setLogPause('button'));
 	$('logFollow').addEventListener('click', () => setLogPause(''));
 	$('logCopy').addEventListener('click', copyLog);
@@ -1787,6 +1885,10 @@ async function start() {
 	// 画面の大きさが変わったり、ほかの画面から戻ったりしたときも、最新行を見せ続ける
 	new ResizeObserver(() => { if (!logView.pause) setLogPause(''); }).observe($('tbOutText'));
 	$('btnClearLog').addEventListener('click', async () => { try { await api('POST', '/api/log/clear', {}); await refresh(); } catch (error) { showMessage(error.message); } });
+}
+
+// 設定画面、ファイル・フォルダを選ぶ画面、終了
+function bindSetting() {
 	$('btnSetting').addEventListener('click', () => openSetting());
 	$('btnCancel').addEventListener('click', closeSetting);
 	$('btnSave').addEventListener('click', saveSetting);
@@ -1794,12 +1896,30 @@ async function start() {
 		try { await api('POST', '/api/exit', {}); state.stopped = true; showOverlay(label('WebExited')); }
 		catch (error) { showMessage(error.status === 409 ? label('WebBusyExit') : error.message); }
 	});
+	$('fileCancel').addEventListener('click', () => $('dlgFile').close());
+	$('folderCancel').addEventListener('click', () => $('dlgFolder').close());
+}
+
+// 個別ダウンロードのURL入力欄
+function bindInput() {
 	$('inputPanel').addEventListener('submit', (event) => { event.preventDefault(); submitInput($('inputUrls').value); });
 	$('inputFinish').addEventListener('click', () => submitInput(''));
 	// URLの入力欄では、Enterは改行(複数のURLを入力できる)。Ctrl+Enter(macOSはCommand+Enter)でダウンロードを始める
 	$('inputUrls').addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submitInput($('inputUrls').value); } });
-	$('fileCancel').addEventListener('click', () => $('dlgFile').close());
-	$('folderCancel').addEventListener('click', () => $('dlgFolder').close());
+}
+
+async function start() {
+	let init;
+	try { init = await loadInit(); } catch (error) { showOverlay(CONNECT_FAILED); return; }
+	bindMain();
+	bindTable();
+	bindKeyword();
+	bindVideo();
+	bindStats();
+	bindWizard();
+	bindLog();
+	bindSetting();
+	bindInput();
 	poll();
 	const received = takeConnectValues();
 	if (received) await openSetting(received);
