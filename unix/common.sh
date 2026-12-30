@@ -79,6 +79,31 @@ check_requirements() {
 }
 
 #----------------------------------------------------------------------
+# 動いている無限一括ダウンロード(周回。loop.ps1)を、PIDファイルの番号から探す
+#	番号は、start_tverrec.sh 自身のプロセスID。旧バージョンでは、start_tverrec.sh を起動したシェルのプロセスIDなので、その子も候補にする
+#	PIDファイルは、stop_tverrec.sh を使わずに終了すると残る。そのあと番号が別のプロセスに使い回されていることがあるので、
+#	候補のうち、周回を実行しているPowerShellを起動しているものだけを表示する
+#	引数: PIDファイル
+#	出力: start_tverrec.sh のプロセスIDと、周回のPowerShellのプロセスID(空白区切りで、1つの周回につき1行)
+#----------------------------------------------------------------------
+find_loop_processes() {
+	local recordedPID startPIDs startPID loopPID
+	[ -e "$1" ] || return 0
+	read -r recordedPID _ < "$1"
+	[[ "$recordedPID" =~ ^[0-9]+$ ]] && [ "$recordedPID" -ge 1 ] || return 0
+	startPIDs=$recordedPID
+	if [ "$recordedPID" -gt 1 ] ; then
+		startPIDs="$startPIDs $(pgrep -P "$recordedPID")"
+	fi
+	for startPID in $startPIDs ; do
+		loopPID=$(pgrep -P "$startPID" -f 'pwsh.*loop\.ps1')
+		if [ -n "$loopPID" ] ; then
+			echo "$startPID" $loopPID
+		fi
+	done
+}
+
+#----------------------------------------------------------------------
 # PowerShellでスクリプトを実行し、終了コードを引き継いで終了
 #	引数: 実行するスクリプト
 #----------------------------------------------------------------------

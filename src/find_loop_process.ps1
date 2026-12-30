@@ -5,10 +5,10 @@
 ###################################################################################
 <#
 	.SYNOPSIS
-		無限一括ダウンロードを停止するときに、止める対象のプロセスIDを出力するスクリプト
+		動いている無限一括ダウンロードを探し、止める対象のプロセスIDを出力するスクリプト
 
 	.DESCRIPTION
-		win/stop_tverrec.cmd から呼び出されます(Windows用)。
+		win/stop_tverrec.cmd(停止するとき)と、win/start_tverrec.cmd(二重に起動しないための確認)から呼び出されます(Windows用)。
 		無限一括ダウンロード(周回。loop.ps1 を実行しているPowerShell)を探し、それを起動した cmd のプロセスIDを出力します。
 		周回は、次の順に探します。
 		1. このTVerRecの win/start_tverrec.cmd を実行している cmd が起動したもの
@@ -24,6 +24,11 @@
 
 	.PARAMETER StartScript
 		このTVerRecの win/start_tverrec.cmd のフルパス。指定しなければ、PIDファイルの番号だけで探します。
+
+	.PARAMETER ExcludeOtherFolder
+		ほかのフォルダのTVerRecの start_tverrec.cmd が起動したものを、PIDファイルの番号の子孫でも、対象から外します。
+		二重に起動しないための確認で使います(同じWindows Terminalの中で、ほかのフォルダのTVerRecが動いているときに、
+		起動できなくならないように)。
 
 	.PARAMETER ProcessList
 		プロセスの一覧(テスト用)。指定しなければ、実行中のプロセスを調べます。
@@ -42,6 +47,7 @@
 Param (
 	[Parameter(Mandatory = $true)][String]$PidFile,
 	[String]$StartScript = '',
+	[Switch]$ExcludeOtherFolder,
 	[Object[]]$ProcessList
 )
 
@@ -78,6 +84,9 @@ for ($i = 0; $i -lt $familyIds.Count; $i++) {
 	}
 }
 
+# start_tverrec.cmd のフルパス(引用符で囲まれたものか、空白で区切られたもの)。相対パスは、どのフォルダのものか分からないので含めない
+$startScriptPathPattern = '"([A-Za-z]:|\\\\)[^"]*\\start_tverrec\.cmd|\s([A-Za-z]:|\\\\)[^"\s]*\\start_tverrec\.cmd'
+
 # 周回(loop.ps1)を実行しているPowerShellを探し、それを起動した cmd を止める対象にする
 $startScriptTargetIds = [System.Collections.Generic.List[Int64]]::new()
 $familyTargetIds = [System.Collections.Generic.List[Int64]]::new()
@@ -89,6 +98,9 @@ foreach ($process in $ProcessList) {
 	if ($isParentCmd -and ($StartScript -ne '') -and (([String]$parent.CommandLine).IndexOf($StartScript, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)) {
 		# このTVerRecの start_tverrec.cmd を実行している cmd が起動したもの
 		if (-not $startScriptTargetIds.Contains([Int64]$parent.ProcessId)) { $startScriptTargetIds.Add([Int64]$parent.ProcessId) }
+	} elseif ($ExcludeOtherFolder -and $isParentCmd -and ([String]$parent.CommandLine -match $startScriptPathPattern)) {
+		# ほかのフォルダのTVerRecの start_tverrec.cmd が起動したもの
+		continue
 	} elseif ($familyIds.Contains($id)) {
 		# PIDファイルの番号のプロセスか、その子孫
 		if ($isParentCmd -and $familyIds.Contains([Int64]$parent.ProcessId)) { $id = [Int64]$parent.ProcessId }

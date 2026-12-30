@@ -298,6 +298,45 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 		$output | Should -Match 'not running'
 	}
 
+	It 'start_tverrec.sh は、すでに動いていれば、二重に起動せず、PIDファイルも書き換えない(先に起動したほうを、そのまま停止できる)' {
+		$loop = Start-TestLoop -Root $script:root
+		Remove-Item -LiteralPath (Join-Path $script:root 'pwsh.pid')
+		$output = [String]((& /bin/bash (Join-Path $script:root 'unix/start_tverrec.sh') 2>&1) -join "`n")
+		$LASTEXITCODE | Should -Be 1
+		$output | Should -Match ('already running\. \(PID: {0}\)' -f $loop.StartId)
+		Test-Path -LiteralPath (Join-Path $script:root 'pwsh.pid') | Should -BeFalse -Because '周回を、もう1つ起動しない'
+		(Get-Content -LiteralPath $script:pidFile -Raw).Trim() | Should -Be ([String]$loop.StartId)
+		Test-TestProcessRunning -Id $loop.PwshId | Should -BeTrue -Because '先に起動したほうは、動いたままにする'
+		$null = Invoke-TestStop -Root $script:root
+		Test-TestLoopStopped -Loop $loop | Should -BeTrue
+	}
+
+	It 'start_tverrec.sh は、旧バージョンで起動したもの(PIDファイルが unix フォルダにある)が動いていても、二重に起動しない' {
+		$loop = Start-TestLoop -Root $script:root
+		Remove-Item -LiteralPath $script:pidFile
+		Set-Content -LiteralPath $script:oldPidFile -Value $loop.TerminalId
+		$output = [String]((& /bin/bash (Join-Path $script:root 'unix/start_tverrec.sh') 2>&1) -join "`n")
+		$LASTEXITCODE | Should -Be 1
+		$output | Should -Match 'already running'
+		Test-Path -LiteralPath $script:oldPidFile | Should -BeTrue -Because '停止に使うPIDファイルを、残しておく'
+	}
+
+	It 'start_tverrec.sh は、PIDファイルが残っていて、番号が別のプロセスに使い回されていても、起動する' {
+		$bystander = Start-TestBystander -Root $script:root
+		Set-Content -LiteralPath $script:pidFile -Value $bystander.Id
+		$loop = Start-TestLoop -Root $script:root
+		(Get-Content -LiteralPath $script:pidFile -Raw).Trim() | Should -Be ([String]$loop.StartId)
+	}
+
+	It 'start_tverrec.sh は、停止したあとに、もう一度起動できる' {
+		$first = Start-TestLoop -Root $script:root
+		$null = Invoke-TestStop -Root $script:root
+		Test-TestLoopStopped -Loop $first | Should -BeTrue
+		Remove-Item -LiteralPath (Join-Path $script:root 'pwsh.pid')
+		$second = Start-TestLoop -Root $script:root
+		Test-TestProcessRunning -Id $second.PwshId | Should -BeTrue
+	}
+
 	It 'stop_tverrec.sh は、PIDファイルがなければ、「not running」と表示する' {
 		Invoke-TestStop -Root $script:root | Should -Match 'not running'
 	}
@@ -477,6 +516,45 @@ Describe 'src/find_loop_process.ps1 (win/stop_tverrec.cmd が止める対象)' {
 	}
 }
 
+Describe 'src/find_loop_process.ps1 -ExcludeOtherFolder (win/start_tverrec.cmd の、二重に起動しないための確認)' {
+	BeforeAll {
+		# 同じWindows Terminal(番号 2000)の中で、cmd(番号 1000)が周回を実行している状態を作る
+		function script:Invoke-TestFindRunning {
+			Param ([String]$CmdCommandLine, [Switch]$ExcludeOtherFolder)
+			$loopLine = 'pwsh  -NoProfile -ExecutionPolicy Unrestricted "..\src\loop.ps1"'
+			$processList = @(
+				[PSCustomObject]@{ ProcessId = 2000; ParentProcessId = 4; Name = 'WindowsTerminal.exe'; CommandLine = ''; CreationDate = [DateTime]::new(2026, 1, 1, 0, 0, 0) }
+				[PSCustomObject]@{ ProcessId = 1000; ParentProcessId = 2000; Name = 'cmd.exe'; CommandLine = $CmdCommandLine; CreationDate = [DateTime]::new(2026, 1, 1, 0, 1, 0) }
+				[PSCustomObject]@{ ProcessId = 1008; ParentProcessId = 1000; Name = 'pwsh.exe'; CommandLine = $loopLine; CreationDate = [DateTime]::new(2026, 1, 1, 0, 2, 0) }
+			)
+			$pidFile = Join-Path $TestDrive ('pid-{0}.txt' -f [Guid]::NewGuid().ToString('N'))
+			[System.IO.File]::WriteAllText($pidFile, "2000 `r`n")
+			return @(& (Join-Path $script:repoRoot 'src/find_loop_process.ps1') -PidFile $pidFile -StartScript 'D:\TVerRec\win\start_tverrec.cmd' -ExcludeOtherFolder:$ExcludeOtherFolder -ProcessList $processList)
+		}
+	}
+
+	It 'このフォルダの start_tverrec.cmd が動いていれば、その cmd を返す' {
+		Invoke-TestFindRunning -ExcludeOtherFolder -CmdCommandLine 'C:\WINDOWS\system32\cmd.exe /c ""D:\TVerRec\win\start_tverrec.cmd" "' | Should -Be @(1000)
+	}
+
+	It 'PIDファイルの番号の子孫でも、ほかのフォルダの start_tverrec.cmd が起動したものは、返さない: <line>' -ForEach @(
+		@{ line = 'C:\WINDOWS\system32\cmd.exe /c ""E:\Backup 1\TVerRec\win\start_tverrec.cmd" "' }
+		@{ line = 'cmd /c E:\Backup\TVerRec\win\start_tverrec.cmd' }
+		@{ line = 'cmd /c ""\\nas\TVerRec\win\start_tverrec.cmd" "' }
+	) {
+		Invoke-TestFindRunning -ExcludeOtherFolder -CmdCommandLine $line | Should -BeNullOrEmpty
+		Invoke-TestFindRunning -CmdCommandLine $line | Should -Be @(1000) -Because '指定しなければ、これまでどおり返す'
+	}
+
+	It 'どのフォルダのものか分からなければ、PIDファイルの番号の子孫を返す: <line>' -ForEach @(
+		@{ line = '"C:\WINDOWS\system32\cmd.exe"' }
+		@{ line = 'C:\WINDOWS\system32\cmd.exe /c win\start_tverrec.cmd' }
+		@{ line = '"C:\WINDOWS\system32\cmd.exe" /c start_tverrec.cmd' }
+	) {
+		Invoke-TestFindRunning -ExcludeOtherFolder -CmdCommandLine $line | Should -Be @(1000)
+	}
+}
+
 Describe 'win/stop_tverrec.cmd で、実際に停止する' -Skip:(-not $IsWindows) {
 	BeforeAll {
 		$script:winHostName = ([String](& hostname)).Trim()
@@ -613,5 +691,27 @@ Describe 'win/start_tverrec.cmd と win/stop_tverrec.cmd のPIDファイル' {
 		($loopLine.Index + $loopLine.Length) | Should -BeGreaterThan $resumeAt
 		$rest = $text.Substring($resumeAt, $loopLine.Index + $loopLine.Length - $resumeAt)
 		$rest | Should -Match '^ ?(-?NoProfile|-?ExecutionPolicy|Unrestricted) |^\.ps1"$' -Because '882バイト目からの残りが、実行できるコマンドになってはいけない'
+	}
+
+	It 'start_tverrec.cmd の周回の行は、これまでの版と同じ位置にある(起動したまま更新されても、周回の行の次の行から続く)' {
+		# 位置が変わったら、start_tverrec.cmd の2行目の # の数で合わせる
+		$bytes = [System.IO.File]::ReadAllBytes((Join-Path $script:repoRoot 'win/start_tverrec.cmd'))
+		$text = [System.Text.Encoding]::GetEncoding('iso-8859-1').GetString($bytes)	#文字の位置を、バイト位置と同じにする
+		$loopLine = [Regex]::Match($text, '(?m)^pwsh [^\r\n]*loop\.ps1[^\r\n]*')
+		$loopLine.Index | Should -Be 876
+		$loopLine.Length | Should -Be 63
+		$text.Substring(939) | Should -Match '^\r\n\r\npause\r\nexit\r\n'
+	}
+
+	It 'start_tverrec.cmd の、周回の行までに、日本語を書かない(cmd.exe が読む位置を間違えて、途中からコマンドとして実行することがある)' {
+		$bytes = [System.IO.File]::ReadAllBytes((Join-Path $script:repoRoot 'win/start_tverrec.cmd'))
+		@($bytes[0..938] | Where-Object { $_ -gt 127 }).Count | Should -Be 0
+	}
+
+	It 'start_tverrec.cmd は、PIDファイルを書く前に、すでに動いているかを確かめる' {
+		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot 'win/start_tverrec.cmd') -Raw
+		$check = [Regex]::Match($text, '(?m)^for /f [^\r\n]*find_loop_process\.ps1" "%PIDFile%" "%CD%\\start_tverrec\.cmd" -ExcludeOtherFolder[^\r\n]*& exit\r?$')
+		$check.Success | Should -BeTrue
+		$check.Index | Should -BeLessThan $text.IndexOf('> %PIDFile%')
 	}
 }
