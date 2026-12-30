@@ -17,6 +17,8 @@
 - ブラウザーで操作するGUIで、一括ダウンロードとループ実行の対象(`keyword.conf`)を、ファイルを編集せずに選べる画面を追加。TVerの番組・エピソード・タレントのページのURLを貼り付けると、名前つきで登録する(エピソードのURLは、その番組として登録する)。ジャンルや放送局などは一覧から選ぶ(一覧は`keyword.sample.conf`から作成)。変えた行だけを書き換え、ほかの行の並び順やコメントは変えない。これまでどおり、ファイルを直接編集することもできる
 - ブラウザーで操作するGUIの設定画面(マイページ)に、マイページの番組のダウンロードに使う認証情報(`myPlatformUID`・`myPlatformToken`・`myMemberSID`)を、TVerのページから受け取る「TVerと連携」を追加。画面のボタンをブックマークに登録し、TVerのページで押すと、設定画面に値が入る。Chrome拡張機能(TVerRec Assistant)を使わずに、SafariやFirefoxでも使える。認証情報は、画面では伏せて表示する
 - ブラウザーで操作するGUIに、起動中にもう一度起動すると、2つ目を起動せずに、起動中の画面をブラウザーで開き直す動作を追加。ブラウザーを閉じてしまったときに、TVerRecをもう一度起動すれば、画面に戻れる。開き直すだけのときは、更新の確認などの初期化を行わない。GUIを起動し直すとき(TVerRecを更新した後など)は、画面の「終了」ボタンで終了してから起動する。起動中のGUIの情報(ポート番号と合言葉)は、TVerRecのフォルダではなく、PCのユーザー専用のフォルダ(Windowsは`%LOCALAPPDATA%\TVerRec`、macOSは`~/Library/Application Support/TVerRec`、Linuxは`~/.local/share/TVerRec`)に置く(`src/gui/gui_web_instance_functions.ps1`)
+- ブラウザーで操作するGUIのクイックリンクに、ダウンロード履歴(`history.csv`)とユーザー設定ファイル(`user_setting.ps1`)を追加。ダウンロードリスト(`list.csv`)と履歴は表で開き、絞り込みと並べ替えができる。リストは、番組ごとのダウンロードする・しないの切り替え、行の削除、項目の編集ができ、保存の前の内容を`list.csv.bak`に残す(履歴は表示だけ)。ユーザー設定ファイルは、PowerShellのスクリプトとして読めるときだけ保存する
+- ブラウザーで操作するGUIの実行ログに、スクロールを止めるボタン、最新行に追いついて自動スクロールに戻すボタン、ログをコピーするボタンを追加
 - Macで、Finderからダブルクリックしてブラウザー版のGUIを起動できる`unix/TVerRec.command`を追加。`unix/TVerRec.command`と`unix/TVerRec.sh`は、画面を開く前に、PowerShellと、yt-dlpが使うPythonのバージョン(3.11以上)を確かめ、足りなければ入れ方を表示する。MacでHomebrewがある場合と、Debian・Ubuntuとその派生のLinuxの場合は、確認してからインストールする(Linuxでは、Microsoftの配布元を登録して`apt`で入れる。配布元にないUbuntu 25.04やARM版のUbuntuでは、公式の`.deb`を使う)。アップデート処理では、`unix/TVerRec.command`にも実行権限を付ける
 - リリースを公開すると、配布用のzip(`TVerRec-<バージョン>.zip`)を作ってリリースに添付するワークフロー(`.github/workflows/release-zip.yml`)を追加。テストやDocker用など、使うだけなら不要なファイルを除いている
 - ブラウザーで操作するGUIの番組選びの画面で、番組名で検索して、候補から選べるように変更(`Search-WebKeyword`)。配信中の回がある番組が見つかる。URLを貼り付ける方法も、同じ入力欄で使える
@@ -76,6 +78,7 @@
 - パスに空白を含むフォルダに置いても、TVerRecを使えるように変更
 - 使われていないスクリプト(`src/generate_list_child.ps1`、`src/functions/initialize_child.ps1`)を削除。更新したときに、利用者の環境からも削除する
 - デバッグ用コンソールの起動ファイル(`win/debug_console.cmd`、`unix/debug_console.sh`)を削除。開発で使うときは、`src/debug_console.ps1`をPowerShellから実行する
+- ブラウザーで操作するGUIのボタンの絵文字を、OSによって見た目の変わらないアイコン(`resources/web/index.html`の中のSVG)に変更
 
 ### 3.5.0 Fixed
 
