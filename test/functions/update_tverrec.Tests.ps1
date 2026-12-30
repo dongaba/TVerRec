@@ -181,6 +181,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 			'src/functions/added.ps1'          = 'new-func'
 			'src/functions/update_tverrec.ps1' = 'new-updater'
 			'src/gui/added/deep.ps1'           = 'new-deep'
+			'test/functions/update_tverrec.Tests.ps1' = 'new-test'
 			'unix/a.sh'                        = 'new-sh'
 			'unix/b.sh'                        = 'new-sh'
 			'unix/TVerRec.command'             = 'new'
@@ -347,5 +348,26 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Set-UtText (Join-Path $script:utRoot 'conf/user_setting.ps1') "# 自分の設定`n`$script:addBrodcastDate = `$true`n`$script:timeoutSec = 7`n"
 		Invoke-UtUpdater | Out-Null
 		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be @('# 自分の設定', '$script:addBroadcastDate = $true', '$script:timeoutSec = 7')
+	}
+	It '3.4.9で使っていて、3.5.0でなくなったファイルを削除し、test/toolsにほかのファイルがなければフォルダも削除すること' {
+		Initialize-UtInstall
+		$removed = '.github/workflows/push-to-dh-beta.yml', '.github/workflows/push-to-dh-dev.yml', 'test/functions/common_functions.Test.ps1', 'test/functions/initialize.Test.ps1', 'test/functions/tver_functions.Test.ps1', 'test/functions/tverrec_functions.Test.ps1', 'test/tools/check_tags.ps1', 'win/debug_console.cmd', 'unix/debug_console.sh'
+		foreach ($file in $removed + 'test/functions/mine.Tests.ps1') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
+		Invoke-UtUpdater | Out-Null
+		foreach ($file in $removed + 'test/tools') { Test-UtPath $file | Should -BeFalse -Because $file }
+		Test-UtPath 'test/functions/mine.Tests.ps1' | Should -BeTrue
+	}
+	It 'test/toolsにほかのファイルがあれば、フォルダを残すこと' {
+		Initialize-UtInstall
+		foreach ($file in 'test/tools/check_tags.ps1', 'test/tools/mine.ps1') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
+		Invoke-UtUpdater | Out-Null
+		Test-UtPath 'test/tools/check_tags.ps1' | Should -BeFalse
+		Get-UtText 'test/tools/mine.ps1' | Should -Be 'old'
+	}
+	It 'アップデータのテスト(update_tverrec.Tests.ps1)は、ほかのファイルと同じく置き換えること' {
+		Initialize-UtInstall
+		Set-UtText (Join-Path $script:utRoot 'test/functions/update_tverrec.Tests.ps1') 'old-test'
+		Invoke-UtUpdater | Out-Null
+		Get-UtText 'test/functions/update_tverrec.Tests.ps1' | Should -Be 'new-test'
 	}
 }

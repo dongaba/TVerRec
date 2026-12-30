@@ -136,7 +136,7 @@ function Move-File() {
 		.DESCRIPTION
 			移動元が移動先に存在するディレクトリの場合は、配下のファイルとディレクトリを再帰的に移動(上書き)し、移動後の空の移動元を削除します。
 			それ以外の場合は、Move-Itemで強制的に移動します。移動に失敗したものは、$script:moveErrorsに記録して、続行します。
-			ただし、アップデータ自身(update_tverrec.*)は、実行中のため移動の対象から除外します。
+			ただし、アップデータ自身(update_tverrec.ps1・update_tverrec.sh・update_tverrec.cmd)は、実行中のため移動の対象から除外します。
 
 		.PARAMETER source
 			移動元のファイルまたはディレクトリのパスを指定します。
@@ -159,7 +159,7 @@ function Move-File() {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if ((Test-Path $destination) -and (Test-Path -PathType Container $source)) {
 		# ディレクトリ上書き(移動先に存在 かつ ディレクトリ)は再帰的にMove-File呼び出し
-		$items = (Get-ChildItem $source).Where({ $_.Name -inotlike '*update_tverrec.*' })
+		$items = (Get-ChildItem $source).Where({ $_.Name -notin 'update_tverrec.ps1', 'update_tverrec.sh', 'update_tverrec.cmd' })
 		foreach ($item in $items) { Move-File -Source $item.FullName -Destination (Join-Path $destination $item.Name) }
 		# 移動し終わったディレクトリを削除
 		Remove-Item -LiteralPath $source -Recurse -Force | Out-Null
@@ -453,6 +453,21 @@ Remove-IfExist -Path (Join-Path $script:scriptRoot '../src/generate_list_child.p
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../src/functions/initialize_child.ps1')
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/initialize_child.Tests.ps1')
 
+# テストのファイル名の変更と、使わなくなったワークフロー・ツールの廃止(v3.4.9→v3.5.0)
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../.github/workflows/push-to-dh-beta.yml')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../.github/workflows/push-to-dh-dev.yml')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/common_functions.Test.ps1')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/initialize.Test.ps1')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/tver_functions.Test.ps1')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/tverrec_functions.Test.ps1')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/tools/check_tags.ps1')
+$testToolsDir = Join-Path $script:scriptRoot '../test/tools'
+if ((Test-Path -LiteralPath $testToolsDir) -and !(Get-ChildItem -LiteralPath $testToolsDir -Force)) { Remove-IfExist -Path $testToolsDir }
+
+# デバッグ用コンソールの起動ファイルの廃止(v3.4.9→v3.5.0)
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/debug_console.cmd')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../unix/debug_console.sh')
+
 # 実行権限の付与
 if (!$IsWindows) {
 	Write-Output ('')
@@ -494,6 +509,6 @@ Write-Output ('💡 TVerRecのアップデートを終了しました。TVerRec�
 Write-Output ('')
 Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
-Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, moveErrors, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
+Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, moveErrors, testToolsDir, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
 
 exit 0
