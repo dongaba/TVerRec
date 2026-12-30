@@ -167,9 +167,8 @@ Directory structure is as follows.
     │  ├─ download_bulk.ps1 ................ Tool to bulk downlod
     │  ├─ download_list.ps1 ................ Tool to list download
     │  ├─ download_single.ps1 .............. Tool to individual download
-    │  ├─ find_loop_process.ps1 ............ Tool to find the loop process (used by stop_tverrec.cmd)
+    │  ├─ find_loop_process.ps1 ............ Tool to find the loop process (used by start_tverrec.cmd and stop_tverrec.cmd)
     │  ├─ generate_list.ps1 ................ Tool to create download list
-    │  ├─ generate_list_child.ps1 .......... Tool to support create download list
     │  ├─ loop.ps1 ......................... Tool to loop process
     │  ├─ move_video.ps1 ................... Tool to move videos
     │  ├─ validate_video.ps1 ............... Tool to integrity check
@@ -178,7 +177,6 @@ Directory structure is as follows.
     │  │  ├─ common_*_functions.ps1 .......... Common function (split by purpose)
     │  │  ├─ diagnosis_functions.ps1 ......... Functions for the diagnosis
     │  │  ├─ initialize.ps1 .................. Initializer
-    │  │  ├─ initialize_child.ps1 ............ Initializer for child process
     │  │  ├─ tver_functions.ps1 .............. TVer function (loads the files below)
     │  │  ├─ tver_*_functions.ps1 ............ TVer function (split by purpose)
     │  │  ├─ tverrec_functions.ps1 ........... TVerRec function (loads the files below)

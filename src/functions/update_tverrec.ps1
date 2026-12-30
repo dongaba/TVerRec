@@ -438,6 +438,11 @@ if ( Test-Path (Join-Path $script:scriptRoot '../conf/user_setting.ps1') ) {
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../bin/youtube-dl.exe')
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../bin/youtube-dl')
 
+# 使われていないスクリプトの廃止(v3.4.9→v3.5.0)
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../src/generate_list_child.ps1')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../src/functions/initialize_child.ps1')
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/initialize_child.Tests.ps1')
+
 # 実行権限の付与
 if (!$IsWindows) {
 	Write-Output ('')

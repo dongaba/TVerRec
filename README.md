@@ -171,9 +171,8 @@ Windowsは`win/TVerRec.cmd`、Macは`TVerRec.command`、Linuxは`unix/TVerRec.sh
     │  ├─ download_bulk.ps1 ................ 一括ダウンロードツール
     │  ├─ download_list.ps1 ................ リストダウンロードツール
     │  ├─ download_single.ps1 .............. 単体ダウンロードツール
-    │  ├─ find_loop_process.ps1 ............ ループ処理のプロセスを探すツール(stop_tverrec.cmdが使用)
+    │  ├─ find_loop_process.ps1 ............ ループ処理のプロセスを探すツール(start_tverrec.cmdとstop_tverrec.cmdが使用)
     │  ├─ generate_list.ps1 ................ ダウンロードリスト作成ツール
-    │  ├─ generate_list_child.ps1 .......... ダウンロードリスト作成ツール再帰呼び出し用
     │  ├─ loop.ps1 ......................... ループ処理ツール
     │  ├─ move_video.ps1 ................... 番組を移動先に移動するツール
     │  ├─ validate_video.ps1 ............... ダウンロード済番組の整合性チェックツール
@@ -182,7 +181,6 @@ Windowsは`win/TVerRec.cmd`、Macは`TVerRec.command`、Linuxは`unix/TVerRec.sh
     │  │  ├─ common_*_functions.ps1 .......... 共通関数定義(用途別に分割)
     │  │  ├─ diagnosis_functions.ps1 ......... 診断の関数
     │  │  ├─ initialize.ps1 .................. 各ツールの初期処理定義
-    │  │  ├─ initialize_child.ps1 ............ 各ツールの初期処理定義再帰呼び出し用
     │  │  ├─ tver_functions.ps1 .............. TVer共通関数定義(以下を読み込む)
     │  │  ├─ tver_*_functions.ps1 ............ TVer共通関数定義(用途別に分割)
     │  │  ├─ tverrec_functions.ps1 ........... TVerRec共通関数定義(以下を読み込む)

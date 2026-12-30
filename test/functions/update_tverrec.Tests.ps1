@@ -93,6 +93,21 @@ Describe 'Move-File' {
 }
 
 #----------------------------------------------------------------------
+# 廃止したファイルの削除
+#----------------------------------------------------------------------
+Describe '廃止したファイルの削除' {
+	It '使われていないスクリプト「<file>」を、リポジトリに残さず、更新したときに利用者の環境からも削除すること' -ForEach @(
+		@{ file = 'src/generate_list_child.ps1' }
+		@{ file = 'src/functions/initialize_child.ps1' }
+		@{ file = 'test/functions/initialize_child.Tests.ps1' }
+	) {
+		Test-Path -LiteralPath (Join-Path $script:repoRoot $file) | Should -BeFalse
+		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/functions/update_tverrec.ps1') -Raw
+		$text | Should -Match ([Regex]::Escape(("Remove-IfExist -Path (Join-Path `$script:scriptRoot '../{0}')" -f $file)))
+	}
+}
+
+#----------------------------------------------------------------------
 # 実行権限の付与
 #----------------------------------------------------------------------
 Describe '実行権限の付与' -Skip:$IsWindows {
