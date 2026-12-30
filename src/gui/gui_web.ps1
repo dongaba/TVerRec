@@ -91,7 +91,7 @@ try { . (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_instance
 catch { throw '❌️ 外部関数ファイル(gui_web_instance_functions.ps1)の読み込みに失敗しました。Failed to load external function file (gui_web_instance_functions.ps1).' }
 $runningGui = Find-WebRunningInstance
 if ($null -ne $runningGui) {
-	# メッセージは、起動中のGUIと同じ言語で表示する。ブラウザーを開く関数(Open-WebBrowser)は、gui_web_functions.ps1にある
+	# メッセージは、起動中のGUIと同じ言語で表示する。ブラウザーを開く関数(Open-WebBrowser)も、gui_web_functions.ps1から読み込む
 	$script:msg = Get-WebInstanceMessage -Language $runningGui.Language
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_functions.ps1'))
 	Write-Output ($script:msg.WebGuiAlreadyRunning)

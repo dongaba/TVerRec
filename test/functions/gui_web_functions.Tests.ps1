@@ -183,7 +183,7 @@ Describe 'Get-WebSettingDefinition' -Skip:$IsWindows {
 	It 'ブラウザー版の設定画面に出さない項目は、項目の一覧にあり、ブラウザー版のソースで使っていないこと' {
 		Set-StrictMode -Version Latest
 		$script:sdDefinition.LegacyOnly | Should -Be @('guiRefreshIntervalMs')
-		$webSources = @('src/gui/gui_web.ps1', 'src/gui/gui_web_functions.ps1', 'src/gui/gui_web_keyword_functions.ps1').ForEach({ Get-Content -LiteralPath (Join-Path $script:repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
+		$webSources = (Get-ChildItem -Path (Join-Path $script:repoRoot 'src/gui/gui_web*.ps1')).ForEach({ Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 }) -join "`n"
 		foreach ($name in $script:sdDefinition.LegacyOnly) {
 			$script:sdDefinition.Attributes | Should -Contain $name
 			$webSources | Should -Not -Match ('\$script:{0}\b' -f $name) -Because ('{0}を使うようにしたら、設定画面に出す' -f $name)
@@ -2205,7 +2205,7 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$script:pgHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/index.html') -Raw -Encoding UTF8
 		$script:pgScript = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/app.js') -Raw -Encoding UTF8
 		$script:pgStyle = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/app.css') -Raw -Encoding UTF8
-		$script:pgServer = @('src/gui/gui_web_functions.ps1', 'src/gui/gui_web_keyword_functions.ps1', 'src/gui/gui_web.ps1').ForEach({ Get-Content -LiteralPath (Join-Path $script:repoRoot $_) -Raw -Encoding UTF8 }) -join "`n"
+		$script:pgServer = (Get-ChildItem -Path (Join-Path $script:repoRoot 'src/gui/gui_web*.ps1')).ForEach({ Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 }) -join "`n"
 	}
 
 	It '画面が使うメッセージのキーが、すべて、両言語のメッセージにあること' {

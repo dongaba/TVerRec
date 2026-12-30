@@ -1,0 +1,182 @@
+Import-Module Pester -MinimumVersion 6.0
+
+BeforeAll {
+	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
+	. (Join-Path $PSScriptRoot 'tverrec_functions.TestSetup.ps1')
+}
+
+AfterAll {
+	if ($script:cleanupUserSetting) { Remove-Item -LiteralPath $script:userSettingPath -ErrorAction SilentlyContinue }
+}
+
+#----------------------------------------------------------------------
+# ダウンロード済み・リスト登録済みの番組の除外
+#----------------------------------------------------------------------
+Describe 'ダウンロード済み・リスト登録済みの番組の除外' {
+	BeforeAll {
+		$script:matchSaved = @{}
+		foreach ($n in 'listFilePath', 'listLockFilePath', 'histFilePath', 'histLockFilePath', 'redownloadWhenSubtitleAdded') {
+			$script:matchSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
+		}
+		$script:matchListHeader = '"episodeID","seriesName"'
+		$script:matchHistHeader = '"videoPage","videoSeriesPage","genre","series","season","title","media","broadcastDate","downloadDate","videoDir","videoName","videoPath","videoValidated","subtitle"'
+		function script:Get-TestMatchHistRow { Param ([String]$Id) return ('"https://tver.jp/episodes/{0}"' -f $Id) + (',""' * 7) + ',"2026-01-01 00:00:00"' + (',""' * 3) + ',"1",""' }
+	}
+	AfterAll {
+		foreach ($n in $script:matchSaved.Keys) {
+			if ('__unset__' -eq $script:matchSaved[$n]) { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			else { Set-Variable -Name $n -Scope Script -Value $script:matchSaved[$n] }
+		}
+	}
+	BeforeEach {
+		Mock Wait-FileLock {}
+		Mock Unlock-File {}
+		$script:redownloadWhenSubtitleAdded = $false
+		$script:matchTestDir = Join-Path $TestDrive ('match{0}' -f [Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $script:matchTestDir -Force | Out-Null
+		$script:listFilePath = Join-Path $script:matchTestDir 'list.csv'
+		$script:listLockFilePath = Join-Path $script:matchTestDir 'list.lock'
+		$script:histFilePath = Join-Path $script:matchTestDir 'history.csv'
+		$script:histLockFilePath = Join-Path $script:matchTestDir 'history.lock'
+		Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value @($script:matchListHeader, '"epAAAAAAAA","s1"', '"#epBBBBBBBB","s2"')
+	}
+
+	Context 'Invoke-ListMatchCheck' {
+		It 'ダウンロードリストにない番組だけを返し、登録済みの件数を数える(#で始まる対象外の番組も登録済みとして扱う)' {
+			$videoLinks, $processedCount = Invoke-ListMatchCheck -resultLinks @('epAAAAAAAA', 'epBBBBBBBB', 'epNEW00001')
+			@($videoLinks) | Should -Be @('epNEW00001')
+			$processedCount | Should -Be 2
+		}
+		It 'すべてが未登録なら、すべて返し、件数は0' {
+			$videoLinks, $processedCount = Invoke-ListMatchCheck -resultLinks @('epNEW00001', 'epNEW00002')
+			@($videoLinks) | Should -Be @('epNEW00001', 'epNEW00002')
+			$processedCount | Should -Be 0
+		}
+		It 'すべてが登録済みなら、何も返さず、件数だけ数える' {
+			$videoLinks, $processedCount = Invoke-ListMatchCheck -resultLinks @('epAAAAAAAA', 'epBBBBBBBB')
+			@($videoLinks).Count | Should -Be 0
+			$processedCount | Should -Be 2
+		}
+		It 'ダウンロード履歴は見ない(履歴にあってもリストになければ未登録として返す)' {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:matchHistHeader, (Get-TestMatchHistRow 'epHIST00001'))
+			$videoLinks, $processedCount = Invoke-ListMatchCheck -resultLinks @('epHIST00001')
+			@($videoLinks) | Should -Be @('epHIST00001')
+			$processedCount | Should -Be 0
+		}
+		It 'ダウンロードリストが1件だけでも動作する' {
+			Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value @($script:matchListHeader, '"epAAAAAAAA","s1"')
+			$videoLinks, $processedCount = Invoke-ListMatchCheck -resultLinks @('epAAAAAAAA', 'epNEW00001')
+			@($videoLinks) | Should -Be @('epNEW00001')
+			$processedCount | Should -Be 1
+		}
+	}
+
+	Context 'Invoke-HistoryAndListMatchCheck' {
+		It 'ダウンロードリストにもダウンロード履歴にもない番組だけを返す' {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:matchHistHeader, (Get-TestMatchHistRow 'epHIST00001'), (Get-TestMatchHistRow 'epHIST00002'))
+			$videoLinks, $processedCount = Invoke-HistoryAndListMatchCheck -resultLinks @('epAAAAAAAA', 'epBBBBBBBB', 'epHIST00001', 'epHIST00002', 'epNEW00001')
+			@($videoLinks) | Should -Be @('epNEW00001')
+			$processedCount | Should -Be 4
+		}
+		It 'ダウンロード履歴が1件だけでも動作する' {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:matchHistHeader, (Get-TestMatchHistRow 'epHIST00001'))
+			$videoLinks, $processedCount = Invoke-HistoryAndListMatchCheck -resultLinks @('epHIST00001', 'epNEW00001')
+			@($videoLinks) | Should -Be @('epNEW00001')
+			$processedCount | Should -Be 1
+		}
+		It 'ダウンロード履歴が空でも、ダウンロードリストだけで判定できる' {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:matchHistHeader)
+			$videoLinks, $processedCount = Invoke-HistoryAndListMatchCheck -resultLinks @('epAAAAAAAA', 'epNEW00001')
+			@($videoLinks) | Should -Be @('epNEW00001')
+			$processedCount | Should -Be 1
+		}
+		It '大文字小文字を区別しない(リスト・履歴とも)' {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:matchHistHeader, (Get-TestMatchHistRow 'epHIST00001'))
+			$videoLinks, $processedCount = Invoke-HistoryAndListMatchCheck -resultLinks @('EPAAAAAAAA', 'ephist00001', 'epNEW00001')
+			@($videoLinks) | Should -Be @('epNEW00001')
+			$processedCount | Should -Be 2
+		}
+	}
+
+	Context '履歴キャッシュあり(リスト作成)' {
+		BeforeEach {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:matchHistHeader, (Get-TestMatchHistRow 'epHIST00001'))
+			$script:histCacheStamp = Get-HistoryFileStamp
+			$script:histCache = @(Get-LatestHistory)
+		}
+		AfterEach { Remove-Variable -Name histCache, histCacheStamp, histIdSet -Scope Script -ErrorAction SilentlyContinue }
+		It 'キャッシュなしと同じ結果を返す' {
+			$links, $count = Invoke-HistoryAndListMatchCheck -resultLinks @('epAAAAAAAA', 'epBBBBBBBB', 'epHIST00001', 'epNEW00001')
+			@($links) | Should -Be @('epNEW00001')
+			$count | Should -Be 3
+		}
+		It '履歴ファイルを読み直さず、ダウンロード済みIDのHashSetを使い回す' {
+			Mock Get-LatestHistory { throw 'should not be called' }
+			Invoke-HistoryAndListMatchCheck -resultLinks @('epNEW00001') | Out-Null
+			$first = $script:histIdSet
+			($first -is [System.Collections.Generic.HashSet[String]]) | Should -BeTrue
+			Invoke-HistoryAndListMatchCheck -resultLinks @('epNEW00002') | Out-Null
+			[Object]::ReferenceEquals($first, $script:histIdSet) | Should -BeTrue
+			Should -Invoke Get-LatestHistory -Times 0 -Exactly
+		}
+		It '他の処理が履歴ファイルに追記したら、読み直して判定に反映する' {
+			Invoke-HistoryAndListMatchCheck -resultLinks @('epNEW00001') | Out-Null
+			# * 更新日時の精度が粗くても検知できるよう、サイズも変わる追記で確認する
+			Add-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value (Get-TestMatchHistRow 'epNEW00001')
+			$links, $count = Invoke-HistoryAndListMatchCheck -resultLinks @('epNEW00001')
+			@($links).Count | Should -Be 0
+			$count | Should -Be 1
+		}
+		It 'ダウンロードリストはキャッシュせず、追加された番組をすぐに登録済みとして扱う' {
+			Invoke-HistoryAndListMatchCheck -resultLinks @('epNEW00001') | Out-Null
+			Add-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value '"epNEW00001","s3"'
+			$links, $count = Invoke-HistoryAndListMatchCheck -resultLinks @('epNEW00001')
+			@($links).Count | Should -Be 0
+			$count | Should -Be 1
+		}
+	}
+
+	Context 'Select-UnregisteredEpisodeID' {
+		BeforeAll {
+			function script:New-TestIdSet { Param ([String[]]$Ids) $set = [System.Collections.Generic.HashSet[String]]::new([System.StringComparer]::OrdinalIgnoreCase) ; foreach ($id in $Ids) { $set.Add($id) | Out-Null } ; return , $set }
+		}
+		It 'いずれかの集合に含まれる番組を除き、元の順序のまま返す' {
+			$links, $count = Select-UnregisteredEpisodeID -EpisodeLinks @('ep3', 'ep1', 'ep4', 'ep2') -IdSets @((New-TestIdSet 'ep1'), (New-TestIdSet 'ep2'))
+			@($links) | Should -Be @('ep3', 'ep4')
+			$count | Should -Be 2
+		}
+		It '両方の集合に含まれる番組も1件として数える' {
+			$links, $count = Select-UnregisteredEpisodeID -EpisodeLinks @('ep1') -IdSets @((New-TestIdSet 'ep1'), (New-TestIdSet 'ep1'))
+			@($links).Count | Should -Be 0
+			$count | Should -Be 1
+		}
+		It '空の集合や空のリストでも動作する' {
+			$links, $count = Select-UnregisteredEpisodeID -EpisodeLinks @('ep1') -IdSets @((New-TestIdSet @()))
+			@($links) | Should -Be @('ep1')
+			$count | Should -Be 0
+			$links, $count = Select-UnregisteredEpisodeID -EpisodeLinks @() -IdSets @((New-TestIdSet 'ep1'))
+			@($links).Count | Should -Be 0
+			$count | Should -Be 0
+		}
+	}
+}
+
+Describe 'Get-VideoCountMessage' {
+	BeforeAll {
+		$script:savedMsg = $script:msg
+		$script:msg = [PSCustomObject]@{ VideoCountWhenZero = 'Z{0}/{1}' ; VideoCountNonZero = 'N{0}/{1}' ; VideoCountWithRecheck = 'R{0}/{1}/{2}' }
+	}
+	AfterAll { $script:msg = $script:savedMsg }
+	AfterEach { Remove-Variable -Name histCache, histIndex, histIdSet, histCacheStamp -Scope Script -ErrorAction SilentlyContinue }
+	It '字幕の再確認の対象があれば新規と分けて表示する' {
+		Mock Test-SubtitleTrackingEnabled { $true }
+		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a' ; subtitle = '0' })
+		Get-VideoCountMessage -EpisodeIDs @('ep_a', 'ep_b') -ProcessedCount 5 | Should -Be 'R1/1/5'
+	}
+	It '再確認の対象がなければ従来の表示' {
+		Mock Test-SubtitleTrackingEnabled { $true }
+		$script:histCache = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_a' ; videoPath = 'a' ; subtitle = '1' })
+		Get-VideoCountMessage -EpisodeIDs @('ep_a') -ProcessedCount 2 | Should -Be 'N1/2'
+		Get-VideoCountMessage -EpisodeIDs @() -ProcessedCount 2 | Should -Be 'Z0/2'
+	}
+}

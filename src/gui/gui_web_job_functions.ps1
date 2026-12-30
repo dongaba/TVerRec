@@ -1,0 +1,288 @@
+###################################################################################
+#
+#		GUI(ブラウザー版)関数スクリプト(処理の起動・監視・停止)
+#
+###################################################################################
+<#
+	.SYNOPSIS
+		ブラウザーで表示するGUI(gui_web.ps1)の、ダウンロードなどの処理を起動・監視・停止するための関数を定義します。
+
+	.DESCRIPTION
+		処理ボタンで選んだスクリプトをスレッドジョブで起動し、出力を実行ログに取り込みます。
+		停止するときは、処理が起動したyt-dlp・ffmpegも終了します。
+
+	.NOTES
+		このファイルは、gui_web_functions.ps1から読み込まれます。読み込んだだけでは、何も実行しません。
+
+	.LINK
+		https://github.com/dongaba/TVerRec
+#>
+
+Set-StrictMode -Version Latest
+
+#----------------------------------------------------------------------
+# 処理の起動
+#----------------------------------------------------------------------
+function Start-WebJob {
+	<#
+		.SYNOPSIS
+			処理ボタンに対応するスクリプトを、スレッドジョブで起動します。
+
+		.DESCRIPTION
+			WPF版と同じく、同時に実行する処理は1つだけです。スクリプトには、ブラウザー版GUIから起動したことを示す'web'と、
+			個別ダウンロードのURL入力を受け渡すための入れ物を渡します。
+
+		.PARAMETER Name
+			処理ボタンの名前(btnLoopなど)。
+
+		.OUTPUTS
+			[String]
+			起動したら'started'、知らない名前なら'unknown'、他の処理が実行中なら'busy'。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面の処理ボタンからのみ呼び出す')]
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name)
+	$definition = Get-WebJobDefinition
+	if (!$definition.Contains($Name)) { return 'unknown' }
+	if ($script:webRunning) { return 'busy' }
+	$script:webRunning = $Name
+	# 画面から先に始めたときは、自動開始の予定を取り消す
+	if ($Name -eq 'btnLoop') { $script:webLoopStartAt = $null }
+	$script:webForceStopRequested = $false
+	$script:webBridge.Pending = $false
+	$script:webBridge.Queue.Clear()
+	$script:webStatusKey = $definition[$Name].Message
+	$script:webStatusKind = 'running'
+	$scriptPath = Join-Path $script:scriptRoot $definition[$Name].Script
+	# 引数は、実行するスクリプトのパスと、URL入力の受け渡し用の入れ物
+	$script:webJob = Start-ThreadJob -Name $Name -ArgumentList $scriptPath, $script:webBridge -ScriptBlock { & $args[0] 'web' $args[1] }
+	return 'started'
+}
+
+#----------------------------------------------------------------------
+# 処理の出力の取り込みと、終了した処理の片付け
+#----------------------------------------------------------------------
+function Update-WebJobState {
+	<#
+		.SYNOPSIS
+			実行中の処理の出力を実行ログに取り込み、処理が終了していれば片付けて、結果を状態に反映します。
+
+		.DESCRIPTION
+			待ち受けのループから、繰り返し呼び出します。
+			処理が終了したかどうかは、出力を受け取る前に確かめます。受け取った後で確かめると、
+			その間に出力して終了した処理を、最後の出力を受け取らないまま片付けてしまうためです。
+			終了のしかたによって、状態を、終了(completed)・強制停止(stopped)・エラーで終了(failed)に分けます。
+			例外で終了した処理の、終了の理由のエラーは、終了を確かめた回にだけ実行ログに入れます(Receive-Jobが、呼び出すたびに返すため)。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '待ち受けのループからのみ呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	$job = $script:webJob
+	if ($null -eq $job) { return }
+	$jobState = [String]$job.State
+	$isJobFinished = $jobState -in 'Completed', 'Failed', 'Stopped'
+	foreach ($record in @(Receive-Job -Job $job *>&1)) {
+		# 例外で終了した処理では、Receive-Jobが、呼び出すたびに、終了の理由(同じ例外)をエラーとして返す。
+		# 実行中と確かめた直後に処理が終了した回の分は入れずに、終了を確かめた回の分だけを入れる(同じエラーを、実行ログに2回入れない)
+		if (!$isJobFinished -and ($record -is [System.Management.Automation.ErrorRecord]) -and ($null -ne $job.JobStateInfo.Reason) -and [Object]::ReferenceEquals($record.Exception, $job.JobStateInfo.Reason)) { continue }
+		Add-WebLog -Text ([String]$record) -Type (Get-WebLogType -Record $record)
+		# コンテナでは、docker logs でも見られるように、標準出力にも出す
+		if ($script:webContainer) { Write-WebConsoleLog -Record $record }
+	}
+	if (!$isJobFinished) { return }
+	# 自動で始めた無限一括ダウンロードが、強制停止していないのに止まったら、少し待って始め直す
+	if ($script:webKeepLoop -and ($script:webRunning -eq 'btnLoop') -and !$script:webForceStopRequested) {
+		$waitSec = 60
+		$script:webLoopStartAt = [DateTime]::UtcNow.AddSeconds($waitSec)
+		$retryMessage = [String]$script:msg.WebGuiLoopRetry -f $waitSec
+		Add-WebLog -Text $retryMessage -Type 'Warning'
+		if ($script:webContainer) { Write-Warning $retryMessage }
+	}
+	Remove-Job -Job $job -Force
+	$script:webJob = $null
+	$script:webRunning = ''
+	$script:webBridge.Pending = $false
+	if ($script:webForceStopRequested) { $script:webStatusKey = 'ProcessForceStopped' ; $script:webStatusKind = 'stopped' }
+	elseif ($jobState -eq 'Failed') { $script:webStatusKey = 'WebProcessFailed' ; $script:webStatusKind = 'failed' }
+	else { $script:webStatusKey = 'ProcessCompleted' ; $script:webStatusKind = 'completed' }
+	$script:webForceStopRequested = $false
+	Invoke-GarbageCollection
+}
+
+#----------------------------------------------------------------------
+# 無限一括ダウンロードの自動開始
+#----------------------------------------------------------------------
+function Start-WebLoopIfDue {
+	<#
+		.SYNOPSIS
+			無限一括ダウンロードを始める時刻($script:webLoopStartAt)を過ぎていて、ほかの処理が動いていなければ、始めます。
+
+		.DESCRIPTION
+			待ち受けのループから、繰り返し呼び出します。
+			起動時の自動開始と、エラーで止まったあとの始め直しに使います。ほかの処理が動いている間は、終わるのを待ちます。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '待ち受けのループからのみ呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	if (($null -eq $script:webLoopStartAt) -or ([DateTime]::UtcNow -lt $script:webLoopStartAt) -or $script:webRunning) { return }
+	Start-WebJob -Name 'btnLoop' | Out-Null
+}
+
+#----------------------------------------------------------------------
+# 処理の強制停止
+#----------------------------------------------------------------------
+function Stop-WebJob {
+	<#
+		.SYNOPSIS
+			実行中の処理に停止を要求し、処理が起動した子プロセスを終了します。
+
+		.DESCRIPTION
+			WPF版と同じく、停止は非同期で要求します(停止を待つと、子プロセスの終了を待っている間、画面の要求に応えられなくなるため)。
+			停止した処理は、Update-WebJobStateが片付けます。
+
+		.OUTPUTS
+			[Boolean]
+			停止を要求したら$true、実行中の処理がなければ$false。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面の強制停止ボタンと、終了処理からのみ呼び出す')]
+	[OutputType([Boolean])]
+	Param ()
+	if ($null -eq $script:webJob) { return $false }
+	$script:webForceStopRequested = $true
+	$script:webStatusKey = 'ProcessForceStopped'
+	$script:webStatusKind = 'stopped'
+	try { $script:webJob.StopJobAsync() } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	Stop-WebJobChildProcess
+	return $true
+}
+
+#----------------------------------------------------------------------
+# プロセスのコマンドラインの取得
+#----------------------------------------------------------------------
+function Get-WebProcessCommandLine {
+	<#
+		.SYNOPSIS
+			プロセスのコマンドライン(実行ファイルと引数)を、プロセスIDごとに返します。
+
+		.DESCRIPTION
+			Linuxでは/procから、macOSではpsコマンドから取得します(PowerShellのCommandLineプロパティは、macOSでは使えないため)。
+			引数は、空白でつないだ1行にします。取得できなかったプロセス(すでに終了したプロセスなど)は、結果に含めません。
+
+		.PARAMETER Id
+			調べるプロセスのID。
+
+		.OUTPUTS
+			[Hashtable]
+			キーがプロセスID([Int])、値がコマンドライン([String])。
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $false)][AllowEmptyCollection()][Int[]]$Id = @())
+	$commandLines = @{}
+	if ($Id.Count -eq 0) { return $commandLines }
+	if ($IsLinux) {
+		foreach ($processId in $Id) {
+			# 引数は、NULL文字で区切られている
+			try { $commandLine = ([System.IO.File]::ReadAllText(('/proc/{0}/cmdline' -f $processId))).Replace([String][Char]0, ' ').Trim() }
+			catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) ; continue }
+			if ($commandLine) { $commandLines[$processId] = $commandLine }
+		}
+	} elseif ($IsMacOS) {
+		# -ww は、長いコマンドラインを途中で切らないための指定。「項目名=」は、見出しの行を出さないための指定
+		try { $psLines = @(& '/bin/ps' -ww -o 'pid=' -o 'args=' -p ($Id -join ',') 2>$null) }
+		catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) ; $psLines = @() }
+		foreach ($psLine in $psLines) {
+			if ([String]$psLine -match '^\s*(\d+)\s+(.*)$') { $commandLines[[Int]$Matches[1]] = $Matches[2].Trim() }
+		}
+	}
+	return $commandLines
+}
+
+#----------------------------------------------------------------------
+# コマンドラインが、ツール(youtube-dl・ffmpeg・ffprobe)のものかどうかの判定
+#----------------------------------------------------------------------
+function Test-WebToolCommandLine {
+	<#
+		.SYNOPSIS
+			コマンドラインに、ツールのパスが1つの引数として含まれているかどうかを返します。
+
+		.DESCRIPTION
+			スクリプト形式のツールは、コマンドラインが「インタープリター ツールのパス 引数...」の形になります。
+			ツールのパスで始まるだけ・終わるだけの別のパス(「<ツールのパス>-downloads」など)は、ツールとみなしません。
+
+		.PARAMETER CommandLine
+			調べるコマンドライン(引数を空白でつないだ1行)。
+
+		.PARAMETER ToolPath
+			ツールのパス。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$CommandLine = '',
+		[Parameter(Mandatory = $false)][AllowEmptyCollection()][AllowNull()][String[]]$ToolPath = @()
+	)
+	if (!$CommandLine) { return $false }
+	foreach ($path in @($ToolPath)) {
+		if (!$path) { continue }
+		if ($CommandLine -match ('(^|\s)' + [Regex]::Escape($path) + '(\s|$)')) { return $true }
+	}
+	return $false
+}
+
+#----------------------------------------------------------------------
+# 処理が起動した子プロセスの強制終了
+#----------------------------------------------------------------------
+function Stop-WebJobChildProcess {
+	<#
+		.SYNOPSIS
+			GUIのプロセスから起動されたyoutube-dl・ffmpeg・ffprobe・pwshを、プロセスツリーごと強制終了します。
+
+		.DESCRIPTION
+			WPF版(gui_main.ps1のStop-JobChildProcess)と同じ役割です。
+			処理が起動した子プロセスは、処理を停止しても終了せず、終了を待っている処理の停止も妨げるため、あわせて終了させます。
+			ユーザーが開いたエディタやブラウザーなどを巻き込まないよう、対象は上記の実行ファイルに限ります。
+
+			対象は、プロセスの名前に加えて、コマンドラインでも見分けます。
+			macOS・Linuxで、Pythonを内蔵していないyt-dlpを使うと、プロセスの名前がインタープリターの名前(macOSでは「Python」)になり、
+			名前だけでは見つけられないためです(見つけられないと、強制停止しても、ダウンロードが裏で続きます)。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面の強制停止ボタンと、終了処理からのみ呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	$toolPaths = @($script:ytdlPath, $script:ffmpegPath, $script:ffprobePath)
+	$targetNames = $toolPaths.ForEach({ [System.IO.Path]::GetFileNameWithoutExtension($_) }) + @('pwsh')
+	# このGUIのプロセスの、直接の子プロセス
+	# * 親プロセスがすでに終了しているプロセスや、親プロセスを調べられないプロセスは、Parentが$nullになり、StrictModeでは$null.Idが例外になるため、先に$nullを除く
+	$childProcesses = @(@(Get-Process -ErrorAction SilentlyContinue).Where({ $parentProcess = $_.Parent ; ($null -ne $parentProcess) -and ($parentProcess.Id -eq $PID) }))
+	# 名前で見分けられなかった子プロセスは、コマンドラインにツールのパスが含まれるかどうかで見分ける
+	$unnamedProcessIds = [Int[]]@($childProcesses.Where({ $_.Name -notin $targetNames }).ForEach({ $_.Id }))
+	$commandLines = if ($unnamedProcessIds.Count -gt 0) { Get-WebProcessCommandLine -Id $unnamedProcessIds } else { @{} }
+	$ytdlName = [System.IO.Path]::GetFileNameWithoutExtension($script:ytdlPath)
+	$ytdlIds = [System.Collections.Generic.List[Int]]::new()
+	$otherIds = [System.Collections.Generic.List[Int]]::new()
+	foreach ($childProcess in $childProcesses) {
+		$isTarget = ($childProcess.Name -in $targetNames) -or
+			($commandLines.ContainsKey($childProcess.Id) -and (Test-WebToolCommandLine -CommandLine $commandLines[$childProcess.Id] -ToolPath $toolPaths))
+		if (!$isTarget) { continue }
+		# macOS・Linuxのyt-dlpは、強制終了すると一時ファイルが残るので、ほかのプロセスを止めた後に、片付けさせてから終わらせる
+		if (!$IsWindows -and (($childProcess.Name -eq $ytdlName) -or
+				($commandLines.ContainsKey($childProcess.Id) -and (Test-WebToolCommandLine -CommandLine $commandLines[$childProcess.Id] -ToolPath @($script:ytdlPath))))) { $ytdlIds.Add($childProcess.Id) ; continue }
+		# * macOSでは、子を持つプロセスにKill($true)を使うと、処理が戻らなくなることがある
+		if (!$IsWindows) { $otherIds.Add($childProcess.Id) ; continue }
+		try { $childProcess.Kill($true) }	# 孫プロセス(youtube-dlが起動したffmpegなど)もまとめて終了
+		catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	}
+	if ($otherIds.Count -gt 0) { Stop-ProcessTree -Id $otherIds.ToArray() }
+	if ($ytdlIds.Count -gt 0) { Stop-ProcessTree -Id $ytdlIds.ToArray() }
+}

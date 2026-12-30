@@ -223,7 +223,7 @@ function Test-WebInstanceAlive {
 
 		.DESCRIPTION
 			合言葉付きのURLに、実際に要求を送って確かめます。起動中で、合言葉が合っていれば、
-			合言葉をCookieに移して、合言葉のないURLに移動させる応答が返ります(gui_web_functions.ps1のInvoke-WebRequestHandler)。
+			合言葉をCookieに移して、合言葉のないURLに移動させる応答が返ります(gui_web_server_functions.ps1のInvoke-WebRequestHandler)。
 			次の場合は、$falseを返します。
 			- 待ち受けが無い(前回、情報を消さずに終了した)
 			- 同じポート番号で、別のプログラムや、別のTVerRec(合言葉が違う)が待ち受けている
