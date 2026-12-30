@@ -91,3 +91,26 @@ Describe 'Move-File' {
 		{ Move-File -source (Join-Path $script:mvRoot 'missing.txt') -destination (Join-Path $script:mvDst 'missing.txt') -ErrorAction Stop } | Should -Throw
 	}
 }
+
+#----------------------------------------------------------------------
+# 実行権限の付与
+#----------------------------------------------------------------------
+Describe '実行権限の付与' -Skip:$IsWindows {
+	BeforeAll {
+		# 更新処理の中の、実行権限を付与する部分だけを取り出して使う
+		$ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:repoRoot 'src/functions/update_tverrec.ps1'), [ref]$null, [ref]$null)
+		$ifAst = @($ast.EndBlock.Statements.Where({ ($_ -is [System.Management.Automation.Language.IfStatementAst]) -and ($_.Extent.Text -match 'chmod') }))
+		if ($ifAst.Count -ne 1) { throw '実行権限を付与する処理が見つかりません' }
+		$script:chmodBlock = [ScriptBlock]::Create($ifAst[0].Extent.Text)
+	}
+	It 'TVerRecのフォルダのパスが「<name>」でも、すべてのシェルスクリプトに実行権限を付けること' -ForEach @(@{ name = 'TVerRec' }, @{ name = 'TVer Rec' }, @{ name = 'TVer[1] Rec' }) {
+		$root = Join-Path $TestDrive $name
+		[IO.Directory]::CreateDirectory((Join-Path $root 'src')) | Out-Null
+		[IO.Directory]::CreateDirectory((Join-Path $root 'unix')) | Out-Null
+		$files = @('unix/a.sh', 'unix/b.sh', 'TVerRec.command').ForEach({ Join-Path $root $_ })
+		foreach ($file in $files) { [IO.File]::WriteAllText($file, '') ; [IO.File]::SetUnixFileMode($file, [IO.UnixFileMode]'UserRead, UserWrite') }
+		$script:scriptRoot = Join-Path $root 'src'
+		& $script:chmodBlock | Out-Null
+		foreach ($file in $files) { [IO.File]::GetUnixFileMode($file).HasFlag([IO.UnixFileMode]::UserExecute) | Should -BeTrue -Because $file }
+	}
+}
