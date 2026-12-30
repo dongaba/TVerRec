@@ -47,11 +47,9 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 | | Windows | Mac・Linux |
 | --- | --- | --- |
 | PowerShell Core(バージョン7以降) | なければ、起動したときにインストールを案内します | [先にインストール](https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB)してください |
-| Python 3.11以上 | 不要です | 先にインストールしてください |
 | youtube-dl、ffmpeg | 自動でダウンロードします | 自動でダウンロードします |
 
 - Windowsに最初から入っている「Windows PowerShell」では動きません。
-- Mac・Linuxでは、PyCryptodomeを入れると、ダウンロードが速くなります。(なくても動きます)
 - Dockerでも動かせます。必要なツールは、すべてコンテナに入っています。くわしくは、Wikiの[Dockerコンテナ](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A)を参照してください。
 
 ## 使い方

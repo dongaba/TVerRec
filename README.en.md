@@ -47,11 +47,9 @@ For details, see [Main features](https://github.com/dongaba/TVerRec/wiki/%E4%B8%
 | | Windows | Mac and Linux |
 | --- | --- | --- |
 | PowerShell Core (version 7 or later) | If it is missing, TVerRec offers to install it at startup | [Install it first](https://github.com/dongaba/TVerRec/wiki/PowerShell%E3%81%AE%E3%82%A4%E3%83%B3%E3%82%B9%E3%83%88%E3%83%BC%E3%83%AB) |
-| Python 3.11 or later | Not required | Install it first |
 | youtube-dl, ffmpeg | Downloaded automatically | Downloaded automatically |
 
 - TVerRec does not run on "Windows PowerShell", which comes with Windows.
-- On Mac and Linux, installing PyCryptodome makes downloads faster. (TVerRec works without it.)
 - TVerRec also runs on Docker. All the necessary tools are included in the container. See [Docker container](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A) on the Wiki.
 
 ## How to use
