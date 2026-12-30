@@ -4,7 +4,10 @@
 
 [🇺🇸English](https://github.com/dongaba/TVerRec/blob/master/README.en.md) | [🇯🇵日本語](https://github.com/dongaba/TVerRec/blob/master/README.md)
 
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/TVerRec-Logo-Dark.png">
 <img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/TVerRec-Logo.png" alt="TVerRec" width="480">
+</picture>
 
 <table>
 <tr>

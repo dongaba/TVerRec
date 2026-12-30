@@ -879,7 +879,7 @@ Describe '要求の確認' -Skip:$IsWindows {
 
 	It '画面のファイルを、内容の種類を付けて返すこと' {
 		Set-StrictMode -Version Latest
-		foreach ($case in @(@('/', 'text/html; charset=utf-8'), @('/app.css', 'text/css; charset=utf-8'), @('/app.js', 'text/javascript; charset=utf-8'), @('/logo.png', 'image/png'), @('/icon.png', 'image/png'))) {
+		foreach ($case in @(@('/', 'text/html; charset=utf-8'), @('/app.css', 'text/css; charset=utf-8'), @('/app.js', 'text/javascript; charset=utf-8'), @('/logo.png', 'image/png'), @('/logo-dark.png', 'image/png'), @('/icon.png', 'image/png'))) {
 			$response = Invoke-WebRequestHandler -Request (New-TestWebRequest -Path $case[0])
 			$response.Status | Should -Be 200 -Because $case[0]
 			$response.ContentType | Should -Be $case[1]

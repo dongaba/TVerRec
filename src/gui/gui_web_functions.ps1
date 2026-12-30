@@ -1917,11 +1917,12 @@ function Invoke-WebRequestHandler {
 
 	# 画面のファイル
 	$staticFiles = @{
-		'/'         = @('index.html', 'text/html; charset=utf-8')
-		'/app.css'  = @('app.css', 'text/css; charset=utf-8')
-		'/app.js'   = @('app.js', 'text/javascript; charset=utf-8')
-		'/logo.png' = @('../img/TVerRec-Logo-Small.png', 'image/png')
-		'/icon.png' = @('../img/TVerRec-Icon.png', 'image/png')
+		'/'              = @('index.html', 'text/html; charset=utf-8')
+		'/app.css'       = @('app.css', 'text/css; charset=utf-8')
+		'/app.js'        = @('app.js', 'text/javascript; charset=utf-8')
+		'/logo.png'      = @('../img/TVerRec-Logo-Small.png', 'image/png')
+		'/logo-dark.png' = @('../img/TVerRec-Logo-Small-Dark.png', 'image/png')
+		'/icon.png'      = @('../img/TVerRec-Icon.png', 'image/png')
 	}
 	if (($method -eq 'GET') -and $staticFiles.ContainsKey($path)) {
 		$file = Join-Path $script:webDir $staticFiles[$path][0]

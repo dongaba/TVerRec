@@ -42,6 +42,32 @@ BeforeAll {
 	New-Item -ItemType Directory -Path $script:downloadBaseDir -Force | Out-Null
 }
 
+Describe 'Show-Logo' {
+	BeforeAll {
+		$script:tstAppVersion = Get-Variable -Name appVersion -Scope Script -ValueOnly -ErrorAction Ignore
+		$script:logoLines = @('{g}⣿⣿{0}⣿{r}⣿{0}')
+		$script:appVersion = '1.2.3'
+	}
+	AfterAll { $script:appVersion = $script:tstAppVersion ; Remove-Variable -Name logoLines -Scope Script }
+
+	It '色を付ける場合は、灰色・赤・元の色の指定に置き換えること' {
+		(Show-Logo -color $true)[0] | Should -Be "`e[38;5;244m⣿⣿`e[39m⣿`e[38;5;167m⣿`e[39m"
+	}
+	It '色を付けない場合は、点字の文字だけを表示すること' {
+		(Show-Logo -color $false)[0] | Should -Be '⣿⣿⣿⣿'
+	}
+	It 'バージョンを表示すること' { (Show-Logo -color $false)[-1] | Should -BeLike '*Version. 1.2.3*' }
+	It 'ロゴの各行は、色の指定を除いて80文字で、色の指定が行の中で元に戻ること' {
+		$source = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../src/functions/initialize.ps1') -Encoding UTF8
+		$lines = @($source | Where-Object { $_ -match "^\t'((?:\{[gr0]\}|[\u2800-\u28FF])+)',?$" } | ForEach-Object { $_.Trim("`t", ',').Trim("'") })
+		$lines.Count | Should -Be 10
+		foreach ($line in $lines) {
+			($line -replace '\{[gr0]\}', '').Length | Should -Be 80
+			if ($line -match '\{') { ([Regex]::Matches($line, '\{[gr0]\}'))[-1].Value | Should -Be '{0}' }
+		}
+	}
+}
+
 Describe 'Format-VideoFileInfo' {
 	It 'ベースディレクトリのみを返すこと' {
 		$videoInfo = [PSCustomObject]@{

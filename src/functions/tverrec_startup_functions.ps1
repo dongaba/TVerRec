@@ -28,17 +28,21 @@ function Show-Logo {
 
 		.DESCRIPTION
 			TVerRecのロゴをコンソールに表示します。
+			出力をファイルなどに送る場合と、環境変数NO_COLORがある場合は、色を付けません。
+
+		.PARAMETER color
+			色を付けるかどうかを指定します。
 
 		.EXAMPLE
 			Show-Logo
 	#>
 	[OutputType([Void])]
-	Param ()
+	Param ([Boolean]$color = !([Console]::IsOutputRedirected -or $env:NO_COLOR))
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	# [Console]::ForegroundColor = 'Red'
-	foreach ($line in $script:logoLines) { Write-Output $line }
-	# [Console]::ResetColor()
-	Write-Output (" {0,$(72 - $script:appVersion.Length)}Version. {1}  " -f ' ', $script:appVersion)
+	# * macOSのターミナルなど、24ビットの色を使えない端末があるため、256色で指定する
+	$gray, $red, $reset = if ($color) { "`e[38;5;244m", "`e[38;5;167m", "`e[39m" } else { '', '', '' }
+	foreach ($line in $script:logoLines) { Write-Output $line.Replace('{g}', $gray).Replace('{r}', $red).Replace('{0}', $reset) }
+	Write-Output (" {0,$(69 - $script:appVersion.Length)}Version. {1}  " -f ' ', $script:appVersion)
 }
 
 #----------------------------------------------------------------------

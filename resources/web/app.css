@@ -55,6 +55,7 @@ h2, h3, p { margin: 0; }
 /* 上の帯(ロゴ、メニュー、配色の切り替え) */
 .brand { flex: none; display: flex; align-items: center; gap: 16px; height: 60px; padding: 0 16px 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand img { display: block; flex: none; height: 40px; width: auto; }
+:root:not([data-theme="dark"]) .logo-dark, :root[data-theme="dark"] .logo-light { display: none; }
 .brand-meta { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: baseline; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .top-nav { flex: none; display: flex; gap: 2px; }
 .top-nav .btn { padding: 6px 10px; background: transparent; font-weight: 400; white-space: nowrap; }
