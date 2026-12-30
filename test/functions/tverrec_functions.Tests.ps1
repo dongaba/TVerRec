@@ -4212,10 +4212,10 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			$target = [Diagnostics.Process]::Start($psi)
 			$job = $null
 			try {
-				$job = & (Get-Command -Name Start-Job -CommandType Cmdlet) -ScriptBlock $script:capturedJobScript -ArgumentList $target.Id, 2, $script:capturedJobArgs[2], $target.StartTime.ToUniversalTime().Ticks
+				$job = & (Get-Command -Name Start-Job -CommandType Cmdlet) -ScriptBlock $script:capturedJobScript -ArgumentList $target.Id, 2, $script:capturedJobArgs[2], $target.StartTime.ToUniversalTime().Ticks, $script:capturedJobArgs[4]
 				$job | Should -BeOfType ([System.Management.Automation.Job])
 				$script:jobList = @($job.Id)
-				$target.WaitForExit(60000) | Should -BeTrue
+				$target.WaitForExit(30000) | Should -BeTrue
 				Receive-YtdlMonitorJob -Wait
 				Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:capturedJobArgs[2] }
 				@($script:jobList).Count | Should -Be 0
