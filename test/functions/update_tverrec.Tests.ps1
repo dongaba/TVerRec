@@ -121,8 +121,8 @@ Describe '実行権限の付与' -Skip:$IsWindows {
 	It 'TVerRecのフォルダのパスが「<name>」でも、すべてのシェルスクリプトに実行権限を付けること' -ForEach @(@{ name = 'TVerRec' }, @{ name = 'TVer Rec' }, @{ name = 'TVer[1] Rec' }) {
 		$root = Join-Path $TestDrive $name
 		[IO.Directory]::CreateDirectory((Join-Path $root 'src')) | Out-Null
-		[IO.Directory]::CreateDirectory((Join-Path $root 'unix')) | Out-Null
-		$files = @('unix/a.sh', 'unix/b.sh', 'unix/c.command').ForEach({ Join-Path $root $_ })
+		[IO.Directory]::CreateDirectory((Join-Path $root 'unix/cui')) | Out-Null
+		$files = @('unix/a.sh', 'unix/b.sh', 'unix/c.command', 'unix/cui/d.sh').ForEach({ Join-Path $root $_ })
 		foreach ($file in $files) { [IO.File]::WriteAllText($file, '') ; [IO.File]::SetUnixFileMode($file, [IO.UnixFileMode]'UserRead, UserWrite') }
 		$script:scriptRoot = Join-Path $root 'src'
 		& $script:chmodBlock | Out-Null
@@ -363,6 +363,33 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Invoke-UtUpdater | Out-Null
 		Test-UtPath 'test/tools/check_tags.ps1' | Should -BeFalse
 		Get-UtText 'test/tools/mine.ps1' | Should -Be 'old'
+	}
+	It 'cuiフォルダに移した起動ファイルは、元の場所から削除し、新しい場所を最後に案内すること' {
+		Initialize-UtInstall
+		$names = 'a.download_bulk', 'b.delete_trash', 'c.validate_video', 'd.move_video', 'x.generate_list', 'y.download_list', 'z.download_single'
+		$old = @(foreach ($name in $names) { "win/$name.cmd" ; "unix/$name.sh" })
+		foreach ($file in $old + 'win/start_tverrec.cmd', 'unix/start_tverrec.sh', 'win/mine.cmd') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
+		# 配布物の代わりに、新しい場所のファイルを先に置いておく
+		foreach ($file in $old) { Set-UtText (Join-Path $script:utRoot ($file -replace '/', '/cui/')) 'new' }
+		$out = @(Invoke-UtUpdater)
+		foreach ($file in $old) {
+			Test-UtPath $file | Should -BeFalse -Because $file
+			Get-UtText ($file -replace '/', '/cui/') | Should -Be 'new'
+		}
+		foreach ($file in 'win/start_tverrec.cmd', 'unix/start_tverrec.sh', 'win/mine.cmd') { Test-UtPath $file | Should -BeTrue -Because $file }
+		$current = if ($IsWindows) { 'win/{0}.cmd → win/cui/{0}.cmd' } else { 'unix/{0}.sh → unix/cui/{0}.sh' }
+		@($out.Where({ $_ -match '→ (win|unix)/cui/' })).Trim() | Should -Be @($names.ForEach({ $current -f $_ }))
+		$notice = $out.IndexOf(@($out.Where({ $_ -match '起動ファイルの場所が変わりました' }))[0])
+		$notice | Should -BeGreaterThan $out.IndexOf(@($out.Where({ $_ -match '過去のバージョンで使用していたファイル' }))[0])
+		# 2回目の更新では、案内しない
+		@(Invoke-UtUpdater).Where({ $_ -match '起動ファイルの場所が変わりました' }).Count | Should -Be 0
+	}
+	It '配置した版にcuiフォルダがなければ、元の場所の起動ファイルを残し、案内もしないこと' {
+		Initialize-UtInstall
+		foreach ($file in 'win/a.download_bulk.cmd', 'unix/a.download_bulk.sh') { Set-UtText (Join-Path $script:utRoot $file) 'old' }
+		$out = @(Invoke-UtUpdater)
+		foreach ($file in 'win/a.download_bulk.cmd', 'unix/a.download_bulk.sh') { Test-UtPath $file | Should -BeTrue -Because $file }
+		$out.Where({ $_ -match '起動ファイルの場所が変わりました' }).Count | Should -Be 0
 	}
 	It 'アップデータのテスト(update_tverrec.Tests.ps1)は、ほかのファイルと同じく置き換えること' {
 		Initialize-UtInstall

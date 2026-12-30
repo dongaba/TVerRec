@@ -2,7 +2,7 @@
 rem ###################################################################################
 rem #  TVerRec : TVerダウンローダ
 rem #
-rem #		番組移動処理スクリプト
+rem #		ダウンロード対象外番組削除処理スクリプト
 rem #
 rem ###################################################################################
 
@@ -10,9 +10,9 @@ rem 文字コードをUTF8に
 chcp 65001 > nul
 
 setlocal enabledelayedexpansion
-cd /d %~dp0
+cd /d %~dp0..
 
-title TVerRec Video File Mover
+title TVerRec Video File Deleter
 
 where /Q pwsh
 if %ERRORLEVEL% neq 0 (goto :INSTALL)
@@ -20,7 +20,7 @@ if %ERRORLEVEL% neq 0 (goto :INSTALL)
 rem Zone Identifierの削除
 pwsh -Command "Get-ChildItem ..\ -Recurse | Unblock-File"
 
-pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\move_video.ps1"
+pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\delete_trash.ps1"
 
 pause
 exit

@@ -468,13 +468,29 @@ if ((Test-Path -LiteralPath $testToolsDir) -and !(Get-ChildItem -LiteralPath $te
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/debug_console.cmd')
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../unix/debug_console.sh')
 
+# 処理を1つずつ実行する起動ファイルを、cuiフォルダに移動(v3.4.9→v3.5.0)
+# * 新しい場所にファイルがあるときだけ削除する(移動する前の版を配置したときに、起動ファイルがなくならないようにするため)
+$movedLaunchers = @(
+	foreach ($name in 'a.download_bulk', 'b.delete_trash', 'c.validate_video', 'd.move_video', 'x.generate_list', 'y.download_list', 'z.download_single') {
+		foreach ($launcher in @{ dir = 'win' ; ext = 'cmd' }, @{ dir = 'unix' ; ext = 'sh' }) {
+			$oldLauncher = '{0}/{1}.{2}' -f $launcher.dir, $name, $launcher.ext
+			$newLauncher = '{0}/cui/{1}.{2}' -f $launcher.dir, $name, $launcher.ext
+			if ((Test-Path -LiteralPath (Join-Path $script:scriptRoot '../' $oldLauncher)) -and (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../' $newLauncher))) {
+				Remove-Item -LiteralPath (Join-Path $script:scriptRoot '../' $oldLauncher) -Force
+				# 案内には、いま使っているOSのものだけを表示する
+				if (($launcher.dir -eq 'win') -eq $IsWindows) { '{0} → {1}' -f $oldLauncher, $newLauncher }
+			}
+		}
+	}
+)
+
 # 実行権限の付与
 if (!$IsWindows) {
 	Write-Output ('')
 	Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 	Write-Output ('実行権限の付与します')
 	# * パスに空白を含むと、外部コマンドに渡した「*」は展開されないため、ファイルを1つずつ渡す
-	$launchers = @(Get-ChildItem -LiteralPath (Join-Path $script:scriptRoot '../unix') -File).Where({ $_.Extension -in '.sh', '.command' })
+	$launchers = @(Get-ChildItem -LiteralPath (Join-Path $script:scriptRoot '../unix') -File -Recurse).Where({ $_.Extension -in '.sh', '.command' })
 	foreach ($file in $launchers) { & chmod a+x $file.FullName }
 }
 
@@ -502,6 +518,13 @@ if (Test-Path -LiteralPath $histFilePath -PathType Leaf) {
 New-Item (Join-Path $script:scriptRoot '../log/updater_update.txt') -Type file -Force | Out-Null
 'このファイルはアップデータ自身のアプデートを完了させるために必要です。' | Out-File -FilePath (Join-Path $script:scriptRoot '../log/updater_update.txt')
 
+# 起動ファイルの場所が変わったことの案内(ほかの表示に埋もれないように、最後に表示する)
+if ($movedLaunchers.Count -gt 0) {
+	Write-Output ('')
+	Write-Warning ('⚠️ 次の起動ファイルの場所が変わりました。ショートカット、タスクスケジューラ、cronなどに登録しているときは、新しい場所に変えてください')
+	$movedLaunchers | ForEach-Object { Write-Output ('　　{0}' -f $_) }
+}
+
 Write-Output ('')
 Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 Write-Output ('')
@@ -509,6 +532,6 @@ Write-Output ('💡 TVerRecのアップデートを終了しました。TVerRec�
 Write-Output ('')
 Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
-Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, moveErrors, testToolsDir, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
+Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, moveErrors, testToolsDir, movedLaunchers, name, launcher, oldLauncher, newLauncher, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
 
 exit 0

@@ -83,7 +83,7 @@ RUN sed -i -e "s|'TVerRec'|'TVerRecContainer'|g" ./conf/system_setting.ps1 \
 	&& echo '$script:saveBaseDir = '\''/mnt/Save'\''' >> ./container-data/user_setting.ps1 \
 	&& echo '##End Setting Generated from GUI' >> ./container-data/user_setting.ps1
 
-RUN chmod a+x ./unix/*.sh
+RUN chmod a+x ./unix/*.sh ./unix/cui/*.sh
 
 ENV APP_TMP_DATA=/tmp
 
