@@ -26,6 +26,8 @@ jobs:
           # * ランナーに入っているPesterは5.xのため、6をインストールしてから使う
           Install-Module Pester -MinimumVersion 6.0 -Force -Scope CurrentUser -SkipPublisherCheck
           Import-Module Pester -MinimumVersion 6.0
+          # * Actionsのpwshは、$ErrorActionPreferenceがStopになっている。TVerRecを実行するときと同じContinueに戻してから、テストを実行する
+          $ErrorActionPreference = 'Continue'
           $config = New-PesterConfiguration
           $config.Run.Path = './test/functions'
           $config.Run.Exit = $true
