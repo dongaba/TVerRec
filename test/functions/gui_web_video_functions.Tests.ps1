@@ -38,6 +38,8 @@ BeforeAll {
 		$script:fileStream = @{}
 		$script:watchFilePath = Join-Path $script:tvRoot 'watch_history.csv'
 		$script:watchLockFilePath = Join-Path $script:tvRoot 'watch.lock'
+		$script:videoIndexFilePath = Join-Path $script:tvRoot 'video_index.json.gz'
+		$script:videoDetailFilePath = Join-Path $script:tvRoot 'video_detail.tsv'
 		$script:guiRemoteHost = ''
 		$script:ytdlPath = '/opt/tverrec/bin/yt-dlp'
 		$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
@@ -54,6 +56,17 @@ BeforeAll {
 		$state = Get-WebVideoState -Refresh:$Refresh
 		foreach ($i in 1..200) { if (!$state.scanning) { break } ; Start-Sleep -Milliseconds 50 ; $state = Get-WebVideoState }
 		return [PSCustomObject]@{ hasFolder = $state.hasFolder ; version = $state.version ; items = @(Get-TestVideoItem) }
+	}
+
+	# ほかのPCとも共有する結果を読む・書く
+	function script:Get-TestShared {
+		$reader = [System.IO.StreamReader]::new([System.IO.Compression.GZipStream]::new([System.IO.File]::OpenRead($script:videoIndexFilePath), [System.IO.Compression.CompressionMode]::Decompress))
+		try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
+	}
+	function script:Set-TestShared {
+		Param ([String]$Text)
+		$writer = [System.IO.StreamWriter]::new([System.IO.Compression.GZipStream]::new([System.IO.File]::Create($script:videoIndexFilePath), [System.IO.Compression.CompressionMode]::Compress))
+		try { $writer.Write($Text) } finally { $writer.Dispose() }
 	}
 
 	# 画面に送る一覧を、圧縮を戻して読む
@@ -162,9 +175,9 @@ Describe '番組の一覧' -Skip:$IsWindows {
 		Wait-TestVideoList | Out-Null
 		[System.IO.File]::WriteAllText((Join-Path $folder '気づかない.mp4'), 'x')
 		[System.IO.Directory]::SetLastWriteTimeUtc($folder, $old)
-		$text = [System.IO.File]::ReadAllText($script:tvCache)
+		$text = Get-TestShared
 		$text | Should -Match '"full":\d+'
-		[System.IO.File]::WriteAllText($script:tvCache, ($text -replace '"full":\d+', ('"full":{0}' -f [DateTimeOffset]::UtcNow.AddDays(-8).ToUnixTimeSeconds())))
+		Set-TestShared -Text ($text -replace '"full":\d+', ('"full":{0}' -f [DateTimeOffset]::UtcNow.AddDays(-8).ToUnixTimeSeconds()))
 		(Wait-TestVideoList -Refresh).items.name | Should -Contain '気づかない'
 	}
 
@@ -206,9 +219,9 @@ Describe '番組の一覧' -Skip:$IsWindows {
 		}
 
 		It '<Name>ときは、残した一覧を使わないこと' -ForEach @(
-			@{ Name = '壊れている' ; Change = { [System.IO.File]::WriteAllText($script:tvCache, '{"format":2,') } }
-			@{ Name = '保存先が変わった' ; Change = { $script:saveBaseDir = '' } }
-			@{ Name = 'ファイルがない' ; Change = { Remove-Item -LiteralPath $script:tvCache } }
+			@{ Name = '壊れている' ; Change = { foreach ($path in $script:tvCache, $script:videoIndexFilePath) { [System.IO.File]::WriteAllText($path, '{"format":4,') } } }
+			@{ Name = '保存先が変わった' ; Change = { $script:saveBaseDir = '' ; $script:downloadBaseDir = Join-Path $script:tvRoot 'save' ; Rename-Item -LiteralPath $script:downloadBaseDir -NewName '別の場所' ; $script:downloadBaseDir = Join-Path $script:tvRoot '別の場所' ; [System.IO.File]::WriteAllText((Join-Path $script:downloadBaseDir '追加.mp4'), 'x') } }
+			@{ Name = 'ファイルがない' ; Change = { Remove-Item -LiteralPath $script:tvCache, $script:videoIndexFilePath } }
 		) {
 			. $Change
 			Get-WebVideoState | Out-Null
@@ -220,7 +233,118 @@ Describe '番組の一覧' -Skip:$IsWindows {
 		}
 	}
 
+	Context 'TVerRecのフォルダを、保存先の場所が違うほかのPCと共有しているとき' {
+		BeforeEach {
+			$script:tvOld = [DateTime]::UtcNow.AddDays(-2)
+			$script:tvName = 'ガンバ 第1話'
+			New-Item -ItemType Directory -Path (Join-Path $script:tvRoot 'save/ドラマ/ガンバ') -Force | Out-Null
+			[System.IO.File]::WriteAllText((Join-Path $script:tvRoot ('save/ドラマ/ガンバ/{0}.mp4' -f $script:tvName)), 'x')
+			foreach ($dir in 'save/ドラマ/ガンバ', 'save/ドラマ', 'save/番組A', 'save', 'dl') { [System.IO.Directory]::SetLastWriteTimeUtc((Join-Path $script:tvRoot $dir), $script:tvOld) }
+			$script:tvBefore = Wait-TestVideoList
+			Stop-WebVideo
+			# ほかのPCでは、保存先の場所が違い、このPCだけのファイルもない
+			Remove-Item -LiteralPath $script:tvCache
+			$script:tvOther = Join-Path $script:tvRoot 'Volumes/別のPC'
+			New-Item -ItemType Directory -Path $script:tvOther -Force | Out-Null
+			foreach ($dir in 'save', 'dl') { Move-Item -LiteralPath (Join-Path $script:tvRoot $dir) -Destination $script:tvOther }
+			$script:saveBaseDir = Join-Path $script:tvOther 'save'
+			$script:downloadBaseDir = Join-Path $script:tvOther 'dl'
+			Initialize-WebGuiState
+		}
+
+		It 'フォルダの場所を、保存先の名前と、その中の場所に分けて残すこと' {
+			$text = Get-TestShared
+			$text | Should -Not -Match ([Regex]::Escape($script:tvRoot))
+			@(($text | ConvertFrom-Json -AsHashtable)['folders'].Keys | Sort-Object) | Should -Be @(@('dl', 'save', 'save/ドラマ', 'save/ドラマ/ガンバ', 'save/番組A') | Sort-Object)
+		}
+
+		It '探し終わる前に、ほかのPCの結果から一覧を返し、番組の番号も同じで、開けること' {
+			Get-WebVideoState | Out-Null
+			$script:webVideoScan.Handle.AsyncWaitHandle.WaitOne(10000) | Should -BeTrue
+			$state = Get-WebVideoState
+			$state.version | Should -Be $script:tvBefore.version
+			$state.scanning | Should -BeTrue
+			foreach ($id in $script:tvBefore.items.Where({ $_.playable }).id) {
+				$response = New-WebVideoResponse -Id $id
+				$response.Status | Should -BeIn 200, 206
+				$response.Stream.Dispose()
+			}
+			(Wait-TestVideoList).version | Should -Be $script:tvBefore.version
+		}
+
+		It '日時の細かさがOSで違っても、変わっていないフォルダは調べ直さないこと' {
+			$folder = Join-Path $script:tvOther 'save/番組A'
+			[System.IO.File]::WriteAllText((Join-Path $folder '気づかない.mp4'), 'x')
+			[System.IO.Directory]::SetLastWriteTimeUtc($folder, $script:tvOld.AddMilliseconds(-900))
+			(Wait-TestVideoList).items.name | Should -Not -Contain '気づかない'
+		}
+
+		It '濁点が別の文字に分かれた名前でも、同じ番組として扱い、開けること' {
+			$form = [System.Text.NormalizationForm]::FormD
+			$genre = Join-Path $script:tvOther ('save/{0}' -f 'ドラマ'.Normalize($form))
+			$series = Join-Path $genre 'ガンバ'.Normalize($form)
+			# macOSでは、濁点の形だけが違う名前には直接変えられないので、別の名前を経由する
+			$temp = Join-Path $script:tvOther 'temp'
+			[System.IO.Directory]::Move((Join-Path $script:tvOther 'save/ドラマ'), $temp)
+			[System.IO.Directory]::Move($temp, $genre)
+			[System.IO.Directory]::Move((Join-Path $genre 'ガンバ'), $temp)
+			[System.IO.Directory]::Move($temp, $series)
+			[System.IO.File]::Move((Join-Path $series ('{0}.mp4' -f $script:tvName)), (Join-Path $series ('{0}.mp4' -f $script:tvName.Normalize($form))))
+			foreach ($dir in $series, $genre, (Join-Path $script:tvOther 'save')) { [System.IO.Directory]::SetLastWriteTimeUtc($dir, $script:tvOld) }
+			$shared = Get-TestShared
+			foreach ($i in 1..2) {
+				$list = Wait-TestVideoList -Refresh:($i -eq 2)
+				@($list.items.id) | Should -Be @($script:tvBefore.items.id)
+				$response = New-WebVideoResponse -Id $list.items.Where({ $_.name -ceq $script:tvName })[0].id
+				$response.Status | Should -BeIn 200, 206
+				$response.Stream.Dispose()
+			}
+			Get-TestShared | Should -BeExactly $shared
+		}
+
+		It 'このPCから開けない保存先の結果は、消さずに残すこと' {
+			$script:saveBaseDir = ''
+			[System.IO.File]::WriteAllText((Join-Path $script:tvOther 'dl/追加.mp4'), 'x')
+			(Wait-TestVideoList).items.Count | Should -Be 2
+			$folders = (Get-TestShared | ConvertFrom-Json -AsHashtable)['folders']
+			$folders.Keys | Should -Contain 'save/番組A'
+			$folders['dl']['files'].Count | Should -Be 2
+		}
+
+		It '変わっていなければ、書き直さないこと' {
+			$time = [DateTime]::new(2026, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+			[System.IO.File]::SetLastWriteTimeUtc($script:videoIndexFilePath, $time)
+			Wait-TestVideoList | Out-Null
+			[System.IO.File]::GetLastWriteTimeUtc($script:videoIndexFilePath) | Should -Be $time
+			@(Get-ChildItem -LiteralPath $script:tvRoot -Filter '*.tmp').Count | Should -Be 0
+		}
+	}
+
+	It '「<Path>」の名前は「<Expected>」になること' -ForEach @(
+		@{ Path = 'V:\' ; Expected = 'Video' }
+		@{ Path = 'v:' ; Expected = 'Video' }
+		@{ Path = 'C:\' ; Expected = '' }
+		@{ Path = 'X:\' ; Expected = '' }
+		@{ Path = 'V:\ドラマ\' ; Expected = 'ドラマ' }
+		@{ Path = '\\192.168.1.20\Video\' ; Expected = 'Video' }
+		@{ Path = '/Volumes/Video/' ; Expected = 'Video' }
+		@{ Path = '/' ; Expected = '' }
+	) {
+		Mock Get-PSDrive { if ($Name -ne 'X') { [PSCustomObject]@{ DisplayRoot = $(if ($Name -eq 'V') { '\\192.168.1.20\Video' }) } } }
+		Get-WebVideoRootName -Path $Path | Should -BeExactly $Expected
+	}
+
+	It '保存先がドライブの一番上(「V:\」や「/」)でも、保存先とフォルダが分かること' {
+		Mock Find-WebVideoFile { @{ ':/ドラマ/番組D' = @{ path = '/ドラマ/番組D' ; time = 1 ; folders = @() ; files = @(, @('番組D.mp4', 1, 1)) } } }
+		$index = New-WebVideoIndex -Root '/' -CachePath '' -SharedPath $script:videoIndexFilePath
+		$reader = [System.IO.StreamReader]::new([System.IO.Compression.GZipStream]::new([System.IO.MemoryStream]::new($index.Bytes), [System.IO.Compression.CompressionMode]::Decompress))
+		$item = ($reader.ReadToEnd() | ConvertFrom-Json)[0]
+		$item.place | Should -Be 0
+		$item.group | Should -Be 'ドラマ'
+	}
+
 	It '一覧を残せなくても、一覧は返すこと' {
+		$script:videoIndexFilePath = Join-Path $script:tvRoot 'ない/video_index.json.gz'
 		[System.IO.File]::WriteAllText((Join-Path $script:tvRoot 'private'), 'フォルダを作れないようにする')
 		(Wait-TestVideoList).items.Count | Should -Be 2
 	}
@@ -290,8 +414,7 @@ Describe '番組の長さと説明文' -Skip:$IsWindows {
 	It '調べた結果を残し、番組を移しても、読み直さないこと' {
 		Wait-TestDetail
 		Stop-WebVideo
-		$cache = $script:tvCache -replace 'json\z', 'tsv'
-		(Get-Item -LiteralPath $cache).UnixFileMode | Should -Be ([System.IO.UnixFileMode]'UserRead, UserWrite')
+		$cache = $script:videoDetailFilePath
 		# 書きかけの行があっても、ほかの行は使えること
 		[System.IO.File]::AppendAllText($cache, "123`t書きかけ")
 		# 中身を壊した同じ大きさのファイルに替える。読み直していれば、長さが0になる
@@ -301,6 +424,27 @@ Describe '番組の長さと説明文' -Skip:$IsWindows {
 		[System.IO.File]::WriteAllBytes((Join-Path $script:tvRoot 'save/ドラマ/番組A/番組A 第1話.mp4'), [Byte[]]::new($size))
 		Initialize-WebGuiState
 		Wait-TestDetail
+		$script:webVideoDetail.Found[(& $script:tvDetailId '番組A 第1話')][0] | Should -Be 1500
+	}
+
+	It '前の版がこのPCだけに残した結果を、共有のファイルに移すこと' {
+		$old = $script:tvCache -replace 'json\z', 'tsv'
+		New-Item -ItemType Directory -Path (Split-Path $old -Parent) -Force | Out-Null
+		$name = "{0}`t番組A 第1話.mp4" -f (Get-Item -LiteralPath $script:tvFile).Length
+		[System.IO.File]::WriteAllText($script:videoDetailFilePath, "1`tほかのPC.mp4`t60`t2024`t説明`t`n5`t書きかけ")
+		[System.IO.File]::WriteAllText($old, "$name`t777`t2020`t前の版`t`n1`tほかのPC.mp4`t60`t2024`t説明`t`n")
+		Wait-TestDetail
+		$script:webVideoDetail.Background.Handle.AsyncWaitHandle.WaitOne(10000) | Should -BeTrue
+		$script:webVideoDetail.Found[(& $script:tvDetailId '番組A 第1話')][0] | Should -Be 777
+		Test-Path -LiteralPath $old | Should -BeFalse
+		$lines = [System.IO.File]::ReadAllLines($script:videoDetailFilePath)
+		$lines | Should -Contain "$name`t777`t2020`t前の版`t" -Because '書きかけの行と、つながらない'
+		$lines.Where({ $_ -like '*ほかのPC*' }).Count | Should -Be 1
+	}
+
+	It 'ほかのPCが書いている間は待ち、結果を失わないこと' {
+		$lock = [System.IO.File]::Open($script:videoDetailFilePath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+		try { Wait-TestDetail } finally { $lock.Dispose() }
 		$script:webVideoDetail.Found[(& $script:tvDetailId '番組A 第1話')][0] | Should -Be 1500
 	}
 

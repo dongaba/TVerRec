@@ -197,6 +197,10 @@ $script:statsLockFilePath = Join-Path $script:lockDir 'stats.lock'
 $script:watchFilePath = Join-Path $script:dbDir 'watch_history.csv'
 $script:watchLockFilePath = Join-Path $script:lockDir 'watch.lock'
 
+# 番組の一覧と、番組の長さ・説明文の控えのパス(ブラウザー版のGUIで使う。消しても、次に開いたときに作り直される)
+$script:videoIndexFilePath = Join-Path $script:dbDir 'video_index.json.gz'
+$script:videoDetailFilePath = Join-Path $script:dbDir 'video_detail.tsv'
+
 # ダウンロードリストのパス
 $script:listFilePath = Join-Path $script:listDir 'list.csv'
 $script:listFileSamplePath = Join-Path $script:sampleDir 'list.sample.csv'

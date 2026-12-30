@@ -91,6 +91,31 @@ function Get-WebVideoRoot {
 }
 
 #----------------------------------------------------------------------
+# 番組を保存しているフォルダの名前
+#----------------------------------------------------------------------
+function Get-WebVideoRootName {
+	<#
+		.SYNOPSIS
+			番組を保存しているフォルダの、最後の部分の名前を返します。
+
+		.DESCRIPTION
+			Windowsで「V:\」のようにドライブを指定しているときは、割り当てた共有フォルダの名前を返します。
+			(GetFileNameは、「\\サーバー\共有名」から共有名を取り出せないので使いません)
+
+		.OUTPUTS
+			[String]
+			名前が分からなければ、空文字列。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	if ($Path -match '\A([A-Za-z]):[\\/]?\z') {
+		$drive = Get-PSDrive -Name $Matches[1] -PSProvider FileSystem -ErrorAction SilentlyContinue
+		$Path = if ($null -ne $drive) { '{0}' -f $drive.DisplayRoot } else { '' }
+	}
+	return ($Path.TrimEnd('\', '/') -split '[\\/]')[-1]
+}
+
+#----------------------------------------------------------------------
 # 番組のファイルを探す(別の実行空間で動かす)
 #----------------------------------------------------------------------
 function Find-WebVideoFile {
@@ -107,55 +132,76 @@ function Find-WebVideoFile {
 		.PARAMETER Root
 			探すフォルダ。
 
+		.PARAMETER RootKey
+			探すフォルダを、どのPCでも同じように表す名前(Rootと同じ順)。
+
 		.PARAMETER Known
-			前に探した結果。すべて調べ直すときは、空にします。
+			前に探した結果。すべて調べ直すときは、空にします。ほかのPCで探した結果も使えます。
 
 		.OUTPUTS
 			[Hashtable]
-			フォルダの場所ごとに、time(フォルダの更新日時)、folders(中のフォルダの場所)、
-			files(中の番組。名前、大きさ、更新日時(1970年からのミリ秒)の配列)。
+			フォルダを表す名前(「探すフォルダの名前/中のフォルダ/…」)ごとに、path(このPCでの場所)、time(フォルダの更新日時)、
+			folders(中のフォルダの名前)、files(中の番組。名前、大きさ、更新日時(1970年からのミリ秒)の配列)。
+			名前は、OSによって濁点が別の文字に分かれていることがあるので、そろえて返します。
 	#>
 	[OutputType([Hashtable])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$Root,
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$RootKey,
 		[Parameter(Mandatory = $false)][System.Collections.IDictionary]$Known = @{}
 	)
 	$options = [System.IO.EnumerationOptions]::new()
 	$options.IgnoreInaccessible = $true
 	$options.AttributesToSkip = [System.IO.FileAttributes]::Hidden -bor [System.IO.FileAttributes]::System -bor [System.IO.FileAttributes]::ReparsePoint
+	$form = [System.Text.NormalizationForm]::FormC
 	# 大文字と小文字が違うだけのフォルダを、取り違えない
 	$result = [Hashtable]::new([StringComparer]::Ordinal)
-	$queue = [System.Collections.Generic.Queue[String]]::new([String[]]@($Root.ForEach({ [System.IO.Path]::TrimEndingDirectorySeparator($_) })))
+	$visited = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::Ordinal)
+	# 場所、名前、前の結果を使わないか、親のフォルダ(前の結果から名前を知ったときだけ)
+	$queue = [System.Collections.Generic.Queue[Object]]::new()
+	for ($i = 0 ; $i -lt $Root.Count ; $i++) { $queue.Enqueue(@([System.IO.Path]::TrimEndingDirectorySeparator($Root[$i]), $RootKey[$i], $false, $null)) }
 	while ($queue.Count -gt 0) {
-		$path = $queue.Dequeue()
+		$path, $key, $isForced, $parent = $queue.Dequeue()
 		# 移動先の中にダウンロード先があるときなど、同じフォルダは1度だけ探す
-		if ($result.ContainsKey($path)) { continue }
+		if (!$isForced -and $visited.Contains($path)) { continue }
 		$directory = [System.IO.DirectoryInfo]::new($path)
+		$isKnown = $false
 		try {
-			# 探している間に、移動や削除されたフォルダは飛ばす
-			if (!$directory.Exists) { continue }
+			if (!$directory.Exists) {
+				# 前の結果とフォルダの名前の文字の形が違うことがあるので、親のフォルダを1度だけ読み直す。それでもなければ、移動や削除されたとみなして飛ばす
+				if (($null -ne $parent) -and $visited.Add("`0" + $parent[0])) { $queue.Enqueue(@($parent[0], $parent[1], $true, $null)) }
+				continue
+			}
 			$time = $directory.LastWriteTimeUtc
-			$folder = $Known[$path]
-			if (($null -eq $folder) -or ($folder['time'] -ne $time.Ticks)) {
-				$folders = [System.Collections.Generic.List[String]]::new()
+			$folder = $Known[$key]
+			# 日時の細かさはOSによって違うので、2秒までの違いは同じとみなす(10分以内に変わったフォルダは、下でいつも調べ直すので、変更を見落とさない)
+			# 開けなかった番組(大きさが-1)は、ほかのPCや、次の機会には開けることがあるので、調べ直す
+			$isKnown = !$isForced -and ($null -ne $folder) -and ([Math]::Abs($folder['time'] - $time.Ticks) -lt 20000000) -and !$folder['files'].Where({ $_[1] -lt 0 }, 'First')
+			if ($isKnown) {
+				$childPaths = @($folder['folders'].ForEach({ [System.IO.Path]::Combine($path, $_) }))
+			} else {
+				$childPaths = [System.Collections.Generic.List[String]]::new()
 				$files = [System.Collections.Generic.List[Object]]::new()
 				foreach ($entry in $directory.EnumerateFileSystemInfos('*', $options)) {
-					if ($entry -is [System.IO.DirectoryInfo]) { $folders.Add($entry.FullName) ; continue }
+					# 「.」で始まる名前は、WindowsではOSの隠しファイルにならないので、ここで除く
+					if ($entry.Name.StartsWith('.')) { continue }
+					if ($entry -is [System.IO.DirectoryInfo]) { $childPaths.Add($entry.FullName) ; continue }
 					if ($entry.Extension -notin '.mp4', '.ts') { continue }
 					# 探している間に、移動や削除されたファイルは飛ばす
 					# 名前は見えるのに開けないファイルは、大きさを-1にする(画面で、再生できないことを知らせる)
-					try { $files.Add(@($entry.Name, $(if ($entry.Exists) { $entry.Length } else { -1 }), [DateTimeOffset]::new($entry.LastWriteTimeUtc).ToUnixTimeMilliseconds())) } catch { continue }
+					try { $files.Add(@($entry.Name.Normalize($form), $(if ($entry.Exists) { $entry.Length } else { -1 }), [DateTimeOffset]::new($entry.LastWriteTimeUtc).ToUnixTimeMilliseconds())) } catch { continue }
 				}
 				# 変わったばかりのフォルダは、大きな番組を書き込んでいる途中のことがあるので、次も調べ直す
 				if ([Math]::Abs(([DateTime]::UtcNow - $time).TotalMinutes) -lt 10) { $time = [DateTime]::MinValue }
-				$folder = @{ time = $time.Ticks ; folders = $folders.ToArray() ; files = $files.ToArray() }
+				$folder = @{ time = $time.Ticks ; folders = @($childPaths.ToArray().ForEach({ [System.IO.Path]::GetFileName($_).Normalize($form) })) ; files = $files.ToArray() }
 			}
 		} catch [System.IO.IOException], [System.UnauthorizedAccessException] {
 			Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
 			continue
 		}
-		$result[$path] = $folder
-		foreach ($child in $folder['folders']) { $queue.Enqueue($child) }
+		$visited.Add($path) | Out-Null
+		$result[$key] = @{ path = $path ; time = $folder['time'] ; folders = $folder['folders'] ; files = $folder['files'] }
+		foreach ($child in $childPaths) { $queue.Enqueue(@($child, ('{0}/{1}' -f $key, [System.IO.Path]::GetFileName($child).Normalize($form)), $false, $(if ($isKnown) { @($path, $key) }))) }
 	}
 	return $result
 }
@@ -171,13 +217,18 @@ function New-WebVideoIndex {
 		.DESCRIPTION
 			番組が多いと、探すのに何分もかかります。残した一覧を先に見せれば、起動し直した直後でも待たずに選べます。
 			番組が何万本もあると、画面に送る一覧は10MBを超えるので、ここで圧縮まで済ませておきます。
+			フォルダを調べた結果は、TVerRecのフォルダにも残します。TVerRecのフォルダをほかのPCと共有しているときは、
+			OSが違っても使えます(保存先の場所はOSごとに違うので、「保存先の名前」と「その中の場所」に分けて残します)。
 			残せなくても、例外にしません(次に起動したときに、探し終わるまで待つだけです)。
 
 		.PARAMETER Root
 			探すフォルダ。
 
 		.PARAMETER CachePath
-			一覧を残すファイル。空文字列なら、残しません。
+			このPCでの一覧を残すファイル。空文字列なら、残しません。
+
+		.PARAMETER SharedPath
+			フォルダを調べた結果を残すファイル(ほかのPCとも共有する)。
 
 		.PARAMETER Saved
 			探さずに、残してある一覧を返します。
@@ -186,13 +237,14 @@ function New-WebVideoIndex {
 			[PSCustomObject]
 			Version(一覧の中身から作った番号)、Paths(番組の番号と、ファイルの場所)、Bytes(画面に送る一覧。gzipで圧縮したJSON)、
 			Sizes(番組の番号と、ファイルの大きさ)、Order(番組の番号を、一覧と同じ順に並べたもの)。
-			Savedを指定したときは、残した一覧がないか、探すフォルダが変わっていれば、何も返しません。
+			Savedを指定したときは、残した一覧も、このPCで使える結果もなければ、何も返しません。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'GUIの中だけで使う一覧を作るだけで、システムの状態は変更しない')]
 	[OutputType([PSCustomObject])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$Root,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$CachePath,
+		[Parameter(Mandatory = $true)][String]$SharedPath,
 		[Parameter(Mandatory = $false)][Switch]$Saved
 	)
 	$rootText = $Root -join "`n"
@@ -200,7 +252,7 @@ function New-WebVideoIndex {
 	try {
 		if (($CachePath -ne '') -and [System.IO.File]::Exists($CachePath)) {
 			$cache = [System.IO.File]::ReadAllText($CachePath) | ConvertFrom-Json -AsHashtable -ErrorAction Stop
-			if (($cache['format'] -ne 3) -or ($cache['root'] -cne $rootText) -or ($cache['folders'] -isnot [System.Collections.IDictionary])) { $cache = $null }
+			if (($cache['format'] -ne 4) -or ($cache['root'] -cne $rootText)) { $cache = $null }
 		}
 	} catch {
 		# 壊れていれば使わない。探し終わったときに、作り直される
@@ -208,36 +260,83 @@ function New-WebVideoIndex {
 		$cache = $null
 	}
 
-	if ($Saved) {
-		if ($null -eq $cache) { return }
+	if ($Saved -and ($null -ne $cache)) {
 		return [PSCustomObject]@{ Version = [String]$cache['version'] ; Paths = $cache['paths'] ; Bytes = [Convert]::FromBase64String([String]$cache['items']) ; Sizes = $cache['sizes'] ; Order = $cache['order'] }
 	}
 
-	# 同じ名前のまま中身が変わったファイルは、フォルダの日時では分からないので、週に1度は、すべて調べ直す
-	$now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-	$isReusable = ($null -ne $cache) -and ([Math]::Abs($now - $cache['full']) -lt 7 * 86400)
-	$fullTime = if ($isReusable) { $cache['full'] } else { $now }
-	$folders = Find-WebVideoFile -Root $Root -Known $(if ($isReusable) { $cache['folders'] } else { @{} })
+	$rootPaths = @($Root.ForEach({ [System.IO.Path]::TrimEndingDirectorySeparator($_) }))
+	# 保存先を、どのPCでも同じように表す名前。フォルダの名前を使い、決められなければ場所を使う
+	$rootNames = @($rootPaths.ForEach({ (Get-WebVideoRootName -Path $_).Normalize([System.Text.NormalizationForm]::FormC).ToLowerInvariant() }))
+	$rootKeys = [String[]]@(for ($i = 0 ; $i -lt $rootPaths.Count ; $i++) {
+			if (($rootNames[$i] -ne '') -and ($rootNames.Where({ $_ -ceq $rootNames[$i] }).Count -eq 1)) { $rootNames[$i] } else { $rootPaths[$i].Replace('/', ':').Replace('\', ':') }
+		})
+
+	$shared = $null
+	try {
+		if ([System.IO.File]::Exists($SharedPath)) {
+			$gzip = [System.IO.Compression.GZipStream]::new([System.IO.File]::Open($SharedPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete), [System.IO.Compression.CompressionMode]::Decompress)
+			$reader = [System.IO.StreamReader]::new($gzip)
+			try { $shared = $reader.ReadToEnd() | ConvertFrom-Json -AsHashtable -ErrorAction Stop } finally { $reader.Dispose() }
+			if (($shared['format'] -ne 1) -or ($shared['folders'] -isnot [System.Collections.IDictionary])) { $shared = $null }
+		}
+	} catch {
+		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
+		$shared = $null
+	}
+	$known = if ($null -ne $shared) { $shared['folders'] } else { @{} }
+
+	$isChanged = $false
+	if ($Saved) {
+		# このPCでは初めてでも、ほかのPCで調べた結果があれば、先に見せる(このあと、いまのフォルダを探して、新しくする)
+		$folders = [Hashtable]::new([StringComparer]::Ordinal)
+		foreach ($key in $known.Keys) {
+			$index = [Array]::IndexOf($rootKeys, $key.Split('/')[0])
+			if ($index -lt 0) { continue }
+			$folder = $known[$key]
+			$path = [System.IO.Path]::Combine($rootPaths[$index], $key.Substring($rootKeys[$index].Length).TrimStart('/').Replace('/', [System.IO.Path]::DirectorySeparatorChar))
+			$folders[$key] = @{ path = $path ; files = $folder['files'] }
+		}
+		if ($folders.Count -eq 0) { return }
+	} else {
+		# 同じ名前のまま中身が変わったファイルは、フォルダの日時では分からないので、週に1度は、すべて調べ直す
+		$now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+		$isReusable = ($null -ne $shared) -and ([Math]::Abs($now - $shared['full']) -lt 7 * 86400)
+		$fullTime = if ($isReusable) { $shared['full'] } else { $now }
+		$folders = Find-WebVideoFile -Root $Root -RootKey $rootKeys -Known $(if ($isReusable) { $known } else { @{} })
+		# このPCから開けない保存先の結果は、ほかのPCのために、そのまま残す
+		$merged = [System.Collections.Generic.SortedDictionary[String, Object]]::new([StringComparer]::Ordinal)
+		foreach ($key in $known.Keys) { if ($key.Split('/')[0] -cnotin $rootKeys) { $merged[$key] = $known[$key] } }
+		foreach ($key in $folders.Keys) {
+			$folder = $folders[$key]
+			$merged[$key] = [Ordered]@{ time = $folder['time'] ; folders = $folder['folders'] ; files = $folder['files'] }
+			if ($isChanged) { continue }
+			$before = $known[$key]
+			$isChanged = ($null -eq $before) -or (![Object]::ReferenceEquals($before['files'], $folder['files']) -and
+				((ConvertTo-Json -InputObject @($before['time'], $before['folders'], $before['files']) -Depth 5 -Compress) -cne (ConvertTo-Json -InputObject @($folder['time'], $folder['folders'], $folder['files']) -Depth 5 -Compress)))
+		}
+		$isChanged = $isChanged -or !$isReusable -or ($merged.Count -ne $known.Count)
+	}
 
 	$paths = @{}
 	$sizes = @{}
-	$rootPaths = @($Root.ForEach({ [System.IO.Path]::TrimEndingDirectorySeparator($_) }))
 	$sha256 = [System.Security.Cryptography.SHA256]::Create()
 	try {
-		$videos = foreach ($folderPath in $folders.Keys) {
+		$videos = foreach ($folderKey in $folders.Keys) {
+			$folderPath = $folders[$folderKey]['path']
 			$series = if ($folderPath -cin $rootPaths) { '' } else { [System.IO.Path]::GetFileName($folderPath) }
 			# 保存先が入れ子になっているときは、内側の保存先の番組として扱う
 			$place = -1
 			for ($i = 0 ; $i -lt $rootPaths.Count ; $i++) {
-				if ((($folderPath -ceq $rootPaths[$i]) -or $folderPath.StartsWith([System.IO.Path]::Join($rootPaths[$i], [String][System.IO.Path]::DirectorySeparatorChar), [StringComparison]::Ordinal)) -and
+				if ((($folderPath -ceq $rootPaths[$i]) -or $folderPath.StartsWith($rootPaths[$i].TrimEnd([System.IO.Path]::DirectorySeparatorChar) + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal)) -and
 					(($place -lt 0) -or ($rootPaths[$i].Length -gt $rootPaths[$place].Length))) { $place = $i }
 			}
 			# 番組のフォルダを分けているフォルダ(ジャンルや年など)。保存先のすぐ下にあるもの。分けていなければ、空文字列
 			$group = if ($place -ge 0) { [System.IO.Path]::GetRelativePath($rootPaths[$place], $folderPath).Split([System.IO.Path]::DirectorySeparatorChar) } else { @() }
 			$group = if (@($group).Count -ge 2) { @($group)[0] } else { '' }
-			foreach ($file in $folders[$folderPath]['files']) {
+			foreach ($file in $folders[$folderKey]['files']) {
 				$path = [System.IO.Path]::Combine($folderPath, $file[0])
-				$id = [BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($path)), 0, 8).Replace('-', '').ToLowerInvariant()
+				# 番号は、どのPCでも同じになるように、このPCでの場所からは作らない
+				$id = [BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(('{0}/{1}' -f $folderKey, $file[0]))), 0, 8).Replace('-', '').ToLowerInvariant()
 				$paths[$id] = $path
 				$sizes[$id] = $file[1]
 				[PSCustomObject]@{ id = $id ; place = $place ; group = $group ; name = [System.IO.Path]::GetFileNameWithoutExtension($file[0]) ; series = $series ; size = $file[1] ; time = $file[2] ; playable = ($file[1] -ge 0) -and ([System.IO.Path]::GetExtension($file[0]) -eq '.mp4') }
@@ -255,10 +354,23 @@ function New-WebVideoIndex {
 	try { $gzip.Write($json, 0, $json.Length) } finally { $gzip.Dispose() }
 	$bytes = $memory.ToArray()
 
-	if ($CachePath -ne '') {
+	if ($isChanged) {
+		$tempPath = '{0}.{1}.tmp' -f $SharedPath, [Guid]::NewGuid().ToString('N')
+		try {
+			$json = [System.Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject ([Ordered]@{ format = 1 ; full = $fullTime ; folders = $merged }) -Depth 6 -Compress))
+			$gzip = [System.IO.Compression.GZipStream]::new([System.IO.File]::Create($tempPath), [System.IO.Compression.CompressionLevel]::Optimal)
+			try { $gzip.Write($json, 0, $json.Length) } finally { $gzip.Dispose() }
+			Move-Item -LiteralPath $tempPath -Destination $SharedPath -Force -ErrorAction Stop
+		} catch {
+			# ほかのPCが読んでいるときなど。次に探したときに残す
+			Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
+			if ([System.IO.File]::Exists($tempPath)) { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue }
+		}
+	}
+	if (($CachePath -ne '') -and !$Saved) {
 		$tempPath = '{0}.tmp' -f $CachePath
 		try {
-			$cache = [Ordered]@{ format = 3 ; root = $rootText ; version = $version ; items = [Convert]::ToBase64String($bytes) ; paths = $paths ; sizes = $sizes ; order = $order ; full = $fullTime ; folders = $folders }
+			$cache = [Ordered]@{ format = 4 ; root = $rootText ; version = $version ; items = [Convert]::ToBase64String($bytes) ; paths = $paths ; sizes = $sizes ; order = $order }
 			[System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($CachePath)) | Out-Null
 			# 先に、空のファイルを自分だけが読み書きできるようにしてから書く(Windowsでは、置き場所が、もともとユーザー専用)
 			[System.IO.File]::WriteAllText($tempPath, '')
@@ -311,9 +423,9 @@ function Get-WebVideoState {
 	}
 	if (($null -eq $script:webVideoScan) -and $isScanNeeded) {
 		$script:webVideoRoots = @(Get-WebVideoRoot)
-		$arguments = @{ Root = $script:webVideoRoots ; CachePath = ((Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'videos-$1.json') }
+		$arguments = @{ Root = $script:webVideoRoots ; CachePath = ((Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'videos-$1.json') ; SharedPath = $script:videoIndexFilePath }
 		if ($isFirst) { $arguments.Saved = $true }
-		$script:webVideoScan = Start-WebBackground -Name 'New-WebVideoIndex', 'Find-WebVideoFile' -Arguments $arguments
+		$script:webVideoScan = Start-WebBackground -Name 'New-WebVideoIndex', 'Find-WebVideoFile', 'Get-WebVideoRootName' -Arguments $arguments
 		$script:webVideoScan | Add-Member -NotePropertyName 'IsSaved' -NotePropertyValue $isFirst
 	}
 	Start-WebVideoDetail
@@ -322,8 +434,8 @@ function Get-WebVideoState {
 		hasFolder = $script:webVideoRoots.Count -gt 0
 		# 絞り込みに使う、保存先の名前。同じ名前のフォルダがあれば、場所で見分ける
 		places    = @($script:webVideoRoots.ForEach({
-					$name = [System.IO.Path]::GetFileName([System.IO.Path]::TrimEndingDirectorySeparator($_))
-					if (($name -eq '') -or (@($script:webVideoRoots.Where({ [System.IO.Path]::GetFileName([System.IO.Path]::TrimEndingDirectorySeparator($_)) -eq $name })).Count -gt 1)) { $_ } else { $name }
+					$name = Get-WebVideoRootName -Path $_
+					if (($name -eq '') -or (@($script:webVideoRoots.Where({ (Get-WebVideoRootName -Path $_) -eq $name })).Count -gt 1)) { $_ } else { $name }
 				}))
 		version   = if ($null -ne $script:webVideoIndex) { $script:webVideoIndex.Version } else { '' }
 		# 長さと説明文を調べ終わった番組の数。調べ終わっていれば-1
@@ -352,6 +464,32 @@ function New-WebVideoListResponse {
 	if ($null -eq $script:webVideoIndex) { return (New-WebJsonResponse -Status 404 -Data @{ error = 'no list' }) }
 	$bytes = $script:webVideoIndex.Bytes
 	return (New-WebResponse -Headers @{ 'Content-Encoding' = 'gzip' } -Stream ([System.IO.MemoryStream]::new($bytes, $false)) -StreamLength $bytes.Length)
+}
+
+#----------------------------------------------------------------------
+# 番組のファイルの場所
+#----------------------------------------------------------------------
+function Resolve-WebVideoPath {
+	<#
+		.SYNOPSIS
+			一覧にある番組の、実際のファイルの場所を返します。
+
+		.DESCRIPTION
+			一覧の名前は、OSによる濁点の表し方の違いをそろえてあります。その名前で開けないときは、
+			同じフォルダの中から、表し方だけが違う名前のファイルを探します。
+
+		.OUTPUTS
+			[String]
+			見つからなければ、受け取った場所をそのまま返します。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	if ([System.IO.File]::Exists($Path)) { return $Path }
+	$folder = [System.IO.Path]::GetDirectoryName($Path)
+	$name = [System.IO.Path]::GetFileName($Path).Normalize()
+	try { foreach ($file in [System.IO.Directory]::EnumerateFiles($folder)) { if ([System.IO.Path]::GetFileName($file).Normalize() -ceq $name) { return $file } } }
+	catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	return $Path
 }
 
 #endregion 番組の一覧
@@ -439,14 +577,18 @@ function Update-WebVideoDetail {
 			番組の長さと説明文を、新しい番組から順に調べます。調べた結果はファイルに残し、次からは読み直しません。
 
 		.DESCRIPTION
-			番組が何万本もあると、初めてのときは1時間以上かかります。1本ずつファイルに追記するので、途中で終了しても、続きから調べます。
+			番組が何万本もあると、初めてのときは1時間以上かかります。少しずつファイルに追記するので、途中で終了しても、続きから調べます。
 			ファイルの名前と大きさで見分けるので、番組をほかのフォルダに移しても、調べ直しません。
+			TVerRecのフォルダをほかのPCと共有しているときは、ほかのPCで調べた結果も使います。
 
 		.PARAMETER Index
 			番組の一覧(New-WebVideoIndexの結果)。
 
 		.PARAMETER Path
 			結果を残すファイル。1行に、大きさ、名前、長さ、年、説明文(タブ区切り)。
+
+		.PARAMETER OldPath
+			前の版が、このPCだけに残したファイル。あれば、結果をPathに移してから消します。
 
 		.PARAMETER Known
 			調べた結果(大きさと名前ごと)。
@@ -465,29 +607,62 @@ function Update-WebVideoDetail {
 	Param (
 		[Parameter(Mandatory = $true)][PSCustomObject]$Index,
 		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $false)][String]$OldPath = '',
 		[Parameter(Mandatory = $true)][System.Collections.IDictionary]$Known,
 		[Parameter(Mandatory = $true)][System.Collections.IDictionary]$Found,
 		[Parameter(Mandatory = $true)][Hashtable]$Shared
 	)
 	# ダウンロードや再生の邪魔をしない
 	[System.Threading.Thread]::CurrentThread.Priority = [System.Threading.ThreadPriority]::BelowNormal
-	$writer = $null
-	try {
-		[System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($Path)) | Out-Null
-		if (![System.IO.File]::Exists($Path)) {
-			[System.IO.File]::WriteAllText($Path, '')
-			if (!$IsWindows) { & chmod 600 $Path 2>$null }
+	$pending = [System.Collections.Generic.List[String]]::new()
+	$state = @{ Offset = 0L ; Written = [DateTime]::UtcNow }
+	# ほかのPCが書き足した分も含めて、まだ読んでいない行を読む
+	$readLines = {
+		Param ($FilePath, $Offset)
+		$stream = [System.IO.File]::Open($FilePath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete)
+		try {
+			# 消されて作り直されていれば、始めから読む
+			if ($stream.Length -lt $Offset) { $Offset = 0L }
+			$stream.Position = $Offset
+			$bytes = [System.IO.BinaryReader]::new($stream).ReadBytes([Int]($stream.Length - $Offset))
+		} finally { $stream.Dispose() }
+		# 書きかけの行は、次に読む
+		$length = [Array]::LastIndexOf($bytes, [Byte]10) + 1
+		foreach ($line in [System.Text.Encoding]::UTF8.GetString($bytes, 0, $length).Split("`n")) {
+			$fields = $line.Split("`t")
+			if ($fields.Length -eq 6) { $Known[$fields[0] + "`t" + $fields[1]] = @([Int]$fields[2], [Int]$fields[3], $fields[4]) }
 		}
-		if ($Known.Count -eq 0) {
-			foreach ($line in [System.IO.File]::ReadLines($Path)) {
-				$fields = $line.Split("`t")
-				# 途中で終了して、書きかけになった行は使わない
-				if ($fields.Length -eq 6) { $Known[$fields[0] + "`t" + $fields[1]] = @([Int]$fields[2], [Int]$fields[3], $fields[4]) }
+		$Offset + $length
+	}
+	$toLine = { Param ($Key, $Detail) '{0}{1}{2}{1}{3}{1}{4}{1}' -f $Key, "`t", $Detail[0], $Detail[1], $Detail[2] }
+	# たまった結果を書き足す。ほかのPCが書いているときは、次の機会に書く
+	$save = {
+		try {
+			if ($pending.Count -gt 0) {
+				$stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+				try {
+					$text = ($pending -join "`n") + "`n"
+					# 書きかけの行が残っていれば、次の行とつながらないようにする
+					if ($stream.Length -gt 0) { $stream.Position = $stream.Length - 1 ; if ($stream.ReadByte() -ne 10) { $text = "`n" + $text } }
+					$stream.Position = $stream.Length
+					$bytes = [System.Text.Encoding]::UTF8.GetBytes($text)
+					$stream.Write($bytes, 0, $bytes.Length)
+				} finally { $stream.Dispose() }
+				$pending.Clear()
 			}
+			if ([System.IO.File]::Exists($Path)) { $state.Offset = & $readLines $Path $state.Offset }
+		} catch { Write-Debug ('{0} - {1}' -f $Path, $_.Exception.Message) }
+		$state.Written = [DateTime]::UtcNow
+	}
+	try {
+		& $save
+		if (($OldPath -ne '') -and [System.IO.File]::Exists($OldPath)) {
+			$sharedKeys = [System.Collections.Generic.HashSet[String]]::new([String[]]@($Known.Keys), [StringComparer]::Ordinal)
+			& $readLines $OldPath 0L | Out-Null
+			foreach ($key in $Known.Keys) { if (!$sharedKeys.Contains($key)) { $pending.Add((& $toLine $key $Known[$key])) } }
+			& $save
+			if ($pending.Count -eq 0) { Remove-Item -LiteralPath $OldPath -Force -ErrorAction SilentlyContinue }
 		}
-		$writer = [System.IO.StreamWriter]::new($Path, $true)
-		# 書きかけの行が残っていても、次の行とつながらないようにする
-		$writer.WriteLine()
 		$waiting = [System.Collections.Generic.List[Object]]::new()
 		$add = {
 			Param ($Id, $FilePath, $Detail)
@@ -507,25 +682,27 @@ function Update-WebVideoDetail {
 			if ($Shared.Stop) { return }
 			$id, $filePath, $key = $item
 			$detail = @(0, 0, '')
-			if ([System.IO.Path]::GetExtension($filePath) -eq '.mp4') {
+			# ほかのPCが、先に調べ終えていることがある
+			if ($Known.ContainsKey($key)) { $detail = $Known[$key] }
+			elseif (($Index.Sizes[$id] -ge 0) -and ([System.IO.Path]::GetExtension($filePath) -eq '.mp4')) {
 				try {
-					$detail = Read-WebVideoDetail -Path $filePath
+					$detail = Read-WebVideoDetail -Path (Resolve-WebVideoPath -Path $filePath)
 					$detail[2] = $detail[2] -replace '\s+', ' '
 					$Known[$key] = $detail
-					$writer.WriteLine(('{0}{1}{2}{1}{3}{1}{4}{1}' -f $key, "`t", $detail[0], $detail[1], $detail[2]))
-					$writer.Flush()
+					$pending.Add((& $toLine $key $detail))
 				} catch {
 					# 開けない番組や、いま書き込んでいる番組は残さない。次に一覧を作ったときに、もう一度調べる
 					Write-Debug ('{0} - {1}' -f $filePath, $_.Exception.Message)
 				}
 			}
 			& $add $id $filePath $detail
+			if (($pending.Count -ge 200) -or (([DateTime]::UtcNow - $state.Written).TotalSeconds -ge 60)) { & $save }
 		}
 		$Shared.IsDone = $true
 	} catch {
 		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
 		$Shared.IsDone = $true
-	} finally { if ($null -ne $writer) { $writer.Dispose() } }
+	} finally { & $save }
 }
 
 #----------------------------------------------------------------------
@@ -553,12 +730,13 @@ function Start-WebVideoDetail {
 	$detail.Version = $script:webVideoIndex.Version
 	$detail.Found = [System.Collections.Concurrent.ConcurrentDictionary[String, Object]]::new()
 	$detail.Shared = [Hashtable]::Synchronized(@{ Checked = 0 ; IsDone = $false ; Stop = $false })
-	$detail.Background = Start-WebBackground -Name 'Update-WebVideoDetail', 'Read-WebVideoDetail' -Arguments @{
-		Index  = $script:webVideoIndex
-		Path   = (Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'videos-$1.tsv'
-		Known  = $detail.Known
-		Found  = $detail.Found
-		Shared = $detail.Shared
+	$detail.Background = Start-WebBackground -Name 'Update-WebVideoDetail', 'Read-WebVideoDetail', 'Resolve-WebVideoPath' -Arguments @{
+		Index   = $script:webVideoIndex
+		Path    = $script:videoDetailFilePath
+		OldPath = (Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'videos-$1.tsv'
+		Known   = $detail.Known
+		Found   = $detail.Found
+		Shared  = $detail.Shared
 	}
 }
 
@@ -811,6 +989,7 @@ function New-WebVideoResponse {
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$IfRange = ''
 	)
 	$path = if ($null -ne $script:webVideoIndex) { [String]$script:webVideoIndex.Paths[$Id] } else { '' }
+	if ($path -ne '') { $path = Resolve-WebVideoPath -Path $path }
 	if ($path -eq '') { return (New-WebTextResponse -Status 404 -Text 'Not Found') }
 	try {
 		# 再生している間も、番組の移動や削除ができるように、ほかの処理の読み書きと削除を許して開く
