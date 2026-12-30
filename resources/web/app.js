@@ -66,23 +66,49 @@ function showMessage(text) { $('messageText').textContent = text; $('dlgMessage'
 function showOverlay(text) { $('overlayText').textContent = text; $('overlay').hidden = false; }
 
 // ---------------------------------------------------------------- ラベル
-// ラベルの先頭の絵文字を、文字の部分と分ける(絵文字で始まらないラベルは、全体を文字の部分にする)
-function splitLabel(text) {
-	const match = /^([^\p{L}\p{N}\s]+)\s+(.+)$/su.exec(text);
-	return match ? { icon: match[1], name: match[2] } : { icon: '', name: text };
+// ラベルのキーと、その文字の前に付けるアイコン(絵は index.html の symbol)。
+// btnで始まるラベルは、Windowsの専用ウィンドウのGUIと共用で、先頭に絵文字が付いている。この画面では、絵文字を外して、アイコンに置き換える
+const ICONS = {
+	btnLoop: 'loop', btnSingle: 'download', btnBulk: 'download-all', btnListGen: 'list-update', btnList: 'list-download',
+	btnDelete: 'trash', btnValidate: 'verify', btnMove: 'folder-move',
+	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
+	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
+	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings',
+	btnCancel: 'close', btnSave: 'save',
+	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash',
+	WebFolderParent: 'up', WebKeywordAdded: 'check',
+	WebTrialDone: 'ok', WebTrialNotFound: 'warning', WebTrialFailed: 'error',
+};
+const SVG = 'http://www.w3.org/2000/svg';
+
+// アイコンを作る。読み上げ用の名前(title)が無ければ、飾りとして扱う(名前は、隣の文字で伝わる)
+function buildIcon(name, title = '') {
+	const svg = document.createElementNS(SVG, 'svg');
+	const use = document.createElementNS(SVG, 'use');
+	use.setAttribute('href', `#i-${name}`);
+	svg.setAttribute('class', 'icon');
+	if (title) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', title); } else svg.setAttribute('aria-hidden', 'true');
+	svg.append(use);
+	return svg;
+}
+
+// ラベルの先頭の絵文字を除く
+const stripEmoji = (text) => text.replace(/^[^\p{L}\p{N}\s(]+\s+/u, '');
+
+// 部品に、アイコンとラベルの文字を入れる
+function setLabel(node, key, value) {
+	const text = label(key, value);
+	if (ICONS[key]) node.replaceChildren(buildIcon(ICONS[key]), el('span', { textContent: stripEmoji(text) }));
+	else node.textContent = node.dataset.icon === 'none' ? stripEmoji(text) : text;
+	return node;
 }
 
 function applyLabels() {
-	for (const node of document.querySelectorAll('[data-label]')) {
-		const text = label(node.dataset.label);
-		// 色で塗ったボタンでは、絵文字が見えにくいので、文字の部分だけを表示する
-		node.textContent = node.dataset.icon === 'none' ? splitLabel(text).name : text;
-	}
-	// 処理のボタンは、絵文字をアイコンの枠に、名前をその右に表示する(説明は、上のdata-labelで表示している)
+	for (const node of document.querySelectorAll('[data-label]')) setLabel(node, node.dataset.label);
+	// 処理のボタンは、アイコンを枠に、名前をその右に表示する(説明は、上のdata-labelで表示している)
 	for (const node of document.querySelectorAll('[data-job]')) {
-		const { icon, name } = splitLabel(label(node.dataset.job));
-		node.querySelector('.chip').textContent = icon;
-		node.querySelector('.job-name').textContent = name;
+		node.querySelector('.chip').replaceChildren(buildIcon(ICONS[node.dataset.job]));
+		node.querySelector('.job-name').textContent = stripEmoji(label(node.dataset.job));
 	}
 	for (const node of document.querySelectorAll('[data-aria-label]')) node.setAttribute('aria-label', label(node.dataset.ariaLabel));
 	for (const node of document.querySelectorAll('[data-placeholder]')) node.placeholder = label(node.dataset.placeholder);
@@ -90,25 +116,66 @@ function applyLabels() {
 }
 
 // ---------------------------------------------------------------- 実行ログと状態
-function appendLogs(logs, box) {
-	const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+// 実行ログの自動スクロール。''なら、新しい行に合わせて動かす。'scroll'は、上にさかのぼったので止めている(一番下に戻ると再開する)、
+// 'button'は、「スクロールを止める」を押したので止めている(「最新行へ」を押すまで再開しない)
+const logView = { pause: '', top: 0 };
+const isAtBottom = (box) => box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+
+function setLogPause(pause) {
+	logView.pause = pause;
+	$('logPause').setAttribute('aria-pressed', String(Boolean(pause)));
+	$('logFollow').setAttribute('aria-pressed', String(!pause));
+	if (!pause) { const box = $('tbOutText'); box.scrollTop = box.scrollHeight; }
+}
+
+function onLogScroll() {
+	const box = $('tbOutText');
+	// 設定画面などに切り替えて、表示していない間は、位置が0になるので見ない
+	if (!box.clientHeight) return;
+	const isUp = box.scrollTop < logView.top;
+	logView.top = box.scrollTop;
+	if (!logView.pause && isUp && !isAtBottom(box)) setLogPause('scroll');
+	else if (logView.pause === 'scroll' && isAtBottom(box)) setLogPause('');
+}
+
+async function copyLog() {
+	const box = $('tbOutText');
+	const text = [...box.children].map((line) => line.textContent).join('\n');
+	try {
+		await navigator.clipboard.writeText(text);
+		setLabel($('logCopy'), 'WebLogCopied');
+		setTimeout(() => setLabel($('logCopy'), 'WebLogCopy'), 2000);
+	} catch (error) {
+		// コピーできない環境では、すべて選択した状態にして、手でコピーできるようにする
+		getSelection().selectAllChildren(box);
+		showMessage(label('WebLogCopyFailed'));
+	}
+}
+
+function appendLogs(logs, box, isFollowing) {
 	const fragment = document.createDocumentFragment();
 	for (const log of logs) {
 		const text = log.t === 'Output' ? log.m : `${log.t}: ${log.m}`;
 		fragment.append(el('div', { className: `t-${log.t}`, textContent: text }));
 	}
 	box.append(fragment);
+	const top = box.scrollTop;
+	const height = box.scrollHeight;
 	if (state.logLimit > 0) { while (box.childElementCount > state.logLimit) box.firstElementChild.remove(); }
-	// 最後の行を見ているときだけ、新しい行に合わせてスクロールする(さかのぼって読んでいるときは動かさない)
-	if (atBottom) box.scrollTop = box.scrollHeight;
+	if (isFollowing) box.scrollTop = box.scrollHeight;
+	// 止めている間に、上限を超えた古い行を上から消したときは、その分だけ戻して、読んでいる行を動かさない
+	else if (box.scrollHeight < height) box.scrollTop = top - (height - box.scrollHeight);
 }
 
 function applyState(data) {
-	if (data.gen !== state.gen) { $('tbOutText').replaceChildren(); state.gen = data.gen; state.seq = 0; }
+	if (data.gen !== state.gen) { $('tbOutText').replaceChildren(); state.gen = data.gen; state.seq = 0; setLogPause(''); }
+	// 処理が始まったら、止めていても、最新行に追いつく(始まったことが見えるように)
+	if (data.running && !state.running && logView.pause) setLogPause('');
 	// 定期確認と、操作の直後の確認が重なっても、同じ行を2回表示しないよう、受け取り済みの行は除く
 	const logs = data.logs.filter((log) => log.s > state.seq);
-	if (logs.length) appendLogs(logs, $('tbOutText'));
-	if (logs.length && wizard.trial) appendLogs(logs, $('trialLog'));
+	if (logs.length) { appendLogs(logs, $('tbOutText'), !logView.pause); logView.top = $('tbOutText').scrollTop; }
+	if (logs.length && wizard.trial) appendLogs(logs, $('trialLog'), isAtBottom($('trialLog')));
+	$('logCopy').disabled = !$('tbOutText').childElementCount;
 	state.seq = Math.max(state.seq, data.seq);
 	state.running = data.running;
 	const busy = Boolean(data.running);
@@ -119,7 +186,9 @@ function applyState(data) {
 	$('btnKillAll').disabled = !busy;
 	updateNav();
 	// 何も実行していないときは、次にすることを案内する
-	$('lblStatus').textContent = data.status || label('WebStatusIdle');
+	const status = data.status ? stripEmoji(data.status) : label('WebStatusIdle');
+	// 同じ内容を書き直すと、読み上げソフトが何度も読むので、変わったときだけ書く
+	if ($('lblStatus').textContent !== status || $('statusRow').dataset.kind !== data.statusKind) $('lblStatus').replaceChildren(...(data.statusKind === 'failed' ? [buildIcon('error'), ' '] : []), status);
 	$('lblStatus').classList.toggle('is-idle', !data.status);
 	$('statusRow').dataset.kind = data.statusKind;
 	document.title = busy ? '▶ TVerRec' : 'TVerRec';
@@ -170,7 +239,7 @@ async function openFolder(target) {
 function showFile(name, data, note = '') {
 	const isScript = data.kind === 'script';
 	const remark = data.editable ? (data.exists ? '' : label('WebFileNew')) : label(isScript && !data.exists ? 'WebSettingFileNone' : 'WebFileReadOnly');
-	$('fileTitle').textContent = label(name);
+	setLabel($('fileTitle'), name);
 	$('filePath').textContent = `${data.path} ${remark}`;
 	$('fileNote').textContent = note || (isScript && data.editable ? label('WebSettingFileHint') : '');
 	$('fileNote').hidden = !$('fileNote').textContent;
@@ -331,7 +400,7 @@ function updateTableStatus() {
 	$('tableChanges').textContent = changed ? label('WebTableChanges', changed.toLocaleString()) : '';
 	$('tableChanges').classList.toggle('is-warning', table.confirmClose);
 	$('tableSave').disabled = !changed;
-	$('tableCancel').textContent = !table.data.editable ? label('WebTableClose') : table.confirmClose ? label('WebTableDiscard') : label('btnCancel');
+	setLabel($('tableCancel'), !table.data.editable ? 'WebTableClose' : table.confirmClose ? 'WebTableDiscard' : 'btnCancel');
 	$('tableEmpty').hidden = table.view.length > 0;
 }
 
@@ -463,7 +532,7 @@ async function openTable(name) {
 		const data = await api('GET', `/api/file?name=${encodeURIComponent(name)}`);
 		if (!data.exists) { showMessage(`${label('WebTableNoFile')}\n${data.path}`); return; }
 		if (!readTable(name, data)) { showFile(name, { ...data, editable: false }, label('WebTableUnreadable')); return; }
-		$('tableTitle').textContent = label(name);
+		setLabel($('tableTitle'), name);
 		$('tablePath').textContent = data.path;
 		$('tableHint').textContent = label(table.hasMark ? 'WebTableListHint' : data.editable ? '' : 'WebTableHistoryHint');
 		$('tableHint').hidden = !$('tableHint').textContent;
@@ -528,10 +597,10 @@ async function chooseFolder(input, title) {
 		$('folderPath').textContent = data.path;
 		$('folderRoots').replaceChildren(...data.roots.map((root) => el('button', { type: 'button', className: 'btn', textContent: root, onclick: () => load(root) })));
 		const rows = [];
-		if (data.parent) rows.push(el('li', {}, el('button', { type: 'button', textContent: label('WebFolderParent'), onclick: () => load(data.parent) })));
+		if (data.parent) rows.push(el('li', {}, setLabel(el('button', { type: 'button', onclick: () => load(data.parent) }), 'WebFolderParent')));
 		for (const name of data.dirs) {
 			const next = data.path.endsWith(data.sep) ? data.path + name : data.path + data.sep + name;
-			rows.push(el('li', {}, el('button', { type: 'button', textContent: `📁 ${name}`, onclick: () => load(next) })));
+			rows.push(el('li', {}, el('button', { type: 'button', onclick: () => load(next) }, [buildIcon('folder'), el('span', { textContent: name })])));
 		}
 		$('folderList').replaceChildren(...rows);
 	};
@@ -895,8 +964,14 @@ async function saveWizardFolder() {
 }
 
 function buildDiagnosisItem(item) {
-	const mark = { OK: '✅', Warning: '⚠️', Error: '❌️', Later: 'ℹ️', Skipped: '➖' }[item.status];
-	const row = el('li', { className: `d-${item.status}` }, el('strong', { textContent: `${mark} ${item.name}${item.detail ? `: ${item.detail}` : ''}` }));
+	const mark = {
+		OK: { icon: 'ok', title: label('WebMarkOK') },
+		Warning: { icon: 'warning', title: label('WebMarkWarning') },
+		Error: { icon: 'error', title: label('WebMarkError') },
+		Later: { icon: 'info', title: label('WebMarkLater') },
+		Skipped: { icon: 'skipped', title: label('WebMarkSkipped') },
+	}[item.status];
+	const row = el('li', { className: `d-${item.status}` }, [buildIcon(mark.icon, mark.title), el('strong', { textContent: `${item.name}${item.detail ? `: ${item.detail}` : ''}` })]);
 	if (item.status === 'Warning' || item.status === 'Error') {
 		if (item.location) row.append(el('p', { className: 'path', textContent: `${label('GuideLocation')}: ${item.location}` }));
 		if (item.fix) row.append(el('p', { textContent: `${label('GuideFix')}: ${item.fix}` }));
@@ -919,7 +994,8 @@ async function startDiagnosis() {
 			await new Promise((resolve) => { setTimeout(resolve, 500); });
 			data = await api('GET', '/api/diagnosis');
 		} while (data.running);
-		$('diagSummary').textContent = data.error || data.summary;
+		const worst = data.error || data.items.some((item) => item.status === 'Error') ? 'error' : data.items.some((item) => item.status === 'Warning') ? 'warning' : 'ok';
+		$('diagSummary').replaceChildren(buildIcon(worst), ' ', stripEmoji(data.error || data.summary));
 		$('diagItems').replaceChildren(...data.items.map(buildDiagnosisItem));
 		$('diagReport').value = data.report;
 		$('diagReportBox').hidden = !data.report;
@@ -935,7 +1011,7 @@ async function copyReport() {
 	setTimeout(() => { $('diagCopy').textContent = label('WebDiagnosisCopy'); }, 2000);
 }
 
-function showTrialResult(text) { $('trialResult').textContent = text; $('trialResult').hidden = !text; }
+function showTrialResult(text, icon) { $('trialResult').replaceChildren(...(icon ? [buildIcon(icon), ' '] : []), stripEmoji(text)); $('trialResult').hidden = !text; }
 
 async function startTrial() {
 	showTrialResult('');
@@ -966,7 +1042,7 @@ async function updateTrial() {
 		// 始める前の状態が遅れて届いたときは、次の定期確認で確かめ直す
 		if (result.state === 'running') { wizard.trial = true; return; }
 		const keys = { done: 'WebTrialDone', notfound: 'WebTrialNotFound', failed: 'WebTrialFailed', stopped: 'WebTrialStopped' };
-		showTrialResult(label(keys[result.state], result.file));
+		showTrialResult(label(keys[result.state], result.file), ICONS[keys[result.state]]);
 		$('trialOpen').hidden = result.state !== 'done';
 	} catch (error) { showTrialResult(error.message); }
 }
@@ -1050,7 +1126,7 @@ function buildFoundItem(found) {
 	const button = el('button', { type: 'button', className: 'btn' });
 	const show = () => {
 		const added = picker.items.some((item) => item.keyword === found.keyword && item.on);
-		button.textContent = label(added ? 'WebKeywordAdded' : 'WebKeywordAdd');
+		setLabel(button, added ? 'WebKeywordAdded' : 'WebKeywordAdd');
 		button.disabled = added;
 	};
 	button.addEventListener('click', () => { pickKeyword(found); show(); });
@@ -1170,6 +1246,12 @@ async function start() {
 	$('diagRetry').addEventListener('click', startDiagnosis);
 	$('diagCopy').addEventListener('click', copyReport);
 	$('trialForm').addEventListener('submit', (event) => { event.preventDefault(); startTrial(); });
+	$('logPause').addEventListener('click', () => setLogPause('button'));
+	$('logFollow').addEventListener('click', () => setLogPause(''));
+	$('logCopy').addEventListener('click', copyLog);
+	$('tbOutText').addEventListener('scroll', onLogScroll);
+	// 画面の大きさが変わったり、ほかの画面から戻ったりしたときも、最新行を見せ続ける
+	new ResizeObserver(() => { if (!logView.pause) setLogPause(''); }).observe($('tbOutText'));
 	$('btnClearLog').addEventListener('click', async () => { try { await api('POST', '/api/log/clear', {}); await refresh(); } catch (error) { showMessage(error.message); } });
 	$('btnSetting').addEventListener('click', () => openSetting());
 	$('btnCancel').addEventListener('click', closeSetting);

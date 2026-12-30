@@ -43,6 +43,10 @@ h2, h3, p { margin: 0; }
 .btn:active:not(:disabled) { background: var(--btn-active); }
 .btn:disabled { background: var(--btn-disabled); color: var(--disabled-ink); cursor: default; }
 .btn:focus-visible, .log:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .theme-switch button:focus-visible, .setting-tabs button:focus-visible, .wizard-steps button:focus-visible, .folder-list button:focus-visible, .item-label:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* アイコン。大きさは文字に、色は文字の色に合わせる */
+.icon { flex: none; width: 1.3em; height: 1.3em; vertical-align: -0.28em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.icon-set { position: absolute; }
+.btn .icon { opacity: 0.85; }
 .btn-primary { background: var(--brand-strong); color: #fff; }
 .btn-primary:hover:not(:disabled) { background: var(--brand-deep); }
 .btn-small { min-height: 28px; padding: 2px 10px; font-size: 13px; background: transparent; color: var(--muted); }
@@ -69,7 +73,7 @@ h2, h3, p { margin: 0; }
 .tools { display: flex; flex-direction: column; gap: 2px; }
 .btn.job { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; justify-content: stretch; align-items: center; min-height: 52px; padding: 7px 12px 7px 8px; border-radius: 10px; background: transparent; text-align: left; }
 .btn.job:hover:not(:disabled) { background: var(--btn); }
-.chip { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--btn); font-size: 18px; line-height: 1; }
+.chip { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--btn); font-size: 17px; line-height: 1; }
 .job-name { display: block; font-weight: 600; line-height: 1.35; }
 .job-desc { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; line-height: 1.4; }
 /* 「ループ実行」は、ふだん使う処理なので、色で塗って目立たせる */
@@ -80,9 +84,9 @@ h2, h3, p { margin: 0; }
 /* 実行中は、ほかの処理を選べない。実行している処理だけ、枠で示す */
 .btn.job:disabled { background: transparent; color: var(--disabled-ink); }
 .btn.job:disabled .job-desc { color: var(--disabled-ink); }
-.btn.job:disabled .chip { background: var(--btn); filter: grayscale(1); opacity: 0.55; }
+.btn.job:disabled .chip { background: var(--btn); opacity: 0.7; }
 .btn.job.is-running, .btn.job.is-running:disabled { background: var(--brand-tint); color: var(--selected-ink); box-shadow: inset 0 0 0 1.5px var(--brand-strong); }
-.btn.job.is-running .chip { background: var(--panel); filter: none; opacity: 1; }
+.btn.job.is-running .chip { background: var(--panel); opacity: 1; }
 .btn.job.is-running .job-desc { color: var(--selected-ink); }
 
 .links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 4px; }
@@ -109,8 +113,13 @@ h2, h3, p { margin: 0; }
 /* 実行ログ */
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .log-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; }
-.bar { display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px 18px; color: var(--muted); font-size: 13px; font-weight: 600; }
-.log { flex: 1; min-height: 240px; padding: 4px 18px 16px; overflow: auto; border-radius: 0 0 var(--radius) var(--radius); color: var(--log-Output); font: 13px/1.6 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.bar { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; justify-content: space-between; padding: 12px 12px 8px 18px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.bar h2 { font-size: inherit; font-weight: inherit; }
+.log-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.log-tools [aria-pressed="true"] { background: var(--btn); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* 止めている間は、止まっていることに気付けるよう、色を付ける */
+#logPause[aria-pressed="true"] { background: var(--brand-tint); color: var(--selected-ink); box-shadow: inset 0 0 0 1px var(--brand-strong); }
+.log { flex: 1; min-height: 240px; overflow-anchor: none; padding: 4px 18px 16px; overflow: auto; border-radius: 0 0 var(--radius) var(--radius); color: var(--log-Output); font: 13px/1.6 var(--mono); white-space: pre-wrap; word-break: break-all; }
 .log div { min-height: 1.6em; }
 .log:empty::before { content: attr(data-empty); color: var(--muted); font-family: var(--ui); }
 .log .t-Output { color: var(--log-Output); }
@@ -195,6 +204,11 @@ h2, h3, p { margin: 0; }
 .notice ul { margin: 6px 0 0; padding-left: 20px; word-break: break-all; }
 .diag-list { margin: 0 0 16px; padding: 0; list-style: none; }
 .diag-list li { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.diag-list .icon { margin-right: 6px; }
+.d-OK .icon { color: var(--log-Debug); }
+.d-Warning .icon { color: var(--log-Warning); }
+.d-Error .icon { color: var(--log-Error); }
+.d-Later .icon, .d-Skipped .icon { color: var(--muted); }
 .diag-list strong { font-weight: 500; overflow-wrap: anywhere; }
 .diag-list .d-Error strong, .diag-list .d-Warning strong { font-weight: 600; }
 .diag-list p, .diag-list a { margin-left: 26px; font-size: 13px; }

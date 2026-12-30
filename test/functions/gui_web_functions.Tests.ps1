@@ -1946,6 +1946,7 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$keys = @()
 		$keys += [RegEx]::Matches($script:pgHtml, 'data-(?:label|job|open|file|table|placeholder|aria-label)="(\w+)"').ForEach({ $_.Groups[1].Value })
 		$keys += [RegEx]::Matches($script:pgScript, "label\('(\w+)'").ForEach({ $_.Groups[1].Value })
+		$keys += [RegEx]::Matches($script:pgScript, "setLabel\([^\n]*?, '(\w+)'").ForEach({ $_.Groups[1].Value })
 		# 曜日は、画面で「scheduleStopText」に曜日の名前を続けてキーにしている
 		$script:pgScript | Should -Match 'scheduleStopText\$\{day\}'
 		$keys += (Get-WebSettingDefinition).Days.ForEach({ 'scheduleStopText{0}' -f $_ })
@@ -2013,7 +2014,7 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 
 	It '処理のボタンは、起動できる処理のすべてにあり、どれも、アイコンの枠・名前・説明を持つこと' {
 		Set-StrictMode -Version Latest
-		# app.jsは、処理のボタンの中の .chip と .job-name に、ラベルの絵文字と名前を分けて入れる(無いと、画面の表示が途中で止まる)
+		# app.jsは、処理のボタンの中の .chip にアイコンを、.job-name に名前を入れる(無いと、画面の表示が途中で止まる)
 		$buttons = @{}
 		foreach ($match in [RegEx]::Matches($script:pgHtml, '<button\b[^>]*\sdata-job="(\w+)"[^>]*>(.*?)</button>')) { $buttons[$match.Groups[1].Value] = $match.Groups[2].Value }
 		@($buttons.Keys | Sort-Object) | Should -Be @((Get-WebJobDefinition).Keys | Sort-Object)
@@ -2024,6 +2025,34 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		}
 		$script:pgScript | Should -Match "querySelector\('\.chip'\)"
 		$script:pgScript | Should -Match "querySelector\('\.job-name'\)"
+	}
+
+	It 'ボタンの絵文字は、画面の中に描いたアイコンに置き換え、アイコンの絵がすべてあること' {
+		Set-StrictMode -Version Latest
+		$emoji = '[\u2190-\u21FF\u2300-\u25B1\u2600-\u27BF\u2B00-\u2BFF]|\uD83C|\uD83D|\uD83E'
+		$symbols = @([RegEx]::Matches($script:pgHtml, '<symbol id="i-([\w-]+)" viewBox="0 0 24 24">').ForEach({ $_.Groups[1].Value }))
+		$symbols.Count | Should -BeGreaterThan 20
+		@($symbols | Sort-Object -Unique).Count | Should -Be $symbols.Count
+		$block = [RegEx]::Match($script:pgScript, '(?s)const ICONS = \{(.*?)\n\};').Groups[1].Value
+		$icons = @{}
+		foreach ($match in [RegEx]::Matches($block, "(\w+): '([\w-]+)'")) { $icons[$match.Groups[1].Value] = $match.Groups[2].Value }
+		$used = @($icons.Values) + @([RegEx]::Matches($script:pgScript, "buildIcon\('([\w-]+)'").ForEach({ $_.Groups[1].Value })) + @([RegEx]::Matches($script:pgScript, "icon: '([\w-]+)'").ForEach({ $_.Groups[1].Value }))
+		foreach ($name in $used) { $symbols | Should -Contain $name }
+		# 使っていない絵を残さない
+		foreach ($name in $symbols) { $used | Should -Contain $name }
+		# 画面が使うラベルのうち、絵文字で始まるものは、どれもアイコンを決めてあること(処理強制停止は、文字だけのボタン)
+		$labels = @([RegEx]::Matches($script:pgHtml, 'data-(?:label|job)="(\w+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
+		foreach ($key in $labels) { if (($key -ne 'btnKillAll') -and ($script:msg.$key -match "^(?:$emoji)")) { $icons.Keys | Should -Contain $key } }
+		# 絵文字を、画面のファイルに直接書かない(タブの題名の▶と、並べ替えの▲▼は文字の記号)
+		$script:pgHtml | Should -Not -Match $emoji
+		$script:pgScript | Should -Not -Match $emoji
+	}
+
+	It '実行ログに、スクロールを止めるボタン・最新行へ追いつくボタン・コピーするボタンがあること' {
+		Set-StrictMode -Version Latest
+		foreach ($id in 'logPause', 'logFollow', 'logCopy', 'btnClearLog') { $script:pgHtml | Should -Match ('<button type="button" class="btn btn-small" id="{0}"' -f $id) }
+		# 上限を超えた古い行を消すとき、読んでいる位置の補正を、ブラウザーと二重にかけない
+		$script:pgStyle | Should -Match '\.log \{[^}]*overflow-anchor: none'
 	}
 
 	It '配色は、OSに合わせる・ライト・ダークから選べ、ダークの配色が、ライトの配色と同じ色の変数をすべて持つこと' {
