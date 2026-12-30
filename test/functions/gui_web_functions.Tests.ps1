@@ -1815,6 +1815,28 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$rest = $script:pgStyle.Replace($light, '').Replace($dark, '')
 		@([RegEx]::Matches($rest, '#[0-9a-fA-F]{3,8}\b').ForEach({ $_.Value }) | Sort-Object -Unique) | Should -Be @('#fff')
 	}
+
+	It '設定の項目は、項目名のすぐ右に入力欄を置き、文字を入れる欄を、画面の幅に合わせて広げること' {
+		Set-StrictMode -Version Latest
+		# 入力欄を右端に寄せる書き方(項目ごとに、項目名の列を残りの幅すべてにして、入力欄を固定の幅にする)に戻っていないこと
+		$script:pgStyle | Should -Not -Match '\.item \{[^}]*grid-template-columns'
+		# 項目名の列は、その分類でいちばん長い項目名の幅まで。入力欄の列が、残りの幅を使う
+		$script:pgStyle | Should -Match '#settingItems section \{ display: grid; grid-template-columns: fit-content\(\d+%\) minmax\(0, 1fr\); \}'
+		$script:pgStyle | Should -Match '\.item \{ display: contents; \}'
+		# 文字を入れる欄の幅の上限は、置いた場所の幅に対する割合(画面が広いほど大きくなる)。選択肢と数値の欄だけ、広げない
+		$script:pgStyle | Should -Match '--field-long: clamp\([\d.]+rem, \d+%, [\d.]+rem\);'
+		$script:pgStyle | Should -Match '\.item \.field \{[^}]*max-width: var\(--field-long\)'
+		$script:pgStyle | Should -Match '\.item \.field\.is-short \{ max-width: [\d.]+rem; \}'
+		$script:pgScript | Should -Match "const short = item\.kind === 'combo' \|\| "
+		$script:pgScript | Should -Match "className: short \? 'field is-short' : 'field'"
+		# 項目名を押すと説明が開く。項目名と説明は、読み上げ用に、入力欄に結び付ける
+		$script:pgScript | Should -Match "head\.setAttribute\('aria-expanded', 'false'\)"
+		$script:pgScript | Should -Match "input\.setAttribute\('aria-labelledby', head\.id\)"
+		$script:pgScript | Should -Match "input\.setAttribute\('aria-describedby', help\.id\)"
+		# 初期設定の画面と、ファイルを編集する画面も、広い画面では広げる
+		$script:pgStyle | Should -Match '\.wizard \{[^}]*width: min\(100%, clamp\(860px, \d+vw, \d+px\)\)'
+		$script:pgStyle | Should -Match '\.dialog-wide \{ width: min\(clamp\(760px, \d+vw, \d+px\), calc\(100vw - 40px\)\); \}'
+	}
 }
 
 #----------------------------------------------------------------------

@@ -225,7 +225,9 @@ function defaultLabel(item) {
 }
 
 function buildField(item) {
-	const field = el('div', { className: 'field' });
+	// 選択肢と数値の欄は短いままにし、フォルダや引数などの文字を入れる欄は、画面の幅に合わせて広げる
+	const short = item.kind === 'combo' || /^\d+$/.test(item.defaultText ?? '');
+	const field = el('div', { className: short ? 'field is-short' : 'field' });
 	let input;
 	if (item.kind === 'combo') {
 		input = el('select', { id: `set-${item.name}` });
@@ -427,14 +429,22 @@ async function openSetting(received, returnTo = '') {
 		if (tab.name === 'tabMypage') section.append(buildConnect());
 		for (const item of setting.items.filter((entry) => entry.tab === tab.name)) {
 			const { field, input } = buildField(item);
-			const details = el('details', {}, [el('summary', { textContent: item.label }), el('p', { className: 'desc', textContent: item.desc })]);
+			// 左に項目名、そのすぐ右に入力欄を置く。項目名を押すと、入力欄の下に説明を開く(説明を入力欄と同じ列に置くと、どの画面の幅でも読みやすい長さで折り返せる)
+			const help = el('div', { className: 'item-help', id: `help-${item.name}`, hidden: true }, el('p', { className: 'desc', textContent: item.desc }));
 			// 値を入力している間は、入力欄の薄い文言が見えないので、説明の下にも既定値を表示する(入力欄に収まらない長い値も、ここで全部読める)
-			if (item.defaultText !== null && item.defaultText !== undefined) details.append(el('p', { className: 'desc', textContent: defaultLabel(item) }));
-			const row = el('div', { className: 'item' }, [details, field]);
+			if (item.defaultText !== null && item.defaultText !== undefined) help.append(el('p', { className: 'desc', textContent: defaultLabel(item) }));
+			const head = el('button', { type: 'button', className: 'item-label', id: `label-${item.name}`, textContent: item.label });
+			head.setAttribute('aria-expanded', 'false');
+			head.setAttribute('aria-controls', help.id);
+			head.addEventListener('click', () => { help.hidden = !help.hidden; head.setAttribute('aria-expanded', String(!help.hidden)); });
+			input.setAttribute('aria-labelledby', head.id);
+			input.setAttribute('aria-describedby', help.id);
+			const value = el('div', { className: 'item-value' }, field);
 			if (item.presets.length) {
-				row.append(el('div', { className: 'presets' }, item.presets.map((preset) => el('button', { type: 'button', className: 'btn', textContent: preset.label, onclick: () => { input.value = preset.value; input.dispatchEvent(new Event('input')); } }))));
+				value.append(el('div', { className: 'presets' }, item.presets.map((preset) => el('button', { type: 'button', className: 'btn', textContent: preset.label, onclick: () => { input.value = preset.value; input.dispatchEvent(new Event('input')); } }))));
 			}
-			section.append(row);
+			value.append(help);
+			section.append(el('div', { className: 'item' }, [head, value]));
 		}
 		if (tab.name === 'tabSchedule') section.append(buildSchedule(setting));
 		return section;

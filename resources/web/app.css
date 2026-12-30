@@ -24,6 +24,8 @@
 }
 :root {
 	--radius: 12px; --radius-s: 8px;
+	/* 文字を入れる欄の幅の上限。置いた場所の幅に対する割合なので、画面が広いほど大きくなる */
+	--field-long: clamp(40rem, 72%, 80rem);
 	--ui: "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans CJK JP", "Noto Sans JP", system-ui, sans-serif;
 	--mono: "HackGen Console NF", "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK JP", "MS Gothic", monospace;
 	accent-color: var(--brand-strong);
@@ -40,7 +42,7 @@ h2, h3, p { margin: 0; }
 .btn:hover:not(:disabled) { background: var(--btn-hover); }
 .btn:active:not(:disabled) { background: var(--btn-active); }
 .btn:disabled { background: var(--btn-disabled); color: var(--disabled-ink); cursor: default; }
-.btn:focus-visible, .log:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .theme-switch button:focus-visible, .setting-tabs button:focus-visible, .wizard-steps button:focus-visible, .folder-list button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.btn:focus-visible, .log:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .theme-switch button:focus-visible, .setting-tabs button:focus-visible, .wizard-steps button:focus-visible, .folder-list button:focus-visible, .item-label:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .btn-primary { background: var(--brand-strong); color: #fff; }
 .btn-primary:hover:not(:disabled) { background: var(--brand-deep); }
 .btn-small { min-height: 28px; padding: 2px 10px; font-size: 13px; background: transparent; color: var(--muted); }
@@ -132,13 +134,23 @@ h2, h3, p { margin: 0; }
 .setting-tabs button[aria-selected="true"] { background: var(--selected); color: var(--selected-ink); font-weight: 600; }
 .setting-body { overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 22px 20px; }
 .setting-file { margin: 10px 0 4px; color: var(--muted); font-size: 12px; word-break: break-all; }
-.item { padding: 14px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 340px); gap: 4px 20px; align-items: start; }
-.item-wide { grid-template-columns: minmax(0, 1fr); }
-.item details { min-width: 0; }
-.item summary { cursor: pointer; font-weight: 600; }
-.item summary:hover { color: var(--brand-ink); }
-.item .desc { margin: 6px 0 0; color: var(--muted); font-size: 13px; white-space: pre-line; max-width: 70ch; }
-.item .field { display: flex; gap: 6px; min-width: 0; }
+/* 設定の項目。左に項目名、そのすぐ右に入力欄を、左端をそろえて並べる。項目名の列の幅は、その分類でいちばん長い項目名に合わせるので、広い画面でも入力欄が項目名から離れない */
+#settingItems section { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); }
+#settingItems section > :not(.item) { grid-column: 1 / -1; }
+.item { display: contents; }
+.item-label, .item-value { border-bottom: 1px solid var(--line); }
+/* 上の余白は、1行の項目名が、入力欄(高さ36px)の中央にそろう大きさ */
+.item-label { appearance: none; display: flex; align-items: flex-start; gap: 8px; max-width: 30rem; margin: 0; padding: 21px 24px 14px 0; border-width: 0 0 1px; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.item-label::before { content: ""; flex: none; margin-top: calc((1.55em - 9px) / 2); border-style: solid; border-width: 4.5px 0 4.5px 7px; border-color: transparent transparent transparent currentColor; transition: transform 0.12s; }
+.item-label[aria-expanded="true"]::before { transform: rotate(90deg); }
+.item-label:hover { color: var(--brand-ink); }
+.item-label:focus-visible { outline-offset: -2px; }
+.item-value { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 0; }
+/* 文字を入れる欄(フォルダ、引数など)は、画面の幅に合わせて広げる。選択肢と数値の欄(is-short)は、広げない */
+.item .field { display: flex; gap: 6px; min-width: 0; max-width: var(--field-long); }
+.item .field.is-short { max-width: 22.5rem; }
+.item-help { display: flex; flex-direction: column; gap: 6px; }
+.item .desc { color: var(--muted); font-size: 13px; white-space: pre-line; max-width: 70ch; }
 .item input[type="text"], .item select, .wizard .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
 .item input.is-expr, .item select.is-expr { font-family: var(--mono); font-size: 13px; }
 /* 薄く表示する既定値が入力欄に収まらないときは、末尾を「…」にする(全文は、説明を開くと読める) */
@@ -153,9 +165,9 @@ h2, h3, p { margin: 0; }
 .connect li { margin-bottom: 12px; }
 .connect li .btn { margin-top: 6px; text-decoration: none; }
 .connect summary { cursor: pointer; font-weight: 600; }
-.connect .field { display: flex; gap: 6px; }
+.connect .field { display: flex; gap: 6px; max-width: var(--field-long); }
 .connect .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
-.presets { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .schedule { border-collapse: collapse; margin-top: 12px; font-size: 13px; }
 .schedule th, .schedule td { padding: 2px 10px; text-align: center; border-bottom: 1px solid var(--line); }
 .schedule th:first-child { text-align: right; font-weight: 400; white-space: nowrap; }
@@ -164,8 +176,8 @@ h2, h3, p { margin: 0; }
 .setting-footer { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; padding: 14px 0; }
 .spacer { flex: 1; }
 
-/* 初期設定の案内。手順が増えても、幅が足りなければ折り返す */
-.wizard { flex: 1; min-height: 0; display: flex; flex-direction: column; width: min(860px, 100%); margin: 0 auto; padding: 20px 20px 0; }
+/* 初期設定の案内。手順が増えても、幅が足りなければ折り返す。広い画面では、入力欄も広くなるように、幅を広げる */
+.wizard { flex: 1; min-height: 0; display: flex; flex-direction: column; width: min(100%, clamp(860px, 60vw, 1200px)); margin: 0 auto; padding: 20px 20px 0; }
 .wizard-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .wizard-steps button { appearance: none; flex: 1 1 8em; border: 0; border-bottom: 3px solid var(--line-strong); padding: 9px 12px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .wizard-steps button:disabled { color: var(--muted); cursor: default; }
@@ -216,7 +228,9 @@ h2, h3, p { margin: 0; }
 
 /* ダイアログ */
 .dialog { width: min(520px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); }
-.dialog-wide { width: min(760px, calc(100vw - 40px)); }
+/* ファイルの編集とフォルダ選び。広い画面では、幅と、編集する欄の高さを広げる */
+.dialog-wide { width: min(clamp(760px, 60vw, 1200px), calc(100vw - 40px)); }
+#fileText { height: clamp(20em, 55vh, 60em); }
 .dialog::backdrop { background: var(--backdrop); }
 .dialog form { display: flex; flex-direction: column; gap: 10px; padding: 20px 22px; }
 .dialog h3 { font-size: 16px; }
@@ -245,5 +259,8 @@ h2, h3, p { margin: 0; }
 	.setting { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; padding: 14px 14px 0; }
 	.setting-tabs { flex-direction: row; overflow-x: auto; }
 	.setting-tabs button { white-space: nowrap; }
-	.item { grid-template-columns: minmax(0, 1fr); }
+	#settingItems section { grid-template-columns: minmax(0, 1fr); }
+	.item-label { max-width: none; padding: 14px 0 0; border-bottom: 0; }
+	.item-value { padding-top: 6px; }
+	.item .field:not(.is-short), .connect .field { max-width: none; }
 }
