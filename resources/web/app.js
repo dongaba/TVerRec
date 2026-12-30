@@ -316,11 +316,13 @@ function parseCsv(text) {
 
 const quoteCsv = (value) => `"${value.replace(/"/g, '""')}"`;
 const isRowEdited = (row) => row.cells.some((cell, index) => cell !== row.orig.cells[index]);
-const isRowChanged = (row) => row.deleted || row.off !== row.orig.off || isRowEdited(row);
+// 保存すると、リストから無くなる行(削除する行と、履歴に移す行)
+const isRowGone = (row) => row.deleted || row.moved;
+const isRowChanged = (row) => isRowGone(row) || row.off !== row.orig.off || isRowEdited(row);
 
-// 保存するときの、1行の文字。削除した行はnull
+// 保存するときの、1行の文字。リストから無くなる行はnull
 function rowText(row) {
-	if (row.deleted) return null;
+	if (isRowGone(row)) return null;
 	// 項目を書き換えた行は、すべての項目を引用符で囲んで書き直す
 	if (isRowEdited(row)) return row.cells.map((cell, index) => quoteCsv(index === 0 && row.off ? `#${cell}` : cell)).join(',');
 	const raw = row.record.raw;
@@ -343,17 +345,30 @@ function tableText() {
 	return parts.join('');
 }
 
+// 履歴に移す行だけの、見出し付きのCSV。無ければ空
+function movedText() {
+	const moved = table.rows.filter((row) => row.moved);
+	return moved.length ? [table.header.raw, ...moved.map((row) => row.cells.map(quoteCsv).join(','))].join('\n') : '';
+}
+
 function buildTableTools(row, isEditing) {
 	const td = el('td', { className: 'col-tools' });
 	const button = (key, action, disabled = false) => el('button', { type: 'button', className: 'btn btn-small', textContent: label(key), disabled, onclick: action });
 	if (isEditing) { td.append(button('WebTableEditDone', () => finishTableEdit(true)), button('WebTableEditCancel', () => finishTableEdit(false))); return td; }
 	if (table.hasMark) {
-		const check = el('input', { type: 'checkbox', checked: !row.off, disabled: row.deleted, title: label('WebTableTargetOn') });
+		const check = el('input', { type: 'checkbox', checked: !row.off, disabled: isRowGone(row), title: label('WebTableTargetOn') });
 		check.setAttribute('aria-label', label('WebTableTargetOn'));
 		check.addEventListener('change', () => { row.off = !check.checked; touchTable(row); });
 		td.append(check);
 	}
-	td.append(button('WebTableEdit', () => startTableEdit(row), row.deleted), button(row.deleted ? 'WebTableRestore' : 'WebTableDelete', () => { row.deleted = !row.deleted; touchTable(row); }));
+	const mark = (name) => () => { row[name] = true; touchTable(row); };
+	td.append(button('WebTableEdit', () => startTableEdit(row), isRowGone(row)));
+	if (row.moved) td.append(el('span', { className: 'table-mark', textContent: label('WebTableMove') }));
+	if (isRowGone(row)) td.append(button('WebTableRestore', () => { row.deleted = false; row.moved = false; touchTable(row); }));
+	else {
+		if (table.hasMark) td.append(button('WebTableMove', mark('moved')));
+		td.append(button('WebTableDelete', mark('deleted')));
+	}
 	return td;
 }
 
@@ -362,7 +377,7 @@ function buildTableRow(row) {
 	const tr = row.node || el('tr');
 	const isEditing = table.editing === row;
 	tr.replaceChildren();
-	tr.className = [row.deleted && 'is-deleted', row.off && 'is-off', isRowChanged(row) && 'is-changed'].filter(Boolean).join(' ');
+	tr.className = [row.deleted && 'is-deleted', row.moved && 'is-moved', row.off && 'is-off', isRowChanged(row) && 'is-changed'].filter(Boolean).join(' ');
 	if (table.data.editable) tr.append(buildTableTools(row, isEditing));
 	for (const column of table.order) {
 		const value = row.cells[column] ?? '';
@@ -457,7 +472,7 @@ function applyTableView() {
 }
 
 function startTableEdit(row, column) {
-	if (!table.data.editable || row.deleted || table.editing === row) return;
+	if (!table.data.editable || isRowGone(row) || table.editing === row) return;
 	finishTableEdit(true);
 	table.editing = row;
 	buildTableRow(row);
@@ -483,9 +498,11 @@ function finishTableEdit(isCommit) {
 function bulkTable(action) {
 	finishTableEdit(true);
 	for (const row of table.view) {
-		if (action === 'reset') { row.cells = row.orig.cells.slice(); row.off = row.orig.off; row.deleted = false; row.search = null; }
-		else if (action === 'delete') row.deleted = true;
-		else if (!row.deleted) row.off = action === 'off';
+		if (action === 'reset') { row.cells = row.orig.cells.slice(); row.off = row.orig.off; row.deleted = false; row.moved = false; row.search = null; }
+		else if (action === 'delete') { row.deleted = true; row.moved = false; }
+		else if (isRowGone(row)) continue;
+		else if (action === 'move') row.moved = true;
+		else row.off = action === 'off';
 	}
 	table.confirmClose = false;
 	for (const row of table.view.slice(0, table.shown)) buildTableRow(row);
@@ -507,7 +524,7 @@ function readTable(name, data) {
 		// ダウンロードしない行は、最初の項目(episodeID)の先頭に # が付いている
 		const off = hasMark && cells[0].startsWith('#');
 		if (off) cells[0] = cells[0].slice(1);
-		rows.push({ record, cells, off, orig: { cells: cells.slice(), off }, deleted: false, node: null, search: null });
+		rows.push({ record, cells, off, orig: { cells: cells.slice(), off }, deleted: false, moved: false, node: null, search: null });
 	}
 	const first = (TABLE_COLUMNS[name] || []).map((column) => names.indexOf(column)).filter((index) => index >= 0);
 	const order = first.concat(names.map((_, index) => index).filter((index) => !first.includes(index)));
@@ -523,7 +540,7 @@ function applyTableChanges(changes) {
 	for (const change of changes) {
 		const row = (found.get(change.raw) || []).shift();
 		if (!row) { lost++; continue; }
-		Object.assign(row, { cells: change.cells.slice(), off: change.off, deleted: change.deleted });
+		Object.assign(row, { cells: change.cells.slice(), off: change.off, deleted: change.deleted, moved: change.moved });
 	}
 	return lost;
 }
@@ -539,7 +556,7 @@ async function openTable(name) {
 		$('tableHint').hidden = !$('tableHint').textContent;
 		$('tableBulk').hidden = !data.editable;
 		$('tableSave').hidden = !data.editable;
-		for (const button of document.querySelectorAll('[data-bulk="on"], [data-bulk="off"]')) button.hidden = !table.hasMark;
+		for (const button of document.querySelectorAll('[data-bulk="on"], [data-bulk="off"], [data-bulk="move"]')) button.hidden = !table.hasMark;
 		$('tableFilter').value = '';
 		$('dlgTable').showModal();
 		applyTableView();
@@ -552,13 +569,13 @@ async function saveTable() {
 	try {
 		for (let attempt = 1; ; attempt++) {
 			try {
-				await api('POST', '/api/file', { name: table.name, text: tableText(), stamp: table.data.stamp });
+				await api('POST', '/api/file', { name: table.name, text: tableText(), stamp: table.data.stamp, moved: movedText() });
 				$('dlgTable').close();
 				return;
 			} catch (error) {
 				if (error.status !== 409 || error.data.reason !== 'changed') throw error;
 				// 開いている間に、ほかの処理(リスト更新など)が行を書き足していた。読み込み直して、変更をかけ直してから、もう一度保存する
-				const changes = table.rows.filter(isRowChanged).map((row) => ({ raw: row.record.raw, cells: row.cells, off: row.off, deleted: row.deleted }));
+				const changes = table.rows.filter(isRowChanged).map((row) => ({ raw: row.record.raw, cells: row.cells, off: row.off, deleted: row.deleted, moved: row.moved }));
 				const headerText = table.header.raw;
 				const data = await api('GET', `/api/file?name=${encodeURIComponent(table.name)}`);
 				if (!data.exists || !readTable(table.name, data)) throw error;

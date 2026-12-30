@@ -5422,6 +5422,97 @@ Describe 'Save-VideoHistory' {
 	}
 }
 
+Describe 'Add-ListRecordToHistory' {
+	BeforeAll {
+		$script:lhSaved = @{}
+		foreach ($n in 'histFilePath', 'histLockFilePath') { $script:lhSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' } }
+		function script:New-LhListRecord {
+			Param ([String]$Id)
+			[PSCustomObject]@{ episodeID = $Id ; seriesName = 'シリーズ' ; seriesPageURL = 'https://tver.jp/series/sr1' ; seasonName = '本編' ; episodeName = '第1話 "春", 前編' ; media = 'テスト局' ; broadcastDate = '1月1日(木)放送分' ; keyword = 'tag/anime' }
+		}
+		function script:Add-LhHistoryRow {
+			Param ([String]$Id, [String]$Validated, [String]$Date = '2026-01-01 00:00:00')
+			Add-Content -LiteralPath $script:histFilePath -Value ('"https://tver.jp/episodes/{0}","","k","s","","t","m","b","{1}","d","n.mp4","d/n.mp4","{2}","1"' -f $Id, $Date, $Validated) -Encoding UTF8
+		}
+	}
+	AfterAll {
+		foreach ($n in $script:lhSaved.Keys) {
+			if ($script:lhSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			else { Set-Variable -Name $n -Scope Script -Value $script:lhSaved[$n] }
+		}
+	}
+	BeforeEach {
+		$script:histFilePath = Join-Path $TestDrive ('hist{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+		$script:histLockFilePath = '{0}.lock' -f $script:histFilePath
+		Set-Content -LiteralPath $script:histFilePath -Value '"videoPage","videoSeriesPage","genre","series","season","title","media","broadcastDate","downloadDate","videoDir","videoName","videoPath","videoValidated","subtitle"' -Encoding UTF8
+		Mock Start-Sleep {}
+		Mock Wait-FileLock {}
+		Mock Unlock-File {}
+	}
+	It 'リストの番組を、対象外の印(#)を除いて、ダウンロード対象外と同じ形の履歴として追記すること' {
+		Add-ListRecordToHistory -ListRecord @((New-LhListRecord 'ep1'), (New-LhListRecord '#ep2'))
+		$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+		$rows.videoPage | Should -Be @('https://tver.jp/episodes/ep1', 'https://tver.jp/episodes/ep2')
+		$rows[1].videoSeriesPage | Should -Be 'https://tver.jp/series/sr1'
+		$rows[1].genre | Should -Be 'tag/anime'
+		$rows[1].series | Should -Be 'シリーズ'
+		$rows[1].season | Should -Be '本編'
+		$rows[1].title | Should -Be '第1話 "春", 前編'
+		$rows[1].media | Should -Be 'テスト局'
+		$rows[1].broadcastDate | Should -Be '1月1日(木)放送分'
+		$rows[1].videoName | Should -Be '-- IGNORED --'
+		$rows[1].videoPath | Should -Be '-- IGNORED --'
+		# 字幕の再確認の対象(0)にしない
+		$rows[1].subtitle | Should -Be ''
+	}
+	It '履歴の整理で消えず、整合性検証の対象にならないこと' {
+		Add-ListRecordToHistory -ListRecord @(New-LhListRecord 'ep1')
+		Optimize-HistoryFile
+		Limit-HistoryFile -retentionPeriod 30
+		Repair-HistoryFile
+		$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+		$rows.Count | Should -Be 1
+		@(Select-UnvalidatedHistory -Hist $rows).Count | Should -Be 0
+	}
+	It 'リストに無い列(古い版で作ったリスト)は、空にして追記すること' {
+		Add-ListRecordToHistory -ListRecord @([PSCustomObject]@{ episodeID = 'ep1' ; episodeName = '第1話' })
+		$row = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)[0]
+		$row.title | Should -Be '第1話'
+		$row.series | Should -Be ''
+	}
+	It 'すでに履歴にある番組は、ダウンロードの記録を隠さないよう、追記しないこと' {
+		Add-LhHistoryRow -Id 'ep1' -Validated '1'
+		Add-ListRecordToHistory -ListRecord @((New-LhListRecord 'ep1'), (New-LhListRecord 'ep2'), (New-LhListRecord '#ep2'))
+		$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+		$rows.videoPage | Should -Be @('https://tver.jp/episodes/ep1', 'https://tver.jp/episodes/ep2')
+		$rows[0].videoPath | Should -Be 'd/n.mp4'
+	}
+	It '最新の履歴が「3:チェック失敗」の番組は、また取り直されないよう、追記すること' {
+		Add-LhHistoryRow -Id 'ep1' -Validated '1' -Date '2026-01-01 00:00:00'
+		Add-LhHistoryRow -Id 'ep1' -Validated '3' -Date '2026-01-01 00:00:00'
+		Add-ListRecordToHistory -ListRecord @(New-LhListRecord 'ep1')
+		Repair-HistoryFile
+		$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+		$rows.Count | Should -Be 1
+		$rows[0].videoPath | Should -Be '-- IGNORED --'
+	}
+	It '履歴のファイルがまだ無くても、見出しを付けて作ること' {
+		Remove-Item -LiteralPath $script:histFilePath
+		Add-ListRecordToHistory -ListRecord @(New-LhListRecord 'ep1')
+		@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)[0].videoPage | Should -Be 'https://tver.jp/episodes/ep1'
+	}
+	It '移した番組は、次のダウンロードの確認で、履歴にある番組として飛ばされること' {
+		Add-ListRecordToHistory -ListRecord @(New-LhListRecord '#ep1')
+		$episodeIDs, $processedCount = Invoke-HistoryMatchCheck @('ep1', 'ep9')
+		@($episodeIDs) | Should -Be @('ep9')
+		$processedCount | Should -Be 1
+	}
+	It 'エピソードIDが空の行は、例外にして、1件も追記しないこと' {
+		{ Add-ListRecordToHistory -ListRecord @((New-LhListRecord 'ep1'), (New-LhListRecord '#')) } | Should -Throw -ExpectedMessage $script:msg.WebTableMoveInvalid
+		@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 0
+	}
+}
+
 Describe 'Start-VideoDownloadProcess' {
 	BeforeEach {
 		$script:sdpDir = Join-Path $TestDrive ('d{0}' -f [Guid]::NewGuid().ToString('N'))

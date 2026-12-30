@@ -1274,6 +1274,7 @@ function Save-WebFileContent {
 			ユーザー設定ファイルは、PowerShellのスクリプトとして読める内容だけを保存します。
 			ダウンロードリストは、リスト作成の処理と同じロックを取ってから、受け取った文字をそのまま書きます
 			(別のファイルに書いてから置き換え、置き換える前の内容を「リストのファイル名.bak」に残します)。見出しの行は変えられません。
+			MovedTextを指定すると、その番組をダウンロード履歴に追記してから、リストを保存します。追記できなければ、リストは変えません。
 
 		.PARAMETER Name
 			ボタンの名前(btnKeywordOpen、btnIgnoreOpen、btnListOpen、btnUserSettingOpen)。
@@ -1284,28 +1285,34 @@ function Save-WebFileContent {
 		.PARAMETER Stamp
 			画面で開いたときに受け取った目印(Get-WebFileContentのstamp)。
 
+		.PARAMETER MovedText
+			ダウンロードリストから履歴に移す番組(見出しの行を含むCSV)。リストのときだけ指定できます。
+
 		.PARAMETER LockTimeoutSeconds
-			ダウンロードリストのロックを待つ秒数。
+			ダウンロードリストと履歴のロックを待つ秒数。
 
 		.OUTPUTS
 			[String]
 			保存したら'saved'、編集できないファイルや知らない名前なら'unknown'、開いたあとに書き換えられていたら'changed'、
-			スクリプトとして読めなければ'syntax'、見出しの行が変わっていれば'invalid'、ロックを取れなければ'busy'。
+			スクリプトとして読めなければ'syntax'、見出しの行が変わっていれば'invalid'、ロックを取れなければ'busy'、
+			履歴に移す番組のエピソードIDを読み取れなければ'moveInvalid'、履歴に追記できなければ'moveFailed'。
 	#>
 	[OutputType([String])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Stamp = '',
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$MovedText = '',
 		[Parameter(Mandatory = $false)][Int]$LockTimeoutSeconds = 3
 	)
 	$file = Get-WebFileDefinition -Name $Name
 	if (($null -eq $file) -or !$file.Editable) { return 'unknown' }
+	if ($MovedText -and ($file.Kind -ne 'table')) { return 'unknown' }
 	if ((Get-WebFileStamp -Path $file.Path) -ne $Stamp) { return 'changed' }
 	$isExisting = Test-Path -LiteralPath $file.Path -PathType Leaf
 	# 見本から作れるのは、文字のファイルだけ
 	if (!$isExisting -and ($file.Kind -ne 'text')) { return 'unknown' }
-	if ($file.Kind -eq 'table') { return (Save-WebTableFile -File $file -Text $Text -Stamp $Stamp -LockTimeoutSeconds $LockTimeoutSeconds) }
+	if ($file.Kind -eq 'table') { return (Save-WebTableFile -File $file -Text $Text -Stamp $Stamp -MovedText $MovedText -LockTimeoutSeconds $LockTimeoutSeconds) }
 	if (($file.Kind -eq 'script') -and (Get-WebScriptSyntaxError -Text $Text)) { return 'syntax' }
 	$hasBom = $false
 	$newLine = "`n"
@@ -1319,6 +1326,25 @@ function Save-WebFileContent {
 	return 'saved'
 }
 
+function Wait-WebFileLock {
+	<#
+		.SYNOPSIS
+			ファイルのロックを、指定した秒数だけ待って取ります(画面を長く待たせないよう、取れなければあきらめます)。
+
+		.OUTPUTS
+			[Boolean]
+			ロックを取れたら$true。
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][String]$Path, [Parameter(Mandatory = $true)][Int]$TimeoutSeconds)
+	$deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+	while (!(Lock-File $Path).result) {
+		if ([DateTime]::UtcNow -ge $deadline) { return $false }
+		Start-Sleep -Milliseconds 200
+	}
+	return $true
+}
+
 function Save-WebTableFile {
 	<#
 		.SYNOPSIS
@@ -1326,10 +1352,11 @@ function Save-WebTableFile {
 
 		.DESCRIPTION
 			Save-WebFileContentから呼び出します。ロックを取ったあとで、もう一度、画面で開いたあとに書き換えられていないかを確かめます。
+			履歴に移す番組があれば、履歴への追記に成功してから、リストを置き換えます(途中で失敗しても、番組の情報は失われません)。
 
 		.OUTPUTS
 			[String]
-			'saved'、'changed'、'invalid'、'busy'。
+			'saved'、'changed'、'invalid'、'busy'、'moveInvalid'、'moveFailed'。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面の保存ボタンから呼び出すため、確認は画面で行う')]
 	[OutputType([String])]
@@ -1337,13 +1364,11 @@ function Save-WebTableFile {
 		[Parameter(Mandatory = $true)][Hashtable]$File,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Stamp,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$MovedText = '',
 		[Parameter(Mandatory = $true)][Int]$LockTimeoutSeconds
 	)
-	$deadline = [DateTime]::UtcNow.AddSeconds($LockTimeoutSeconds)
-	while (!(Lock-File $File.Lock).result) {
-		if ([DateTime]::UtcNow -ge $deadline) { return 'busy' }
-		Start-Sleep -Milliseconds 200
-	}
+	if (!(Wait-WebFileLock -Path $File.Lock -TimeoutSeconds $LockTimeoutSeconds)) { return 'busy' }
+	$isHistoryLocked = $false
 	$tempPath = '{0}.{1}.tmp' -f $File.Path, [Guid]::NewGuid().ToString('N')
 	try {
 		if ((Get-WebFileStamp -Path $File.Path) -ne $Stamp) { return 'changed' }
@@ -1354,10 +1379,18 @@ function Save-WebTableFile {
 		$newHeader = ($Text -split "`r`n|`r|`n", 2)[0]
 		if (!$newHeader -or ($newHeader -cne $currentHeader)) { return 'invalid' }
 		[System.IO.File]::WriteAllText($tempPath, $Text, [System.Text.UTF8Encoding]::new($hasBom))
+		if ($MovedText) {
+			$isHistoryLocked = Wait-WebFileLock -Path $script:histLockFilePath -TimeoutSeconds $LockTimeoutSeconds
+			if (!$isHistoryLocked) { return 'busy' }
+			try { Add-ListRecordToHistory -ListRecord @($MovedText | ConvertFrom-Csv) }
+			catch [System.FormatException] { return 'moveInvalid' }
+			catch { Write-Warning ('{0} {1}' -f $script:msg.WebTableMoveFailed, $_.Exception.Message) ; return 'moveFailed' }
+		}
 		Move-TempFileOver -TempPath $tempPath -Path $File.Path -BackupPath ('{0}.bak' -f $File.Path)
 		return 'saved'
 	} finally {
 		if ([System.IO.File]::Exists($tempPath)) { try { [System.IO.File]::Delete($tempPath) } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) } }
+		if ($isHistoryLocked) { Unlock-File $script:histLockFilePath | Out-Null }
 		Unlock-File $File.Lock | Out-Null
 	}
 }
@@ -1793,11 +1826,13 @@ function Invoke-WebRequestHandler {
 			$fileName = [String]$body['name']
 			$fileText = [String]$body['text']
 			# reasonは、画面が、開き直してやり直すか(changed)、そのまま待つか(busy)を決めるのに使う
-			switch (Save-WebFileContent -Name $fileName -Text $fileText -Stamp ([String]$body['stamp'])) {
+			switch (Save-WebFileContent -Name $fileName -Text $fileText -Stamp ([String]$body['stamp']) -MovedText ([String]$body['moved'])) {
 				'unknown' { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown file' }) }
 				'changed' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged ; reason = 'changed' }) }
 				'busy' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileBusy ; reason = 'busy' }) }
 				'invalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebTableInvalid ; reason = 'invalid' }) }
+				'moveInvalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebTableMoveInvalid ; reason = 'moveInvalid' }) }
+				'moveFailed' { return (New-WebJsonResponse -Status 500 -Data @{ error = [String]$script:msg.WebTableMoveFailed ; reason = 'moveFailed' }) }
 				'syntax' { return (New-WebJsonResponse -Status 400 -Data @{ error = ($script:msg.WebScriptInvalid -f (Get-WebScriptSyntaxError -Text $fileText)) ; reason = 'syntax' }) }
 			}
 			# 保存したユーザー設定を、このプロセスにも読み込み直す

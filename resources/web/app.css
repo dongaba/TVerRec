@@ -332,8 +332,9 @@ h2, h3, p { margin: 0; }
 .table-wrap td.col-tools > * { vertical-align: middle; }
 .table-wrap td.col-tools input { margin: 0 6px 0 2px; }
 .table-wrap td a { color: inherit; }
-.table-wrap tr.is-off td:not(.col-tools), .table-wrap tr.is-deleted td:not(.col-tools) { color: var(--muted); }
+.table-wrap tr.is-off td:not(.col-tools), .table-wrap tr.is-deleted td:not(.col-tools), .table-wrap tr.is-moved td:not(.col-tools) { color: var(--muted); }
 .table-wrap tr.is-deleted td:not(.col-tools) { text-decoration: line-through; }
+.table-wrap .table-mark { margin: 0 6px; color: var(--brand-ink); font-weight: 600; }
 /* 保存していない変更のある行と、書き換えた項目 */
 .table-wrap tr.is-changed td.col-tools { box-shadow: inset 3px 0 0 var(--brand-strong), inset -1px 0 0 var(--line); }
 .table-wrap td.is-edited { background: var(--brand-tint); }

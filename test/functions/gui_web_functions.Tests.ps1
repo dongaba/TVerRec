@@ -22,6 +22,9 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
 	# ダウンロードリストの保存で使う、ファイルのロックと置き換えの関数(本番では、initialize.ps1が読み込む)
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
+	# リストの番組を履歴に移すときに使う関数
+	. (Join-Path $script:repoRoot 'src/functions/common_time_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_history_functions.ps1')
 	# 強制停止で使う、プロセスを終了する関数
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	Write-Host ('　テスト対象の関数を読み込みました')
@@ -50,7 +53,9 @@ BeforeAll {
 		$script:listFilePath = Join-Path $script:twRoot 'db/list.csv'
 		$script:listLockFilePath = Join-Path $script:twRoot 'lock/list.lock'
 		$script:histFilePath = Join-Path $script:twRoot 'db/history.csv'
+		$script:histLockFilePath = Join-Path $script:twRoot 'lock/history.lock'
 		[System.IO.File]::WriteAllText($script:listLockFilePath, '')
+		[System.IO.File]::WriteAllText($script:histLockFilePath, '')
 		# initialize.ps1が用意する、ロックの入れ物
 		$script:fileInfo = @{}
 		$script:fileStream = @{}
@@ -1778,6 +1783,94 @@ Describe 'ダウンロードリストとダウンロード履歴のファイル'
 }
 
 #----------------------------------------------------------------------
+# ダウンロードリストの番組を、ダウンロード履歴に移す
+#----------------------------------------------------------------------
+Describe 'ダウンロードリストの番組を履歴に移す' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		Mock Start-Sleep {}
+		$script:tmHeader = '"episodeID","episodePageURL","episodeName"'
+		$script:tmRow1 = '"ep1","https://tver.jp/episodes/ep1","第1話 ""春"""'
+		$script:tmRow2 = '"#ep2","https://tver.jp/episodes/ep2","2行の' + "`n" + '名前"'
+		$script:tmList = (@($script:tmHeader, $script:tmRow1, $script:tmRow2) -join "`n") + "`n"
+		$script:tmRest = (@($script:tmHeader, $script:tmRow1) -join "`n") + "`n"
+		$script:tmMoved = (@($script:tmHeader, $script:tmRow2) -join "`n") + "`n"
+		[System.IO.File]::WriteAllText($script:listFilePath, $script:tmList)
+		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'resources/sample/history.sample.csv') -Destination $script:histFilePath
+		$script:tmStamp = Get-WebFileStamp -Path $script:listFilePath
+		function script:Open-TestLock { Param ([String]$Path) return [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None) }
+	}
+
+	It '選んだ番組を履歴に追記してから、リストから消し、両方のロックを外すこと' {
+		Set-StrictMode -Version Latest
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = $script:tmRest ; stamp = $script:tmStamp ; moved = $script:tmMoved }
+		$response.Status | Should -Be 200
+		[System.IO.File]::ReadAllText($script:listFilePath) | Should -BeExactly $script:tmRest
+		$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+		$rows.Count | Should -Be 1
+		$rows[0].videoPage | Should -Be 'https://tver.jp/episodes/ep2'
+		$rows[0].title | Should -Be "2行の`n名前"
+		$rows[0].videoPath | Should -Be '-- IGNORED --'
+		(Open-TestLock $script:listLockFilePath).Dispose()
+		(Open-TestLock $script:histLockFilePath).Dispose()
+	}
+
+	It '履歴に書き込めなければ、リストを変えずに、失敗を伝えること' {
+		Set-StrictMode -Version Latest
+		Mock Add-CsvRecordWithRetry { throw 'disk full' }
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = $script:tmRest ; stamp = $script:tmStamp ; moved = $script:tmMoved }
+		$response.Status | Should -Be 500
+		$response.Data.error | Should -Be $script:msg.WebTableMoveFailed
+		[System.IO.File]::ReadAllText($script:listFilePath) | Should -BeExactly $script:tmList
+		(Open-TestLock $script:listLockFilePath).Dispose()
+		(Open-TestLock $script:histLockFilePath).Dispose()
+	}
+
+	It 'ほかの処理が履歴のロックを持っている間は、リストも履歴も変えずに「使用中」と返し、リストのロックを外すこと' {
+		Set-StrictMode -Version Latest
+		$before = [System.IO.File]::ReadAllText($script:histFilePath)
+		$other = Open-TestLock $script:histLockFilePath
+		try { $result = Save-WebFileContent -Name 'btnListOpen' -Text $script:tmRest -Stamp $script:tmStamp -MovedText $script:tmMoved -LockTimeoutSeconds 0 }
+		finally { $other.Dispose() }
+		$result | Should -Be 'busy'
+		[System.IO.File]::ReadAllText($script:listFilePath) | Should -BeExactly $script:tmList
+		[System.IO.File]::ReadAllText($script:histFilePath) | Should -BeExactly $before
+		(Open-TestLock $script:listLockFilePath).Dispose()
+	}
+
+	It '画面で開いたあとにリストが書き換えられていたら、履歴に追記しないこと' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::AppendAllText($script:listFilePath, '"ep3","https://tver.jp/episodes/ep3","足した行"' + "`n")
+		Save-WebFileContent -Name 'btnListOpen' -Text $script:tmRest -Stamp $script:tmStamp -MovedText $script:tmMoved | Should -Be 'changed'
+		@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 0
+	}
+
+	It 'エピソードIDを読み取れない行があれば、リストも履歴も変えないこと(<Id>)' -ForEach @(@{ Id = '' } ; @{ Id = '#' } ; @{ Id = 'ep 2' }) {
+		Set-StrictMode -Version Latest
+		$moved = $script:tmMoved + ('"{0}","","x"' -f $Id) + "`n"
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/file' -Body @{ name = 'btnListOpen' ; text = $script:tmRest ; stamp = $script:tmStamp ; moved = $moved }
+		$response.Status | Should -Be 400
+		$response.Data.error | Should -Be $script:msg.WebTableMoveInvalid
+		[System.IO.File]::ReadAllText($script:listFilePath) | Should -BeExactly $script:tmList
+		@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 0
+	}
+
+	It '移す番組がない保存では、履歴のロックを待たないこと' {
+		Set-StrictMode -Version Latest
+		$other = Open-TestLock $script:histLockFilePath
+		try { Save-WebFileContent -Name 'btnListOpen' -Text $script:tmRest -Stamp $script:tmStamp -LockTimeoutSeconds 0 | Should -Be 'saved' }
+		finally { $other.Dispose() }
+	}
+
+	It 'リスト以外のファイルでは、履歴に移せないこと' {
+		Set-StrictMode -Version Latest
+		[System.IO.File]::WriteAllText($script:ignoreFilePath, "a`n")
+		Save-WebFileContent -Name 'btnIgnoreOpen' -Text "b`n" -Stamp (Get-WebFileStamp -Path $script:ignoreFilePath) -MovedText $script:tmMoved | Should -Be 'unknown'
+		[System.IO.File]::ReadAllText($script:ignoreFilePath) | Should -BeExactly "a`n"
+	}
+}
+
+#----------------------------------------------------------------------
 # ユーザー設定ファイル(画面で直接編集する)
 #----------------------------------------------------------------------
 Describe 'ユーザー設定ファイルを画面で編集する' -Skip:$IsWindows {
@@ -2049,6 +2142,12 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		foreach ($name in $tableFiles) { (Get-WebFileDefinition -Name $name).Kind | Should -Be 'table' -Because $name }
 		$script:pgHtml | Should -Match '<dialog id="dlgTable"'
 		$script:pgScript | Should -Match "querySelectorAll\('\[data-table\]'\)"
+	}
+
+	It 'リストの表に、表示中の番組をまとめて履歴に移すボタンがあり、移す番組を保存の要求に含めること' {
+		Set-StrictMode -Version Latest
+		$script:pgHtml | Should -Match '<button type="button" class="btn btn-small" data-bulk="move" data-label="WebTableMove"></button>'
+		$script:pgScript | Should -Match 'moved: movedText\(\)'
 	}
 
 	It '処理のボタンは、起動できる処理のすべてにあり、どれも、アイコンの枠・名前・説明を持つこと' {

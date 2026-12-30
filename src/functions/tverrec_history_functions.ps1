@@ -636,6 +636,66 @@ function Format-HistoryRecord {
 }
 
 #----------------------------------------------------------------------
+# ダウンロードリストの番組を、ダウンロードせずにダウンロード履歴に追記
+#----------------------------------------------------------------------
+function Add-ListRecordToHistory {
+	<#
+		.SYNOPSIS
+			ダウンロードリストの番組を、ダウンロードしたことにして、ダウンロード履歴に追記します。
+
+		.DESCRIPTION
+			履歴に登録した番組は、リスト作成・一括ダウンロード・リストダウンロードで飛ばされます。
+			番組のファイルはないので、ダウンロード対象外の番組と同じく、ファイル名を'-- IGNORED --'にします(整合性検証と統計の対象になりません)。
+			すでに履歴にある番組は、ダウンロードの記録を隠さないよう、追記しません。
+			ただし、最新の履歴が「3:チェック失敗」の番組は、履歴の整理で消えてまた取り直されるため、追記します。
+			履歴ファイルのロックは取得しません。呼び出し元で、ロックを取得した状態で使用してください。
+
+		.PARAMETER ListRecord
+			ダウンロードリストの行を指定します。episodeIDの先頭の「#」(ダウンロード対象外の印)は除きます。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。エピソードIDを読み取れない行があればFormatException、追記に失敗すればその例外をスローします(どちらも、1件も追記しません)。
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][Object[]]$ListRecord)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$newHists = [Ordered]@{}
+	foreach ($record in $ListRecord) {
+		# 古い版で作ったリストには無い列があるので、無ければ空にする
+		$value = @{}
+		foreach ($name in 'episodeID', 'seriesPageURL', 'keyword', 'seriesName', 'seasonName', 'episodeName', 'media', 'broadcastDate') {
+			$value[$name] = if ($record.PSObject.Properties[$name]) { [String]$record.$name } else { '' }
+		}
+		$episodeID = $value.episodeID -replace '^#', ''
+		if ($episodeID -notmatch '\A[A-Za-z0-9_-]+\z') { throw [System.FormatException]::new($script:msg.WebTableMoveInvalid) }
+		$videoPage = 'https://tver.jp/episodes/{0}' -f $episodeID
+		$newHists[$videoPage] = Format-HistoryRecord ([PSCustomObject]@{
+				episodePageURL = $videoPage
+				seriesPageURL  = $value.seriesPageURL
+				keyword        = $value.keyword
+				seriesName     = $value.seriesName
+				seasonName     = $value.seasonName
+				episodeName    = $value.episodeName
+				mediaName      = $value.media
+				broadcastDate  = $value.broadcastDate
+				fileDir        = ''
+				fileName       = '-- IGNORED --'
+				fileRelPath    = '-- IGNORED --'
+				validated      = '0'
+			})
+	}
+	if (Test-Path -LiteralPath $script:histFilePath -PathType Leaf) {
+		foreach ($hist in @(Import-LatestHistoryRecord)) {
+			if ($hist -and $newHists.Contains([String]$hist.videoPage) -and ($hist.videoValidated -ne '3')) { $newHists.Remove([String]$hist.videoPage) }
+		}
+	}
+	if ($newHists.Count -eq 0) { return }
+	@($newHists.Values) | Add-CsvRecordWithRetry -Path $script:histFilePath
+	Start-Sleep -Seconds 1
+}
+
+#----------------------------------------------------------------------
 # ダウンロード履歴ファイルの安全な保存(一時ファイル経由で置換)
 #----------------------------------------------------------------------
 function Save-HistoryFile {
