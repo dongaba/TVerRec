@@ -551,4 +551,75 @@ function Select-UnvalidatedHistory {
 	return $targetHists.ToArray()
 }
 
+#----------------------------------------------------------------------
+# 途中で止まった整合性チェックのやり直し
+#----------------------------------------------------------------------
+function Test-StalledValidation {
+	<#
+		.SYNOPSIS
+			「2:チェック中」のまま、指定した時間が過ぎた番組かどうかを判定します。
+
+		.PARAMETER Record
+			番組の最新の履歴を指定します。
+
+		.PARAMETER StalledHours
+			チェックが途中で止まったとみなす時間を指定します。
+
+		.OUTPUTS
+			[Boolean]
+			チェックを始めた日時(downloadDate)から、指定した時間が過ぎていれば$trueを返します。日時を読み取れない場合も$trueを返します。
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $true)][PSCustomObject]$Record,
+		[Parameter(Mandatory = $true)][Int]$StalledHours
+	)
+	if ($Record.videoValidated -ne '2') { return $false }
+	$startedAt = [DateTime]::MinValue
+	if (![DateTime]::TryParseExact([String]$Record.downloadDate, 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [Ref]$startedAt)) { return $true }
+	return ($startedAt -le (Get-Date).AddHours(-$StalledHours))
+}
+function Reset-StalledValidation {
+	<#
+		.SYNOPSIS
+			整合性チェックの途中で止まり、「2:チェック中」のまま残っている番組を、「0:未チェック」に戻します。
+
+		.DESCRIPTION
+			チェックの途中でTVerRecやPCが止まると、履歴は「2:チェック中」のまま残り、チェックの対象になりません。
+			履歴は複数のPCで共有していることがあり、「2:チェック中」には、別のPCが今チェックしている番組も含まれます。
+			それを二重にチェックしないよう、チェックを始めてから一定の時間が過ぎたものだけを、途中で止まったものとみなします。
+
+		.PARAMETER StalledHours
+			チェックが途中で止まったとみなす時間を指定します。既定は6時間です。
+			(1番組のチェックがこれより長くかかると、別のPCが同じ番組をもう一度チェックすることがあります)
+
+		.OUTPUTS
+			[String]
+			「0:未チェック」に戻す番組があるときだけ、メッセージを出力します。
+
+		.NOTES
+			この関数は以下の処理を行います：
+			1. 途中で止まった番組がなければ、何もせずに終了
+			2. 履歴ファイルをロックし、最新の履歴を読み直す(確認してからロックするまでに、別のPCがチェックを始めていることがあるため)
+			3. 途中で止まった番組を「0:未チェック」に変更したレコードを追記(downloadDateは現在日時)
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'ダウンロード履歴に追記するだけの内部関数のため')]
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $false)][Int]$StalledHours = 6)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	if (!(Test-Path -LiteralPath $script:histFilePath -PathType Leaf)) { return }
+	if (@(Get-LatestHistory).Where({ $_ -and (Test-StalledValidation -Record $_ -StalledHours $StalledHours) }).Count -eq 0) { return }
+	Write-Output ($script:msg.ClearValidationStatus)
+	Wait-FileLock $script:histLockFilePath
+	try {
+		$stalledHists = @(@(Import-LatestHistoryRecord).Where({ $_ -and (Test-StalledValidation -Record $_ -StalledHours $StalledHours) }))
+		foreach ($stalledHist in $stalledHists) {
+			$stalledHist.videoValidated = '0'
+			$stalledHist.downloadDate = Get-TimeStamp
+		}
+		if ($stalledHists.Count -ne 0) { $stalledHists | Add-CsvRecordWithRetry -Path $script:histFilePath }
+	} catch { Write-Warning ($script:msg.HistUpdateFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
+	finally { Unlock-File $script:histLockFilePath | Out-Null }
+}
+
 #endregion 整合性チェック関連処理

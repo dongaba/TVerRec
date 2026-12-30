@@ -3388,6 +3388,91 @@ Describe 'Select-UnvalidatedHistory' {
 }
 
 #----------------------------------------------------------------------
+# 途中で止まった整合性チェックのやり直し
+#----------------------------------------------------------------------
+Describe 'Reset-StalledValidation' {
+	BeforeAll {
+		$script:rsvSaved = @{}
+		foreach ($n in 'histFilePath', 'histLockFilePath') { $script:rsvSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' } }
+		# 履歴の1行を作る(HoursAgo は、downloadDate が何時間前か)
+		$script:rsvMake = {
+			param($name, $validated, [Double]$hoursAgo, $date = (Get-Date).AddHours(-$hoursAgo).ToString('yyyy-MM-dd HH:mm:ss'))
+			[PSCustomObject]@{ videoPage = ('https://tver.jp/episodes/{0}' -f $name) ; videoPath = ('sub/{0}.mp4' -f $name) ; downloadDate = $date ; videoValidated = $validated }
+		}
+		$script:rsvStatus = { param($name) @(Get-LatestHistory).Where({ $_.videoPage -eq ('https://tver.jp/episodes/{0}' -f $name) }).videoValidated }
+	}
+	AfterAll {
+		foreach ($n in $script:rsvSaved.Keys) {
+			if ($script:rsvSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue }
+			else { Set-Variable -Name $n -Scope Script -Value $script:rsvSaved[$n] }
+		}
+	}
+	BeforeEach {
+		$script:histFilePath = Join-Path $TestDrive ('rsv{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+		$script:histLockFilePath = Join-Path $TestDrive 'rsv.lock'
+		Mock Wait-FileLock {}
+		Mock Unlock-File {}
+		Mock Write-Warning {}
+	}
+	It 'チェック中(2)のまま6時間を過ぎた番組だけを、未チェック(0)に戻すこと(ほかに未チェックの番組がなくても戻す)' {
+		@((& $script:rsvMake 'stalled' '2' 6.1), (& $script:rsvMake 'running' '2' 5.9), (& $script:rsvMake 'done' '1' 100), (& $script:rsvMake 'failed' '3' 100)) | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+		$out = @(Reset-StalledValidation)
+		$out | Should -Be @($script:msg.ClearValidationStatus)
+		& $script:rsvStatus 'stalled' | Should -Be '0'
+		& $script:rsvStatus 'running' | Should -Be '2' -Because '別のPCが、今チェックしているかもしれない'
+		& $script:rsvStatus 'done' | Should -Be '1'
+		& $script:rsvStatus 'failed' | Should -Be '3'
+		@(Select-UnvalidatedHistory -Hist (Get-LatestHistory)).videoPage | Should -Be @('https://tver.jp/episodes/stalled')
+	}
+	It '途中で止まった番組がなければ、履歴に追記せず、何も表示しないこと' {
+		@((& $script:rsvMake 'running' '2' 1), (& $script:rsvMake 'done' '1' 100)) | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+		$before = [IO.File]::ReadAllText($script:histFilePath)
+		@(Reset-StalledValidation).Count | Should -Be 0
+		[IO.File]::ReadAllText($script:histFilePath) | Should -Be $before
+	}
+	It '古い「チェック中」のあとに「チェック済」が記録されていれば、戻さないこと' {
+		@((& $script:rsvMake 'ep1' '2' 30), (& $script:rsvMake 'ep1' '1' 29)) | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+		@(Reset-StalledValidation).Count | Should -Be 0
+		& $script:rsvStatus 'ep1' | Should -Be '1'
+	}
+	It '確認してからロックするまでの間に、別のPCがチェックを始めていれば、戻さないこと' {
+		@((& $script:rsvMake 'ep1' '2' 30)) | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+		$script:rsvLockCount = 0
+		# 1回目のロックは最初の確認、2回目のロックは戻すとき。2回目の直前に、別のPCが0に戻してチェックを始めたことにする
+		Mock Wait-FileLock {
+			$script:rsvLockCount++
+			if ($script:rsvLockCount -eq 2) { (& $script:rsvMake 'ep1' '2' 0) | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append }
+		}
+		Reset-StalledValidation | Out-Null
+		$script:rsvLockCount | Should -Be 2
+		@(Import-Csv -LiteralPath $script:histFilePath).videoValidated | Should -Be @('2', '2')
+	}
+	It '日時を読み取れない「チェック中」は、途中で止まったものとして戻すこと' {
+		@((& $script:rsvMake 'ep1' '2' 0 'broken')) | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+		Test-StalledValidation -Record (& $script:rsvMake 'ep1' '2' 0 'broken') -StalledHours 6 | Should -BeTrue
+		Reset-StalledValidation | Out-Null
+		@(Import-Csv -LiteralPath $script:histFilePath)[-1].videoValidated | Should -Be '0'
+	}
+	It '履歴に追記できなければ、警告を出し、例外にせず、ロックを解除すること' {
+		@((& $script:rsvMake 'ep1' '2' 30)) | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+		Mock Add-CsvRecordWithRetry { throw 'locked by test' }
+		{ Reset-StalledValidation | Out-Null } | Should -Not -Throw
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.HistUpdateFailed }
+		Should -Invoke Unlock-File -Times 2 -Exactly
+	}
+	It '履歴ファイルがなければ、何もしないこと' {
+		{ Reset-StalledValidation } | Should -Not -Throw
+		Should -Invoke Wait-FileLock -Times 0 -Exactly
+	}
+	It 'validate_video.ps1 は、未チェックの番組を数える前に呼び出すこと' {
+		$text = Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'src/validate_video.ps1') -Raw
+		$call = [Regex]::Match($text, '(?m)^Reset-StalledValidation\r?$')
+		$call.Success | Should -BeTrue
+		$call.Index | Should -BeLessThan $text.IndexOf('$videoNotValidatedNum =')
+	}
+}
+
+#----------------------------------------------------------------------
 # 保存先ディレクトリの実在する名前への解決
 #----------------------------------------------------------------------
 Describe 'Remove-VideoFileSafely' {

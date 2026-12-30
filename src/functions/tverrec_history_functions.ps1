@@ -50,15 +50,36 @@ function Get-LatestHistory {
 	$latestHists = @()
 	try {
 		Wait-FileLock $script:histLockFilePath
-		# videoPageごとに最新のdownloadDateを持つレコードを取得
-		# * downloadDateは秒単位のため、同じ秒のレコードは後から追記したほうを最新とする(Group-Objectはグループ内の順序を保ち、-Stableは同じ値の順序を保つ)
-		# * videoValidatedの大小で選ぶと、先に追記した「3:チェック失敗」が後から追記した「1:チェック済」を覆ってしまう
-		$latestHists = (Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8) |
-			Group-Object -Property 'videoPage' |
-			ForEach-Object { $_.Group | Sort-Object -Property downloadDate -Stable | Select-Object -Last 1 }
+		$latestHists = Import-LatestHistoryRecord
 	} catch { throw ($script:msg.LoadFailed -f $script:msg.HistFile) }	# * 履歴を読めないまま空で続行すると全番組を未ダウンロード扱いにしてしまうため、他のRead系関数と同様に例外とする
 	finally { Unlock-File $script:histLockFilePath | Out-Null }
 	return $latestHists
+}
+
+#----------------------------------------------------------------------
+# ダウンロード履歴ファイルから、各ビデオページの最新の履歴を読み込み(ロックなし)
+#----------------------------------------------------------------------
+function Import-LatestHistoryRecord {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴ファイルを読み込み、ビデオページごとに最新のレコードを返します。
+
+		.DESCRIPTION
+			履歴ファイルのロックは取得しません。読み込みから追記までを1回のロックの中で行うときに、ロックを取得した状態で呼び出します。
+			読み込むだけのときは、Get-LatestHistoryを使ってください。
+
+		.OUTPUTS
+			[PSCustomObject[]] 各ビデオページの最新履歴レコードの配列
+	#>
+	[OutputType([PSCustomObject])]
+	Param ()
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# videoPageごとに最新のdownloadDateを持つレコードを取得
+	# * downloadDateは秒単位のため、同じ秒のレコードは後から追記したほうを最新とする(Group-Objectはグループ内の順序を保ち、-Stableは同じ値の順序を保つ)
+	# * videoValidatedの大小で選ぶと、先に追記した「3:チェック失敗」が後から追記した「1:チェック済」を覆ってしまう
+	return (Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -ErrorAction Stop) |
+		Group-Object -Property 'videoPage' |
+		ForEach-Object { $_.Group | Sort-Object -Property downloadDate -Stable | Select-Object -Last 1 }
 }
 
 #----------------------------------------------------------------------

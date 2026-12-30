@@ -15,6 +15,7 @@
 		3. 重複レコードの削除
 		4. 番組ファイルの整合性チェック
 		5. 未検証ファイルの再チェック
+		検証の途中で止まって「チェック中」のまま残っている番組は、検証を始めてから6時間が過ぎると、もう一度検証します。
 
 	.PARAMETER guiMode
 		オプションのパラメータ。GUIモードで実行するかどうかを指定します。
@@ -130,6 +131,10 @@ Show-ProgressToast @toastShowParams
 Repair-HistoryFile
 
 if ($script:disableValidation) { Write-Warning ($script:msg.DisclaimerForNotValidating) ; Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp)) ; exit 0 }
+
+#======================================================================
+# 前回までの検証の途中で止まった番組を、検証の対象に戻す
+Reset-StalledValidation
 
 #======================================================================
 # 未検証のファイルが0になるまでループ
