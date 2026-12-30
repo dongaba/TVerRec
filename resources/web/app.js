@@ -30,7 +30,7 @@ async function api(method, path, body) {
 	return data;
 }
 
-// ---------------------------------------------------------------- 配色(OSに合わせる、明るい、暗い)
+// ---------------------------------------------------------------- 配色(OSに合わせる、ライト、ダーク)
 // 選んだ配色は、このブラウザーに覚えさせる(PCごとに好みが違ってよいように、TVerRecの設定ファイルには書かない)
 const THEME_KEY = 'tverrec.theme';
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');

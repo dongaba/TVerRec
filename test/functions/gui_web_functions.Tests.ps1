@@ -1797,9 +1797,12 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$script:pgScript | Should -Match "querySelector\('\.job-name'\)"
 	}
 
-	It '配色は、OSに合わせる・明るい・暗いから選べ、暗い配色が、明るい配色と同じ色の変数をすべて持つこと' {
+	It '配色は、OSに合わせる・ライト・ダークから選べ、ダークの配色が、ライトの配色と同じ色の変数をすべて持つこと' {
 		Set-StrictMode -Version Latest
 		@([RegEx]::Matches($script:pgHtml, 'data-theme-choice="(\w+)"').ForEach({ $_.Groups[1].Value })) | Should -Be @('auto', 'light', 'dark')
+		# 選ぶボタンの名前は、OSやほかのアプリで一般的な呼び方にする(「明るい」「暗い」とは書かない)
+		@('WebThemeAuto', 'WebThemeLight', 'WebThemeDark').ForEach({ $script:langFile.'ja-JP'.$_ }) | Should -Be @('OSに合わせる', 'ライト', 'ダーク')
+		@('WebThemeAuto', 'WebThemeLight', 'WebThemeDark').ForEach({ $script:langFile.'en-US'.$_ }) | Should -Be @('Match OS', 'Light', 'Dark')
 		# スクリプトは、画面を描く前に配色を決められるよう、headで読み込む(bodyの終わりで読み込むと、違う配色が一瞬見える)
 		$script:pgHtml | Should -Match '(?s)<script src="/app\.js"></script>.*</head>'
 		$script:pgScript | Should -Match 'dataset\.theme = '

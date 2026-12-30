@@ -1,4 +1,4 @@
-/* TVerRec ブラウザー版GUI。色と角の丸みは、すべて下の変数で決める(明るい配色と暗い配色を、変数の値だけで切り替える) */
+/* TVerRec ブラウザー版GUI。色と角の丸みは、すべて下の変数で決める(ライトの配色とダークの配色を、変数の値だけで切り替える) */
 :root, :root[data-theme="light"] {
 	color-scheme: light;
 	--brand-strong: #c93a33; --brand-deep: #ae2f29; --brand-ink: #b5332d; --brand-tint: #fdecea;
@@ -10,7 +10,7 @@
 	--overlay: rgba(243, 244, 246, 0.94); --backdrop: rgba(0, 0, 0, 0.4);
 	--log-Output: #25313a; --log-Error: #c62828; --log-Warning: #a2500f; --log-Verbose: #5f6b7a; --log-Debug: #2f62c4; --log-Information: #68707b;
 }
-/* 暗い配色。data-themeは、app.jsが、選ばれた配色(「OSに合わせる」ではOSの配色)に合わせて付ける */
+/* ダークの配色。data-themeは、app.jsが、選ばれた配色(「OSに合わせる」ではOSの配色)に合わせて付ける */
 :root[data-theme="dark"] {
 	color-scheme: dark;
 	--brand-strong: #cf4039; --brand-deep: #b5332d; --brand-ink: #ff8a80; --brand-tint: #3a211f;
