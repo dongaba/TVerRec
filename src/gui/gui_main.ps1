@@ -94,26 +94,26 @@ function Limit-LogLine {
 			指定された最大行数を超えるログエントリを削除します。
 			これにより、メモリ使用量を制御し、パフォーマンスを維持します。
 
-		.PARAMETER richTextBox
+		.PARAMETER RichTextBox
 			ログを表示するRichTextBoxコントロール
 
-		.PARAMETER limit
+		.PARAMETER Limit
 			保持する最大行数
 
 		.OUTPUTS
 			System.Void
 
 		.EXAMPLE
-			Limit-LogLine -richTextBox $outText -limit 1000
+			Limit-LogLine -RichTextBox $outText -Limit 1000
 	#>
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)]$richTextBox,
-		[Parameter(Mandatory = $true)]$limit
+		[Parameter(Mandatory = $true)]$RichTextBox,
+		[Parameter(Mandatory = $true)]$Limit
 	)
-	if ($richTextBox.Document.Blocks.Count -gt $limit) {
-		$linesToRemove = $richTextBox.Document.Blocks.Count - $limit
-		for ($i = 0 ; $i -lt $linesToRemove ; $i++) { $richTextBox.Document.Blocks.Remove($richTextBox.Document.Blocks.FirstBlock) | Out-Null }
+	if ($RichTextBox.Document.Blocks.Count -gt $Limit) {
+		$linesToRemove = $RichTextBox.Document.Blocks.Count - $Limit
+		for ($i = 0 ; $i -lt $linesToRemove ; $i++) { $RichTextBox.Document.Blocks.Remove($RichTextBox.Document.Blocks.FirstBlock) | Out-Null }
 	}
 	Remove-Variable -Name richTextBox, limit, linesToRemove, i -ErrorAction SilentlyContinue
 }
@@ -130,28 +130,28 @@ function Out-ExecutionLog {
 			指定されたメッセージをテキストボックスに出力し、メッセージタイプに応じて色分けを行います。
 			ログの最大行数を超えた場合は、古いログを自動的に削除します。
 
-		.PARAMETER message
+		.PARAMETER Message
 			出力するメッセージ
 
-		.PARAMETER type
+		.PARAMETER Type
 			メッセージのタイプ（Output, Error, Warning, Verbose, Debug, Information）
 
 		.OUTPUTS
 			System.Void
 
 		.EXAMPLE
-			Out-ExecutionLog -message "処理が完了しました" -type "Output"
+			Out-ExecutionLog -Message "処理が完了しました" -Type "Output"
 	#>
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $false)][String]$message = '',
-		[Parameter(Mandatory = $false)][String]$type = 'Output'
+		[Parameter(Mandatory = $false)][String]$Message = '',
+		[Parameter(Mandatory = $false)][String]$Type = 'Output'
 	)
 	if ($script:guiMaxExecLogLines -gt 0) { Limit-LogLine $outText $script:guiMaxExecLogLines }
 	$rtfRange = [System.Windows.Documents.TextRange]::new($outText.Document.ContentEnd, $outText.Document.ContentEnd)
-	if ($type -eq 'Output') { $rtfRange.Text = ("{0}`n" -f $Message) }
-	else { $rtfRange.Text = ("{0}: {1}`n" -f $type, $Message) }
-	$rtfRange.ApplyPropertyValue([System.Windows.Documents.TextElement]::ForegroundProperty, $msgTypesColorMap[$type] )
+	if ($Type -eq 'Output') { $rtfRange.Text = ("{0}`n" -f $Message) }
+	else { $rtfRange.Text = ("{0}: {1}`n" -f $Type, $Message) }
+	$rtfRange.ApplyPropertyValue([System.Windows.Documents.TextElement]::ForegroundProperty, $msgTypesColorMap[$Type] )
 	$outText.ScrollToEnd()
 	Remove-Variable -Name message, type, rtfRange -ErrorAction SilentlyContinue
 }

@@ -249,9 +249,9 @@ if (Test-GuiScriptPath -ScriptPath $myInvocation.ScriptName) {
 		Write-Warning ($script:msg.YtdlKindUnsupported -f $script:preferredYoutubedl)
 		$script:preferredYoutubedl = Get-YtdlKind -Kind $script:preferredYoutubedl
 	}
-	try { if (!$script:disableUpdateYoutubedl) { Invoke-ToolUpdateCheck -scriptName 'update_youtube-dl.ps1' -targetName $script:preferredYoutubedl } }
+	try { if (!$script:disableUpdateYoutubedl) { Invoke-ToolUpdateCheck -ScriptName 'update_youtube-dl.ps1' -TargetName $script:preferredYoutubedl } }
 	catch { Write-Warning ($script:msg.YoutubeDLVersionCheckFailed) }
-	try { if (!$script:disableUpdateFfmpeg) { Invoke-ToolUpdateCheck -scriptName 'update_ffmpeg.ps1' -targetName 'ffmpeg' } }
+	try { if (!$script:disableUpdateFfmpeg) { Invoke-ToolUpdateCheck -ScriptName 'update_ffmpeg.ps1' -TargetName 'ffmpeg' } }
 	catch { Write-Warning ($script:msg.FfmpegVersionCheckFailed) }
 	# PowerShellの最新化チェック(案内のみ)
 	try { Invoke-PowerShellUpdateCheck }

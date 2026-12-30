@@ -32,10 +32,10 @@ function Get-JsonProperty {
 		.DESCRIPTION
 			Set-StrictModeが有効でも、途中のプロパティが存在しない場合に例外とならず$nullを返します。
 
-		.PARAMETER object
+		.PARAMETER Object
 			取得元のオブジェクト。
 
-		.PARAMETER path
+		.PARAMETER Path
 			たどるプロパティ名の配列。
 
 		.EXAMPLE
@@ -44,11 +44,11 @@ function Get-JsonProperty {
 	[CmdletBinding()]
 	[OutputType([Object])]
 	Param (
-		[Parameter(Mandatory = $false)][AllowNull()][Object]$object,
-		[Parameter(Mandatory = $true)][String[]]$path
+		[Parameter(Mandatory = $false)][AllowNull()][Object]$Object,
+		[Parameter(Mandatory = $true)][String[]]$Path
 	)
-	$current = $object
-	foreach ($name in $path) {
+	$current = $Object
+	foreach ($name in $Path) {
 		if ($null -eq $current) { return $null }
 		if ($current.PSObject.Properties.Name -contains $name) { $current = $current.$name }
 		else { return $null }
@@ -69,10 +69,10 @@ function Select-JsonItem {
 			StrictModeでは「$result.Contents.Contents」のような書き方は、一覧が空だとエラーになります。
 			キーワードの番組がたまたま0件だっただけで処理全体が止まらないように、この関数を使います。
 
-		.PARAMETER object
+		.PARAMETER Object
 			取得元のオブジェクト。$nullを指定した場合は何も返しません。
 
-		.PARAMETER path
+		.PARAMETER Path
 			プロパティ名の配列(階層順)。途中に一覧があれば、その全件をたどります。
 
 		.OUTPUTS
@@ -86,11 +86,11 @@ function Select-JsonItem {
 	#>
 	[OutputType([Object])]
 	Param (
-		[Parameter(Mandatory = $false)][AllowNull()][Object]$object,
-		[Parameter(Mandatory = $true)][String[]]$path
+		[Parameter(Mandatory = $false)][AllowNull()][Object]$Object,
+		[Parameter(Mandatory = $true)][String[]]$Path
 	)
-	$items = @($object)
-	foreach ($name in $path) {
+	$items = @($Object)
+	foreach ($name in $Path) {
 		$items = @(foreach ($item in $items) {
 				if (($null -ne $item) -and $item.PSObject.Properties[$name]) { $item.$name }
 			})
@@ -112,15 +112,15 @@ function Get-BroadcasterName {
 			対応表は初回の呼び出し時に読み込み、以降は読み込み済みの内容を使用します。
 			対応表にない放送局IDの場合は$nullを返します。
 
-		.PARAMETER broadcasterID
+		.PARAMETER BroadcasterID
 			放送局ID(例: tx)。
 
 		.EXAMPLE
-			Get-BroadcasterName -broadcasterID 'tx'
+			Get-BroadcasterName -BroadcasterID 'tx'
 	#>
 	[CmdletBinding()]
 	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$broadcasterID)
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$BroadcasterID)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if ($null -eq $script:broadcasterMap) {
 		$map = @{}
@@ -133,7 +133,7 @@ function Get-BroadcasterName {
 		} catch { Write-Warning ($script:msg.BroadcasterListLoadFailed -f $_.Exception.Message) }
 		$script:broadcasterMap = $map
 	}
-	if ($script:broadcasterMap.ContainsKey($broadcasterID)) { return $script:broadcasterMap[$broadcasterID] }
+	if ($script:broadcasterMap.ContainsKey($BroadcasterID)) { return $script:broadcasterMap[$BroadcasterID] }
 	return $null
 }
 
@@ -154,10 +154,10 @@ function Add-BroadcasterMapping {
 			- すでに対応表に登録されている場合
 			- 対応表を書き込めない場合
 
-		.PARAMETER broadcasterID
+		.PARAMETER BroadcasterID
 			放送局ID(例: ftb)。
 
-		.PARAMETER broadcasterName
+		.PARAMETER BroadcasterName
 			放送局名(旧APIのBroadcasterNameと同じ値)。
 
 		.OUTPUTS
@@ -166,12 +166,12 @@ function Add-BroadcasterMapping {
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '対応表ファイルへ追記する内部関数のため')]
 	[OutputType([Boolean])]
 	Param (
-		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$broadcasterID,
-		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$broadcasterName
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$BroadcasterID,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$BroadcasterName
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$id = $broadcasterID.Trim()
-	$name = ($broadcasterName -replace '[\t\r\n]+', ' ').Trim()
+	$id = $BroadcasterID.Trim()
+	$name = ($BroadcasterName -replace '[\t\r\n]+', ' ').Trim()
 	if (($id -cnotmatch '^[A-Za-z0-9_-]+$') -or ($name -eq '') -or ($name -ceq $id)) { return $false }
 	try {
 		$confPath = Join-Path $script:broadcasterDir 'broadcaster.conf'
@@ -208,7 +208,7 @@ function Remove-SpecialNote {
 			入力テキストから特定の特殊文字（《》、【】）で囲まれた文字列を削除します。
 			ただし、括弧の組ごとに判定し、括弧の間が10文字以上ある組だけを削除します（短い組は残します）。
 
-		.PARAMETER text
+		.PARAMETER Text
 			処理対象のテキストを指定します。
 
 		.OUTPUTS
@@ -216,7 +216,7 @@ function Remove-SpecialNote {
 			特殊文字で囲まれた文字列が削除されたテキスト。
 
 		.EXAMPLE
-			$cleanedText = Remove-SpecialNote -text "これは【テスト】です"
+			$cleanedText = Remove-SpecialNote -Text "これは【テスト】です"
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -226,26 +226,26 @@ function Remove-SpecialNote {
 			4. 処理後のテキストを返す
 	#>
 	[CmdletBinding(SupportsShouldProcess = $true)]
-	Param ([Parameter(Mandatory = $false)][String]$text = '')
+	Param ([Parameter(Mandatory = $false)][String]$Text = '')
 	begin {
 		Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	}
 	process {
-		if ($PSCmdlet.ShouldProcess($text, 'Trim characters')) {
+		if ($PSCmdlet.ShouldProcess($Text, 'Trim characters')) {
 			# 括弧の組ごとに、間が10文字以上ある組だけを削除する(長い組が1つあるだけで、【再】のような短い組まで消さないため)
 			# * 括弧を含めた長さ-1が、従来の「開き括弧と閉じ括弧の位置の差」にあたる
 			# * 置換のスクリプトブロックの中から削除の有無を伝えるため、ハッシュテーブルを使う
 			$state = @{ Removed = $false }
-			$result = [regex]::Replace($text, '《.*?》|【.*?】', {
-					Param ($m)
-					if (($m.Value.Length - 1) -gt 10) { $state.Removed = $true ; return '' }
-					return $m.Value
+			$result = [regex]::Replace($Text, '《.*?》|【.*?】', {
+					Param ($M)
+					if (($M.Value.Length - 1) -gt 10) { $state.Removed = $true ; return '' }
+					return $M.Value
 				})
-			if ($state.Removed) { $text = ($result -replace '\s+', ' ').Trim() }
+			if ($state.Removed) { $Text = ($result -replace '\s+', ' ').Trim() }
 		}
 	}
 	end {
-		return $text
+		return $Text
 	}
 }
 
@@ -264,19 +264,19 @@ function Format-VideoInfoText {
 			- エピソード番号の補正と2桁への0埋め
 			- 放送日への年の補完
 
-		.PARAMETER seriesName
+		.PARAMETER SeriesName
 			シリーズ名。
 
-		.PARAMETER seasonName
+		.PARAMETER SeasonName
 			シーズン名。
 
-		.PARAMETER episodeName
+		.PARAMETER EpisodeName
 			エピソード名。
 
-		.PARAMETER episodeNum
+		.PARAMETER EpisodeNum
 			エピソード番号。
 
-		.PARAMETER broadcastDate
+		.PARAMETER BroadcastDate
 			放送日の表示文字列(例: 10月18日(日)放送)。
 
 		.OUTPUTS
@@ -286,44 +286,44 @@ function Format-VideoInfoText {
 	[CmdletBinding()]
 	[OutputType([PSCustomObject])]
 	Param (
-		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$seriesName,
-		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$seasonName,
-		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$episodeName,
-		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$episodeNum,
-		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$broadcastDate
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$SeriesName,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$SeasonName,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$EpisodeName,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$EpisodeNum,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$BroadcastDate
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$videoSeries = $seriesName
-	$videoSeason = $seasonName
-	$videoEpisodeNum = $episodeNum
+	$videoSeries = $SeriesName
+	$videoSeason = $SeasonName
+	$videoEpisodeNum = $EpisodeNum
 	# 「《」と「》」で挟まれた文字を除去
-	if ($script:removeSpecialNote) { $videoSeason = Remove-SpecialNote $videoSeason ; $episodeName = Remove-SpecialNote $episodeName }
+	if ($script:removeSpecialNote) { $videoSeason = Remove-SpecialNote $videoSeason ; $EpisodeName = Remove-SpecialNote $EpisodeName }
 	# シーズン名が本編の場合はシーズン名をクリア
 	if ($videoSeason -eq '本編') { $videoSeason = '' }
 	# シリーズ名がシーズン名を含む場合はシーズン名をクリア
 	if ($videoSeries -cmatch [RegEx]::Escape($videoSeason)) { $videoSeason = '' }
 	# エピソード番号を極力修正
-	if (($videoEpisodeNum -match '^\d+$') -and (([Int]$videoEpisodeNum -eq 1) -or ([Int]$videoEpisodeNum % 10 -eq 0)) -and ($episodeName -imatch '((?:#|第|Episode|ep|Take|Vol|Part|Chapter|Flight|Karte|Case|Stage|Mystery|Ope|Story|Sign|Trap|Letter|Act)+\.?\s?)(\d+)(.*)')) { $videoEpisodeNum = $matches[2] }
+	if (($videoEpisodeNum -match '^\d+$') -and (([Int]$videoEpisodeNum -eq 1) -or ([Int]$videoEpisodeNum % 10 -eq 0)) -and ($EpisodeName -imatch '((?:#|第|Episode|ep|Take|Vol|Part|Chapter|Flight|Karte|Case|Stage|Mystery|Ope|Story|Sign|Trap|Letter|Act)+\.?\s?)(\d+)(.*)')) { $videoEpisodeNum = $matches[2] }
 	# エピソード番号が1桁の際は頭0埋めして2桁に
 	$videoEpisodeNum = $videoEpisodeNum.PadLeft(2, '0')
 	# 放送日を整形
-	if ($broadcastDate -cmatch '([0-9]+)(月)([0-9]+)(日)(.+?)(放送|配信)') {	# ! きょうのわんこなど「2025/3/17週放送」のようなパターンもある
+	if ($BroadcastDate -cmatch '([0-9]+)(月)([0-9]+)(日)(.+?)(放送|配信)') {	# ! きょうのわんこなど「2025/3/17週放送」のようなパターンもある
 		$currentYear = (Get-Date).Year
 		try {
 			$parsedBroadcastDate = [DateTime]::ParseExact(('{0}{1}{2}' -f $currentYear, $matches[1].PadLeft(2, '0'), $matches[3].PadLeft(2, '0')), 'yyyyMMdd', $null)
 			# * 実日付の翌日よりも放送日が未来だったら当年ではなく昨年の番組と判断する(年末の番組を年初にダウンロードするケース)
 			$broadcastYear = $parsedBroadcastDate -gt (Get-Date).AddDays(+1) ? $currentYear - 1 : $currentYear
-			$broadcastDate = ('{0}年{1}{2}{3}{4}{5}' -f $broadcastYear, $matches[1].PadLeft(2, '0'), $matches[2], $matches[3].PadLeft(2, '0'), $matches[4], $matches[6])
+			$BroadcastDate = ('{0}年{1}{2}{3}{4}{5}' -f $broadcastYear, $matches[1].PadLeft(2, '0'), $matches[2], $matches[3].PadLeft(2, '0'), $matches[4], $matches[6])
 		} catch {
 			# * 上記でエラーが出た場合は年が間違っているはず。年が不明なので年無しで整形する
-			$broadcastDate = ('{0}{1}{2}{3}{4}' -f $matches[1].PadLeft(2, '0'), $matches[2], $matches[3].PadLeft(2, '0'), $matches[4], $matches[6])
+			$BroadcastDate = ('{0}{1}{2}{3}{4}' -f $matches[1].PadLeft(2, '0'), $matches[2], $matches[3].PadLeft(2, '0'), $matches[4], $matches[6])
 		}
 	}
 	return [PSCustomObject]@{
 		seasonName    = $videoSeason
-		episodeName   = $episodeName
+		episodeName   = $EpisodeName
 		episodeNum    = $videoEpisodeNum
-		broadcastDate = $broadcastDate
+		broadcastDate = $BroadcastDate
 	}
 }
 
@@ -467,7 +467,7 @@ function Build-VideoInfoObject {
 		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$DescriptionText
 	)
 	# 「《」と「》」で挟まれた文字の除去、シーズン名・エピソード番号・放送日の整形
-	$formatted = Format-VideoInfoText -seriesName $SeriesName -seasonName $SeasonName -episodeName $EpisodeName -episodeNum $EpisodeNum -broadcastDate $BroadcastDate
+	$formatted = Format-VideoInfoText -SeriesName $SeriesName -SeasonName $SeasonName -EpisodeName $EpisodeName -EpisodeNum $EpisodeNum -BroadcastDate $BroadcastDate
 	return [PSCustomObject]@{
 		seriesName      = $SeriesName
 		seriesID        = $SeriesID

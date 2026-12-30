@@ -47,15 +47,15 @@ function Remove-File {
 			- `Write-Information` を使用して処理状況を表示
 			- 検索条件、削除対象ファイル、実際の削除操作を表示
 
-		.PARAMETER basePath
+		.PARAMETER BasePath
 			検索対象のディレクトリまたはファイルを指定します。
 			パイプライン入力の場合は、FileInfo オブジェクトとして受け取ります。
 
-		.PARAMETER conditions
+		.PARAMETER Conditions
 			削除対象のファイル名パターン（ワイルドカード可）の配列。
 			パイプライン入力の場合は不要です。
 
-		.PARAMETER delPeriod
+		.PARAMETER DelPeriod
 			削除対象となるファイルの最終更新日時の閾値（日数単位）。
 			この日数よりも古いファイルが削除されます。
 
@@ -68,13 +68,13 @@ function Remove-File {
 			なし（[Void]）
 
 		.EXAMPLE
-			PS> Remove-File -basePath "C:\Logs" -conditions @("*.log", "*.tmp") -delPeriod 30
+			PS> Remove-File -BasePath "C:\Logs" -Conditions @("*.log", "*.tmp") -DelPeriod 30
 
 			`C:\Logs` 内の `*.log` および `*.tmp` ファイルのうち、
 			最終更新日時が 30 日よりも古いファイルを削除します。
 
 		.EXAMPLE
-			PS> Get-ChildItem -Path "C:\Logs" -Recurse -File | Remove-File -delPeriod 7
+			PS> Get-ChildItem -Path "C:\Logs" -Recurse -File | Remove-File -DelPeriod 7
 
 			パイプラインを使用して、`C:\Logs` 内のすべてのファイルから
 			7日以上経過したものを削除します。
@@ -90,22 +90,22 @@ function Remove-File {
 	[OutputType([Void])]
 	Param (
 		[Parameter(Mandatory = $true, ValueFromPipeline = $true, ValueFromPipelineByPropertyName = $true)]
-		[System.IO.FileInfo]$basePath,
+		[System.IO.FileInfo]$BasePath,
 
 		[Parameter(Mandatory = $false)]
-		[String[]]$conditions,
+		[String[]]$Conditions,
 
 		[Parameter(Mandatory = $true)]
-		[int32]$delPeriod
+		[int32]$DelPeriod
 	)
 	begin {
 		Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-		$limitDateTime = (Get-Date).AddDays(-1 * $delPeriod)
+		$limitDateTime = (Get-Date).AddDays(-1 * $DelPeriod)
 		$targetFiles = [System.Collections.Generic.List[String]]::new()
 	}
 
 	process {
-		if ($conditions) {
+		if ($Conditions) {
 			# 条件指定がある場合の処理
 			if ($script:enableMultithread) {
 				Write-Debug ('Multithread Processing Enabled')
@@ -113,10 +113,10 @@ function Remove-File {
 					# 並列処理のrunspaceでは$script:が参照できないため、$using:で渡せるようローカル変数に退避
 					$parallelMsg = $script:msg
 					# 並列処理で見つかったファイルを一時的に格納
-					$parallelResults = $conditions | ForEach-Object -ThrottleLimit $script:multithreadNum -Parallel {
+					$parallelResults = $Conditions | ForEach-Object -ThrottleLimit $script:multithreadNum -Parallel {
 						$deleteMsg = $using:parallelMsg	# * $using:x.Prop の形は PSScriptAnalyzer が誤検知するため、一度ローカル変数で受ける
 						Write-Debug ($deleteMsg.DeleteCondition -f $_)
-						Get-ChildItem -LiteralPath $using:basePath -Recurse -File -Filter $_ -ErrorAction SilentlyContinue |
+						Get-ChildItem -LiteralPath $using:BasePath -Recurse -File -Filter $_ -ErrorAction SilentlyContinue |
 							Where-Object { $_.LastWriteTime -lt $using:limitDateTime } |
 							ForEach-Object { Write-Debug ($deleteMsg.DeleteTarget -f $_.FullName) ; $_.FullName }
 						}
@@ -125,9 +125,9 @@ function Remove-File {
 					} catch { Write-Warning ($script:msg.FileCannotBeDeleted) }
 				} else {
 					try {
-						foreach ($condition in $conditions) {
+						foreach ($condition in $Conditions) {
 							Write-Debug ($script:msg.DeleteCondition -f $condition)
-							$files = Get-ChildItem -LiteralPath $basePath -Recurse -File -Filter $condition -ErrorAction SilentlyContinue |
+							$files = Get-ChildItem -LiteralPath $BasePath -Recurse -File -Filter $condition -ErrorAction SilentlyContinue |
 								Where-Object { $_.LastWriteTime -lt $limitDateTime } |
 								ForEach-Object { Write-Debug ($script:msg.DeleteTarget -f $_.FullName) ; $_.FullName }
 						if ($files) { $targetFiles.AddRange([String[]]@($files)) }	# * Object[]や単一のStringのままではList[String].AddRangeに渡せず例外になる
@@ -136,7 +136,7 @@ function Remove-File {
 			}
 		} else {
 			# パイプライン入力の場合の処理
-			if ($basePath.LastWriteTime -lt $limitDateTime) { Write-Debug ($script:msg.DeleteTarget -f $basePath.FullName) ; $targetFiles.Add($basePath.FullName) }
+			if ($BasePath.LastWriteTime -lt $limitDateTime) { Write-Debug ($script:msg.DeleteTarget -f $BasePath.FullName) ; $targetFiles.Add($BasePath.FullName) }
 		}
 	}
 
@@ -164,10 +164,10 @@ function Expand-Zip {
 			指定したZIPファイル (`path`) を、指定した展開先 (`destination`) に解凍する。
 			すでに展開先に同名のファイルが存在する場合は、上書きする。
 
-		.PARAMETER path
+		.PARAMETER Path
 			展開するZIPファイルのパス。
 
-		.PARAMETER destination
+		.PARAMETER Destination
 			ZIPファイルを展開するディレクトリのパス。
 
 		.INPUTS
@@ -178,12 +178,12 @@ function Expand-Zip {
 			なし（[Void]）
 
 		.EXAMPLE
-			PS> Expand-Zip -path "C:\Backup\data.zip" -destination "C:\ExtractedData"
+			PS> Expand-Zip -Path "C:\Backup\data.zip" -Destination "C:\ExtractedData"
 
 			`C:\Backup\data.zip` を `C:\ExtractedData` に展開する。
 
 		.EXAMPLE
-			PS> Expand-Zip -path "/home/user/archive.zip" -destination "/home/user/unpacked"
+			PS> Expand-Zip -Path "/home/user/archive.zip" -Destination "/home/user/unpacked"
 
 			`/home/user/archive.zip` を `/home/user/unpacked` に展開する（Linux環境）。
 
@@ -195,15 +195,15 @@ function Expand-Zip {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$path,
-		[Parameter(Mandatory = $true)][String]$destination
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String]$Destination
 	)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
-	if (Test-Path -Path $path) {
-		Write-Verbose ('Extracting {0} into {1}' -f $path, $destination)
-		[System.IO.Compression.ZipFile]::ExtractToDirectory($path, $destination, $true)
-		Write-Verbose ('Extracted {0}' -f $path)
-	} else { throw ($script:msg.FileNotFound -f $path) }
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Path)
+	if (Test-Path -Path $Path) {
+		Write-Verbose ('Extracting {0} into {1}' -f $Path, $Destination)
+		[System.IO.Compression.ZipFile]::ExtractToDirectory($Path, $Destination, $true)
+		Write-Verbose ('Extracted {0}' -f $Path)
+	} else { throw ($script:msg.FileNotFound -f $Path) }
 	Remove-Variable -Name path, destination -ErrorAction SilentlyContinue
 }
 
@@ -420,7 +420,7 @@ function Lock-File {
 		.DESCRIPTION
 			指定したファイル (`path`) を開き、読み書きロックを設定することで、他のプロセスによるアクセスを防ぐ。
 
-		.PARAMETER path
+		.PARAMETER Path
 			ロックするファイルのパス。
 
 		.INPUTS
@@ -433,12 +433,12 @@ function Lock-File {
 			- `result` : ロックの成否（`$true` または `$false`）
 
 		.EXAMPLE
-			PS> Lock-File -path "C:\Temp\test.txt"
+			PS> Lock-File -Path "C:\Temp\test.txt"
 
 			`C:\Temp\test.txt` をロックする。
 
 		.EXAMPLE
-			PS> $lockResult = Lock-File -path "/home/user/data.log"
+			PS> $lockResult = Lock-File -Path "/home/user/data.log"
 			PS> $lockResult.result
 
 			`/home/user/data.log` をロックし、結果 (`$true` または `$false`) を取得。
@@ -450,23 +450,23 @@ function Lock-File {
 	#>
 	[CmdletBinding()]
 	[OutputType([PSCustomObject])]
-	Param ([Parameter(Mandatory = $true)][String]$path)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Path)
 	try {
 		# ファイルを開こうとしファイルロックを検出
-		$script:fileInfo[$path] = [System.IO.FileInfo]::new($path)
-		$script:fileStream[$path] = $script:fileInfo[$path].Open([System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+		$script:fileInfo[$Path] = [System.IO.FileInfo]::new($Path)
+		$script:fileStream[$Path] = $script:fileInfo[$Path].Open([System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 		$result = $true
 		$errorMessage = ''
 	} catch {
 		# 失敗理由(他プロセス/他ホストによる保持、権限不足など)を呼び出し元で参照できるよう保持
 		$result = $false
 		$errorMessage = $_.Exception.Message
-		Write-Debug ('{0} - Failed to lock {1}: {2}' -f $MyInvocation.MyCommand.Name, $path, $errorMessage)
+		Write-Debug ('{0} - Failed to lock {1}: {2}' -f $MyInvocation.MyCommand.Name, $Path, $errorMessage)
 	}
 	# 結果の返却
 	return [PSCustomObject]@{
-		path         = $path
+		path         = $Path
 		result       = $result
 		errorMessage = $errorMessage
 	}
@@ -480,10 +480,10 @@ function Wait-FileLock {
 		.SYNOPSIS
 			ファイルのロックが取得できるまで待機する。上限時間を超えた場合は例外をスローする。
 
-		.PARAMETER path
+		.PARAMETER Path
 			ロックするファイルのパス。
 
-		.PARAMETER timeoutSeconds
+		.PARAMETER TimeoutSeconds
 			待機の上限秒数(既定: 60)。
 
 		.NOTES
@@ -494,17 +494,17 @@ function Wait-FileLock {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$path,
-		[Int32]$timeoutSeconds = 60
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Int32]$TimeoutSeconds = 60
 	)
 	$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 	$lastNoticeSeconds = -1
 	while ($true) {
-		$lockResult = Lock-File $path
+		$lockResult = Lock-File $Path
 		if ($lockResult.result) { return }
-		if ($stopwatch.Elapsed.TotalSeconds -ge $timeoutSeconds) {
-			Write-Warning ($script:msg.LockWaitTimeout -f $timeoutSeconds, $path, $lockResult.errorMessage)
-			throw ($script:msg.LockWaitTimeout -f $timeoutSeconds, $path, $lockResult.errorMessage)
+		if ($stopwatch.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+			Write-Warning ($script:msg.LockWaitTimeout -f $TimeoutSeconds, $Path, $lockResult.errorMessage)
+			throw ($script:msg.LockWaitTimeout -f $TimeoutSeconds, $Path, $lockResult.errorMessage)
 		}
 		# 待機メッセージは再試行間隔が短くなっても約1秒に1回だけ表示する
 		if (($stopwatch.Elapsed.TotalSeconds - $lastNoticeSeconds) -ge 1) {
@@ -526,7 +526,7 @@ function Unlock-File {
 		.DESCRIPTION
 			`Lock-File` 関数でロックされたファイルを解放し、他のプロセスがアクセスできるようにする。
 
-		.PARAMETER path
+		.PARAMETER Path
 			ロックを解除するファイルのパス。
 
 		.INPUTS
@@ -539,12 +539,12 @@ function Unlock-File {
 			- `result` : ロック解除の成否（`$true` または `$false`）
 
 		.EXAMPLE
-			PS> Unlock-File -path "C:\Temp\test.txt"
+			PS> Unlock-File -Path "C:\Temp\test.txt"
 
 			`C:\Temp\test.txt` のロックを解除する。
 
 		.EXAMPLE
-			PS> $unlockResult = Unlock-File -path "/home/user/data.log"
+			PS> $unlockResult = Unlock-File -Path "/home/user/data.log"
 			PS> $unlockResult.result
 
 			`/home/user/data.log` のロックを解除し、結果 (`$true` または `$false`) を取得。
@@ -556,21 +556,21 @@ function Unlock-File {
 	#>
 	[CmdletBinding()]
 	[OutputType([PSCustomObject])]
-	Param ([Parameter(Mandatory = $true)][String]$path)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
-	if (Test-Path $path) {
-		if ($script:fileStream[$path]) {
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Path)
+	if (Test-Path $Path) {
+		if ($script:fileStream[$Path]) {
 			# ロックされていなければストリームを閉じる
-			$script:fileStream[$path].Close()
-			$script:fileStream[$path].Dispose()
-			$script:fileStream[$path] = $null
-			$script:fileStream.Remove($path)
+			$script:fileStream[$Path].Close()
+			$script:fileStream[$Path].Dispose()
+			$script:fileStream[$Path] = $null
+			$script:fileStream.Remove($Path)
 		}
 		$result = $true
 	} else { $result = $false }
 	# 結果の返却
 	return [PSCustomObject]@{
-		path   = $path
+		path   = $Path
 		result = $result
 	}
 }

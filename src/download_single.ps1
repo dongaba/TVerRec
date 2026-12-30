@@ -256,7 +256,7 @@ try {
 
 		# 入力の検証
 		$script:videoPageList = $script:videoPageList.Where({ $_ -ne '' })
-		if (-not $script:videoPageList) { break }
+		if (!$script:videoPageList) { break }
 
 		# ダウンロード処理
 		foreach ($videoLink in $script:videoPageList) {
@@ -272,8 +272,8 @@ try {
 					Write-Output ($script:msg.MediumBoldBorder)
 					Write-Output ('{0}: {1}' -f $script:msg.SingleDownloadTVerURL, $videoLink)
 					# * 共有URLに付与される「?p=0」「?play=feature」などのクエリ文字列を除いてエピソードIDを抽出 (#301)
-					$episodeID = Get-EpisodeIDFromURL -url $videoLink
-					if ($episodeID) { Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $script:forceSingleDownload }
+					$episodeID = Get-EpisodeIDFromURL -Url $videoLink
+					if ($episodeID) { Invoke-VideoDownload -Keyword $keyword -EpisodeID $episodeID -Force $script:forceSingleDownload }
 					else { Write-Warning ('{0}: {1}' -f $script:msg.SingleDownloadNotURL, $videoLink) }
 					break
 				}

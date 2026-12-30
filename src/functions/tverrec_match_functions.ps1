@@ -64,7 +64,7 @@ function Invoke-HistoryMatchCheck {
 			指定されたエピソードIDのリストとダウンロード履歴を比較し、まだダウンロードされていない
 			エピソードIDのみを返します。また、既にダウンロード済みのエピソードIDの数も返します。
 
-		.PARAMETER episodeLinks
+		.PARAMETER EpisodeLinks
 			チェック対象のエピソードIDのリストを指定します。
 
 		.OUTPUTS
@@ -72,7 +72,7 @@ function Invoke-HistoryMatchCheck {
 			未ダウンロードのエピソードIDの配列と、既にダウンロード済みのエピソードIDの数を含む配列。
 
 		.EXAMPLE
-			$result = Invoke-HistoryMatchCheck -episodeLinks @("epXXXXXXXX", "epYYYYYYYY")
+			$result = Invoke-HistoryMatchCheck -EpisodeLinks @("epXXXXXXXX", "epYYYYYYYY")
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -82,10 +82,10 @@ function Invoke-HistoryMatchCheck {
 			4. 未ダウンロードのエピソードIDとダウンロード済みの数を返す
 	#>
 	[OutputType([String[]])]
-	Param ([Parameter(Mandatory = $true)][String[]]$episodeLinks)
+	Param ([Parameter(Mandatory = $true)][String[]]$EpisodeLinks)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# エピソードIDがすでにダウンロード履歴に存在する場合は検索結果から除外
-	return (Select-UnregisteredEpisodeID -EpisodeLinks $episodeLinks -IdSets @(Get-DownloadedEpisodeIDSet))
+	return (Select-UnregisteredEpisodeID -EpisodeLinks $EpisodeLinks -IdSets @(Get-DownloadedEpisodeIDSet))
 }
 
 #----------------------------------------------------------------------
@@ -100,7 +100,7 @@ function Invoke-ListMatchCheck {
 			指定されたエピソードIDのリストとダウンロードリストを比較し、まだ登録されていない
 			エピソードIDのみを返します。また、既に登録済みのエピソードIDの数も返します。
 
-		.PARAMETER resultLinks
+		.PARAMETER ResultLinks
 			チェック対象のエピソードIDのリストを指定します。
 
 		.OUTPUTS
@@ -108,7 +108,7 @@ function Invoke-ListMatchCheck {
 			未登録のエピソードIDの配列と、既に登録済みのエピソードIDの数を含む配列。
 
 		.EXAMPLE
-			$result = Invoke-ListMatchCheck -resultLinks @("epXXXXXXXX", "epYYYYYYYY")
+			$result = Invoke-ListMatchCheck -ResultLinks @("epXXXXXXXX", "epYYYYYYYY")
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -118,10 +118,10 @@ function Invoke-ListMatchCheck {
 			4. 未登録のエピソードIDと登録済みの数を返す
 	#>
 	[OutputType([String[]])]
-	Param ([Parameter(Mandatory = $true)][Alias('links')][String[]]$resultLinks)
+	Param ([Parameter(Mandatory = $true)][Alias('links')][String[]]$ResultLinks)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# エピソードIDがすでにダウンロードリストに存在する場合は検索結果から除外
-	return (Select-UnregisteredEpisodeID -EpisodeLinks $resultLinks -IdSets @(Get-ListedEpisodeIDSet))
+	return (Select-UnregisteredEpisodeID -EpisodeLinks $ResultLinks -IdSets @(Get-ListedEpisodeIDSet))
 }
 
 #----------------------------------------------------------------------
@@ -136,7 +136,7 @@ function Invoke-HistoryAndListMatchCheck {
 			指定されたエピソードIDのリストとダウンロードリスト、ダウンロード履歴を比較し、
 			まだ登録されていないエピソードIDのみを返します。また、既に登録済みのエピソードIDの数も返します。
 
-		.PARAMETER resultLinks
+		.PARAMETER ResultLinks
 			チェック対象のエピソードIDのリストを指定します。
 
 		.OUTPUTS
@@ -144,7 +144,7 @@ function Invoke-HistoryAndListMatchCheck {
 			未登録のエピソードIDの配列と、既に登録済みのエピソードIDの数を含む配列。
 
 		.EXAMPLE
-			$result = Invoke-HistoryAndListMatchCheck -resultLinks @("epXXXXXXXX", "epYYYYYYYY")
+			$result = Invoke-HistoryAndListMatchCheck -ResultLinks @("epXXXXXXXX", "epYYYYYYYY")
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -155,10 +155,10 @@ function Invoke-HistoryAndListMatchCheck {
 			5. 未登録のエピソードIDと登録済みの数を返す
 	#>
 	[OutputType([String[]])]
-	Param ([Parameter(Mandatory = $true)][Alias('links')][String[]]$resultLinks)
+	Param ([Parameter(Mandatory = $true)][Alias('links')][String[]]$ResultLinks)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# エピソードIDがすでにダウンロードリストかダウンロード履歴に存在する場合は検索結果から除外
-	return (Select-UnregisteredEpisodeID -EpisodeLinks $resultLinks -IdSets @((Get-ListedEpisodeIDSet), (Get-DownloadedEpisodeIDSet)))
+	return (Select-UnregisteredEpisodeID -EpisodeLinks $ResultLinks -IdSets @((Get-ListedEpisodeIDSet), (Get-DownloadedEpisodeIDSet)))
 }
 
 #----------------------------------------------------------------------

@@ -194,7 +194,7 @@ function Invoke-StatisticsCheck {
 			統計情報を取得します。
 			指定された操作の統計情報を収集し、必要に応じて送信します。
 
-		.PARAMETER operation
+		.PARAMETER Operation
 			統計を取得する操作を指定します。
 
 		.OUTPUTS
@@ -209,9 +209,9 @@ function Invoke-StatisticsCheck {
 	#>
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true )][String]$operation
+		[Parameter(Mandatory = $true )][String]$Operation
 	)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $operation)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Operation)
 	if (!$env:PESTER) {
 		# 統計送信は待たずに非同期で投げる(ダウンロード処理を遅くしないため)。失敗しても無視する
 		if (!(Test-Path Variable:Script:statisticsHttpClient) -or !$script:statisticsHttpClient) {
@@ -220,9 +220,9 @@ function Invoke-StatisticsCheck {
 			$script:statisticsHttpClient.Timeout = [TimeSpan]::FromSeconds(5)
 		}
 		$statisticsBase = 'https://hits.sh/github.com/dongaba/TVerRec/'
-		try { $countTask = $script:statisticsHttpClient.GetAsync(('{0}{1}.svg' -f $statisticsBase, $operation)) }
+		try { $countTask = $script:statisticsHttpClient.GetAsync(('{0}{1}.svg' -f $statisticsBase, $Operation)) }
 		catch { Write-Debug ('Failed to collect count') }
-		if ($operation -eq 'search') { return }
+		if ($Operation -eq 'search') { return }
 		$epochTime = [Int64]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() * 1000)
 		$userProperties = @{	# max 25 properties, max 24 chars of property name, 36 chars of property value
 			PSVersion    = @{ 'value' = $PSVersionTable.PSVersion.ToString() }
@@ -247,7 +247,7 @@ function Invoke-StatisticsCheck {
 			user_properties      = $userProperties
 			events               = @(	# max 25 events, 40 chars of event name
 				@{
-					name   = $operation
+					name   = $Operation
 					params = $eventParams
 				}
 			)

@@ -120,28 +120,28 @@ function Select-Folder {
 		.DESCRIPTION
 			ユーザーにフォルダを選択させるダイアログを表示し、選択されたパスをテキストボックスに設定します。
 
-		.PARAMETER description
+		.PARAMETER Description
 			ダイアログの説明文
 
-		.PARAMETER textBox
+		.PARAMETER TextBox
 			選択されたパスを表示するテキストボックス
 
 		.OUTPUTS
 			System.Void
 
 		.EXAMPLE
-			Select-Folder -description "ダウンロードディレクトリを選択" -textBox $downloadDirTextBox
+			Select-Folder -Description "ダウンロードディレクトリを選択" -TextBox $downloadDirTextBox
 	#>
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)]$description,
-		[Parameter(Mandatory = $true)]$textBox
+		[Parameter(Mandatory = $true)]$Description,
+		[Parameter(Mandatory = $true)]$TextBox
 	)
 	$fd = [System.Windows.Forms.FolderBrowserDialog]::new()
-	$fd.Description = $description
+	$fd.Description = $Description
 	$fd.RootFolder = [System.Environment+SpecialFolder]::MyComputer
-	$fd.SelectedPath = $textBox.Text
-	if ($fd.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) { $textBox.Text = $fd.SelectedPath }
+	$fd.SelectedPath = $TextBox.Text
+	if ($fd.ShowDialog($form) -eq [System.Windows.Forms.DialogResult]::OK) { $TextBox.Text = $fd.SelectedPath }
 	Remove-Variable -Name description, textBox, fd -ErrorAction SilentlyContinue
 }
 
@@ -381,7 +381,7 @@ function Set-YtdlOption {
 			高さ(画質)を指定すると、その高さ以下で最良の映像と音声を選ぶ`-f "bv[height<=高さ]+ba/b[height<=高さ]"`を設定します。
 			`Clear`を指定すると、入力欄を空にします。
 
-		.PARAMETER height
+		.PARAMETER Height
 			画質の高さ(1080、720、480、360など)、または、入力欄を空にする場合は`Clear`を指定します。
 
 		.OUTPUTS
@@ -394,9 +394,9 @@ function Set-YtdlOption {
 			GUIの入力欄($ytdlOption)を更新するだけで、システムの状態は変更しません。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面の入力欄の文字列を設定するだけで、システムの状態は変更しない')]
-	Param ($height)
-	$ytdlOption.Text = if ($height -eq 'Clear') { '' }
-	else { '-f "bv[height<=' + $height + ']+ba/b[height<=' + $height + ']"' }
+	Param ($Height)
+	$ytdlOption.Text = if ($Height -eq 'Clear') { '' }
+	else { '-f "bv[height<=' + $Height + ']+ba/b[height<=' + $Height + ']"' }
 }
 $btnYtdlOptionClear.Add_Click({ Set-YtdlOption 'Clear' })
 $btnYtdlOption1080.Add_Click({ Set-YtdlOption 1080 })
@@ -417,81 +417,81 @@ function Sync-MultiCheckbox {
 			hourを指定した場合は、その時間の全曜日のチェックボックスを、allCheckboxの状態に揃えます。
 			allCheckboxのチェックを外した場合は、交差する側の「全て」のチェックボックス(曜日を指定した場合は各時間の、時間を指定した場合は各曜日の「全て」)のチェックも外します。
 
-		.PARAMETER day
+		.PARAMETER Day
 			曜日(Mon/Tue/Wed/Thu/Fri/Sat/Sun)を指定します。hourとは同時に指定しません。
 
-		.PARAMETER hour
+		.PARAMETER Hour
 			時間(00〜23)を指定します。dayとは同時に指定しません。
 
-		.PARAMETER allCheckbox
+		.PARAMETER AllCheckbox
 			曜日または時間の「全て」のチェックボックスを指定します。
 
 		.OUTPUTS
 			[Void]
 
 		.EXAMPLE
-			Sync-MultiCheckbox -day 'Mon' -allCheckbox $chkbxStopMonAll
+			Sync-MultiCheckbox -Day 'Mon' -AllCheckbox $chkbxStopMonAll
 	#>
 	Param (
-		[String]$day,
-		[String]$hour,
-		[Object]$allCheckbox
+		[String]$Day,
+		[String]$Hour,
+		[Object]$AllCheckbox
 	)
-	if ($day) {
-		foreach ($hour in $hours) {
-			$checkboxName = 'chkbxStop{0}{1:D2}' -f $day, [Int]$hour
-			(Get-Variable -Name $checkboxName).Value.IsChecked = $allCheckbox.IsChecked
-			if ($allCheckbox.IsChecked -eq $false) {
-				$checkboxName = 'chkbxStop{0:D2}{1}' -f [Int]$hour, 'All'
-				(Get-Variable -Name $checkboxName).Value.IsChecked = $allCheckbox.IsChecked
+	if ($Day) {
+		foreach ($Hour in $hours) {
+			$checkboxName = 'chkbxStop{0}{1:D2}' -f $Day, [Int]$Hour
+			(Get-Variable -Name $checkboxName).Value.IsChecked = $AllCheckbox.IsChecked
+			if ($AllCheckbox.IsChecked -eq $false) {
+				$checkboxName = 'chkbxStop{0:D2}{1}' -f [Int]$Hour, 'All'
+				(Get-Variable -Name $checkboxName).Value.IsChecked = $AllCheckbox.IsChecked
 			}
 		}
-	} elseif ($hour) {
-		foreach ($day in $days) {
-			$checkboxName = 'chkbxStop{0}{1:D2}' -f $day, [Int]$hour
-			(Get-Variable -Name $checkboxName).Value.IsChecked = $allCheckbox.IsChecked
-			if ($allCheckbox.IsChecked -eq $false) {
-				$checkboxName = 'chkbxStop{0}{1}' -f $day, 'All'
-				(Get-Variable -Name $checkboxName).Value.IsChecked = $allCheckbox.IsChecked
+	} elseif ($Hour) {
+		foreach ($Day in $days) {
+			$checkboxName = 'chkbxStop{0}{1:D2}' -f $Day, [Int]$Hour
+			(Get-Variable -Name $checkboxName).Value.IsChecked = $AllCheckbox.IsChecked
+			if ($AllCheckbox.IsChecked -eq $false) {
+				$checkboxName = 'chkbxStop{0}{1}' -f $Day, 'All'
+				(Get-Variable -Name $checkboxName).Value.IsChecked = $AllCheckbox.IsChecked
 			}
 		}
 	}
 }
 
 # 各曜日に対してクリックイベントを登録
-$chkbxStopMonAll.Add_Click({ Sync-MultiCheckbox -day 'Mon' -allCheckbox $chkbxStopMonAll })
-$chkbxStopTueAll.Add_Click({ Sync-MultiCheckbox -day 'Tue' -allCheckbox $chkbxStopTueAll })
-$chkbxStopWedAll.Add_Click({ Sync-MultiCheckbox -day 'Wed' -allCheckbox $chkbxStopWedAll })
-$chkbxStopThuAll.Add_Click({ Sync-MultiCheckbox -day 'Thu' -allCheckbox $chkbxStopThuAll })
-$chkbxStopFriAll.Add_Click({ Sync-MultiCheckbox -day 'Fri' -allCheckbox $chkbxStopFriAll })
-$chkbxStopSatAll.Add_Click({ Sync-MultiCheckbox -day 'Sat' -allCheckbox $chkbxStopSatAll })
-$chkbxStopSunAll.Add_Click({ Sync-MultiCheckbox -day 'Sun' -allCheckbox $chkbxStopSunAll })
+$chkbxStopMonAll.Add_Click({ Sync-MultiCheckbox -Day 'Mon' -AllCheckbox $chkbxStopMonAll })
+$chkbxStopTueAll.Add_Click({ Sync-MultiCheckbox -Day 'Tue' -AllCheckbox $chkbxStopTueAll })
+$chkbxStopWedAll.Add_Click({ Sync-MultiCheckbox -Day 'Wed' -AllCheckbox $chkbxStopWedAll })
+$chkbxStopThuAll.Add_Click({ Sync-MultiCheckbox -Day 'Thu' -AllCheckbox $chkbxStopThuAll })
+$chkbxStopFriAll.Add_Click({ Sync-MultiCheckbox -Day 'Fri' -AllCheckbox $chkbxStopFriAll })
+$chkbxStopSatAll.Add_Click({ Sync-MultiCheckbox -Day 'Sat' -AllCheckbox $chkbxStopSatAll })
+$chkbxStopSunAll.Add_Click({ Sync-MultiCheckbox -Day 'Sun' -AllCheckbox $chkbxStopSunAll })
 
 # 各時間に対してクリックイベントを登録
-$chkbxStop00All.Add_Click({ Sync-MultiCheckbox -hour '00' -allCheckbox $chkbxStop00All })
-$chkbxStop01All.Add_Click({ Sync-MultiCheckbox -hour '01' -allCheckbox $chkbxStop01All })
-$chkbxStop02All.Add_Click({ Sync-MultiCheckbox -hour '02' -allCheckbox $chkbxStop02All })
-$chkbxStop03All.Add_Click({ Sync-MultiCheckbox -hour '03' -allCheckbox $chkbxStop03All })
-$chkbxStop04All.Add_Click({ Sync-MultiCheckbox -hour '04' -allCheckbox $chkbxStop04All })
-$chkbxStop05All.Add_Click({ Sync-MultiCheckbox -hour '05' -allCheckbox $chkbxStop05All })
-$chkbxStop06All.Add_Click({ Sync-MultiCheckbox -hour '06' -allCheckbox $chkbxStop06All })
-$chkbxStop07All.Add_Click({ Sync-MultiCheckbox -hour '07' -allCheckbox $chkbxStop07All })
-$chkbxStop08All.Add_Click({ Sync-MultiCheckbox -hour '08' -allCheckbox $chkbxStop08All })
-$chkbxStop09All.Add_Click({ Sync-MultiCheckbox -hour '09' -allCheckbox $chkbxStop09All })
-$chkbxStop10All.Add_Click({ Sync-MultiCheckbox -hour '10' -allCheckbox $chkbxStop10All })
-$chkbxStop11All.Add_Click({ Sync-MultiCheckbox -hour '11' -allCheckbox $chkbxStop11All })
-$chkbxStop12All.Add_Click({ Sync-MultiCheckbox -hour '12' -allCheckbox $chkbxStop12All })
-$chkbxStop13All.Add_Click({ Sync-MultiCheckbox -hour '13' -allCheckbox $chkbxStop13All })
-$chkbxStop14All.Add_Click({ Sync-MultiCheckbox -hour '14' -allCheckbox $chkbxStop14All })
-$chkbxStop15All.Add_Click({ Sync-MultiCheckbox -hour '15' -allCheckbox $chkbxStop15All })
-$chkbxStop16All.Add_Click({ Sync-MultiCheckbox -hour '16' -allCheckbox $chkbxStop16All })
-$chkbxStop17All.Add_Click({ Sync-MultiCheckbox -hour '17' -allCheckbox $chkbxStop17All })
-$chkbxStop18All.Add_Click({ Sync-MultiCheckbox -hour '18' -allCheckbox $chkbxStop18All })
-$chkbxStop19All.Add_Click({ Sync-MultiCheckbox -hour '19' -allCheckbox $chkbxStop19All })
-$chkbxStop20All.Add_Click({ Sync-MultiCheckbox -hour '20' -allCheckbox $chkbxStop20All })
-$chkbxStop21All.Add_Click({ Sync-MultiCheckbox -hour '21' -allCheckbox $chkbxStop21All })
-$chkbxStop22All.Add_Click({ Sync-MultiCheckbox -hour '22' -allCheckbox $chkbxStop22All })
-$chkbxStop23All.Add_Click({ Sync-MultiCheckbox -hour '23' -allCheckbox $chkbxStop23All })
+$chkbxStop00All.Add_Click({ Sync-MultiCheckbox -Hour '00' -AllCheckbox $chkbxStop00All })
+$chkbxStop01All.Add_Click({ Sync-MultiCheckbox -Hour '01' -AllCheckbox $chkbxStop01All })
+$chkbxStop02All.Add_Click({ Sync-MultiCheckbox -Hour '02' -AllCheckbox $chkbxStop02All })
+$chkbxStop03All.Add_Click({ Sync-MultiCheckbox -Hour '03' -AllCheckbox $chkbxStop03All })
+$chkbxStop04All.Add_Click({ Sync-MultiCheckbox -Hour '04' -AllCheckbox $chkbxStop04All })
+$chkbxStop05All.Add_Click({ Sync-MultiCheckbox -Hour '05' -AllCheckbox $chkbxStop05All })
+$chkbxStop06All.Add_Click({ Sync-MultiCheckbox -Hour '06' -AllCheckbox $chkbxStop06All })
+$chkbxStop07All.Add_Click({ Sync-MultiCheckbox -Hour '07' -AllCheckbox $chkbxStop07All })
+$chkbxStop08All.Add_Click({ Sync-MultiCheckbox -Hour '08' -AllCheckbox $chkbxStop08All })
+$chkbxStop09All.Add_Click({ Sync-MultiCheckbox -Hour '09' -AllCheckbox $chkbxStop09All })
+$chkbxStop10All.Add_Click({ Sync-MultiCheckbox -Hour '10' -AllCheckbox $chkbxStop10All })
+$chkbxStop11All.Add_Click({ Sync-MultiCheckbox -Hour '11' -AllCheckbox $chkbxStop11All })
+$chkbxStop12All.Add_Click({ Sync-MultiCheckbox -Hour '12' -AllCheckbox $chkbxStop12All })
+$chkbxStop13All.Add_Click({ Sync-MultiCheckbox -Hour '13' -AllCheckbox $chkbxStop13All })
+$chkbxStop14All.Add_Click({ Sync-MultiCheckbox -Hour '14' -AllCheckbox $chkbxStop14All })
+$chkbxStop15All.Add_Click({ Sync-MultiCheckbox -Hour '15' -AllCheckbox $chkbxStop15All })
+$chkbxStop16All.Add_Click({ Sync-MultiCheckbox -Hour '16' -AllCheckbox $chkbxStop16All })
+$chkbxStop17All.Add_Click({ Sync-MultiCheckbox -Hour '17' -AllCheckbox $chkbxStop17All })
+$chkbxStop18All.Add_Click({ Sync-MultiCheckbox -Hour '18' -AllCheckbox $chkbxStop18All })
+$chkbxStop19All.Add_Click({ Sync-MultiCheckbox -Hour '19' -AllCheckbox $chkbxStop19All })
+$chkbxStop20All.Add_Click({ Sync-MultiCheckbox -Hour '20' -AllCheckbox $chkbxStop20All })
+$chkbxStop21All.Add_Click({ Sync-MultiCheckbox -Hour '21' -AllCheckbox $chkbxStop21All })
+$chkbxStop22All.Add_Click({ Sync-MultiCheckbox -Hour '22' -AllCheckbox $chkbxStop22All })
+$chkbxStop23All.Add_Click({ Sync-MultiCheckbox -Hour '23' -AllCheckbox $chkbxStop23All })
 
 #endregion ボタンのアクション
 #----------------------------------------------------------------------

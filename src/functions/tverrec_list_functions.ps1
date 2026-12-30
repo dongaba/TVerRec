@@ -150,7 +150,7 @@ function Format-ListRecord {
 			ビデオ情報オブジェクトを参照で受け取り、ダウンロードリストファイルに
 			保存するための形式に整形します。
 
-		.PARAMETER videoInfo
+		.PARAMETER VideoInfo
 			ビデオ情報を含むオブジェクトを指定します。
 
 		.OUTPUTS
@@ -174,7 +174,7 @@ function Format-ListRecord {
 			- descriptionText: 説明文（オプション）
 
 		.EXAMPLE
-			$listRecord = Format-ListRecord -videoInfo $videoInfo
+			$listRecord = Format-ListRecord -VideoInfo $VideoInfo
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -183,26 +183,26 @@ function Format-ListRecord {
 			3. 説明文の有無に応じてプロパティを追加
 			4. 整形したレコードを返す
 	#>
-	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$downloadListItem = [PSCustomObject]@{
-		seriesName     = $videoInfo.seriesName
-		seriesID       = $videoInfo.seriesID
-		seriesPageURL  = $videoInfo.seriesPageURL
-		seasonName     = $videoInfo.seasonName
-		seasonID       = $videoInfo.seasonID
-		episodeNo      = $videoInfo.episodeNum
-		episodeName    = $videoInfo.episodeName
-		episodeID      = $videoInfo.episodeID
-		episodePageURL = $videoInfo.episodePageURL
-		media          = $videoInfo.mediaName
-		provider       = $videoInfo.providerName
-		broadcastDate  = $videoInfo.broadcastDate
-		endTime        = $videoInfo.endTime
-		keyword        = $videoInfo.keyword
-		ignoreWord     = $videoInfo.ignoreWord
+		seriesName     = $VideoInfo.seriesName
+		seriesID       = $VideoInfo.seriesID
+		seriesPageURL  = $VideoInfo.seriesPageURL
+		seasonName     = $VideoInfo.seasonName
+		seasonID       = $VideoInfo.seasonID
+		episodeNo      = $VideoInfo.episodeNum
+		episodeName    = $VideoInfo.episodeName
+		episodeID      = $VideoInfo.episodeID
+		episodePageURL = $VideoInfo.episodePageURL
+		media          = $VideoInfo.mediaName
+		provider       = $VideoInfo.providerName
+		broadcastDate  = $VideoInfo.broadcastDate
+		endTime        = $VideoInfo.endTime
+		keyword        = $VideoInfo.keyword
+		ignoreWord     = $VideoInfo.ignoreWord
 	}
-	if ($script:extractDescTextToList) { $downloadListItem | Add-Member -NotePropertyName descriptionText -NotePropertyValue $videoInfo.descriptionText }
+	if ($script:extractDescTextToList) { $downloadListItem | Add-Member -NotePropertyName descriptionText -NotePropertyValue $VideoInfo.descriptionText }
 	else { $downloadListItem | Add-Member -NotePropertyName descriptionText -NotePropertyValue '' }
 	return $downloadListItem
 }
@@ -219,14 +219,14 @@ function Update-VideoList {
 			指定されたキーワードでTVer番組を検索し、ダウンロードリストを作成します。
 			無視リストに登録されている番組は除外されます。
 
-		.PARAMETER keyword
+		.PARAMETER Keyword
 			検索キーワードを指定します。
 
 		.OUTPUTS
 			System.Void
 
 		.EXAMPLE
-			Update-VideoList -keyword "ドラマ"
+			Update-VideoList -Keyword "ドラマ"
 
 		.NOTES
 			処理の流れ:
@@ -237,8 +237,8 @@ function Update-VideoList {
 	[CmdletBinding(SupportsShouldProcess = $true)]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$keyword,
-		[Parameter(Mandatory = $true)][String]$episodeID
+		[Parameter(Mandatory = $true)][String]$Keyword,
+		[Parameter(Mandatory = $true)][String]$EpisodeID
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$ignoreWord = ''
@@ -246,9 +246,9 @@ function Update-VideoList {
 	$ignore = $false
 	# TVerのAPIを叩いて番組情報取得
 	Invoke-StatisticsCheck -Operation 'getinfo'
-	$videoInfo = Get-VideoInfo $episodeID
+	$videoInfo = Get-VideoInfo $EpisodeID
 	if ($null -eq $videoInfo) { Write-Warning ($script:msg.EpisodeInfoRetrievalFailed) ; return }
-	$videoInfo | Add-Member -MemberType NoteProperty -Name 'keyword' -Value $keyword
+	$videoInfo | Add-Member -MemberType NoteProperty -Name 'keyword' -Value $Keyword
 	# ダウンロード対象外に入っている番組の場合はリスト出力しない
 	$ignoreTitles = @(Get-IgnoreListCached)	# リスト作成中はキャッシュを使い、番組ごとにファイルを読み直さない
 	foreach ($ignoreTitle in $ignoreTitles) {

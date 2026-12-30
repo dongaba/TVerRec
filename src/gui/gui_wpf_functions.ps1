@@ -42,8 +42,8 @@ function Sync-WpfEvent {
 	[Dispatcher]::CurrentDispatcher.BeginInvoke(
 		'Background',
 		[DispatcherOperationCallback] {
-			Param ([Object] $f)
-			($f -as [DispatcherFrame]).Continue = $false
+			Param ([Object] $F)
+			($F -as [DispatcherFrame]).Continue = $false
 			return $null
 		},
 		$frame) | Out-Null

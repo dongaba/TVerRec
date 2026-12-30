@@ -33,11 +33,11 @@ function Get-VideoInfo {
 			- 新世代APIの呼び出しに失敗した場合、または必要な項目が得られなかった場合
 			- 放送局IDがresources/broadcaster/broadcaster.confにない場合(旧APIの放送局名と同じ名称にするため。警告を表示します)
 
-		.PARAMETER episodeID
+		.PARAMETER EpisodeID
 			情報を取得するエピソードのID。
 
 		.EXAMPLE
-			Get-VideoInfo -episodeID "123456"
+			Get-VideoInfo -EpisodeID "123456"
 
 		.OUTPUTS
 			PSCustomObject
@@ -50,14 +50,14 @@ function Get-VideoInfo {
 	#>
 	[CmdletBinding()]
 	[OutputType([PSCustomObject])]
-	Param ([Parameter(Mandatory = $true)][String]$episodeID)
+	Param ([Parameter(Mandatory = $true)][String]$EpisodeID)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$tverVideoInfoURL = 'https://contents-api.tver.jp/contents/api/v2/episodes/{0}' -f $episodeID
+	$tverVideoInfoURL = 'https://contents-api.tver.jp/contents/api/v2/episodes/{0}' -f $EpisodeID
 	try {
 		# Request-VideoInfoBatchで先読み済みなら、その応答を使う(使ったら破棄する)
-		if ((Test-Path Variable:Script:videoInfoPrefetch) -and ($null -ne $script:videoInfoPrefetch) -and $script:videoInfoPrefetch.ContainsKey($episodeID)) {
-			$response = $script:videoInfoPrefetch[$episodeID]
-			$script:videoInfoPrefetch.Remove($episodeID)
+		if ((Test-Path Variable:Script:videoInfoPrefetch) -and ($null -ne $script:videoInfoPrefetch) -and $script:videoInfoPrefetch.ContainsKey($EpisodeID)) {
+			$response = $script:videoInfoPrefetch[$EpisodeID]
+			$script:videoInfoPrefetch.Remove($EpisodeID)
 		} else { $response = Invoke-RestMethod -Uri $tverVideoInfoURL -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec }
 		$episode = Get-JsonProperty $response @('episode')
 		$series = Get-JsonProperty $response @('series')
@@ -67,16 +67,16 @@ function Get-VideoInfo {
 		if ($videoEpisodeID -eq '') { throw 'episode id is missing' }
 		# 放送局名(旧APIのBroadcasterNameと同じ名称にするため対応表を使用)
 		$broadcasterID = [String](Get-JsonProperty $episode @('broadcast_provider_id'))
-		$mediaName = Get-BroadcasterName -broadcasterID $broadcasterID
+		$mediaName = Get-BroadcasterName -BroadcasterID $broadcasterID
 		if ([String]::IsNullOrEmpty($mediaName)) {
-			if (-not $script:unknownBroadcasterID.ContainsKey($broadcasterID)) {
+			if (!$script:unknownBroadcasterID.ContainsKey($broadcasterID)) {
 				$script:unknownBroadcasterID[$broadcasterID] = $true
 				Write-Warning ($script:msg.UnknownBroadcasterID -f $broadcasterID)
 			}
-			$legacyInfo = Get-VideoInfoLegacy -episodeID $episodeID
+			$legacyInfo = Get-VideoInfoLegacy -EpisodeID $EpisodeID
 			if ($null -ne $legacyInfo) {
 				# 旧APIで放送局名が取得できたので、次回以降は旧APIを使わずに済むよう対応表に自動で追記する
-				Add-BroadcasterMapping -broadcasterID $broadcasterID -broadcasterName ([String]$legacyInfo.mediaName) | Out-Null
+				Add-BroadcasterMapping -BroadcasterID $broadcasterID -BroadcasterName ([String]$legacyInfo.mediaName) | Out-Null
 				return $legacyInfo
 			}
 			# * 旧APIでも取得できない場合は、他の放送局と混ざらないよう放送局IDをそのまま使用する
@@ -105,7 +105,7 @@ function Get-VideoInfo {
 	} catch {
 		# * 新世代APIで取得できなかった場合は旧APIにフォールバック
 		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
-		return (Get-VideoInfoLegacy -episodeID $episodeID)
+		return (Get-VideoInfoLegacy -EpisodeID $EpisodeID)
 	}
 	return Build-VideoInfoObject -SeriesName $videoSeries -SeriesID $videoSeriesID -SeasonName $videoSeason -SeasonID $videoSeasonID -EpisodeNum $videoEpisodeNum -EpisodeID $videoEpisodeID -EpisodeName $episodeName -MediaName $mediaName -ProviderName $providerName -BroadcastDate $broadcastDate -EndTime $endTime -VersionNum $null -IsSubtitle $isSubtitle -VideoInfoURL $tverVideoInfoURL -DescriptionText $descriptionText
 }
@@ -124,20 +124,20 @@ function Request-VideoInfoBatch {
 			Get-VideoInfoは先読み済みの応答があればそれを使うため、番組ごとに通信を待たずに済みます。
 			取得に失敗したエピソードは格納しないため、Get-VideoInfoが従来どおり個別に取得します(旧APIへのフォールバックも従来どおり)。
 
-		.PARAMETER episodeIDs
+		.PARAMETER EpisodeIDs
 			先読みするエピソードIDの配列を指定します。同時に送信するため、件数は呼び出し元で調整してください。
 
 		.OUTPUTS
 			[Void]
 
 		.EXAMPLE
-			Request-VideoInfoBatch -episodeIDs @('epXXXXXXXX', 'epYYYYYYYY')
+			Request-VideoInfoBatch -EpisodeIDs @('epXXXXXXXX', 'epYYYYYYYY')
 
 		.NOTES
 			先読み結果とHttpClientは呼び出し元(generate_list.ps1)がClear-VideoInfoPrefetchで破棄します。
 	#>
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$episodeIDs)
+	Param ([Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$EpisodeIDs)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!(Test-Path Variable:Script:videoInfoPrefetch) -or ($null -eq $script:videoInfoPrefetch)) { $script:videoInfoPrefetch = @{} }
 	if (!(Test-Path Variable:Script:videoInfoHttpClient) -or !$script:videoInfoHttpClient) {
@@ -149,7 +149,7 @@ function Request-VideoInfoBatch {
 	}
 	# リクエストをまとめて送信
 	$tasks = [ordered]@{}
-	foreach ($episodeID in $episodeIDs) {
+	foreach ($episodeID in $EpisodeIDs) {
 		if ([String]::IsNullOrEmpty($episodeID) -or $tasks.Contains($episodeID)) { continue }
 		try {
 			$request = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, ('https://contents-api.tver.jp/contents/api/v2/episodes/{0}' -f $episodeID))
@@ -232,7 +232,7 @@ function Sort-EpisodeIDByEndAt {
 		$chunkSize = 20
 		for ($i = 0 ; $i -lt $unknownIDs.Count ; $i += $chunkSize) {
 			$chunk = @($unknownIDs.GetRange($i, [Math]::Min($chunkSize, $unknownIDs.Count - $i)))
-			try { Request-VideoInfoBatch -episodeIDs $chunk } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+			try { Request-VideoInfoBatch -EpisodeIDs $chunk } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
 		}
 		if ((Test-Path Variable:Script:videoInfoPrefetch) -and ($null -ne $script:videoInfoPrefetch)) {
 			foreach ($episodeID in $unknownIDs) {
@@ -274,11 +274,11 @@ function Get-VideoInfoLegacy {
 			- 配信終了日時
 			- 番組説明
 
-		.PARAMETER episodeID
+		.PARAMETER EpisodeID
 			情報を取得するエピソードのID。
 
 		.EXAMPLE
-			Get-VideoInfoLegacy -episodeID "123456"
+			Get-VideoInfoLegacy -EpisodeID "123456"
 
 		.OUTPUTS
 			PSCustomObject
@@ -305,16 +305,16 @@ function Get-VideoInfoLegacy {
 			この関数はTVerのAPIを呼び出し、番組の詳細情報を取得します。
 			取得した情報は整形されて返されます。
 	#>
-	Param ([Parameter(Mandatory = $true)][String]$episodeID)
+	Param ([Parameter(Mandatory = $true)][String]$EpisodeID)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	#----------------------------------------------------------------------
 	# 番組説明以外
 	$tverVideoInfoBaseURL = 'https://platform-api.tver.jp/service/api/v1/callEpisode/'
-	$tverVideoInfoURL = ('{0}{1}?platform_uid={2}&platform_token={3}' -f $tverVideoInfoBaseURL, $episodeID, $script:platformUID, $script:platformToken)
+	$tverVideoInfoURL = ('{0}{1}?platform_uid={2}&platform_token={3}' -f $tverVideoInfoBaseURL, $EpisodeID, $script:platformUID, $script:platformToken)
 	try { $response = Invoke-RestMethod -Uri $tverVideoInfoURL -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec }
 	catch { Write-Warning ($script:msg.HttpOtherError -f $_.Exception.Message) ; return }
 	# * 応答に番組の情報が入っていないときは、この番組だけを飛ばす(そのまま続けると、エラーで処理全体が止まる)
-	if ($null -eq (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'EndAt'))) { Write-Warning ($script:msg.VideoInfoRetrievalFailed -f $episodeID) ; return }
+	if ($null -eq (Get-JsonProperty $response @('Result', 'Episode', 'Content', 'EndAt'))) { Write-Warning ($script:msg.VideoInfoRetrievalFailed -f $EpisodeID) ; return }
 	# シリーズ
 	<#
 		* Series.Content.Titleだと複数シーズンがある際に現在メインで配信中のシリーズ名が返ってくることがある
@@ -343,7 +343,7 @@ function Get-VideoInfoLegacy {
 	try {
 		$versionNum = Get-JsonProperty $response @('Result', 'Episode', 'Content', 'version')
 		$tverVideoInfoBaseURL = 'https://statics.tver.jp/content/episode/'
-		$tverVideoInfoURL = ('{0}{1}.json?v={2}' -f $tverVideoInfoBaseURL, $episodeID, $versionNum)
+		$tverVideoInfoURL = ('{0}{1}.json?v={2}' -f $tverVideoInfoBaseURL, $EpisodeID, $versionNum)
 		$httpParams = @{
 			Uri        = $tverVideoInfoURL
 			Method     = 'GET'
@@ -375,7 +375,7 @@ function Show-VideoInfo {
 			指定されたビデオ情報から、番組名、放送日、メディア名、終了日時、
 			エピソード詳細などの情報をコンソールに表示します。
 
-		.PARAMETER videoInfo
+		.PARAMETER VideoInfo
 			表示する番組情報を含むオブジェクトを指定します。
 
 		.OUTPUTS
@@ -383,7 +383,7 @@ function Show-VideoInfo {
 			この関数は値を返しません。
 
 		.EXAMPLE
-			Show-VideoInfo -videoInfo $videoInfo
+			Show-VideoInfo -VideoInfo $VideoInfo
 
 		.NOTES
 			この関数は以下の情報を表示します：
@@ -394,20 +394,20 @@ function Show-VideoInfo {
 			5. エピソード詳細（説明文）
 	#>
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# 末尾の「.拡張子」だけを取り除く(Replaceだと、番組名の中の「mp4」「ts」まで消えてしまうため)
 	$ext = ('.{0}' -f $script:videoContainerFormat)
-	$episodeName = if ($videoInfo.fileName.EndsWith($ext, [StringComparison]::OrdinalIgnoreCase)) { $videoInfo.fileName.Substring(0, $videoInfo.fileName.Length - $ext.Length) } else { $videoInfo.fileName }
+	$episodeName = if ($VideoInfo.fileName.EndsWith($ext, [StringComparison]::OrdinalIgnoreCase)) { $VideoInfo.fileName.Substring(0, $VideoInfo.fileName.Length - $ext.Length) } else { $VideoInfo.fileName }
 	Write-Output ($script:msg.EpisodeName -f $episodeName)
-	Write-Output ($script:msg.BroadcastDate -f $videoInfo.broadcastDate)
-	Write-Output ($script:msg.MediaName -f $videoInfo.mediaName)
-	Write-Output ($script:msg.EndDate -f $videoInfo.endTime)
+	Write-Output ($script:msg.BroadcastDate -f $VideoInfo.broadcastDate)
+	Write-Output ($script:msg.MediaName -f $VideoInfo.mediaName)
+	Write-Output ($script:msg.EndDate -f $VideoInfo.endTime)
 	<#
-		Write-Output ($script:msg.IsBrightcove -f $videoInfo.isBrightcove)
-		Write-Output ($script:msg.IsStreaks -f $videoInfo.isStreaks)
+		Write-Output ($script:msg.IsBrightcove -f $VideoInfo.isBrightcove)
+		Write-Output ($script:msg.IsStreaks -f $VideoInfo.isStreaks)
 	#>
-	Write-Output ($script:msg.EpisodeDetail -f $videoInfo.descriptionText)
+	Write-Output ($script:msg.EpisodeDetail -f $VideoInfo.descriptionText)
 }
 
 #----------------------------------------------------------------------
@@ -422,7 +422,7 @@ function Show-VideoDebugInfo {
 			指定されたビデオ情報から、デバッグ用の情報（エピソードページURL）を
 			コンソールに表示します。
 
-		.PARAMETER videoInfo
+		.PARAMETER VideoInfo
 			表示する番組情報を含むオブジェクトを指定します。
 
 		.OUTPUTS
@@ -430,14 +430,14 @@ function Show-VideoDebugInfo {
 			この関数は値を返しません。
 
 		.EXAMPLE
-			Show-VideoDebugInfo -videoInfo $videoInfo
+			Show-VideoDebugInfo -VideoInfo $VideoInfo
 
 		.NOTES
 			この関数は以下の情報を表示します：
 			1. エピソードページのURL
 	#>
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	Write-Debug $videoInfo.episodePageURL
+	Write-Debug $VideoInfo.episodePageURL
 }

@@ -133,7 +133,7 @@ try {
 	foreach ($episodeID in $episodeIDList) {
 		# 同時ダウンロードファイル数ごとに、次のまとまりの番組情報を並列で先読み
 		if ($prefetchSize -and (($videoNum % $prefetchSize) -eq 0)) {
-			Request-VideoInfoBatch -episodeIDs $episodeIDList[$videoNum..([Math]::Min($videoNum + $prefetchSize, $videoTotal) - 1)]
+			Request-VideoInfoBatch -EpisodeIDs $episodeIDList[$videoNum..([Math]::Min($videoNum + $prefetchSize, $videoTotal) - 1)]
 		}
 		$videoNum++
 

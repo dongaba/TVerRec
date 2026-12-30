@@ -109,7 +109,7 @@ function Get-WebScriptSyntaxError {
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
 	$tokens = $null
 	$parseErrors = $null
-	$null = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$parseErrors)
+	[System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$parseErrors) | Out-Null
 	if (($null -eq $parseErrors) -or ($parseErrors.Count -eq 0)) { return '' }
 	return ($script:msg.WebScriptErrorLine -f $parseErrors[0].Extent.StartLineNumber, $parseErrors[0].Message)
 }

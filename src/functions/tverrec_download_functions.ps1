@@ -326,17 +326,17 @@ function Invoke-VideoDownload {
 			指定されたURLからTVer番組をダウンロードし、必要な情報を記録します。
 			ダウンロード履歴とダウンロードリストの両方を更新します。
 
-		.PARAMETER keyword
+		.PARAMETER Keyword
 			検索キーワードを参照で指定します。
 
 		.PARAMETER videoLink
 			ダウンロードするTVer番組のURLを参照で指定します。
 
-		.PARAMETER force
+		.PARAMETER Force
 			強制的にダウンロードを実行するかどうかを指定します。
 			デフォルトは$falseです。
 
-		.PARAMETER skipIfRegistered
+		.PARAMETER SkipIfRegistered
 			別の処理(別のPCなど)が、先に同じ番組のダウンロードを始めていれば、ダウンロードしません。
 			履歴にない番組だけを集めてから順にダウンロードする、一括ダウンロードとリストダウンロードで指定します。
 
@@ -345,7 +345,7 @@ function Invoke-VideoDownload {
 			この関数は値を返しません。
 
 		.EXAMPLE
-			Invoke-VideoDownload -keyword $keyword -episodeID $episodeID -force $true
+			Invoke-VideoDownload -Keyword $Keyword -EpisodeID $EpisodeID -Force $true
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -366,19 +366,19 @@ function Invoke-VideoDownload {
 	#>
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $false)][String]$keyword,
-		[Parameter(Mandatory = $true)][String]$episodeID,
-		[Parameter(Mandatory = $false)][Boolean]$force = $false,
-		[Switch]$skipIfRegistered
+		[Parameter(Mandatory = $false)][String]$Keyword,
+		[Parameter(Mandatory = $true)][String]$EpisodeID,
+		[Parameter(Mandatory = $false)][Boolean]$Force = $false,
+		[Switch]$SkipIfRegistered
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$newVideo = $null
 	$skipDownload = $false
 	# TVerのAPIを叩いて番組情報取得
 	Invoke-StatisticsCheck -Operation 'getinfo'
-	$videoInfo = Get-VideoInfo $episodeID
+	$videoInfo = Get-VideoInfo $EpisodeID
 	if ($null -eq $videoInfo) { Write-Warning ($script:msg.EpisodeInfoRetrievalFailed) ; return }
-	$videoInfo | Add-Member -MemberType NoteProperty -Name 'keyword' -Value $keyword
+	$videoInfo | Add-Member -MemberType NoteProperty -Name 'keyword' -Value $Keyword
 	# ダウンロードファイル名を生成
 	Format-VideoFileInfo $videoInfo
 	# 番組タイトルが取得できなかった場合はスキップ次の番組へ
@@ -390,11 +390,11 @@ function Invoke-VideoDownload {
 	$subtitleTracking = Test-SubtitleTrackingEnabled
 	$subtitleCheck = [PSCustomObject]@{ Stop = $false ; Status = $null ; Recheck = $false }
 	$histFileData = $null
-	if (!$force -and $subtitleTracking) {
+	if (!$Force -and $subtitleTracking) {
 		Resolve-SubtitleRecheck -VideoInfo $videoInfo -HistFileData ([Ref]$histFileData) -Result ([Ref]$subtitleCheck)
 		if ($subtitleCheck.Stop) { return }
 	}
-	if ($force -or $subtitleCheck.Recheck) {
+	if ($Force -or $subtitleCheck.Recheck) {
 		$videoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '0'
 		$newVideo = Format-HistoryRecord $videoInfo
 	} else {
@@ -436,7 +436,7 @@ function Invoke-VideoDownload {
 	# ダウンロード履歴CSV書き出し
 	$historySaved = $false
 	Initialize-DownloadStats
-	Save-VideoHistory -NewVideo $newVideo -Result ([Ref]$historySaved) -SkipIfRegistered:$skipIfRegistered -SubtitleRecheck:$subtitleCheck.Recheck
+	Save-VideoHistory -NewVideo $newVideo -Result ([Ref]$historySaved) -SkipIfRegistered:$SkipIfRegistered -SubtitleRecheck:$subtitleCheck.Recheck
 	if (!$historySaved) { return }
 	# スキップ対象やダウンロード対象外は飛ばして次のファイルへ
 	if ($skipDownload) { return }
@@ -518,7 +518,7 @@ function Format-VideoFileInfo {
 			ビデオ情報からファイル名、ディレクトリパス、相対パスなどの
 			保存に必要な情報を生成します。
 
-		.PARAMETER videoInfo
+		.PARAMETER VideoInfo
 			ビデオ情報を含むオブジェクトを指定します。
 
 		.OUTPUTS
@@ -526,7 +526,7 @@ function Format-VideoFileInfo {
 			この関数は値を返しません。
 
 		.EXAMPLE
-			Format-VideoFileInfo -videoInfo $videoInfo
+			Format-VideoFileInfo -VideoInfo $VideoInfo
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -536,19 +536,19 @@ function Format-VideoFileInfo {
 			4. ビデオ情報オブジェクトに保存情報を追加
 	#>
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$videoName = ''
 	# ファイル名を生成
-	if ($script:addSeriesName) { $videoName = ('{0}{1} ' -f $videoName, $videoInfo.seriesName) }
-	if ($script:addSeasonName) { $videoName = ('{0}{1} ' -f $videoName, $videoInfo.seasonName) }
-	if ($videoName.Trim() -ne $videoInfo.episodeName.Trim() ) {
-		if ($script:addBroadcastDate) { $videoName = ('{0}{1} ' -f $videoName, $videoInfo.broadcastDate.replace('/', '-')) }	#きょうのわんこなど「2025/3/17週放送」のようなパターン
-		if ($script:addEpisodeNumber) { $videoName = ('{0}Ep{1} ' -f $videoName, $videoInfo.episodeNum) }
-		$videoName = ('{0}{1}' -f $videoName, $videoInfo.episodeName)
+	if ($script:addSeriesName) { $videoName = ('{0}{1} ' -f $videoName, $VideoInfo.seriesName) }
+	if ($script:addSeasonName) { $videoName = ('{0}{1} ' -f $videoName, $VideoInfo.seasonName) }
+	if ($videoName.Trim() -ne $VideoInfo.episodeName.Trim() ) {
+		if ($script:addBroadcastDate) { $videoName = ('{0}{1} ' -f $videoName, $VideoInfo.broadcastDate.replace('/', '-')) }	#きょうのわんこなど「2025/3/17週放送」のようなパターン
+		if ($script:addEpisodeNumber) { $videoName = ('{0}Ep{1} ' -f $videoName, $VideoInfo.episodeNum) }
+		$videoName = ('{0}{1}' -f $videoName, $VideoInfo.episodeName)
 	} else {
-		if ($script:addBroadcastDate) { $videoName = ('{0}{1} ' -f $videoName, $videoInfo.broadcastDate.replace('/', '-')) }	#きょうのわんこなど「2025/3/17週放送」のようなパターン
-		if ($script:addEpisodeNumber) { $videoName = ('{0}Ep{1} ' -f $videoName, $videoInfo.episodeNum) }
+		if ($script:addBroadcastDate) { $videoName = ('{0}{1} ' -f $videoName, $VideoInfo.broadcastDate.replace('/', '-')) }	#きょうのわんこなど「2025/3/17週放送」のようなパターン
+		if ($script:addEpisodeNumber) { $videoName = ('{0}Ep{1} ' -f $videoName, $VideoInfo.episodeNum) }
 	}
 	# ファイル名にできない文字列を除去
 	$videoName = ((Get-FileNameWoInvalidChar (Remove-SpecialCharacter $videoName)) -replace '\s+', ' ').Trim()
@@ -559,13 +559,13 @@ function Format-VideoFileInfo {
 		$videoName = ('{0}……' -f (Limit-FileNameByteCount -Name $videoName -Limit $fileNameLimit))
 	}
 	$videoName = ('{0}.{1}' -f $videoName, $script:videoContainerFormat)
-	$videoInfo | Add-Member -MemberType NoteProperty -Name 'fileName' -Value $videoName
+	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileName' -Value $videoName
 
 	# フォルダ名を生成
 	$videoFileDir = @()
-	if ($script:sortVideoByMedia) { $videoFileDir += Get-FileNameWoInvalidChar (Remove-SpecialCharacter ($videoInfo.mediaName).Trim(' ', '.')) }
+	if ($script:sortVideoByMedia) { $videoFileDir += Get-FileNameWoInvalidChar (Remove-SpecialCharacter ($VideoInfo.mediaName).Trim(' ', '.')) }
 	if ($script:sortVideoBySeries) {
-		$seriesDirName = Get-FileNameWoInvalidChar (Remove-SpecialCharacter ('{0} {1}' -f $videoInfo.seriesName, $videoInfo.seasonName ).Trim(' ', '.'))
+		$seriesDirName = Get-FileNameWoInvalidChar (Remove-SpecialCharacter ('{0} {1}' -f $VideoInfo.seriesName, $VideoInfo.seasonName ).Trim(' ', '.'))
 		# フォルダ名もSMBの255バイト制限があるため、長い場合はトリミング(末尾の空白・ピリオドはWindowsで使えないので除去)
 		$dirNameLimit = $script:fileNameLengthMax - 30
 		if ((Get-FileNameByteCount $seriesDirName) -gt $dirNameLimit) {
@@ -575,12 +575,12 @@ function Format-VideoFileInfo {
 	}
 	if ($videoFileDir) { $videoFileDir = Join-Path $script:downloadBaseDir @videoFileDir }		# 3コ以上行けるので配列のまま渡す
 	else { $videoFileDir = $script:downloadBaseDir }
-	$videoInfo | Add-Member -MemberType NoteProperty -Name 'fileDir' -Value $videoFileDir.Replace('\', '/')
+	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileDir' -Value $videoFileDir.Replace('\', '/')
 
-	$videoFilePath = Join-Path $videoFileDir $videoInfo.fileName
-	$videoInfo | Add-Member -MemberType NoteProperty -Name 'filePath' -Value $videoFilePath.Replace('\', '/')
+	$videoFilePath = Join-Path $videoFileDir $VideoInfo.fileName
+	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'filePath' -Value $videoFilePath.Replace('\', '/')
 	$videoFileRelPath = $videoFilePath.Replace($script:downloadBaseDir, '')
-	$videoInfo | Add-Member -MemberType NoteProperty -Name 'fileRelPath' -Value $videoFileRelPath.Replace('\', '/').TrimStart('/')
+	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileRelPath' -Value $videoFileRelPath.Replace('\', '/').TrimStart('/')
 
 	Remove-Variable -Name videoName, fileNameLimit, seriesDirName, dirNameLimit, videoFileDir, videoFilePath, videoFileRelPath -ErrorAction SilentlyContinue
 }
@@ -661,7 +661,7 @@ function Invoke-EpisodeDownload {
 
 		# ビデオのダウンロード
 		$videoKeyword = if ($KeywordMap.ContainsKey($id)) { $KeywordMap[$id] } else { $Keyword }
-		Invoke-VideoDownload -Keyword $videoKeyword -episodeID $id -Force $false -SkipIfRegistered
+		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Force $false -SkipIfRegistered
 	}
 
 	# youtube-dlのプロセスが終わるまで待機

@@ -615,7 +615,7 @@ function Format-HistoryRecord {
 			ビデオ情報オブジェクトを参照で受け取り、ダウンロード履歴ファイルに
 			保存するための形式に整形します。
 
-		.PARAMETER videoInfo
+		.PARAMETER VideoInfo
 			ビデオ情報を含むオブジェクトを参照で指定します。
 
 		.OUTPUTS
@@ -637,7 +637,7 @@ function Format-HistoryRecord {
 			- subtitle: 字幕の有無(1:字幕あり、0:字幕なし、2:字幕の追加による再ダウンロード済み、空:不明)
 
 		.EXAMPLE
-			$historyRecord = Format-HistoryRecord -videoInfo $videoInfo
+			$historyRecord = Format-HistoryRecord -VideoInfo $VideoInfo
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -645,23 +645,23 @@ function Format-HistoryRecord {
 			2. ダウンロード履歴レコードの形式に整形
 			3. 整形したレコードを返す
 	#>
-	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	return [PSCustomObject]@{
-		videoPage       = $videoInfo.episodePageURL
-		videoSeriesPage = $videoInfo.seriesPageURL
-		genre           = $videoInfo.keyword
-		series          = $videoInfo.seriesName
-		season          = $videoInfo.seasonName
-		title           = $videoInfo.episodeName
-		media           = $videoInfo.mediaName
-		broadcastDate   = $videoInfo.broadcastDate
+		videoPage       = $VideoInfo.episodePageURL
+		videoSeriesPage = $VideoInfo.seriesPageURL
+		genre           = $VideoInfo.keyword
+		series          = $VideoInfo.seriesName
+		season          = $VideoInfo.seasonName
+		title           = $VideoInfo.episodeName
+		media           = $VideoInfo.mediaName
+		broadcastDate   = $VideoInfo.broadcastDate
 		downloadDate    = Get-TimeStamp
-		videoDir        = $videoInfo.fileDir
-		videoName       = $videoInfo.fileName
-		videoPath       = $videoInfo.fileRelPath
-		videoValidated  = $videoInfo.validated
-		subtitle        = if ($videoInfo.PSObject.Properties['subtitle']) { [String]$videoInfo.subtitle } else { '' }
+		videoDir        = $VideoInfo.fileDir
+		videoName       = $VideoInfo.fileName
+		videoPath       = $VideoInfo.fileRelPath
+		videoValidated  = $VideoInfo.validated
+		subtitle        = if ($VideoInfo.PSObject.Properties['subtitle']) { [String]$VideoInfo.subtitle } else { '' }
 	}
 }
 
@@ -844,7 +844,7 @@ function Limit-HistoryFile {
 			指定された期間より古いダウンロード履歴を削除します。
 			保持期間を過ぎたレコードは履歴ファイルから削除されます。
 
-		.PARAMETER retentionPeriod
+		.PARAMETER RetentionPeriod
 			履歴を保持する期間（日数）を指定します。
 
 		.OUTPUTS
@@ -852,7 +852,7 @@ function Limit-HistoryFile {
 			この関数は値を返しません。
 
 		.EXAMPLE
-			Limit-HistoryFile -retentionPeriod 30
+			Limit-HistoryFile -RetentionPeriod 30
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -861,12 +861,12 @@ function Limit-HistoryFile {
 			3. フィルタリングされたレコードを履歴ファイルに保存
 	#>
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][Int32]$retentionPeriod)
+	Param ([Parameter(Mandatory = $true)][Int32]$RetentionPeriod)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	try {
 		Wait-FileLock $script:histLockFilePath
 		$originalLists = Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8
-		$purgedHist = $originalLists.Where({ [DateTime]::ParseExact($_.downloadDate, 'yyyy-MM-dd HH:mm:ss', $null) -gt (Get-Date).AddDays(-1 * $retentionPeriod) })
+		$purgedHist = $originalLists.Where({ [DateTime]::ParseExact($_.downloadDate, 'yyyy-MM-dd HH:mm:ss', $null) -gt (Get-Date).AddDays(-1 * $RetentionPeriod) })
 		# 一時ファイル経由で置換(途中で失敗・強制停止されても元の履歴は壊れない)
 		try { Save-HistoryFile -Records $purgedHist }
 		finally { Start-Sleep -Seconds 1 }

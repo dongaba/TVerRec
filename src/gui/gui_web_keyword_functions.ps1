@@ -295,7 +295,7 @@ function Search-WebKeyword {
 	if ($null -eq $response) { $result.error = 'failed' ; return $result }
 
 	# 全角と半角、大文字と小文字、空白の有無が違っても、番組名に含まれるとみなす
-	$simplify = { Param ($value) ($value.Normalize([Text.NormalizationForm]::FormKC) -replace '\s+', '').ToLowerInvariant() }
+	$simplify = { Param ($Value) ($Value.Normalize([Text.NormalizationForm]::FormKC) -replace '\s+', '').ToLowerInvariant() }
 	$word = & $simplify $Text
 	$seen = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::Ordinal)
 	$matched = [System.Collections.Generic.List[Object]]::new()

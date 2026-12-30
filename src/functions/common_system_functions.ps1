@@ -73,7 +73,7 @@ function Get-RemainingCapacity {
 		.DESCRIPTION
 			指定したディレクトリのあるドライブやファイルシステムの空き容量をMB単位で返す。
 
-		.PARAMETER targetDir
+		.PARAMETER TargetDir
 			空き容量を取得する対象ディレクトリ。
 
 		.INPUTS
@@ -85,12 +85,12 @@ function Get-RemainingCapacity {
 			- 指定したディレクトリのあるドライブの空き容量（MB単位）。
 
 		.EXAMPLE
-			PS> Get-RemainingCapacity -targetDir "C:\Users"
+			PS> Get-RemainingCapacity -TargetDir "C:\Users"
 
 			`C:\Users` のあるドライブの空き容量を取得。
 
 		.EXAMPLE
-			PS> Get-RemainingCapacity -targetDir "/home/user"
+			PS> Get-RemainingCapacity -TargetDir "/home/user"
 
 			`/home/user` のあるファイルシステムの空き容量を取得。
 
@@ -102,33 +102,33 @@ function Get-RemainingCapacity {
 	[CmdletBinding()]
 	[OutputType([Int64])]
 	Param (
-		[Parameter(Mandatory = $true, ValueFromPipeline = $true)][String]$targetDir
+		[Parameter(Mandatory = $true, ValueFromPipeline = $true)][String]$TargetDir
 	)
 	process {
-		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $targetDir)
+		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $TargetDir)
 		if ($IsWindows) {
 			try {
-				switch -Regex ($targetDir) {
+				switch -Regex ($TargetDir) {
 					'^[a-zA-Z]:' {
 						# ローカルディスクまたはマウントされたネットワークドライブ (例: "C:\", "Z:\")
-						$targetDrive = $targetDir.Substring(0, 2)  # "C:" or "Z:"
+						$targetDrive = $TargetDir.Substring(0, 2)  # "C:" or "Z:"
 						$freeSpace = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$targetDrive'").FreeSpace
 						break
 					}
 					'^\\\\' {
 						# UNC パス (例: "\\server\share")
-						$targetRoot = ($targetDir -replace '(^\\\\[^\\]+\\[^\\]+).*', '$1')  # \\server\share
+						$targetRoot = ($TargetDir -replace '(^\\\\[^\\]+\\[^\\]+).*', '$1')  # \\server\share
 						$freeSpace = (& cmd /c dir $targetRoot) | Select-Object -Last 1 | ForEach-Object { $_ -replace ',' -split '\s+' } | Select-Object -Index 3
 						break
 					}
-					default { Write-Information ($script:msg.CapacityUnknown -f $targetDir) ; $freeSpace = 9999999999 }
+					default { Write-Information ($script:msg.CapacityUnknown -f $TargetDir) ; $freeSpace = 9999999999 }
 				}
-			} catch { Write-Information ($script:msg.CapacityUnknown -f $targetDir) ; $freeSpace = 9999999999 }
+			} catch { Write-Information ($script:msg.CapacityUnknown -f $TargetDir) ; $freeSpace = 9999999999 }
 		} else {
 			try {
 				# * macOSのdfは、-Pだけだと512バイト単位で返すため、-kで1024バイト単位を指定する
-				$freeSpace = [Int64](((& df -Pk $targetDir) | Select-Object -Skip 1) -split '\s+')[3] * 1024
-			} catch { Write-Information ($script:msg.CapacityUnknown -f $targetDir) ; $freeSpace = 9999999999 }
+				$freeSpace = [Int64](((& df -Pk $TargetDir) | Select-Object -Skip 1) -split '\s+')[3] * 1024
+			} catch { Write-Information ($script:msg.CapacityUnknown -f $TargetDir) ; $freeSpace = 9999999999 }
 		}
 		return [Int64]($freeSpace / 1MB)
 	}
@@ -147,7 +147,7 @@ function ConvertFrom-Base64 {
 			この関数は、Base64形式でエンコードされた文字列を受け取り、その文字列を画像オブジェクトに変換します。
 			主に画像データをBase64でエンコードして保存し、後でそのデータを画像として表示したい場合に使用されます。
 
-		.PARAMETER base64
+		.PARAMETER Base64
 			Base64形式でエンコードされた文字列です。この文字列は画像のデータを表しており、通常は長い文字列になります。
 
 		.OUTPUTS
@@ -155,19 +155,19 @@ function ConvertFrom-Base64 {
 
 		.EXAMPLE
 			$base64String = "iVBORw0KGgoAAAANSUhEUgAAA..."
-			$image = ConvertFrom-Base64 -base64 $base64String
+			$image = ConvertFrom-Base64 -Base64 $base64String
 			$image  # 画像オブジェクトが返されます。
 
 			Base64エンコードされた文字列を画像オブジェクトに変換して表示する例です。
 	#>
 	Param (
-		[Parameter(Mandatory = $true)][String]$base64
+		[Parameter(Mandatory = $true)][String]$Base64
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	try {
 		$img = [System.Windows.Media.Imaging.BitmapImage]::new()
 		$img.BeginInit()
-		$img.StreamSource = [System.IO.MemoryStream][System.Convert]::FromBase64String($base64)
+		$img.StreamSource = [System.IO.MemoryStream][System.Convert]::FromBase64String($Base64)
 		$img.EndInit()
 		$img.Freeze()
 		return $img

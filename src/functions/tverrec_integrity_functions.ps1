@@ -62,13 +62,13 @@ function Invoke-FFmpegProcess {
 			ffmpegまたはffprobeプロセスを起動し、指定された引数で実行します。
 			エラーログを記録し、プロセスの終了コードを返します。
 
-		.PARAMETER filePath
+		.PARAMETER FilePath
 			実行するffmpegまたはffprobeのパスを指定します。
 
-		.PARAMETER ffmpegArgs
+		.PARAMETER FfmpegArgs
 			ffmpegまたはffprobeに渡す引数を指定します。
 
-		.PARAMETER execName
+		.PARAMETER ExecName
 			実行するコマンドの名前（'ffmpeg'または'ffprobe'）を指定します。
 
 		.OUTPUTS
@@ -77,7 +77,7 @@ function Invoke-FFmpegProcess {
 			プロセスを起動できなかった場合は$nullを返します(終了コード0以外と区別するため、呼び出し元で$nullを確認すること)。
 
 		.EXAMPLE
-			Invoke-FFmpegProcess -filePath 'ffmpeg' -ffmpegArgs '-i input.mp4 output.mp4' -execName 'ffmpeg'
+			Invoke-FFmpegProcess -FilePath 'ffmpeg' -FfmpegArgs '-i input.mp4 output.mp4' -ExecName 'ffmpeg'
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -87,14 +87,14 @@ function Invoke-FFmpegProcess {
 			4. プロセスの終了コードを返す
 	#>
 	Param (
-		[String]$filePath,
-		[String]$ffmpegArgs,
-		[String]$execName
+		[String]$FilePath,
+		[String]$FfmpegArgs,
+		[String]$ExecName
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$commonParams = @{
-		FilePath              = $filePath
-		ArgumentList          = $ffmpegArgs
+		FilePath              = $FilePath
+		ArgumentList          = $FfmpegArgs
 		PassThru              = $true
 		RedirectStandardError = $script:ffmpegErrorLogPath
 		Wait                  = $true
@@ -106,7 +106,7 @@ function Invoke-FFmpegProcess {
 		# プロセスの開始
 		if ($IsWindows -and ($script:windowShowStyle -eq 'Minimized')) {
 			# * Start-Processで最小化すると、入力中のウィンドウからフォーカスが移るため、アクティブにしないで起動する
-			$process = Start-MinimizedProcess -FilePath $filePath -ArgumentList $ffmpegArgs -RedirectStandardError $script:ffmpegErrorLogPath
+			$process = Start-MinimizedProcess -FilePath $FilePath -ArgumentList $FfmpegArgs -RedirectStandardError $script:ffmpegErrorLogPath
 			# * 引数なしのWaitForExit()は、終了するまで中断(Ctrl+Cや、GUIの強制停止)を受け付けないため、区切りながら待つ
 			do { $exited = $process.WaitForExit(500) } until ($exited)
 		} else {
@@ -114,7 +114,7 @@ function Invoke-FFmpegProcess {
 			$process.Handle | Out-Null  # プロセスハンドルをキャッシュ。PS7.4.0の終了コードを捕捉しないバグのために必要
 			$process.WaitForExit()
 		}
-	} catch { Write-Warning ($script:msg.ExecFailed -f $execName) ; return }
+	} catch { Write-Warning ($script:msg.ExecFailed -f $ExecName) ; return }
 	return $process.ExitCode
 }
 
@@ -154,7 +154,7 @@ function Merge-ZeroDurationSubtitle {
 			if ($lines[$i] -match $timePattern) { $timeLineIndex = $i ; break }
 		}
 		if ($timeLineIndex -lt 0) { continue }
-		$null = $lines[$timeLineIndex] -match $timePattern
+		$lines[$timeLineIndex] -match $timePattern | Out-Null
 		$cues.Add([PSCustomObject]@{
 				Start = $Matches[1]
 				End   = $Matches[2]
@@ -181,10 +181,10 @@ function Merge-ZeroDurationSubtitle {
 	$sb = [System.Text.StringBuilder]::new()
 	$no = 1
 	foreach ($cue in $merged) {
-		$null = $sb.Append(('{0}' -f $no)).Append("`n")
-		$null = $sb.Append(('{0} --> {1}' -f $cue.Start, $cue.End)).Append("`n")
-		foreach ($line in $cue.Text) { $null = $sb.Append($line).Append("`n") }
-		$null = $sb.Append("`n")
+		$sb.Append(('{0}' -f $no)).Append("`n") | Out-Null
+		$sb.Append(('{0} --> {1}' -f $cue.Start, $cue.End)).Append("`n") | Out-Null
+		foreach ($line in $cue.Text) { $sb.Append($line).Append("`n") | Out-Null }
+		$sb.Append("`n") | Out-Null
 		$no++
 	}
 	return [PSCustomObject]@{ Content = $sb.ToString() ; MergedCount = $mergedCount }
@@ -301,10 +301,10 @@ function Invoke-IntegrityCheck {
 			ダウンロードした番組の整合性をチェックします。
 			ffmpegまたはffprobeを使用して、ビデオファイルのエラーを検出します。
 
-		.PARAMETER videoHist
+		.PARAMETER VideoHist
 			チェックする番組の履歴情報を指定します。
 
-		.PARAMETER decodeOption
+		.PARAMETER DecodeOption
 			デコードオプションを指定します。デフォルトは空文字列です。
 
 		.OUTPUTS
@@ -320,20 +320,20 @@ function Invoke-IntegrityCheck {
 	#>
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)]$videoHist,
-		[Parameter(Mandatory = $false)][String]$decodeOption = ''
+		[Parameter(Mandatory = $true)]$VideoHist,
+		[Parameter(Mandatory = $false)][String]$DecodeOption = ''
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$ffmpegProcessExitCode = 0
 	$errorCount = 0
-	$videoFilePath = Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath)
+	$videoFilePath = Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $VideoHist.videoPath)
 	try { New-Item -Path $script:ffmpegErrorLogPath -ItemType File -Force -ErrorAction Stop | Out-Null }
 	catch { Write-Warning ($script:msg.FfmpegErrFileInitializeFailed) ; return }
 
 	Initialize-DownloadStats
 	# これからチェックする番組のステータスをチェック
 	$latestHists = Get-LatestHistory
-	$targetHist = $latestHists.Where({ $_.videoPage -eq $videoHist.videoPage }) | Select-Object -First 1
+	$targetHist = $latestHists.Where({ $_.videoPage -eq $VideoHist.videoPage }) | Select-Object -First 1
 	if ($targetHist) {
 		$checkStatus = $targetHist.videoValidated
 		if ($null -ne $checkStatus) {
@@ -350,7 +350,7 @@ function Invoke-IntegrityCheck {
 				'1' { Write-Output ($script:msg.ValidationCompleted) ; return }
 				'2' { Write-Output ($script:msg.ValidationInProgress) ; return }
 				'3' { Write-Output ($script:msg.ValidationFailed) ; return }
-				default { Write-Warning ($script:msg.HistRecordRemoved -f $videoHist.videoPage) ; return }
+				default { Write-Warning ($script:msg.HistRecordRemoved -f $VideoHist.videoPage) ; return }
 			}
 		}
 	}
@@ -359,12 +359,12 @@ function Invoke-IntegrityCheck {
 		# ffprobeを使った簡易検査
 		$ffprobeArgs = ('-hide_banner -v error -err_detect explode -i "{0}"' -f $videoFilePath)
 		Write-Debug ($script:msg.ExecCommand -f 'ffprobe', $script:ffprobePath, $ffprobeArgs)
-		$ffmpegProcessExitCode = Invoke-FFmpegProcess -filePath $script:ffprobePath -ffmpegArgs $ffprobeArgs -execName 'ffprobe'
+		$ffmpegProcessExitCode = Invoke-FFmpegProcess -FilePath $script:ffprobePath -FfmpegArgs $ffprobeArgs -ExecName 'ffprobe'
 	} else {
 		# ffmpegを使った完全検査
-		$ffmpegArgs = ('-hide_banner -v error -xerror {0} -i "{1}" -f null - ' -f $decodeOption, $videoFilePath)
+		$ffmpegArgs = ('-hide_banner -v error -xerror {0} -i "{1}" -f null - ' -f $DecodeOption, $videoFilePath)
 		Write-Debug ($script:msg.ExecCommand -f 'ffmpeg', $script:ffmpegPath, $ffmpegArgs)
-		$ffmpegProcessExitCode = Invoke-FFmpegProcess -filePath $script:ffmpegPath -ffmpegArgs $ffmpegArgs -execName 'ffmpeg'
+		$ffmpegProcessExitCode = Invoke-FFmpegProcess -FilePath $script:ffmpegPath -FfmpegArgs $ffmpegArgs -ExecName 'ffmpeg'
 	}
 	# ffprobe/ffmpegを起動できなかった場合(更新中で存在しない、別OS・別アーキテクチャ用のバイナリ、実行権限がないなど)は、
 	# 番組ファイルの良否を判定できていないため、NG扱いにして削除してはいけない。
@@ -372,7 +372,7 @@ function Invoke-IntegrityCheck {
 	if ($null -eq $ffmpegProcessExitCode) {
 		Remove-Item -LiteralPath $script:ffmpegErrorLogPath -Force -ErrorAction SilentlyContinue
 		$latestHists = Get-LatestHistory
-		$targetHist = $latestHists.Where({ $_.videoPage -eq $videoHist.videoPage }) | Select-Object -First 1
+		$targetHist = $latestHists.Where({ $_.videoPage -eq $VideoHist.videoPage }) | Select-Object -First 1
 		if ($targetHist -and ($targetHist.videoValidated -eq '2')) {
 			$targetHist.videoValidated = '0'
 			Add-HistoryRecord -Record $targetHist | Out-Null
@@ -397,7 +397,7 @@ function Invoke-IntegrityCheck {
 	catch { Write-Warning ($script:msg.DeleteErrorFailed) }
 
 	$latestHists = Get-LatestHistory
-	$targetHist = $latestHists.Where({ $_.videoPage -eq $videoHist.videoPage }) | Select-Object -First 1
+	$targetHist = $latestHists.Where({ $_.videoPage -eq $VideoHist.videoPage }) | Select-Object -First 1
 	if ($targetHist) {
 		# 終了コードが0以外のときだけNGとする(出力行数だけでは、正常な番組ファイルを削除してしまうため)
 		if ($ffmpegProcessExitCode -ne 0) {

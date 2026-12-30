@@ -172,11 +172,11 @@ function Update-IgnoreList {
 			リストの先頭に移動します。リストの構造（コメント、対象番組、その他）を
 			維持しながら更新します。
 
-		.PARAMETER ignoreTitle
+		.PARAMETER IgnoreTitle
 			ダウンロード対象外リストに追加する番組名を指定します。
 
 		.EXAMPLE
-			Update-IgnoreList -ignoreTitle "テスト番組"
+			Update-IgnoreList -IgnoreTitle "テスト番組"
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -189,7 +189,7 @@ function Update-IgnoreList {
 	#>
 	[CmdletBinding(SupportsShouldProcess = $true)]
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][String]$ignoreTitle)
+	Param ([Parameter(Mandatory = $true)][String]$IgnoreTitle)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$ignoreLists = @()
 	$ignoreComment = @()
@@ -203,8 +203,8 @@ function Update-IgnoreList {
 			$ignoreLists = @((Get-Content $script:ignoreFilePath -Encoding UTF8 -ErrorAction Stop).Where( { $_ -notmatch '^\s*$|^(;;.*)$' }))
 			$ignoreComment = @(Get-Content $script:ignoreFileSamplePath -Encoding UTF8)
 			# * 大文字小文字も区別して比べる(区別しないと、「regex:\d」と「regex:\D」のように大文字小文字だけが違う行が、1行にまとめられて消えてしまう)
-			$ignoreTarget = @($ignoreLists.Where({ $_ -ceq $ignoreTitle }) | Select-Object -Unique)
-			$ignoreElse = @($ignoreLists.Where({ $_ -cne $ignoreTitle }))
+			$ignoreTarget = @($ignoreLists.Where({ $_ -ceq $IgnoreTitle }) | Select-Object -Unique)
+			$ignoreElse = @($ignoreLists.Where({ $_ -cne $IgnoreTitle }))
 			if ($ignoreComment) { $ignoreListNew += $ignoreComment }
 			if ($ignoreTarget) { $ignoreListNew += $ignoreTarget }
 			if ($ignoreElse) { $ignoreListNew += $ignoreElse }
@@ -273,16 +273,16 @@ function Find-IgnoreMatchedIndex {
 		$hit = $false
 		if ($title -cmatch '^regex:') {
 			for ($i = 0 ; $i -lt $names.Count ; $i++) {
-				if (Test-IgnoreMatch -Pattern $title -Target @($names[$i]) -Mode Wildcard) { [Void]$matchedIdx.Add($i) ; $hit = $true }
+				if (Test-IgnoreMatch -Pattern $title -Target @($names[$i]) -Mode Wildcard) { $matchedIdx.Add($i) | Out-Null ; $hit = $true }
 			}
 		} elseif ($title.IndexOfAny([Char[]]@('*', '?')) -ge 0) {
 			$wildcard = [Management.Automation.WildcardPattern]::new(('*{0}*' -f (Protect-IgnoreWildcard $title)), [Management.Automation.WildcardOptions]::IgnoreCase)
 			for ($i = 0 ; $i -lt $names.Count ; $i++) {
-				if ($names[$i] -and $wildcard.IsMatch($names[$i])) { [Void]$matchedIdx.Add($i) ; $hit = $true }
+				if ($names[$i] -and $wildcard.IsMatch($names[$i])) { $matchedIdx.Add($i) | Out-Null ; $hit = $true }
 			}
 		} elseif ($allNames.IndexOf($title, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
 			for ($i = 0 ; $i -lt $names.Count ; $i++) {
-				if ($names[$i] -and $names[$i].IndexOf($title, [StringComparison]::OrdinalIgnoreCase) -ge 0) { [Void]$matchedIdx.Add($i) ; $hit = $true }
+				if ($names[$i] -and $names[$i].IndexOf($title, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $matchedIdx.Add($i) | Out-Null ; $hit = $true }
 			}
 		}
 		if ($hit) { $usedTitles.Add($title) }

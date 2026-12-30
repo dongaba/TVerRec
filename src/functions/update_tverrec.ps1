@@ -95,10 +95,10 @@ function Expand-Zip {
 			指定したZipファイルを、指定したディレクトリに解凍します。
 			解凍先に同名のファイルがある場合は上書きします。
 
-		.PARAMETER path
+		.PARAMETER Path
 			解凍するZipファイルのパスを指定します。
 
-		.PARAMETER destination
+		.PARAMETER Destination
 			解凍先のディレクトリのパスを指定します。
 
 		.OUTPUTS
@@ -113,15 +113,15 @@ function Expand-Zip {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$path,
-		[Parameter(Mandatory = $true)][String]$destination
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String]$Destination
 	)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
-	if (Test-Path -Path $path) {
-		Write-Verbose ('Extracting {0} into {1}' -f $path, $destination)
-		[System.IO.Compression.ZipFile]::ExtractToDirectory($path, $destination, $true)
-		Write-Verbose ('Extracted {0}' -f $path)
-	} else { throw ($script:msg.FileNotFound -f $path) }
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Path)
+	if (Test-Path -Path $Path) {
+		Write-Verbose ('Extracting {0} into {1}' -f $Path, $Destination)
+		[System.IO.Compression.ZipFile]::ExtractToDirectory($Path, $Destination, $true)
+		Write-Verbose ('Extracted {0}' -f $Path)
+	} else { throw ($script:msg.FileNotFound -f $Path) }
 	Remove-Variable -Name path, destination -ErrorAction SilentlyContinue
 }
 
@@ -138,10 +138,10 @@ function Move-File() {
 			それ以外の場合は、Move-Itemで強制的に移動します。移動に失敗したものは、$script:moveErrorsに記録して、続行します。
 			ただし、アップデータ自身(update_tverrec.ps1・update_tverrec.sh・update_tverrec.cmd)は、実行中のため移動の対象から除外します。
 
-		.PARAMETER source
+		.PARAMETER Source
 			移動元のファイルまたはディレクトリのパスを指定します。
 
-		.PARAMETER destination
+		.PARAMETER Destination
 			移動先のパスを指定します。
 
 		.OUTPUTS
@@ -153,22 +153,22 @@ function Move-File() {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$source,
-		[Parameter(Mandatory = $true)][String]$destination
+		[Parameter(Mandatory = $true)][String]$Source,
+		[Parameter(Mandatory = $true)][String]$Destination
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if ((Test-Path $destination) -and (Test-Path -PathType Container $source)) {
+	if ((Test-Path $Destination) -and (Test-Path -PathType Container $Source)) {
 		# ディレクトリ上書き(移動先に存在 かつ ディレクトリ)は再帰的にMove-File呼び出し
-		$items = (Get-ChildItem $source).Where({ $_.Name -notin 'update_tverrec.ps1', 'update_tverrec.sh', 'update_tverrec.cmd' })
-		foreach ($item in $items) { Move-File -Source $item.FullName -Destination (Join-Path $destination $item.Name) }
+		$items = (Get-ChildItem $Source).Where({ $_.Name -notin 'update_tverrec.ps1', 'update_tverrec.sh', 'update_tverrec.cmd' })
+		foreach ($item in $items) { Move-File -Source $item.FullName -Destination (Join-Path $Destination $item.Name) }
 		# 移動し終わったディレクトリを削除
-		Remove-Item -LiteralPath $source -Recurse -Force | Out-Null
+		Remove-Item -LiteralPath $Source -Recurse -Force | Out-Null
 	} else {
 		# 移動先に対象なし または ファイルのMove-Itemに-Forceつけて実行
-		Write-Output ('{0} → {1}' -f $source, $destination)
-		Move-Item -LiteralPath $source -Destination $destination -Force -ErrorVariable moveItemErrors | Out-Null
+		Write-Output ('{0} → {1}' -f $Source, $Destination)
+		Move-Item -LiteralPath $Source -Destination $Destination -Force -ErrorVariable moveItemErrors | Out-Null
 		# * 使用中などで上書きできなくても、Move-Itemのエラーでは処理が止まらないため、呼び出し元で確認できるように記録する
-		foreach ($moveItemError in $moveItemErrors) { $script:moveErrors += ('{0} ({1})' -f $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($destination), $moveItemError.Exception.Message) }
+		foreach ($moveItemError in $moveItemErrors) { $script:moveErrors += ('{0} ({1})' -f $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination), $moveItemError.Exception.Message) }
 	}
 	Remove-Variable -Name source, destination, items, item, moveItemErrors, moveItemError -ErrorAction SilentlyContinue
 }
@@ -185,7 +185,7 @@ function Remove-IfExist {
 			指定したパスが存在する場合に限り、配下を含めて強制的に削除します。存在しない場合は何もしません。
 			-WhatIfと-Confirmに対応しています。
 
-		.PARAMETER path
+		.PARAMETER Path
 			削除するファイルまたはディレクトリのパスを指定します。ワイルドカードも指定できます。
 
 		.OUTPUTS
@@ -195,9 +195,9 @@ function Remove-IfExist {
 			Remove-IfExist -Path "../docker"
 	#>
 	[CmdletBinding(SupportsShouldProcess = $true)]
-	Param ([Parameter(Mandatory = $true)][String]$path)
+	Param ([Parameter(Mandatory = $true)][String]$Path)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if ((Test-Path $path) -and $PSCmdlet.ShouldProcess($path, 'Remove')) { Remove-Item -LiteralPath $path -Force -Recurse | Out-Null }
+	if ((Test-Path $Path) -and $PSCmdlet.ShouldProcess($Path, 'Remove')) { Remove-Item -LiteralPath $Path -Force -Recurse | Out-Null }
 	Remove-Variable -Name path -ErrorAction SilentlyContinue
 }
 
@@ -212,10 +212,10 @@ function Rename-IfExist {
 		.DESCRIPTION
 			指定したパスにファイルが存在する場合に限り、名前を変更します。存在しない場合や、ディレクトリの場合は何もしません。
 
-		.PARAMETER path
+		.PARAMETER Path
 			名前を変更するファイルのパスを指定します。
 
-		.PARAMETER newName
+		.PARAMETER NewName
 			新しいファイル名を指定します(パスではなく名前のみ)。
 
 		.OUTPUTS
@@ -225,11 +225,11 @@ function Rename-IfExist {
 			Rename-IfExist -Path "./a.txt" -NewName "b.txt"
 	#>
 	Param (
-		[Parameter(Mandatory = $true)][String]$path,
-		[Parameter(Mandatory = $true)][String]$newName
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String]$NewName
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if (Test-Path $path -PathType Leaf) { Rename-Item -LiteralPath $path -NewName $newName -Force }
+	if (Test-Path $Path -PathType Leaf) { Rename-Item -LiteralPath $Path -NewName $NewName -Force }
 	Remove-Variable -Name path, newName -ErrorAction SilentlyContinue
 }
 
@@ -244,10 +244,10 @@ function Move-IfExist {
 		.DESCRIPTION
 			指定したパスにファイルが存在する場合に限り、移動先に強制的に移動(上書き)します。存在しない場合や、ディレクトリの場合は何もしません。
 
-		.PARAMETER path
+		.PARAMETER Path
 			移動するファイルのパスを指定します。
 
-		.PARAMETER destination
+		.PARAMETER Destination
 			移動先のパスを指定します。
 
 		.OUTPUTS
@@ -257,11 +257,11 @@ function Move-IfExist {
 			Move-IfExist -Path "./a.txt" -Destination "../b.txt"
 	#>
 	Param (
-		[Parameter(Mandatory = $true)][String]$path,
-		[Parameter(Mandatory = $true)][String]$destination
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String]$Destination
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if (Test-Path $path -PathType Leaf) { Move-Item -LiteralPath $path -Destination $destination -Force | Out-Null }
+	if (Test-Path $Path -PathType Leaf) { Move-Item -LiteralPath $Path -Destination $Destination -Force | Out-Null }
 	Remove-Variable -Name path, destination -ErrorAction SilentlyContinue
 }
 

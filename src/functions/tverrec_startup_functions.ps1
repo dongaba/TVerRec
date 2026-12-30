@@ -30,17 +30,17 @@ function Show-Logo {
 			TVerRecのロゴをコンソールに表示します。
 			出力をファイルなどに送る場合と、環境変数NO_COLORがある場合は、色を付けません。
 
-		.PARAMETER color
+		.PARAMETER Color
 			色を付けるかどうかを指定します。
 
 		.EXAMPLE
 			Show-Logo
 	#>
 	[OutputType([Void])]
-	Param ([Boolean]$color = !([Console]::IsOutputRedirected -or $env:NO_COLOR))
+	Param ([Boolean]$Color = !([Console]::IsOutputRedirected -or $env:NO_COLOR))
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# * macOSのターミナルなど、24ビットの色を使えない端末があるため、256色で指定する
-	$gray, $red, $reset = if ($color) { "`e[38;5;244m", "`e[38;5;167m", "`e[39m" } else { '', '', '' }
+	$gray, $red, $reset = if ($Color) { "`e[38;5;244m", "`e[38;5;167m", "`e[39m" } else { '', '', '' }
 	foreach ($line in $script:logoLines) { Write-Output $line.Replace('{g}', $gray).Replace('{r}', $red).Replace('{0}', $reset) }
 	Write-Output (" {0,$(69 - $script:appVersion.Length)}Version. {1}  " -f ' ', $script:appVersion)
 }
@@ -56,10 +56,10 @@ function Compare-Version {
 		.DESCRIPTION
 			2つのバージョン文字列を比較し、大小関係を返します。
 
-		.PARAMETER remote
+		.PARAMETER Remote
 			比較対象のリモートバージョン文字列です。
 
-		.PARAMETER local
+		.PARAMETER Local
 			比較対象のローカルバージョン文字列です。
 
 		.OUTPUTS
@@ -67,7 +67,7 @@ function Compare-Version {
 			リモートバージョンが新しい場合は1、ローカルバージョンが新しい場合は-1、同じ場合は0を返します。
 
 		.EXAMPLE
-			$result = Compare-Version -remote "1.2.3" -local "1.2.2"
+			$result = Compare-Version -Remote "1.2.3" -Local "1.2.2"
 			Write-Output $result
 
 		.NOTES
@@ -76,14 +76,14 @@ function Compare-Version {
 			個々のユニットが完全に一致している場合は、ユニット数が多い方が大きいとします。
 	#>
 	Param (
-		[String]$remote,
-		[String]$local
+		[String]$Remote,
+		[String]$Local
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if ($remote -eq $local) { return 0 }
+	if ($Remote -eq $Local) { return 0 }
 	# バージョンを"."でユニットに切り分ける
-	$remoteUnits = ($remote -split '\.').ForEach{ [Int]$_ }
-	$localUnits = ($local -split '\.').ForEach{ [Int]$_ }
+	$remoteUnits = ($Remote -split '\.').ForEach{ [Int]$_ }
+	$localUnits = ($Local -split '\.').ForEach{ [Int]$_ }
 	# ユニット数が少ない方の表記に探索幅を合わせる
 	$unitLength = [Math]::Min($remoteUnits.Count, $localUnits.Count)
 	# 探索幅に従ってユニット毎に比較していく
@@ -305,14 +305,14 @@ function Invoke-ToolUpdateCheck {
 			指定されたツールの更新スクリプトを実行し、更新処理を行います。
 			更新に失敗した場合はエラーをスローします。
 
-		.PARAMETER scriptName
+		.PARAMETER ScriptName
 			実行する更新スクリプトの名前を指定します。
 
-		.PARAMETER targetName
+		.PARAMETER TargetName
 			更新対象のツール名を指定します。
 
 		.EXAMPLE
-			Invoke-ToolUpdateCheck -scriptName "update_ytdl.ps1" -targetName "youtube-dl"
+			Invoke-ToolUpdateCheck -ScriptName "update_ytdl.ps1" -TargetName "youtube-dl"
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -323,12 +323,12 @@ function Invoke-ToolUpdateCheck {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$scriptName,
-		[Parameter(Mandatory = $true)][String]$targetName
+		[Parameter(Mandatory = $true)][String]$ScriptName,
+		[Parameter(Mandatory = $true)][String]$TargetName
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	& (Join-Path $scriptRoot ('functions/{0}' -f $scriptName) )
-	if (!$?) { throw ($script:msg.ToolUpdateFailed -f $targetName) }
+	& (Join-Path $scriptRoot ('functions/{0}' -f $ScriptName) )
+	if (!$?) { throw ($script:msg.ToolUpdateFailed -f $TargetName) }
 	Remove-Variable -Name scriptName, targetName -ErrorAction SilentlyContinue
 }
 
@@ -490,29 +490,29 @@ function Invoke-TverrecPathCheck {
 			存在しない場合、サンプルファイルが指定されていればそれをコピーします。
 			サンプルファイルも存在しない場合は、エラーメッセージを表示します。
 
-		.PARAMETER path
+		.PARAMETER Path
 			確認するファイルまたはディレクトリのパスを指定します。
 
-		.PARAMETER errorMessage
+		.PARAMETER ErrorMessage
 			パスが存在しない場合に表示するエラーメッセージを指定します。
 
-		.PARAMETER isFile
+		.PARAMETER IsFile
 			パスがファイルかディレクトリかを指定します。デフォルトはディレクトリです。
 
-		.PARAMETER sampleFilePath
+		.PARAMETER SampleFilePath
 			サンプルファイルのパスを指定します。省略可能です。
 
-		.PARAMETER continue
+		.PARAMETER Continue
 			エラーが発生した場合に処理を続行するかどうかを指定します。デフォルトは$falseです。
 
-		.PARAMETER fix
+		.PARAMETER Fix
 			パスが存在しない場合に、エラーメッセージとあわせて表示する直し方を指定します。省略可能です。
 
-		.PARAMETER wikiPage
+		.PARAMETER WikiPage
 			直し方とあわせて表示する、Wikiのページ名を指定します。省略可能です。
 
 		.EXAMPLE
-			Invoke-TverrecPathCheck -path "C:\TVerRec\config" -errorMessage "設定ディレクトリ" -isFile $false
+			Invoke-TverrecPathCheck -Path "C:\TVerRec\config" -ErrorMessage "設定ディレクトリ" -IsFile $false
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -521,23 +521,23 @@ function Invoke-TverrecPathCheck {
 			3. サンプルファイルも存在しない場合、エラーメッセージを表示
 	#>
 	Param (
-		[Parameter(Mandatory = $true )][String]$path,
-		[Parameter(Mandatory = $true )][String]$errorMessage,
-		[Parameter(Mandatory = $false)][Switch]$isFile,
-		[Parameter(Mandatory = $false)][String]$sampleFilePath,
-		[Parameter(Mandatory = $false)][Boolean]$continue,
-		[Parameter(Mandatory = $false)][String]$fix,
-		[Parameter(Mandatory = $false)][String]$wikiPage
+		[Parameter(Mandatory = $true )][String]$Path,
+		[Parameter(Mandatory = $true )][String]$ErrorMessage,
+		[Parameter(Mandatory = $false)][Switch]$IsFile,
+		[Parameter(Mandatory = $false)][String]$SampleFilePath,
+		[Parameter(Mandatory = $false)][Boolean]$Continue,
+		[Parameter(Mandatory = $false)][String]$Fix,
+		[Parameter(Mandatory = $false)][String]$WikiPage
 	)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
-	$pathType = if ($isFile) { 'Leaf' } else { 'Container' }
-	if (!(Test-Path $path -PathType $pathType)) {
-		if (!($sampleFilePath -and (Test-Path $sampleFilePath -PathType 'Leaf'))) {
-			if ($continue) { Write-Warning ($script:msg.NotExistContinue -f $errorMessage) ; return }
-			elseif ($fix) { throw (New-GuidedError -Message ($script:msg.NotExist -f $errorMessage) -Location $path -Fix $fix -WikiPage $wikiPage) }
-			else { throw ($script:msg.NotExist -f $errorMessage) }
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Path)
+	$pathType = if ($IsFile) { 'Leaf' } else { 'Container' }
+	if (!(Test-Path $Path -PathType $pathType)) {
+		if (!($SampleFilePath -and (Test-Path $SampleFilePath -PathType 'Leaf'))) {
+			if ($Continue) { Write-Warning ($script:msg.NotExistContinue -f $ErrorMessage) ; return }
+			elseif ($Fix) { throw (New-GuidedError -Message ($script:msg.NotExist -f $ErrorMessage) -Location $Path -Fix $Fix -WikiPage $WikiPage) }
+			else { throw ($script:msg.NotExist -f $ErrorMessage) }
 		}
-		Copy-Item -LiteralPath $sampleFilePath -Destination $path -Force | Out-Null
+		Copy-Item -LiteralPath $SampleFilePath -Destination $Path -Force | Out-Null
 	}
 	Remove-Variable -Name path, errorMessage, isFile, sampleFilePath, continue, fix, wikiPage, pathType -ErrorAction SilentlyContinue
 }
@@ -614,23 +614,23 @@ function Invoke-RequiredFileCheck {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$settingFilePath = Join-Path $script:confDir 'user_setting.ps1'
 	if (!$script:downloadBaseDir) { throw (New-GuidedError -Message ($script:msg.DirNotSpecified -f $script:msg.DownloadDir) -Location $settingFilePath -Fix ($script:msg.FixDirNotSpecified -f '$script:downloadBaseDir') -WikiPage '基本的な設定') }
-	else { Invoke-TverrecPathCheck -Path $script:downloadBaseDir -errorMessage $script:msg.DownloadDir -fix ($script:msg.FixDirNotExist -f '$script:downloadBaseDir', $settingFilePath) -wikiPage '基本的な設定' }
+	else { Invoke-TverrecPathCheck -Path $script:downloadBaseDir -ErrorMessage $script:msg.DownloadDir -Fix ($script:msg.FixDirNotExist -f '$script:downloadBaseDir', $settingFilePath) -WikiPage '基本的な設定' }
 	$script:downloadBaseDir = $script:downloadBaseDir.TrimEnd('\/')
 	if (!$script:downloadWorkDir) { throw (New-GuidedError -Message ($script:msg.DirNotSpecified -f $script:msg.WorkDir) -Location $settingFilePath -Fix ($script:msg.FixDirNotSpecified -f '$script:downloadWorkDir') -WikiPage '基本的な設定') }
-	else { Invoke-TverrecPathCheck -Path $script:downloadWorkDir -errorMessage $script:msg.WorkDir -fix ($script:msg.FixDirNotExist -f '$script:downloadWorkDir', $settingFilePath) -wikiPage '基本的な設定' }
+	else { Invoke-TverrecPathCheck -Path $script:downloadWorkDir -ErrorMessage $script:msg.WorkDir -Fix ($script:msg.FixDirNotExist -f '$script:downloadWorkDir', $settingFilePath) -WikiPage '基本的な設定' }
 	$script:downloadWorkDir = $script:downloadWorkDir.TrimEnd('\/')
 	if (Test-WorkDirOverlap -BaseDir $script:downloadBaseDir -WorkDir $script:downloadWorkDir) { throw ($script:msg.WorkDirOverlap -f $script:downloadWorkDir, $script:downloadBaseDir) }
 	if ($script:saveBaseDir) {
 		$script:saveBaseDirArray = $script:saveBaseDir.split(';').Trim().TrimEnd('\/')
-		foreach ($saveDir in $script:saveBaseDirArray) { Invoke-TverrecPathCheck -Path $saveDir.Trim() -errorMessage $script:msg.SaveDir -continue $true }
+		foreach ($saveDir in $script:saveBaseDirArray) { Invoke-TverrecPathCheck -Path $saveDir.Trim() -ErrorMessage $script:msg.SaveDir -Continue $true }
 	}
-	Invoke-TverrecPathCheck -Path $script:ytdlPath -errorMessage 'youtube-dl' -isFile -fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ytdlPath)) -wikiPage 'CUI版の使い方'
-	Invoke-TverrecPathCheck -Path $script:ffmpegPath -errorMessage 'ffmpeg' -isFile -fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffmpegPath)) -wikiPage 'CUI版の使い方'
-	Invoke-TverrecPathCheck -Path $script:ffprobePath -errorMessage 'ffprobe' -isFile -fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffprobePath)) -wikiPage 'CUI版の使い方'
-	Invoke-TverrecPathCheck -Path $script:keywordFilePath -errorMessage $script:msg.KeywordFile -isFile -sampleFilePath $script:keywordFileSamplePath
-	Invoke-TverrecPathCheck -Path $script:ignoreFilePath -errorMessage $script:msg.IgnoreFile -isFile -sampleFilePath $script:ignoreFileSamplePath
-	Invoke-TverrecPathCheck -Path $script:histFilePath -errorMessage $script:msg.HistFile -isFile -sampleFilePath $script:histFileSamplePath
-	Invoke-TverrecPathCheck -Path $script:listFilePath -errorMessage $script:msg.ListFile -isFile -sampleFilePath $script:listFileSamplePath
+	Invoke-TverrecPathCheck -Path $script:ytdlPath -ErrorMessage 'youtube-dl' -IsFile -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ytdlPath)) -WikiPage 'CUI版の使い方'
+	Invoke-TverrecPathCheck -Path $script:ffmpegPath -ErrorMessage 'ffmpeg' -IsFile -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffmpegPath)) -WikiPage 'CUI版の使い方'
+	Invoke-TverrecPathCheck -Path $script:ffprobePath -ErrorMessage 'ffprobe' -IsFile -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffprobePath)) -WikiPage 'CUI版の使い方'
+	Invoke-TverrecPathCheck -Path $script:keywordFilePath -ErrorMessage $script:msg.KeywordFile -IsFile -SampleFilePath $script:keywordFileSamplePath
+	Invoke-TverrecPathCheck -Path $script:ignoreFilePath -ErrorMessage $script:msg.IgnoreFile -IsFile -SampleFilePath $script:ignoreFileSamplePath
+	Invoke-TverrecPathCheck -Path $script:histFilePath -ErrorMessage $script:msg.HistFile -IsFile -SampleFilePath $script:histFileSamplePath
+	Invoke-TverrecPathCheck -Path $script:listFilePath -ErrorMessage $script:msg.ListFile -IsFile -SampleFilePath $script:listFileSamplePath
 	# 履歴に字幕の有無を記録する列(subtitle)がなければ追加(v3.4.9のレイアウト。通常はupdate_tverrec.ps1で追加済み)
 	switch (Add-HistorySubtitleColumn) {
 		'Added' { Write-Output ($script:msg.HistorySubtitleColumnAdded) }

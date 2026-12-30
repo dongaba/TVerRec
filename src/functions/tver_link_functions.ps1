@@ -39,14 +39,14 @@ function Get-VideoLinksFromKeyword {
 			- toppage: トップページ
 			- sitemap: サイトマップ
 
-		.PARAMETER keyword
+		.PARAMETER Keyword
 			検索するキーワードを指定します。
 
 		.EXAMPLE
-			Get-VideoLinksFromKeyword -keyword "episodes/123456"
+			Get-VideoLinksFromKeyword -Keyword "episodes/123456"
 
 		.EXAMPLE
-			Get-VideoLinksFromKeyword -keyword "series/789012"
+			Get-VideoLinksFromKeyword -Keyword "series/789012"
 
 		.OUTPUTS
 			System.Collections.Generic.List[String]
@@ -57,12 +57,12 @@ function Get-VideoLinksFromKeyword {
 	#>
 	[CmdletBinding()]
 	[OutputType([System.Collections.Generic.List[String]])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$keyword)
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Keyword)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# * 「https://tver.jp/」だけの行などは、IDを取り除くと空になる。ここで終わらないと、エラーで処理全体が止まる
-	if ([String]::IsNullOrWhiteSpace($keyword)) { return }
+	if ([String]::IsNullOrWhiteSpace($Keyword)) { return }
 	# * 「lp/episodes/epxxxx」「lp/series/srxxxx」形式(TVerの共有URL由来)は「lp/」を除いて通常のIDとして扱う
-	$keyword = $keyword -replace '^lp/(?=(episodes|series)/)', ''
+	$Keyword = $Keyword -replace '^lp/(?=(episodes|series)/)', ''
 	$linkCollection = [PSCustomObject]@{
 		episodeLinks     = @{}
 		seriesLinks      = New-Object System.Collections.Generic.List[String]
@@ -72,13 +72,13 @@ function Get-VideoLinksFromKeyword {
 		specialLinks     = New-Object System.Collections.Generic.List[String]
 		categoryLinks    = New-Object System.Collections.Generic.List[String]
 	}
-	if ($keyword.IndexOf('/') -gt 0) {
-		$key = $keyword.split(' ')[0].split("`t")[0].Split('/')[0]
-		$tverID = Get-ContentWoComment(($keyword.Replace("$key/", '')).Trim())
+	if ($Keyword.IndexOf('/') -gt 0) {
+		$key = $Keyword.split(' ')[0].split("`t")[0].Split('/')[0]
+		$tverID = Get-ContentWoComment(($Keyword.Replace("$key/", '')).Trim())
 		# * 共有URL由来の「?p=0」「?play=feature」などのクエリ文字列やフラグメントを除去 (#301)
 		$tverID = ($tverID -split '[?#]')[0].TrimEnd('/')
 	} else { $key = '' ; $tverID = '' }
-	if (($keyword -eq 'sitemap') -or ($keyword -eq 'toppage')) { $key = $keyword }
+	if (($Keyword -eq 'sitemap') -or ($Keyword -eq 'toppage')) { $key = $Keyword }
 	# * 「series/」のようにIDがない行は、検索できないため、この行だけを飛ばす
 	if (($tverID -eq '') -and ($key -in @('episodes', 'series', 'talents', 'tag', 'ranking', 'new', 'end', 'mypage'))) { Write-Warning $script:msg.InvalidTypeSpecified ; return }
 	Invoke-StatisticsCheck -Operation 'search'
@@ -86,14 +86,14 @@ function Get-VideoLinksFromKeyword {
 		'episodes' { $linkCollection.episodeLinks[$tverID] = 0 ; break }	# キーワードファイルにあるEpisodeはEndAtが不明なので0を設定
 		'series' { $linkCollection.seriesLinks.Add($tverID) ; break }
 		'talents' { $linkCollection.talentLinks.Add($tverID) ; break }
-		'tag' { Get-LinkFromKeyword -id $tverID -linkType 'tag' -LinkCollection ([Ref]$linkCollection) ; break }
-		'ranking' { Get-LinkFromKeyword -id $tverID -linkType 'ranking' -LinkCollection ([Ref]$linkCollection) ; break }
-		'new' { Get-LinkFromKeyword -id $tverID -linkType 'new' -LinkCollection ([Ref]$linkCollection)  ; break }
-		'end' { Get-LinkFromKeyword -id $tverID -linkType 'end' -LinkCollection ([Ref]$linkCollection)  ; break }
+		'tag' { Get-LinkFromKeyword -Id $tverID -LinkType 'tag' -LinkCollection ([Ref]$linkCollection) ; break }
+		'ranking' { Get-LinkFromKeyword -Id $tverID -LinkType 'ranking' -LinkCollection ([Ref]$linkCollection) ; break }
+		'new' { Get-LinkFromKeyword -Id $tverID -LinkType 'new' -LinkCollection ([Ref]$linkCollection)  ; break }
+		'end' { Get-LinkFromKeyword -Id $tverID -LinkType 'end' -LinkCollection ([Ref]$linkCollection)  ; break }
 		'mypage' { Get-LinkFromMyPage -Page $tverID -LinkCollection ([Ref]$linkCollection) ; break }
 		'toppage' { Get-LinkFromTopPage ([Ref]$linkCollection) ; break }
 		'sitemap' { Get-LinkFromSiteMap ([Ref]$linkCollection) ; break }
-		default { Get-LinkFromKeyword -id $keyword -linkType 'keyword' -LinkCollection ([Ref]$linkCollection) }
+		default { Get-LinkFromKeyword -Id $Keyword -LinkType 'keyword' -LinkCollection ([Ref]$linkCollection) }
 	}
 	while (($linkCollection.specialMainLinks.Count -ne 0) -or ($linkCollection.specialLinks.Count -ne 0) -or ($linkCollection.talentLinks.Count -ne 0) -or ($linkCollection.seriesLinks.Count -ne 0) -or ($linkCollection.seasonLinks.Count -ne 0)) {
 		$linkTypes = @('specialMainLinks', 'specialLinks', 'talentLinks', 'seriesLinks', 'seasonLinks')
@@ -126,10 +126,10 @@ function Get-LinkFromBuffer {
 			エピソード以外のリンク（シリーズ、タレント、スペシャルなど）を格納したバッファから、
 			実際のエピソードリンクを取得します。
 
-		.PARAMETER tverIDs
+		.PARAMETER TverIDs
 			処理するTVerのIDの配列。
 
-		.PARAMETER tverIDType
+		.PARAMETER TverIDType
 			リンクの種類を指定します。以下のいずれかを指定できます：
 			- specialMainLinks
 			- specialLinks
@@ -137,11 +137,11 @@ function Get-LinkFromBuffer {
 			- seriesLinks
 			- seasonLinks
 
-		.PARAMETER linkCollection
+		.PARAMETER LinkCollection
 			リンクを格納するオブジェクトへの参照。
 
 		.EXAMPLE
-			Get-LinkFromBuffer -tverIDs @("123456", "789012") -tverIDType "seriesLinks" -linkCollection $linkCollection
+			Get-LinkFromBuffer -TverIDs @("123456", "789012") -TverIDType "seriesLinks" -LinkCollection $LinkCollection
 
 		.NOTES
 			この関数は内部でGet-LinkFromKeywordを呼び出して、実際のエピソードリンクを取得します。
@@ -149,21 +149,21 @@ function Get-LinkFromBuffer {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $false)][Object[]]$tverIDs,
-		[Parameter(Mandatory = $true)][ValidateSet('specialMainLinks', 'specialLinks', 'talentLinks', 'seriesLinks', 'seasonLinks')][String]$tverIDType,
-		[Parameter(Mandatory = $true)][PSCustomObject]$linkCollection
+		[Parameter(Mandatory = $false)][Object[]]$TverIDs,
+		[Parameter(Mandatory = $true)][ValidateSet('specialMainLinks', 'specialLinks', 'talentLinks', 'seriesLinks', 'seasonLinks')][String]$TverIDType,
+		[Parameter(Mandatory = $true)][PSCustomObject]$LinkCollection
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	if ($tverIDs) {
-		foreach ($tverID in ($tverIDs | Sort-Object -Unique)) {
-			Write-Information ($script:msg.ExtractingEpisodes -f (Get-Date), $tverIDType, $tverID)
-			Get-LinkFromKeyword -id $tverID -linkType $tverIDType -LinkCollection ([Ref]$linkCollection)
+	if ($TverIDs) {
+		foreach ($tverID in ($TverIDs | Sort-Object -Unique)) {
+			Write-Information ($script:msg.ExtractingEpisodes -f (Get-Date), $TverIDType, $tverID)
+			Get-LinkFromKeyword -Id $tverID -LinkType $TverIDType -LinkCollection ([Ref]$LinkCollection)
 		}
 		$linkTypes = @('specialLinks', 'talentLinks', 'seriesLinks', 'seasonLinks')
 		foreach ($linkType in $linkTypes) {
-			if ($linkCollection.$linkType) {
+			if ($LinkCollection.$linkType) {
 				Write-Information ($script:msg.DistinctIDs -f (Get-Date), $linkType)
-				$linkCollection.$linkType = [System.Collections.Generic.List[String]]($linkCollection.$linkType | Sort-Object -Unique)
+				$LinkCollection.$linkType = [System.Collections.Generic.List[String]]($LinkCollection.$linkType | Sort-Object -Unique)
 			}
 		}
 	}
@@ -182,10 +182,10 @@ function Get-LinkFromKeyword {
 			指定されたIDまたはキーワードを使用して、TVerのAPIを呼び出し、
 			番組のリンクを取得します。
 
-		.PARAMETER id
+		.PARAMETER Id
 			検索するIDまたはキーワード。
 
-		.PARAMETER linkType
+		.PARAMETER LinkType
 			リンクの種類を指定します。以下のいずれかを指定できます：
 			- seriesLinks
 			- seasonLinks
@@ -199,14 +199,14 @@ function Get-LinkFromKeyword {
 			- keyword
 			- category
 
-		.PARAMETER linkCollection
+		.PARAMETER LinkCollection
 			リンクを格納するオブジェクトへの参照。
 
 		.EXAMPLE
-			Get-LinkFromKeyword -id "123456" -linkType "seriesLinks" -linkCollection $linkCollection
+			Get-LinkFromKeyword -Id "123456" -LinkType "seriesLinks" -LinkCollection $LinkCollection
 
 		.EXAMPLE
-			Get-LinkFromKeyword -id "ドラマ" -linkType "keyword" -linkCollection $linkCollection
+			Get-LinkFromKeyword -Id "ドラマ" -LinkType "keyword" -LinkCollection $LinkCollection
 
 		.NOTES
 			この関数は内部でGet-SearchResultを呼び出して、実際の検索結果を取得します。
@@ -214,34 +214,34 @@ function Get-LinkFromKeyword {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$id,
-		[Parameter(Mandatory = $false)][ValidateSet('seriesLinks', 'seasonLinks', 'talentLinks', 'specialMainLinks', 'specialLinks', 'tag', 'new', 'end', 'ranking', 'keyword', 'category')][String]$linkType,
-		[Parameter(Mandatory = $true)][PSCustomObject]$linkCollection
+		[Parameter(Mandatory = $true)][String]$Id,
+		[Parameter(Mandatory = $false)][ValidateSet('seriesLinks', 'seasonLinks', 'talentLinks', 'specialMainLinks', 'specialLinks', 'tag', 'new', 'end', 'ranking', 'keyword', 'category')][String]$LinkType,
+		[Parameter(Mandatory = $true)][PSCustomObject]$LinkCollection
 	)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $id)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Id)
 	$type = ''
 	$keyword = ''
 	# ベースURLをタイプに応じて設定
-	$baseURL = switch ($linkType) {
-		'seriesLinks' { ('https://platform-api.tver.jp/service/api/v1/callSeriesSeasons/{0}' -f $id) ; break }
-		'seasonLinks' { ('https://platform-api.tver.jp/service/api/v1/callSeasonEpisodes/{0}' -f $id) ; break }
-		'talentLinks' { ('https://platform-api.tver.jp/service/api/v1/callTalentEpisode/{0}' -f $id) ; break }
-		'specialMainLinks' { ('https://platform-api.tver.jp/service/api/v1/callSpecialContents/{0}' -f $id) ; $type = 'specialmain' ; break }
-		'specialLinks' { ('https://platform-api.tver.jp/service/api/v1/callSpecialContentsDetail/{0}' -f $id) ; $type = 'specialdetail' ; break }
-		'tag' { ('https://platform-api.tver.jp/service/api/v1/callTagSearch/{0}' -f $id) ; break }
-		'new' { ('https://platform-api.tver.jp/service/api/v1/callNewerDetail/{0}' -f $id) ; $type = 'new' ; break }
-		'end' { ('https://platform-api.tver.jp/service/api/v1/callEnderDetail/{0}' -f $id) ; $type = 'end' ; break }
+	$baseURL = switch ($LinkType) {
+		'seriesLinks' { ('https://platform-api.tver.jp/service/api/v1/callSeriesSeasons/{0}' -f $Id) ; break }
+		'seasonLinks' { ('https://platform-api.tver.jp/service/api/v1/callSeasonEpisodes/{0}' -f $Id) ; break }
+		'talentLinks' { ('https://platform-api.tver.jp/service/api/v1/callTalentEpisode/{0}' -f $Id) ; break }
+		'specialMainLinks' { ('https://platform-api.tver.jp/service/api/v1/callSpecialContents/{0}' -f $Id) ; $type = 'specialmain' ; break }
+		'specialLinks' { ('https://platform-api.tver.jp/service/api/v1/callSpecialContentsDetail/{0}' -f $Id) ; $type = 'specialdetail' ; break }
+		'tag' { ('https://platform-api.tver.jp/service/api/v1/callTagSearch/{0}' -f $Id) ; break }
+		'new' { ('https://platform-api.tver.jp/service/api/v1/callNewerDetail/{0}' -f $Id) ; $type = 'new' ; break }
+		'end' { ('https://platform-api.tver.jp/service/api/v1/callEnderDetail/{0}' -f $Id) ; $type = 'end' ; break }
 		'ranking' {
-			if ($id -eq 'all') { 'https://platform-api.tver.jp/service/api/v1/callEpisodeRanking' }
-			else { ('https://platform-api.tver.jp/service/api/v1/callEpisodeRankingDetail/{0}' -f $id) }
+			if ($Id -eq 'all') { 'https://platform-api.tver.jp/service/api/v1/callEpisodeRanking' }
+			else { ('https://platform-api.tver.jp/service/api/v1/callEpisodeRankingDetail/{0}' -f $Id) }
 			$type = 'ranking' ; break
 		}
-		'category' { ('https://platform-api.tver.jp/service/api/v1/callCategoryHome/{0}' -f $id) ; $type = 'category' ; break }
-		'keyword' { 'https://platform-api.tver.jp/service/api/v2/callKeywordSearch'; $type = 'keyword' ; $keyword = $id ; break }
+		'category' { ('https://platform-api.tver.jp/service/api/v1/callCategoryHome/{0}' -f $Id) ; $type = 'category' ; break }
+		'keyword' { 'https://platform-api.tver.jp/service/api/v2/callKeywordSearch'; $type = 'keyword' ; $keyword = $Id ; break }
 		default { Write-Warning $script:msg.InvalidTypeSpecified ; return }	# * 種類が不明なときは、URLが決まらないため検索せずに終了する
 	}
 	# 検索結果の取得
-	Get-SearchResult -baseURL $baseURL -Type $type -Keyword $keyword -LinkCollection ([Ref]$linkCollection)
+	Get-SearchResult -BaseURL $baseURL -Type $type -Keyword $keyword -LinkCollection ([Ref]$LinkCollection)
 	Remove-Variable -Name id, linkType, type, baseURL, keyword -ErrorAction SilentlyContinue
 }
 
@@ -257,29 +257,29 @@ function Get-SearchResult {
 			指定されたパラメータを使用してTVerのAPIを呼び出し、
 			検索結果を取得してリンクコレクションに追加します。
 
-		.PARAMETER baseURL
+		.PARAMETER BaseURL
 			検索に使用するAPIのベースURL。
 
-		.PARAMETER type
+		.PARAMETER Type
 			検索の種類を指定します。
 
-		.PARAMETER keyword
+		.PARAMETER Keyword
 			キーワード検索の場合の検索キーワード。
 
-		.PARAMETER requireData
+		.PARAMETER RequireData
 			マイページ検索の場合に必要なデータ。
 
-		.PARAMETER loginRequired
+		.PARAMETER LoginRequired
 			ログインが必要かどうかを指定します。
 
-		.PARAMETER linkCollection
+		.PARAMETER LinkCollection
 			リンクを格納するオブジェクトへの参照。
 
 		.EXAMPLE
-			Get-SearchResult -baseURL "https://platform-api.tver.jp/service/api/v1/callSeriesSeasons/123456" -type "series" -linkCollection $linkCollection
+			Get-SearchResult -BaseURL "https://platform-api.tver.jp/service/api/v1/callSeriesSeasons/123456" -Type "series" -LinkCollection $LinkCollection
 
 		.EXAMPLE
-			Get-SearchResult -baseURL "https://platform-api.tver.jp/service/api/v1/callKeywordSearch" -type "keyword" -keyword "ドラマ" -linkCollection $linkCollection
+			Get-SearchResult -BaseURL "https://platform-api.tver.jp/service/api/v1/callKeywordSearch" -Type "keyword" -Keyword "ドラマ" -LinkCollection $LinkCollection
 
 		.NOTES
 			この関数は内部でTVerのAPIを呼び出し、結果を解析してリンクコレクションに追加します。
@@ -287,28 +287,28 @@ function Get-SearchResult {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$baseURL,
-		[Parameter(Mandatory = $false)][String]$type,
-		[Parameter(Mandatory = $false)][String]$keyword,
-		[Parameter(Mandatory = $false)][String]$requireData,
-		[Parameter(Mandatory = $false)][Boolean]$loginRequired,
-		[Parameter(Mandatory = $true)][PSCustomObject]$linkCollection
+		[Parameter(Mandatory = $true)][String]$BaseURL,
+		[Parameter(Mandatory = $false)][String]$Type,
+		[Parameter(Mandatory = $false)][String]$Keyword,
+		[Parameter(Mandatory = $false)][String]$RequireData,
+		[Parameter(Mandatory = $false)][Boolean]$LoginRequired,
+		[Parameter(Mandatory = $true)][PSCustomObject]$LinkCollection
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# URLの整形
 	$sid = $script:myMemberSID
 	if (($script:myPlatformUID) -and ($script:myPlatformToken)) { $uid = $script:myPlatformUID ; $token = $script:myPlatformToken }
 	else { $uid = $script:platformUID ; $token = $script:platformToken }
-	if ($loginRequired) { $callSearchURL = '{0}?member_sid={1}' -f $baseURL, $sid }						# TVerIDにログインして使う場合
-	else { $callSearchURL = '{0}?platform_uid={1}&platform_token={2}' -f $baseURL, $uid, $token }		# TVerIDを匿名で使う場合
-	switch ($type) {
-		'keyword' { if ($keyword) { $callSearchURL += ('&keyword={0}' -f [Uri]::EscapeDataString($keyword)) } ; break }	# * 「King & Prince」のように「&」「#」を含む語が途中で切れないようURLエンコード
-		'mypage' { if ($requireData) { $callSearchURL += "&require_data=$requireData" } ; break }
+	if ($LoginRequired) { $callSearchURL = '{0}?member_sid={1}' -f $BaseURL, $sid }						# TVerIDにログインして使う場合
+	else { $callSearchURL = '{0}?platform_uid={1}&platform_token={2}' -f $BaseURL, $uid, $token }		# TVerIDを匿名で使う場合
+	switch ($Type) {
+		'keyword' { if ($Keyword) { $callSearchURL += ('&keyword={0}' -f [Uri]::EscapeDataString($Keyword)) } ; break }	# * 「King & Prince」のように「&」「#」を含む語が途中で切れないようURLエンコード
+		'mypage' { if ($RequireData) { $callSearchURL += "&require_data=$RequireData" } ; break }
 		default {}
 	}
 	# 取得した値をタイプごとに調整
 	# 一括ダウンロード・リスト作成中は、シリーズ・シーズン・タレントのAPIの結果を実行中だけ使い回す(キーワード間で同じIDを何度も取得しないため)
-	$useSearchCache = (Test-Path Variable:Script:searchCache) -and ($null -ne $script:searchCache) -and ($baseURL -match '/(callSeriesSeasons|callSeasonEpisodes|callTalentEpisode)/')
+	$useSearchCache = (Test-Path Variable:Script:searchCache) -and ($null -ne $script:searchCache) -and ($BaseURL -match '/(callSeriesSeasons|callSeasonEpisodes|callTalentEpisode)/')
 	if ($useSearchCache -and $script:searchCache.ContainsKey($callSearchURL)) { $searchResultsRaw = $script:searchCache[$callSearchURL] }
 	else {
 		try { $searchResultsRaw = Invoke-RestMethod -Uri $callSearchURL -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec }
@@ -328,7 +328,7 @@ function Get-SearchResult {
 	}
 
 	# タイプ別に参照先を調整
-	$searchResults = switch ($type) {
+	$searchResults = switch ($Type) {
 		'specialmain' { Select-JsonItem $searchResultsRaw @('Result', 'specialContents') ; break }
 		'specialdetail' { Select-JsonItem $searchResultsRaw @('Result', 'Contents', 'Content', 'Contents') ; break }
 		'category' { Select-JsonItem $searchResultsRaw @('Result', 'components', 'contents') ; break }
@@ -345,16 +345,16 @@ function Get-SearchResult {
 	# タイプ別に再帰呼び出し
 	foreach ($searchResult in $sortedSearchResults) {
 		switch ($searchResult.Type) {
-			'episode' { $linkCollection.episodeLinks[$searchResult.Content.Id] = Get-JsonProperty $searchResult @('Content', 'EndAt') ; break }
-			'season' { $linkCollection.seasonLinks.Add($searchResult.Content.Id) ; break }
-			'series' { $linkCollection.seriesLinks.Add($searchResult.Content.Id) ; break }
-			'talent' { $linkCollection.talentLinks.Add($searchResult.Content.Id) ; break }
+			'episode' { $LinkCollection.episodeLinks[$searchResult.Content.Id] = Get-JsonProperty $searchResult @('Content', 'EndAt') ; break }
+			'season' { $LinkCollection.seasonLinks.Add($searchResult.Content.Id) ; break }
+			'series' { $LinkCollection.seriesLinks.Add($searchResult.Content.Id) ; break }
+			'talent' { $LinkCollection.talentLinks.Add($searchResult.Content.Id) ; break }
 			'special' {
-				if ($type -eq 'specialmain') { $linkCollection.specialLinks.Add($searchResult.Content.Id) }
-				else { Get-LinkFromKeyword -id $searchResult.Content.Id -linkType 'specialLinks' -LinkCollection ([Ref]$linkCollection) }
+				if ($Type -eq 'specialmain') { $LinkCollection.specialLinks.Add($searchResult.Content.Id) }
+				else { Get-LinkFromKeyword -Id $searchResult.Content.Id -LinkType 'specialLinks' -LinkCollection ([Ref]$LinkCollection) }
 				break
 			}
-			'specialMain' { $linkCollection.specialMainLinks.Add($searchResult.Content.Id) ; break }
+			'specialMain' { $LinkCollection.specialMainLinks.Add($searchResult.Content.Id) ; break }
 			default { Write-Warning ($script:msg.UnknownContentsType -f $searchResult.Type, (Get-JsonProperty $searchResult @('Content', 'Id'))) }
 		}
 	}
@@ -373,11 +373,11 @@ function Get-LinkFromTopPage {
 			TVerのトップページのコンテンツを解析し、表示されている番組のリンクを取得します。
 			トップページには様々な種類のコンテンツ（新着、ランキング、タレントなど）が表示されています。
 
-		.PARAMETER linkCollection
+		.PARAMETER LinkCollection
 			リンクを格納するオブジェクトへの参照。
 
 		.EXAMPLE
-			Get-LinkFromTopPage -linkCollection $linkCollection
+			Get-LinkFromTopPage -LinkCollection $LinkCollection
 
 		.NOTES
 			この関数はTVerのトップページAPIを呼び出し、表示されているコンテンツから
@@ -385,7 +385,7 @@ function Get-LinkFromTopPage {
 	#>
 	[CmdletBinding()]
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][PSCustomObject]$linkCollection)
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$LinkCollection)
 	Write-Debug ('Dev - {0}' -f $MyInvocation.MyCommand.Name)
 	# * v1/callHomeは2026年時点で空のresultを返すためv2を使用
 	$callSearchBaseURL = 'https://platform-api.tver.jp/service/api/v2/callHome'
@@ -403,12 +403,12 @@ function Get-LinkFromTopPage {
 					# * live/bannerはダウンロード対象外。breakだと残りのコンテンツを読み飛ばすためcontinue
 					if ($content.Type -in @('live', 'banner')) { continue }
 					switch ($content.Type) {
-						'episode' { $linkCollection.episodeLinks[$content.Content.Id] = $content.Content.EndAt ; break }
-						'series' { $linkCollection.seriesLinks.Add($content.Content.Id) ; break }
-						'season' { $linkCollection.seasonLinks.Add($content.Content.Id) ; break }
-						'talent' { $linkCollection.talentLinks.Add($content.Content.Id) ; break }
-						'specialMain' { $linkCollection.specialMainLinks.Add($content.Content.Id) ; break }
-						'special' { $linkCollection.specialLinks.Add($content.Content.Id) ; break }
+						'episode' { $LinkCollection.episodeLinks[$content.Content.Id] = $content.Content.EndAt ; break }
+						'series' { $LinkCollection.seriesLinks.Add($content.Content.Id) ; break }
+						'season' { $LinkCollection.seasonLinks.Add($content.Content.Id) ; break }
+						'talent' { $LinkCollection.talentLinks.Add($content.Content.Id) ; break }
+						'specialMain' { $LinkCollection.specialMainLinks.Add($content.Content.Id) ; break }
+						'special' { $LinkCollection.specialLinks.Add($content.Content.Id) ; break }
 						default { Write-Warning ($script:msg.UnknownContentsType -f $content.Type, (Get-JsonProperty $content @('Content', 'Id'))) }
 					}
 				}
@@ -434,11 +434,11 @@ function Get-LinkFromSiteMap {
 			TVerのサイトマップを解析し、公開されている番組のリンクを取得します。
 			サイトマップには様々な種類のコンテンツ（エピソード、シリーズ、スペシャルなど）が含まれています。
 
-		.PARAMETER linkCollection
+		.PARAMETER LinkCollection
 			リンクを格納するオブジェクトへの参照。
 
 		.EXAMPLE
-			Get-LinkFromSiteMap -linkCollection $linkCollection
+			Get-LinkFromSiteMap -LinkCollection $LinkCollection
 
 		.NOTES
 			この関数はTVerのサイトマップXMLを取得し、その中から番組リンクを抽出します。
@@ -446,7 +446,7 @@ function Get-LinkFromSiteMap {
 	#>
 	[CmdletBinding()]
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][PSCustomObject]$linkCollection)
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$LinkCollection)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$callSearchURL = 'https://tver.jp/sitemap.xml'
 	try { $searchResultsRaw = Invoke-RestMethod -Uri $callSearchURL -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec }
@@ -455,7 +455,7 @@ function Get-LinkFromSiteMap {
 	$searchResults = New-Object System.Collections.Generic.List[String]
 	foreach ($url in $searchResultsRaw.urlset.url.loc) {
 		$modifiedURL = $url.Replace('https://tver.jp/', '') -replace '^([^/]+/[^/]+).*', '$1'
-		if (-not $searchResults.Contains($modifiedURL)) { $searchResults.Add($modifiedURL) }
+		if (!$searchResults.Contains($modifiedURL)) { $searchResults.Add($modifiedURL) }
 	}
 	foreach ($url in $searchResults) {
 		try {
@@ -463,10 +463,10 @@ function Get-LinkFromSiteMap {
 			if ($parts.Length -ge 2) {
 				$tverID = @{ type = $parts[0] ; id = $parts[1] }
 				switch ($tverID.type) {
-					'episodes' { if (-not $linkCollection.episodeLinks.ContainsKey($tverID.id)) { $linkCollection.episodeLinks[$tverID.id] = 0 } ; break }	# サイトマップにあるEpisodeはEndAtが不明なので0を設定
-					'series' { if (-not $script:sitemapParseEpisodeOnly) { if (-not $linkCollection.seriesLinks.Contains($tverID.id)) { $linkCollection.seriesLinks.Add($tverID.id) } } ; break }
-					'specials' { if (-not $script:sitemapParseEpisodeOnly) { if (-not $linkCollection.specialMainLinks.Contains($tverID.id)) { $linkCollection.specialMainLinks.Add($tverID.id) } } ; break }	# * specials/{specialMainID}/{specialID}の形式なのでMainIDとして扱う
-					'categories' { if (-not $script:sitemapParseEpisodeOnly) { if (-not $linkCollection.categoryLinks.Contains($tverID.id)) { $linkCollection.categoryLinks.Add($tverID.id) } } ; break }
+					'episodes' { if (!$LinkCollection.episodeLinks.ContainsKey($tverID.id)) { $LinkCollection.episodeLinks[$tverID.id] = 0 } ; break }	# サイトマップにあるEpisodeはEndAtが不明なので0を設定
+					'series' { if (!$script:sitemapParseEpisodeOnly) { if (!$LinkCollection.seriesLinks.Contains($tverID.id)) { $LinkCollection.seriesLinks.Add($tverID.id) } } ; break }
+					'specials' { if (!$script:sitemapParseEpisodeOnly) { if (!$LinkCollection.specialMainLinks.Contains($tverID.id)) { $LinkCollection.specialMainLinks.Add($tverID.id) } } ; break }	# * specials/{specialMainID}/{specialID}の形式なのでMainIDとして扱う
+					'categories' { if (!$script:sitemapParseEpisodeOnly) { if (!$LinkCollection.categoryLinks.Contains($tverID.id)) { $LinkCollection.categoryLinks.Add($tverID.id) } } ; break }
 				}
 			}
 		} catch {
@@ -475,12 +475,12 @@ function Get-LinkFromSiteMap {
 	}
 
 	# categoryLinksの処理 (specialMainLinks等は呼び出し元のループで処理される)
-	if ((-not $script:sitemapParseEpisodeOnly) -and ($linkCollection.categoryLinks.Count -ne 0)) {
-		foreach ($categoryID in @($linkCollection.categoryLinks | Select-Object -Unique)) {
+	if ((!$script:sitemapParseEpisodeOnly) -and ($LinkCollection.categoryLinks.Count -ne 0)) {
+		foreach ($categoryID in @($LinkCollection.categoryLinks | Select-Object -Unique)) {
 			Write-Information ($script:msg.ExtractingEpisodes -f (Get-Date), 'categories', $categoryID)
-			Get-LinkFromKeyword -id $categoryID -linkType 'category' -LinkCollection ([Ref]$linkCollection)
+			Get-LinkFromKeyword -Id $categoryID -LinkType 'category' -LinkCollection ([Ref]$LinkCollection)
 		}
-		$linkCollection.categoryLinks.Clear()
+		$LinkCollection.categoryLinks.Clear()
 	}
 	Remove-Variable -Name callSearchURL, searchResultsRaw, searchResults, url, tverID, categoryID -ErrorAction SilentlyContinue
 }
@@ -501,21 +501,21 @@ function Get-LinkFromMyPage {
 			- 視聴履歴
 			- お気に入り
 
-		.PARAMETER page
+		.PARAMETER Page
 			取得するマイページの種類を指定します：
 			- fav: お気に入り
 			- later: あとで見る
 			- resume: 視聴履歴
 			- favorite: お気に入り
 
-		.PARAMETER linkCollection
+		.PARAMETER LinkCollection
 			リンクを格納するオブジェクトへの参照。
 
 		.EXAMPLE
-			Get-LinkFromMyPage -page "fav" -linkCollection $linkCollection
+			Get-LinkFromMyPage -Page "fav" -LinkCollection $LinkCollection
 
 		.EXAMPLE
-			Get-LinkFromMyPage -page "later" -linkCollection $linkCollection
+			Get-LinkFromMyPage -Page "later" -LinkCollection $LinkCollection
 
 		.NOTES
 			この関数はTVerのマイページAPIを呼び出し、ユーザーに関連するコンテンツから
@@ -524,19 +524,19 @@ function Get-LinkFromMyPage {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][String]$page,
-		[Parameter(Mandatory = $true)][PSCustomObject]$linkCollection
+		[Parameter(Mandatory = $true)][String]$Page,
+		[Parameter(Mandatory = $true)][PSCustomObject]$LinkCollection
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$baseURLPrefix = if ($script:myMemberSID) { 'https://member-api.tver.jp' ; $loginRequired = $true } else { 'https://platform-api.tver.jp' ; $loginRequired = $false }
-	switch ($page) {
+	switch ($Page) {
 		'fav' { $baseURL = ('{0}/service/api/v2/callMylistDetail/{1}' -f $baseURLPrefix, (ConvertTo-UnixTime (Get-Date))) ; $requireData = 'mylist' ; break }
-		'later' { $baseURL = ('{0}/service/api/v2/callMyLater' -f $baseURLPrefix) ; $requireData = $page ; break }
-		'resume' { $baseURL = ('{0}/service/api/v2/callMyResume' -f $baseURLPrefix) ; $requireData = $page ; break }
+		'later' { $baseURL = ('{0}/service/api/v2/callMyLater' -f $baseURLPrefix) ; $requireData = $Page ; break }
+		'resume' { $baseURL = ('{0}/service/api/v2/callMyResume' -f $baseURLPrefix) ; $requireData = $Page ; break }
 		'favorite' { $baseURL = ('{0}/service/api/v2/callMyFavorite' -f $baseURLPrefix) ; $requireData = 'mylist' ; break }
-		default { Write-Warning ($script:msg.UnknownContentsType -f 'mypage', $page) ; return }
+		default { Write-Warning ($script:msg.UnknownContentsType -f 'mypage', $Page) ; return }
 	}
-	Get-SearchResult -baseURL $baseURL -Type 'mypage' -RequireData $requireData -LoginRequired $loginRequired -LinkCollection ([Ref]$linkCollection)
+	Get-SearchResult -BaseURL $baseURL -Type 'mypage' -RequireData $requireData -LoginRequired $loginRequired -LinkCollection ([Ref]$LinkCollection)
 	Remove-Variable -Name baseURLPrefix, baseURL, requireData, loginRequired -ErrorAction SilentlyContinue
 }
 
@@ -554,11 +554,11 @@ function Get-EpisodeIDFromURL {
 			エピソードIDのみを取り出します。
 			エピソードのURLでない場合(シリーズや特集のURLなど)は空文字を返します。
 
-		.PARAMETER url
+		.PARAMETER Url
 			TVerの番組URL。
 
 		.EXAMPLE
-			Get-EpisodeIDFromURL -url 'https://tver.jp/episodes/epuaqm8ooq?play=feature&p=0'
+			Get-EpisodeIDFromURL -Url 'https://tver.jp/episodes/epuaqm8ooq?play=feature&p=0'
 			# epuaqm8ooq
 
 		.OUTPUTS
@@ -566,9 +566,9 @@ function Get-EpisodeIDFromURL {
 	#>
 	[CmdletBinding()]
 	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$url)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $url)
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Url)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Url)
 	# * 「https://tver.jp/lp/episodes/epxxxx」形式(/episodes/へリダイレクトされる)にも対応
-	if ($url -match '^https?://(?:www\.)?tver\.jp/(?:lp/)?episodes?/(ep[0-9a-z]+)(?:[/?#]|$)') { return $matches[1] }
+	if ($Url -match '^https?://(?:www\.)?tver\.jp/(?:lp/)?episodes?/(ep[0-9a-z]+)(?:[/?#]|$)') { return $matches[1] }
 	return ''
 }

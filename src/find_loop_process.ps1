@@ -54,7 +54,7 @@ Param (
 
 Set-StrictMode -Version Latest
 
-if (-not $PSBoundParameters.ContainsKey('ProcessList')) {
+if (!$PSBoundParameters.ContainsKey('ProcessList')) {
 	$ProcessList = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine, CreationDate)
 }
 $processById = @{}
@@ -102,14 +102,14 @@ foreach ($process in $ProcessList) {
 	$isParentCmd = ($null -ne $parent) -and ($parent.Name -eq 'cmd.exe')
 	if ($isParentCmd -and $startScripts.Where({ ([String]$parent.CommandLine).IndexOf($_, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })) {
 		# このTVerRecの start_tverrec.cmd を実行している cmd が起動したもの
-		if (-not $startScriptTargetIds.Contains([Int64]$parent.ProcessId)) { $startScriptTargetIds.Add([Int64]$parent.ProcessId) }
+		if (!$startScriptTargetIds.Contains([Int64]$parent.ProcessId)) { $startScriptTargetIds.Add([Int64]$parent.ProcessId) }
 	} elseif ($ExcludeOtherFolder -and $isParentCmd -and ([String]$parent.CommandLine -match $startScriptPathPattern)) {
 		# ほかのフォルダのTVerRecの start_tverrec.cmd が起動したもの
 		continue
 	} elseif ($familyIds.Contains($id)) {
 		# PIDファイルの番号のプロセスか、その子孫
 		if ($isParentCmd -and $familyIds.Contains([Int64]$parent.ProcessId)) { $id = [Int64]$parent.ProcessId }
-		if (-not $familyTargetIds.Contains($id)) { $familyTargetIds.Add($id) }
+		if (!$familyTargetIds.Contains($id)) { $familyTargetIds.Add($id) }
 	}
 }
 # このTVerRecの start_tverrec.cmd が起動したものが見つかれば、それだけを止める
@@ -122,10 +122,10 @@ foreach ($id in $targetIds) {
 	$isDescendant = $false
 	$seenIds = [System.Collections.Generic.List[Int64]]::new()
 	$parent = Get-ParentProcess -Process $processById[$id]
-	while (($null -ne $parent) -and (-not $seenIds.Contains([Int64]$parent.ProcessId))) {
+	while (($null -ne $parent) -and (!$seenIds.Contains([Int64]$parent.ProcessId))) {
 		if ($targetIds.Contains([Int64]$parent.ProcessId)) { $isDescendant = $true ; break }
 		$seenIds.Add([Int64]$parent.ProcessId)
 		$parent = Get-ParentProcess -Process $parent
 	}
-	if (-not $isDescendant) { $id }
+	if (!$isDescendant) { $id }
 }

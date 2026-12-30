@@ -32,7 +32,7 @@ function Get-FileNameWoInvalidChar {
 			Windows の `GetInvalidFileNameChars()` に加え、Linux/Mac で問題となる `*?<>|` などの記号や
 			制御文字も削除します。
 
-		.PARAMETER name
+		.PARAMETER Name
 			ファイル名として使用したい文字列。デフォルトは空文字列 (`''`)。
 
 		.INPUTS
@@ -44,19 +44,19 @@ function Get-FileNameWoInvalidChar {
 			- 無効な文字を削除した後の安全なファイル名。
 
 		.EXAMPLE
-			PS> Get-FileNameWoInvalidChar -name "invalid:file*name?.txt"
+			PS> Get-FileNameWoInvalidChar -Name "invalid:file*name?.txt"
 			"invalid-filename-.txt"
 
 			Windows のファイル名に使用できない `:` `*` `?` を削除または置換。
 
 		.EXAMPLE
-			PS> Get-FileNameWoInvalidChar -name "test/|<>file"
+			PS> Get-FileNameWoInvalidChar -Name "test/|<>file"
 			"test-file"
 
 			Linux/Mac で問題となる `/` `|` `<>` も削除。
 
 		.EXAMPLE
-			PS> Get-FileNameWoInvalidChar -name "file--name--test"
+			PS> Get-FileNameWoInvalidChar -Name "file--name--test"
 			"file-name-test"
 
 			連続した `-` を一つに統一。
@@ -71,19 +71,19 @@ function Get-FileNameWoInvalidChar {
 	#>
 	[CmdletBinding()]
 	[OutputType([String])]
-	Param ([String]$name = '')
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $name)
+	Param ([String]$Name = '')
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Name)
 	# 使用する正規表現パターンを定義
 	$invalidCharsPattern = '[{0}]' -f [RegEx]::Escape( [IO.Path]::GetInvalidFileNameChars() -Join '')
 	$additionalReplaces = '[*\?<>|]'	# Linux/MacではGetInvalidFileNameChars()が不完全なため、ダメ押しで置換
 	$nonPrintableChars = '[\x00-\x1F\x7F]'	# ASCII制御文字()
 	# 追加の無効文字を先に「-」へ置換する(WindowsではGetInvalidFileNameChars()に*?<>|が含まれ、先に削除すると置換されずOSで結果が変わるため)
 	# そのあと無効な文字を削除
-	$name = $name -replace $additionalReplaces, '-' `
+	$Name = $Name -replace $additionalReplaces, '-' `
 		-replace $invalidCharsPattern, '' `
 		-replace $nonPrintableChars, '' `
 		-replace '-+', '-'
-	return $name
+	return $Name
 }
 
 #----------------------------------------------------------------------
@@ -101,7 +101,7 @@ function Get-NarrowChar {
 			- 半角カタカナを全角カタカナに変換
 			これにより、異なるフォーマットのテキストデータを統一し、検索や比較が容易になります。
 
-		.PARAMETER text
+		.PARAMETER Text
 			変換対象の文字列。デフォルトは空文字列 (`''`)。
 
 		.INPUTS
@@ -113,19 +113,19 @@ function Get-NarrowChar {
 			- 変換後の文字列。
 
 		.EXAMPLE
-			PS> Get-NarrowChar -text "Ｔｅｓｔ１２３"
+			PS> Get-NarrowChar -Text "Ｔｅｓｔ１２３"
 			"Test123"
 
 			全角英数字を半角に変換。
 
 		.EXAMPLE
-			PS> Get-NarrowChar -text "ｶﾀｶﾅ ﾃｽﾄ"
+			PS> Get-NarrowChar -Text "ｶﾀｶﾅ ﾃｽﾄ"
 			"カタカナ テスト"
 
 			半角カタカナを全角カタカナに変換。
 
 		.EXAMPLE
-			PS> Get-NarrowChar -text "＠＃＄％＾＆＊"
+			PS> Get-NarrowChar -Text "＠＃＄％＾＆＊"
 			"@#$%^&*"
 
 			全角記号を半角記号に変換。
@@ -136,8 +136,8 @@ function Get-NarrowChar {
 	#>
 	[CmdletBinding()]
 	[OutputType([String])]
-	Param ([String]$text = '')
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $text)
+	Param ([String]$Text = '')
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Text)
 	$replaceChars = @{
 		'０１２３４５６７８９'                                           = '0123456789'
 		'ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ' = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -145,7 +145,7 @@ function Get-NarrowChar {
 	}
 	foreach ($entry in $replaceChars.GetEnumerator()) {
 		for ($i = 0 ; $i -lt $entry.Name.Length ; $i++) {
-			$text = $text.Replace($entry.Name[$i], $entry.Value[$i])
+			$Text = $Text.Replace($entry.Name[$i], $entry.Value[$i])
 		}
 	}
 	$replacements = @{
@@ -234,9 +234,9 @@ function Get-NarrowChar {
 	}
 	# * 「ｶﾞ」のような2文字のキーを、「ｶ」より先に置換する。ハッシュテーブルの列挙順は実行ごとに変わり、1文字が先だと「カﾞ」のように濁点だけが残るため、キーの長さの降順で置換する
 	foreach ($replacement in @($replacements.GetEnumerator() | Sort-Object -Property { $_.Name.Length } -Descending)) {
-		$text = $text.Replace($replacement.Name, $replacement.Value)
+		$Text = $Text.Replace($replacement.Name, $replacement.Value)
 	}
-	return $text
+	return $Text
 }
 
 #----------------------------------------------------------------------
@@ -254,7 +254,7 @@ function Remove-SpecialCharacter {
 			- ダブルクォート (`"`) を削除
 			- U+2018, U+2019 のシングルクォートを標準の `'` に変換
 
-		.PARAMETER text
+		.PARAMETER Text
 			変換対象の文字列。
 
 		.INPUTS
@@ -266,19 +266,19 @@ function Remove-SpecialCharacter {
 			- 変換後の文字列。
 
 		.EXAMPLE
-			PS> Remove-SpecialCharacter -text "Test*File|Name:2024"
+			PS> Remove-SpecialCharacter -Text "Test*File|Name:2024"
 			"Test＊File｜Name：2024"
 
 			アスタリスク `*`、パイプ `|`、コロン `:` を全角に変換。
 
 		.EXAMPLE
-			PS> Remove-SpecialCharacter -text "Hello"World""
+			PS> Remove-SpecialCharacter -Text "Hello"World""
 			"HelloWorld"
 
 			全角ダブルクォートを削除。
 
 		.EXAMPLE
-			PS> Remove-SpecialCharacter -text "Can't"
+			PS> Remove-SpecialCharacter -Text "Can't"
 			"Can't"
 
 			U+2019 のシングルクォートを標準の `'` に変換。
@@ -290,9 +290,9 @@ function Remove-SpecialCharacter {
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '文字列を置換して返すだけで、システムの状態は変更しない')]
 	[CmdletBinding()]
 	[OutputType([String])]
-	Param ([String]$text)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $text)
-	$text = $text.Replace('&amp;', '&')
+	Param ([String]$Text)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Text)
+	$Text = $Text.Replace('&amp;', '&')
 	# * 下記一部がUnicode指定なので、VScodeなどのIDEで勝手に変換されないようにするため
 	$replacements = @{
 		'*'        = '＊' # 全角
@@ -315,8 +315,8 @@ function Remove-SpecialCharacter {
 		'$'        = '＄' # 全角
 		'`'        = '｀' # 全角
 	}
-	foreach ($replacement in $replacements.GetEnumerator()) { $text = $text.Replace($replacement.Name, $replacement.Value) }
-	return $text
+	foreach ($replacement in $replacements.GetEnumerator()) { $Text = $Text.Replace($replacement.Name, $replacement.Value) }
+	return $Text
 }
 
 #----------------------------------------------------------------------
@@ -332,7 +332,7 @@ function Remove-TabSpace {
 			- タブ (`\t`) をスペース (` `) に変換。
 			- 連続したスペース (`\s+`) を単一のスペース (` `) に置換。
 
-		.PARAMETER text
+		.PARAMETER Text
 			変換対象の文字列。
 
 		.INPUTS
@@ -344,13 +344,13 @@ function Remove-TabSpace {
 			- 変換後の文字列。
 
 		.EXAMPLE
-			PS> Remove-TabSpace -text "Hello`tWorld"
+			PS> Remove-TabSpace -Text "Hello`tWorld"
 			"Hello World"
 
 			タブがスペースに変換される。
 
 		.EXAMPLE
-			PS> Remove-TabSpace -text "This   is   a  test"
+			PS> Remove-TabSpace -Text "This   is   a  test"
 			"This is a test"
 
 			連続したスペースが単一スペースに変換される。
@@ -362,9 +362,9 @@ function Remove-TabSpace {
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '文字列を置換して返すだけで、システムの状態は変更しない')]
 	[CmdletBinding()]
 	[OutputType([String])]
-	Param ([String]$text)
-	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $text)
-	return $text.Replace("`t", ' ') -replace '\s+', ' '
+	Param ([String]$Text)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Text)
+	return $Text.Replace("`t", ' ') -replace '\s+', ' '
 }
 
 #----------------------------------------------------------------------
@@ -381,7 +381,7 @@ function Get-ContentWoComment {
 			- スペース (` `) で区切られた最初の要素を取得
 			- `#` 記号を含む場合、最初の `#` 以降の部分を削除
 
-		.PARAMETER text
+		.PARAMETER Text
 			変換対象の文字列。
 
 		.INPUTS
@@ -393,19 +393,19 @@ function Get-ContentWoComment {
 			- コメントや不要な部分を削除した文字列。
 
 		.EXAMPLE
-			PS> Get-ContentWoComment -text "command # this is a comment"
+			PS> Get-ContentWoComment -Text "command # this is a comment"
 			"command"
 
 			`#` 以降のコメントを削除。
 
 		.EXAMPLE
-			PS> Get-ContentWoComment -text "command    argument    # comment"
+			PS> Get-ContentWoComment -Text "command    argument    # comment"
 			"command"
 
 			スペースで区切られた最初の要素のみを取得。
 
 		.EXAMPLE
-			PS> Get-ContentWoComment -text "command`targument`tmore # comment"
+			PS> Get-ContentWoComment -Text "command`targument`tmore # comment"
 			"command"
 
 			タブで区切られた最初の要素のみを取得。
@@ -415,8 +415,8 @@ function Get-ContentWoComment {
 			- スペースやタブで区切られた最初の要素のみを保持する。
 	#>
 	[OutputType([String])]
-	Param ([String]$text)
+	Param ([String]$Text)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	return $text.Split("`t")[0].Split(' ')[0].Split('#')[0]
+	return $Text.Split("`t")[0].Split(' ')[0].Split('#')[0]
 }
 #endregion 文字列操作

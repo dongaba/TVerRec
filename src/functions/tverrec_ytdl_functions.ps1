@@ -211,28 +211,28 @@ function Start-YtdlProcess {
 			catch { Write-Debug ('youtube-dl StartTime unavailable: {0}' -f $_.Exception.Message) ; return }
 			# タイムアウト監視ジョブを開始
 			$monitorJob = Start-Job -ScriptBlock {
-				Param ($processId, $timeoutSeconds, $timeoutMessage, $processStartTicks, $stopProcessTree)
+				Param ($ProcessId, $TimeoutSeconds, $TimeoutMessage, $ProcessStartTicks, $StopProcessTree)
 				# PIDが存在し、かつ開始時刻が起動したyt-dlpと同じ間だけ、監視対象とみなす(PIDが別のプロセスに再利用されたら対象外)
 				# * 開始時刻はOSによってプロセスごとに計算され、わずかにずれることがあるため、1秒未満の差は同じとみなす
 				function Test-TargetProcess {
-					$p = Get-Process -Id $processId -ErrorAction SilentlyContinue
+					$p = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
 					if (!$p) { return $false }
 					try { $ticks = $p.StartTime.ToUniversalTime().Ticks } catch { return $false }
-					return ([Math]::Abs($ticks - [Int64]$processStartTicks) -lt [TimeSpan]::TicksPerSecond)
+					return ([Math]::Abs($ticks - [Int64]$ProcessStartTicks) -lt [TimeSpan]::TicksPerSecond)
 				}
 				$startTime = Get-Date
 				while (Test-TargetProcess) {
 					# 指定時間が経過したら強制終了(直前にもう一度、同じプロセスかを確認する)
-					if ((New-TimeSpan -Start $startTime -End (Get-Date)).TotalSeconds -ge $timeoutSeconds) {
+					if ((New-TimeSpan -Start $startTime -End (Get-Date)).TotalSeconds -ge $TimeoutSeconds) {
 						if (Test-TargetProcess) {
 							# * 警告は、強制終了の前に出す(この警告は、Receive-YtdlMonitorJobが取り出して表示する)
 							#   強制終了のコマンドが標準出力に文字を書くと(Windowsのtaskkillは、結果を標準出力に書く)、ジョブと本体の間の通信に混ざってジョブが失敗し、それ以降に出した警告は本体に届かないため
-							Write-Warning $timeoutMessage
-							if ($IsWindows) { Start-Process -FilePath 'taskkill' -ArgumentList "/F /T /PID $processId" -NoNewWindow -Wait }
+							Write-Warning $TimeoutMessage
+							if ($IsWindows) { Start-Process -FilePath 'taskkill' -ArgumentList "/F /T /PID $ProcessId" -NoNewWindow -Wait }
 							else {
 								# * Stop-Processでは、yt-dlpだけが終了し、yt-dlpが起動したプロセス(後処理中のffmpegなど)は残って動き続けるため、子孫もまとめて終了する
 								#   ジョブからは本体の関数を呼べないので、関数の中身を受け取って実行する
-								& ([ScriptBlock]::Create($stopProcessTree)) -Id $processId
+								& ([ScriptBlock]::Create($StopProcessTree)) -Id $ProcessId
 							}
 						}
 						break
@@ -266,7 +266,7 @@ function Invoke-Ytdl {
 			youtube-dlを使用してTVer番組をダウンロードし、指定された形式で保存します。
 			プロキシ設定、レート制限、字幕埋め込みなどのオプションをサポートします。
 
-		.PARAMETER videoInfo
+		.PARAMETER VideoInfo
 			ダウンロードする番組の情報を含むオブジェクトを指定します。この関数は内容を読み取るだけで、変更しません。
 
 		.OUTPUTS
@@ -274,7 +274,7 @@ function Invoke-Ytdl {
 			この関数は値を返しません。
 
 		.EXAMPLE
-			Invoke-Ytdl -videoInfo $videoInfo
+			Invoke-Ytdl -VideoInfo $VideoInfo
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -284,26 +284,26 @@ function Invoke-Ytdl {
 			4. youtube-dlプロセスを起動し、タイムアウト監視を開始
 	#>
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][PSCustomObject]$videoInfo)
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	Invoke-StatisticsCheck -Operation 'download'
 	$tmpDir = ('temp:{0}' -f (Format-YtdlDirPath -Path $script:downloadWorkDir))
 	# macOSのSMB共有で、ディレクトリが分解形式(NFD)で存在する場合に、実在する名前を使う(使わないとyt-dlpがディレクトリ作成に失敗する)
-	$fileDir = Resolve-ExistingPath -Path $videoInfo.fileDir
+	$fileDir = Resolve-ExistingPath -Path $VideoInfo.fileDir
 	# 既存の同名ファイルも、分解形式(NFD)で保存されていれば実在する名前で削除する(削除できないと、リネームが「すでに存在します」で失敗する)
-	$filePath = Resolve-ExistingPath -Path $videoInfo.filePath
+	$filePath = Resolve-ExistingPath -Path $VideoInfo.filePath
 	$saveDir = ('home:{0}' -f $fileDir)
 
 	$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs $script:ytdlBaseArgs -SaveDir $saveDir -TempDir $tmpDir)
 	if ($script:videoContainerFormat -eq 'mp4') { $ytdlArgs += Get-YtdlMp4Argument }
 
 	$pwshRemoveIfExists = 'Remove-Item -LiteralPath ''{0}'' -Force -ErrorAction SilentlyContinue' -f $filePath.Replace("'", "''")
-	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir.Replace("'", "''"), $videoInfo.episodeID, $script:videoContainerFormat)
+	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir.Replace("'", "''"), $VideoInfo.episodeID, $script:videoContainerFormat)
 	# リネーム失敗を握りつぶさず、エラー内容をyoutube-dlの標準エラー出力(ログ)に残す。$記号はシェルに展開されるため使わない
-	$pwshRenameFile = 'Rename-Item -LiteralPath ''{0}'' -NewName ''{1}'' -Force -ErrorAction Continue' -f $ytdlTempOutFile, $videoInfo.fileName.Replace("'", "''")
+	$pwshRenameFile = 'Rename-Item -LiteralPath ''{0}'' -NewName ''{1}'' -Force -ErrorAction Continue' -f $ytdlTempOutFile, $VideoInfo.fileName.Replace("'", "''")
 	$ytdlExecArg = 'pwsh -Command \"{0} ; {1}\"' -f $pwshRemoveIfExists, $pwshRenameFile
 	$ytdlArgs += ('--exec "after_video:{0}"' -f $ytdlExecArg)
-	$ytdlArgs += $script:ytdlOption, $videoInfo.episodePageURL, ('--output "{0}.{1}"' -f $videoInfo.episodeID, $script:videoContainerFormat)
+	$ytdlArgs += $script:ytdlOption, $VideoInfo.episodePageURL, ('--output "{0}.{1}"' -f $VideoInfo.episodeID, $script:videoContainerFormat)
 
 	$ytdlArgsString = $ytdlArgs -join ' '
 	Write-Debug ($script:msg.ExecCommand -f 'youtube-dl', $script:ytdlPath, $ytdlArgsString)
@@ -356,7 +356,7 @@ function Invoke-NonTverYtdl {
 			指定された形式で保存します。プロキシ設定やレート制限などの
 			オプションをサポートします。
 
-		.PARAMETER videoPageURL
+		.PARAMETER VideoPageURL
 			ダウンロードする動画のページURLを指定します。
 
 		.OUTPUTS
@@ -374,7 +374,7 @@ function Invoke-NonTverYtdl {
 			4. youtube-dlプロセスを起動
 	#>
 	[OutputType([Void])]
-	Param ([Parameter(Mandatory = $true)][Alias('URL')][String]$videoPageURL)
+	Param ([Parameter(Mandatory = $true)][Alias('URL')][String]$VideoPageURL)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	Invoke-StatisticsCheck -Operation 'nontver'
 	$tmpDir = ('temp:{0}' -f (Format-YtdlDirPath -Path $script:downloadWorkDir))
@@ -383,7 +383,7 @@ function Invoke-NonTverYtdl {
 
 	$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs $script:nonTVerYtdlBaseArgs -SaveDir $saveDir -TempDir $tmpDir)
 	$ytdlArgs += Get-YtdlMp4Argument
-	$ytdlArgs += $script:ytdlOption, "$videoPageURL", "--output `"$saveFile`""
+	$ytdlArgs += $script:ytdlOption, "$VideoPageURL", "--output `"$saveFile`""
 	$ytdlArgsString = $ytdlArgs -join ' '
 	Write-Debug ($script:msg.ExecCommand -f 'youtube-dl', $script:ytdlPath, $ytdlArgsString)
 	Start-YtdlProcess -ArgumentString $ytdlArgsString
@@ -632,11 +632,11 @@ function Wait-YtdlProcess {
 			待機します。定期的にプロセス数を表示しながら、10秒間隔でチェックします。
 			チェックのたびに、タイムアウト監視ジョブが出した警告を表示します。
 
-		.PARAMETER parallelDownloadFileNum
+		.PARAMETER ParallelDownloadFileNum
 			並列ダウンロードの最大数を指定します。
 
 		.EXAMPLE
-			Wait-YtdlProcess -parallelDownloadFileNum 3
+			Wait-YtdlProcess -ParallelDownloadFileNum 3
 
 		.NOTES
 			この関数は以下の処理を行います：
@@ -647,7 +647,7 @@ function Wait-YtdlProcess {
 			5. チェックのたびに、タイムアウト監視ジョブが出した警告を表示
 	#>
 	[OutputType([Void])]
-	Param ([Int32]$parallelDownloadFileNum)
+	Param ([Int32]$ParallelDownloadFileNum)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# youtube-dlのプロセスが設定値を超えたら一時待機
 	while ($true) {
@@ -656,8 +656,8 @@ function Wait-YtdlProcess {
 		$ytdlCount = [Int](Get-YtdlProcessCount)
 		# $ffmpegCount = [Int](Get-FfmpegProcessCount)
 		# if (([Int]$ytdlCount + [Int]$ffmpegCount) -lt [Int]$parallelDownloadFileNum ) { break }
-		if ([Int]$ytdlCount -lt [Int]$parallelDownloadFileNum ) { break }
-		Write-Output ($script:msg.WaitingNumDownloadProc -f $parallelDownloadFileNum)
+		if ([Int]$ytdlCount -lt [Int]$ParallelDownloadFileNum ) { break }
+		Write-Output ($script:msg.WaitingNumDownloadProc -f $ParallelDownloadFileNum)
 		# Write-Information ($script:msg.NumDownloadProc -f (Get-Date), ($ytdlCount + $ffmpegCount))
 		Write-Information ($script:msg.NumDownloadProc -f (Get-Date), $ytdlCount)
 		Start-Sleep -Seconds 10

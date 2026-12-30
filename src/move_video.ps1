@@ -108,7 +108,7 @@ function Get-DirectoriesWithPlatformCheck {
 			Windowsでは、PowerShellがジャンクションを展開できないため、cmd.exeのdirコマンドでジャンクションを解決して取得します。
 			Linux/Macでは、findコマンドで取得します。
 
-		.PARAMETER paths
+		.PARAMETER Paths
 			検索するディレクトリのパスを配列で指定します。
 
 		.OUTPUTS
@@ -118,18 +118,18 @@ function Get-DirectoriesWithPlatformCheck {
 		.EXAMPLE
 			$dirs = Get-DirectoriesWithPlatformCheck -Paths @($script:downloadBaseDir)
 	#>
-	Param ([String[]]$paths)
+	Param ([String[]]$Paths)
 	$results = New-Object System.Collections.Generic.List[String]
 	if ($IsWindows) {
 		# PowerShellではジャンクションの展開ができないので、cmd.exeを使ってジャンクションを解決する
-		foreach ($path in $paths) {
+		foreach ($path in $Paths) {
 			$dirCmd = "dir `"$path`" /s /b /a:d"
 			$resultTemp = [String[]](& cmd /c $dirCmd)
 			if ($resultTemp) { $results.AddRange($resultTemp ) }
 		}
 	} else {
 		# 念の為、Linux/Macでもfindを使う
-		foreach ($path in $paths) {
+		foreach ($path in $Paths) {
 			# * シェルを通すと、パスの中の「$」などが展開されてしまうため、findを直接呼ぶ。「-H」は、指定したパス自体がシンボリックリンクの場合に、リンク先を調べる指定
 			$resultTemp = [String[]](& find -H $path -type d)
 			if ($resultTemp) { $results.AddRange($resultTemp ) }
@@ -143,7 +143,7 @@ function Get-DirectoriesWithPlatformCheck {
 $moveToPathsHash = @{}
 if ($script:saveBaseDir) {
 	$script:saveBaseDirArray = $script:saveBaseDir.Split(';').Trim()
-	$saveBaseDirs = Get-DirectoriesWithPlatformCheck -paths $script:saveBaseDirArray
+	$saveBaseDirs = Get-DirectoriesWithPlatformCheck -Paths $script:saveBaseDirArray
 	$moveToPathsHash = Group-DirectoryPathByLeaf -Path @($saveBaseDirs)
 }
 
