@@ -122,12 +122,12 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 
 ### コマンドで使う
 
-Windowsは`win`フォルダの`.cmd`、Mac・Linuxは`unix`フォルダの`.sh`を実行します。処理を1つずつ動かすファイルは、その中の`cui`フォルダにあります。
+Windowsは`win`フォルダの`.cmd`、Mac・Linuxは`unix`フォルダの`.sh`を実行します。多くは、その中の`cui`フォルダにあります。
 
 | ファイル | すること |
 | --- | --- |
-| `start_tverrec` | ダウンロード、不要なファイルの削除、検証、整理を、止めるまで繰り返す |
-| `stop_tverrec` | `start_tverrec`を止める |
+| `cui/start_tverrec` | ダウンロード、不要なファイルの削除、検証、整理を、止めるまで繰り返す |
+| `cui/stop_tverrec` | `cui/start_tverrec`を止める |
 | `cui/a.download_bulk`、`cui/b.delete_trash`、`cui/c.validate_video`、`cui/d.move_video` | 上の4つの処理を、1つずつ動かす |
 | `cui/x.generate_list`、`cui/y.download_list` | 番組の一覧を作る、一覧からダウンロードする |
 | `cui/z.download_single` | 番組を1本ずつダウンロードする |

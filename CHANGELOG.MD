@@ -5,7 +5,8 @@
 ### 3.5.0 アップデートするときの注意
 
 - Windowsの`win/TVerRec.cmd`で起動するGUIを、ブラウザーで操作するGUIに変更。これまでの専用のウィンドウのGUIは、`win/TVerRec_Legacy.cmd`で起動可能
-- 処理を1つずつ実行する起動ファイル(`a.download_bulk`～`d.move_video`、`x.generate_list`～`z.download_single`)を、`win`・`unix`フォルダの中の`cui`フォルダに移動。元の場所のファイルは、アップデート時に削除。ショートカット、タスクスケジューラ、cronなどに登録している場合は、新しい場所への変更が必要
+- コマンドで使う起動ファイル(`start_tverrec`、`stop_tverrec`、`a.download_bulk`～`d.move_video`、`x.generate_list`～`z.download_single`)を、`win`・`unix`フォルダの中の`cui`フォルダに移動。元の場所のファイルは、アップデート時に削除。ショートカット、タスクスケジューラ、cronなどに登録している場合は、新しい場所への変更が必要
+- 専用のウィンドウの設定画面の起動ファイルの名前を、`win/Setting.cmd`から`win/Setting_Legacy.cmd`に変更。元の名前のファイルは、アップデート時に削除
 - 番組名に含まれる`$`とバッククォートを、ファイル名・フォルダ名では全角(`＄`、`｀`)に置き換えるように変更
 - 移動先の不要ファイルの削除(`$script:cleanupSaveBaseDir`)が有効な場合に、v3.4.6から止まっていた`*.jpg`・`*.webp`・`*.srt`・`*.vtt`などの削除を再開
 - ffmpegとyt-dlpの置き場所を、`bin`の直下から`bin/<OS>-<アーキテクチャ>`に変更。使用中のものは、起動時に自動で移動

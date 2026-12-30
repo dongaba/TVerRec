@@ -122,12 +122,12 @@ Start TVerRec with the file below, and the screen opens in your web browser. The
 
 ### From the command line
 
-Run the `.cmd` files in the `win` folder on Windows, or the `.sh` files in the `unix` folder on Mac and Linux. The files that run one step at a time are in the `cui` folder inside it.
+Run the `.cmd` files in the `win` folder on Windows, or the `.sh` files in the `unix` folder on Mac and Linux. Most of them are in the `cui` folder inside it.
 
 | File | What it does |
 | --- | --- |
-| `start_tverrec` | Repeats downloading, deleting unneeded files, checking and organizing until you stop it |
-| `stop_tverrec` | Stops `start_tverrec` |
+| `cui/start_tverrec` | Repeats downloading, deleting unneeded files, checking and organizing until you stop it |
+| `cui/stop_tverrec` | Stops `cui/start_tverrec` |
 | `cui/a.download_bulk`, `cui/b.delete_trash`, `cui/c.validate_video`, `cui/d.move_video` | Run the four steps above one at a time |
 | `cui/x.generate_list`, `cui/y.download_list` | Create a list of programs, and download from the list |
 | `cui/z.download_single` | Downloads programs one by one |
