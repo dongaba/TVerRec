@@ -74,7 +74,7 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebRemoteOpen: 'devices', WebRemoteCopy: 'copy',
+	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebRemoteCopy: 'copy',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash',
