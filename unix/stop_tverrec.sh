@@ -43,7 +43,26 @@ done
 
 if [ -n "$targetPID" ] ; then
 	echo "kill process:" $targetPID
-	kill -9 $targetPID
+	# yt-dlpは、強制終了すると、一時フォルダに展開したファイル(1回につき約85MB)が残るので、自分で片付けて終わらせる
+	ytdlPIDs=""
+	otherPIDs=""
+	for pid in $targetPID ; do
+		case "$(ps -ww -o args= -p "$pid" 2> /dev/null) " in
+			*"/yt-dlp "*) ytdlPIDs="$ytdlPIDs $pid" ;;
+			*) otherPIDs="$otherPIDs $pid" ;;
+		esac
+	done
+	[ -n "$otherPIDs" ] && kill -9 $otherPIDs
+	if [ -n "$ytdlPIDs" ] ; then
+		kill -TERM $ytdlPIDs 2> /dev/null
+		kill -CONT $ytdlPIDs 2> /dev/null
+		# 5秒待っても終わらなければ、強制終了する
+		for _ in {1..25} ; do
+			kill -0 $ytdlPIDs 2> /dev/null || break
+			sleep 0.2
+		done
+		kill -9 $ytdlPIDs 2> /dev/null
+	fi
 else
 	echo "not running"
 fi

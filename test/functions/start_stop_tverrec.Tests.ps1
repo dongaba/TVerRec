@@ -67,6 +67,12 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 			& $writeScript 'downloader.sh' "sleep 300 &`necho `"`$`$ `$!`" > `"`$1/downloader.pid`"`nwait`nexit 0`n"
 			# 動いている間、子を次々に起動するダウンロードの代わり(止めている途中で起動されたプロセスが残らないことの確認用)
 			& $writeScript 'spawner.sh' "echo `$`$ > `"`$1/spawner.pid`"`nfor ((i = 0; i < 200; i++)) ; do`n`tsleep 300 &`n`techo `$! >> `"`$1/spawner.pid`"`n`tsleep 0.05`ndone`nwait`nexit 0`n"
+			# 一時フォルダに展開したファイルを、終了するときに自分で片付ける、本物の yt-dlp の代わり
+			& $writeScript 'yt-dlp' "touch `"`$1/extracted`"`ntrap 'rm -f `"`$1/extracted`" ; exit 143' TERM`nsleep 300 &`necho `"`$`$ `$!`" > `"`$1/yt-dlp.pid`"`nwait`nexit 0`n"
+			# 終了の合図を無視する yt-dlp の代わり
+			New-Item -ItemType Directory -Path (Join-Path $root 'bin/stuck') | Out-Null
+			& $writeScript 'stuck/yt-dlp' "trap '' TERM`necho `$`$ > `"`$1/yt-dlp.pid`"`nwhile true ; do sleep 1 ; done`n"
+			New-Item -ItemType Directory -Path (Join-Path $root 'stuck') | Out-Null
 			return $root
 		}
 
@@ -170,7 +176,7 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 		# このテストが起動したプロセスが残っていれば、止める
 		# (周回の代わりが起動したプロセスは、書き出されたプロセスIDからも探す。起動する側を止めたあとに増えた分のために、2回読む)
 		foreach ($pass in 1, 2) {
-			foreach ($name in 'downloader', 'spawner') {
+			foreach ($name in 'downloader', 'spawner', 'yt-dlp') {
 				foreach ($id in @(Read-TestChildId -Root $script:root -Name $name)) { $script:testProcessIds.Add($id) }
 			}
 			foreach ($id in $script:testProcessIds) {
@@ -249,6 +255,24 @@ Describe 'unix/start_tverrec.sh と unix/stop_tverrec.sh のPIDファイル' -Sk
 		Test-TestLoopStopped -Loop $loop | Should -BeTrue
 		Test-TestProcessStopped -Id $childIds | Should -BeTrue -Because '周回が起動したプロセスと、その子も止める'
 		foreach ($id in $childIds) { $output | Should -Match ('kill process:.* {0}\b' -f $id) -Because '止めたプロセスのIDを表示する' }
+	}
+
+	It 'stop_tverrec.sh は、yt-dlp には、一時フォルダのファイルを片付けさせてから終わらせる' {
+		$loop = Start-TestLoop -Root $script:root -Children 'yt-dlp'
+		$childIds = @(Get-TestChildId -Root $script:root -Name 'yt-dlp' -MinimumCount 2)
+		Join-Path $script:root 'extracted' | Should -Exist
+		$null = Invoke-TestStop -Root $script:root
+		Test-TestLoopStopped -Loop $loop | Should -BeTrue
+		Test-TestProcessStopped -Id $childIds | Should -BeTrue
+		Join-Path $script:root 'extracted' | Should -Not -Exist
+	}
+
+	It 'stop_tverrec.sh は、yt-dlp が終わらなければ、強制終了する' {
+		$loop = Start-TestLoop -Root $script:root -Children 'stuck/yt-dlp'
+		$childIds = @(Get-TestChildId -Root $script:root -Name 'yt-dlp' -MinimumCount 1)
+		$null = Invoke-TestStop -Root $script:root
+		Test-TestLoopStopped -Loop $loop | Should -BeTrue
+		Test-TestProcessStopped -Id $childIds | Should -BeTrue
 	}
 
 	It 'stop_tverrec.sh は、周回が起動したプロセスも停止するときに、同じシェルから起動した、ほかのプロセスは止めない' {
