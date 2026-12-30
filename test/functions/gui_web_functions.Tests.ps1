@@ -180,13 +180,6 @@ Describe 'Get-WebSettingDefinition' -Skip:$IsWindows {
 		}
 	}
 
-	It '項目の一覧と並びが、WPF版(gui_setting.ps1の$settingAttributes)と同じであること' {
-		Set-StrictMode -Version Latest
-		$wpfAttributes = @(& ([ScriptBlock]::Create((Get-TestSettingAssignment 'settingAttributes').Extent.Text))).ForEach({ $_.Replace('$script:', '') })
-		$wpfAttributes.Count | Should -BeGreaterThan 50
-		$script:sdDefinition.Attributes | Should -Be $wpfAttributes
-	}
-
 	It 'ブラウザー版の設定画面に出さない項目は、項目の一覧にあり、ブラウザー版のソースで使っていないこと' {
 		Set-StrictMode -Version Latest
 		$script:sdDefinition.LegacyOnly | Should -Be @('guiRefreshIntervalMs')

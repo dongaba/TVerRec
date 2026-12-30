@@ -77,7 +77,7 @@ function Get-WebSettingDefinition {
 
 		.OUTPUTS
 			[Hashtable]
-			Attributes(項目の名前。user_setting.ps1に書き出す順)、Options(選択肢を持つ項目と、その選択肢)、
+			Attributes(項目の名前。Get-UserSettingAttributeの値)、Options(選択肢を持つ項目と、その選択肢)、
 			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、
 			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)、
 			LegacyOnly(これまでのGUIだけが使う項目。ブラウザー版の設定画面には出さず、設定ファイルの行は残す)。
@@ -85,24 +85,12 @@ function Get-WebSettingDefinition {
 		.NOTES
 			WPF版の設定画面(gui_setting.ps1)と同じ内容です。項目の並び・見出し・説明は、WPF版のXAMLから読み取るので、
 			ここには持ちません。WPF版とずれていないことは、テスト(gui_web_functions.Tests.ps1)で確かめています。
-			設定項目を増やすときは、gui_setting.ps1とあわせて、ここにも追加してください。
+			設定項目を増やすときは、Get-UserSettingAttribute(user_setting_functions.ps1)に追加してください。
 	#>
 	[OutputType([Hashtable])]
 	Param ()
 	return @{
-		Attributes  = @(
-			'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'ytdlTimeoutSec',
-			'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopCycle', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
-			'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiRefreshIntervalMs', 'rateLimit', 'timeoutSec',
-			'guiMaxExecLogLines', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
-			'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'preferredYoutubedl', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg',
-			'disableCheckPowerShellUpdate', 'forceSoftwareDecodeFlag', 'simplifiedValidation', 'disableValidation', 'sitemapParseEpisodeOnly',
-			'downloadWhenEpisodeIdChanged', 'detailedProgress', 'embedSubtitle', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
-			'windowShowStyle', 'ffmpegDecodeOption', 'ytdlOption', 'ytdlNonTVerFileName', 'forceSingleDownload', 'extractDescTextToList',
-			'listGenHistoryCheck', 'skipEndedEpisodeInList', 'updateChannel', 'videoContainerFormat', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir',
-			'deleteUnrenamedFile', 'moveConflictAction', 'deleteSubtitleLessOnMove', 'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs',
-			'proxyUrl', 'ytdlRandomIp', 'scheduleStop', 'preferredLanguage'
-		)
+		Attributes  = @(Get-UserSettingAttribute)
 		# ここに無い選択式の項目は、「する」「しない」から選ぶ
 		Options     = @{
 			updateChannel        = @('release', 'prerelease', 'master', 'beta', 'dev')

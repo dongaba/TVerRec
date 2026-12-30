@@ -5,7 +5,7 @@
 ###################################################################################
 <#
 	.SYNOPSIS
-		設定画面(gui_setting.ps1)が、user_setting.ps1を読み書きするための関数を定義します。
+		設定画面(gui_setting.ps1、ブラウザー版)が、user_setting.ps1を読み書きするための関数を定義します。
 
 	.DESCRIPTION
 		user_setting.ps1は、`$script:変数名 = 値`の行を並べたスクリプトです。
@@ -15,7 +15,7 @@
 		WPFの無い環境でもテストできます。
 
 	.NOTES
-		このファイルはgui_setting.ps1から読み込まれます。
+		このファイルはgui_setting.ps1とgui_web.ps1から読み込まれます。
 		メッセージ($script:msg)に、SettingDefault・SettingTrue・SettingFalse・SettingUndefinedが必要です。
 
 	.LINK
@@ -23,6 +23,38 @@
 #>
 
 Set-StrictMode -Version Latest
+
+#----------------------------------------------------------------------
+# 設定画面で扱う項目の一覧
+#----------------------------------------------------------------------
+function Get-UserSettingAttribute {
+	<#
+		.SYNOPSIS
+			設定画面で扱う項目の名前を、user_setting.ps1に書き出す順に返します。
+
+		.OUTPUTS
+			[String]
+			項目の名前(先頭の「$script:」は付けない)。
+
+		.NOTES
+			設定項目を増やすときは、ここに追加してください。これまでのGUIとブラウザー版の両方で使います。
+	#>
+	[OutputType([String])]
+	Param ()
+	return @(
+		'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'ytdlTimeoutSec',
+		'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopCycle', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
+		'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiRefreshIntervalMs', 'rateLimit', 'timeoutSec',
+		'guiMaxExecLogLines', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
+		'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'preferredYoutubedl', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg',
+		'disableCheckPowerShellUpdate', 'forceSoftwareDecodeFlag', 'simplifiedValidation', 'disableValidation', 'sitemapParseEpisodeOnly',
+		'downloadWhenEpisodeIdChanged', 'detailedProgress', 'embedSubtitle', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
+		'windowShowStyle', 'ffmpegDecodeOption', 'ytdlOption', 'ytdlNonTVerFileName', 'forceSingleDownload', 'extractDescTextToList',
+		'listGenHistoryCheck', 'skipEndedEpisodeInList', 'updateChannel', 'videoContainerFormat', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir',
+		'deleteUnrenamedFile', 'moveConflictAction', 'deleteSubtitleLessOnMove', 'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs',
+		'proxyUrl', 'ytdlRandomIp', 'scheduleStop', 'preferredLanguage'
+	)
+}
 
 #----------------------------------------------------------------------
 # user_setting.ps1の1項目を、画面に表示する文字列に変換

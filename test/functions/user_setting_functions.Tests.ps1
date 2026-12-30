@@ -11,6 +11,26 @@ BeforeAll {
 }
 
 #----------------------------------------------------------------------
+# 設定画面で扱う項目の一覧
+#----------------------------------------------------------------------
+Describe 'Get-UserSettingAttribute' {
+	It '重複がなく、WPF版の設定画面に、同じ名前の入力欄があること' {
+		$xaml = [Xml](Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/xaml/TVerRecSetting.xaml') -Raw -Encoding UTF8)
+		$boxNames = @($xaml.SelectNodes("//*[(local-name()='TextBox' or local-name()='ComboBox' or local-name()='PasswordBox')][@Name]").ForEach({ $_.GetAttribute('Name') }))
+		$attributes = @(Get-UserSettingAttribute)
+		$attributes.Count | Should -BeGreaterThan 50
+		@($attributes | Select-Object -Unique).Count | Should -Be $attributes.Count
+		@($attributes | Where-Object { $_ -notin $boxNames }) | Should -BeNullOrEmpty
+	}
+	It '入力欄は、すべて項目の一覧にあること' {
+		$xaml = [Xml](Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/xaml/TVerRecSetting.xaml') -Raw -Encoding UTF8)
+		$boxNames = @($xaml.SelectNodes("//*[(local-name()='TextBox' or local-name()='ComboBox' or local-name()='PasswordBox')][@Name]").ForEach({ $_.GetAttribute('Name') }))
+		# * 「PART_」で始まる名前は、コンボボックスの見た目を作る部品
+		@($boxNames | Where-Object { ($_ -notlike 'PART_*') -and ($_ -notin (Get-UserSettingAttribute)) }) | Should -BeNullOrEmpty
+	}
+}
+
+#----------------------------------------------------------------------
 # 設定項目の表示用文字列への変換
 #----------------------------------------------------------------------
 Describe 'ConvertTo-SettingDisplayText' {
