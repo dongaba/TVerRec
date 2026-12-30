@@ -114,7 +114,7 @@ try {
 	#======================================================================
 	# ビデオリンクの収集
 	#======================================================================
-	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[string]]::new()
+	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[String]]::new()
 	$videoKeywordMap = @{}
 
 	$matchFunction = if ($script:listGenHistoryCheck) { 'Invoke-HistoryAndListMatchCheck' } else { 'Invoke-ListMatchCheck' }

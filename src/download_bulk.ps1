@@ -111,7 +111,7 @@ try {
 	#======================================================================
 	# ビデオリンクの収集
 	#======================================================================
-	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[string]]::new()
+	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[String]]::new()
 	$videoKeywordMap = @{}
 
 	Write-Output ($script:msg.LongBoldBorder)

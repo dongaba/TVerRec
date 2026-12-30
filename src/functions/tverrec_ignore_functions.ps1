@@ -273,16 +273,16 @@ function Find-IgnoreMatchedIndex {
 		$hit = $false
 		if ($title -cmatch '^regex:') {
 			for ($i = 0 ; $i -lt $names.Count ; $i++) {
-				if (Test-IgnoreMatch -Pattern $title -Target @($names[$i]) -Mode Wildcard) { [void]$matchedIdx.Add($i) ; $hit = $true }
+				if (Test-IgnoreMatch -Pattern $title -Target @($names[$i]) -Mode Wildcard) { [Void]$matchedIdx.Add($i) ; $hit = $true }
 			}
 		} elseif ($title.IndexOfAny([Char[]]@('*', '?')) -ge 0) {
 			$wildcard = [Management.Automation.WildcardPattern]::new(('*{0}*' -f (Protect-IgnoreWildcard $title)), [Management.Automation.WildcardOptions]::IgnoreCase)
 			for ($i = 0 ; $i -lt $names.Count ; $i++) {
-				if ($names[$i] -and $wildcard.IsMatch($names[$i])) { [void]$matchedIdx.Add($i) ; $hit = $true }
+				if ($names[$i] -and $wildcard.IsMatch($names[$i])) { [Void]$matchedIdx.Add($i) ; $hit = $true }
 			}
 		} elseif ($allNames.IndexOf($title, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
 			for ($i = 0 ; $i -lt $names.Count ; $i++) {
-				if ($names[$i] -and $names[$i].IndexOf($title, [StringComparison]::OrdinalIgnoreCase) -ge 0) { [void]$matchedIdx.Add($i) ; $hit = $true }
+				if ($names[$i] -and $names[$i].IndexOf($title, [StringComparison]::OrdinalIgnoreCase) -ge 0) { [Void]$matchedIdx.Add($i) ; $hit = $true }
 			}
 		}
 		if ($hit) { $usedTitles.Add($title) }

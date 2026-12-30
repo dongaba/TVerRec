@@ -134,8 +134,8 @@ function Select-Folder {
 	#>
 	[OutputType([Void])]
 	Param (
-		[parameter(Mandatory = $true)]$description,
-		[parameter(Mandatory = $true)]$textBox
+		[Parameter(Mandatory = $true)]$description,
+		[Parameter(Mandatory = $true)]$textBox
 	)
 	$fd = [System.Windows.Forms.FolderBrowserDialog]::new()
 	$fd.Description = $description
@@ -432,7 +432,7 @@ function Sync-MultiCheckbox {
 		.EXAMPLE
 			Sync-MultiCheckbox -day 'Mon' -allCheckbox $chkbxStopMonAll
 	#>
-	param (
+	Param (
 		[String]$day,
 		[String]$hour,
 		[Object]$allCheckbox

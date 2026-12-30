@@ -108,8 +108,8 @@ function Limit-LogLine {
 	#>
 	[OutputType([Void])]
 	Param (
-		[parameter(Mandatory = $true)]$richTextBox,
-		[parameter(Mandatory = $true)]$limit
+		[Parameter(Mandatory = $true)]$richTextBox,
+		[Parameter(Mandatory = $true)]$limit
 	)
 	if ($richTextBox.Document.Blocks.Count -gt $limit) {
 		$linesToRemove = $richTextBox.Document.Blocks.Count - $limit
@@ -144,8 +144,8 @@ function Out-ExecutionLog {
 	#>
 	[OutputType([Void])]
 	Param (
-		[parameter(Mandatory = $false)][String]$message = '',
-		[parameter(Mandatory = $false)][String]$type = 'Output'
+		[Parameter(Mandatory = $false)][String]$message = '',
+		[Parameter(Mandatory = $false)][String]$type = 'Output'
 	)
 	if ($script:guiMaxExecLogLines -gt 0) { Limit-LogLine $outText $script:guiMaxExecLogLines }
 	$rtfRange = [System.Windows.Documents.TextRange]::new($outText.Document.ContentEnd, $outText.Document.ContentEnd)

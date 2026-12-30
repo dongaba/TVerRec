@@ -86,7 +86,7 @@ function Invoke-FFmpegProcess {
 			3. プロセスを起動し、終了を待機
 			4. プロセスの終了コードを返す
 	#>
-	param (
+	Param (
 		[String]$filePath,
 		[String]$ffmpegArgs,
 		[String]$execName

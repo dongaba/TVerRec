@@ -102,7 +102,7 @@ function Get-LinkFromDownloadList {
 	} else { $videoLinks = @() }
 	# 有効な行がない場合(ヘッダーのみ、またはすべてコメントアウト)は、StrictModeで空配列のプロパティ参照がエラーになるため、先に返す
 	if ($videoLinks.Count -eq 0) { return @() }
-	$episodeIDs = [string[]]$videoLinks.episodeID
+	$episodeIDs = [String[]]$videoLinks.episodeID
 	return @($episodeIDs)
 }
 

@@ -63,7 +63,7 @@ function Compare-Version {
 			比較対象のローカルバージョン文字列です。
 
 		.OUTPUTS
-			[int] バージョンの大小関係を示す整数値。
+			[Int] バージョンの大小関係を示す整数値。
 			リモートバージョンが新しい場合は1、ローカルバージョンが新しい場合は-1、同じ場合は0を返します。
 
 		.EXAMPLE
@@ -75,15 +75,15 @@ function Compare-Version {
 			ユニット数が少ない方の表記に探索幅を合わせ、探索幅に従ってユニット毎に比較していきます。
 			個々のユニットが完全に一致している場合は、ユニット数が多い方が大きいとします。
 	#>
-	param (
+	Param (
 		[String]$remote,
 		[String]$local
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if ($remote -eq $local) { return 0 }
 	# バージョンを"."でユニットに切り分ける
-	$remoteUnits = ($remote -split '\.').ForEach{ [int]$_ }
-	$localUnits = ($local -split '\.').ForEach{ [int]$_ }
+	$remoteUnits = ($remote -split '\.').ForEach{ [Int]$_ }
+	$localUnits = ($local -split '\.').ForEach{ [Int]$_ }
 	# ユニット数が少ない方の表記に探索幅を合わせる
 	$unitLength = [Math]::Min($remoteUnits.Count, $localUnits.Count)
 	# 探索幅に従ってユニット毎に比較していく
@@ -268,7 +268,7 @@ function Invoke-TVerRecUpdateCheck {
 		Write-Output ('')
 		[Console]::ResetColor()
 		# 変更履歴の表示
-		foreach ($appRelease in @($appReleases.where({ (Compare-Version $_.Tag_Name.Trim('v', ' ').split(' ')[0] $appMajorVersion) -gt 0 }))) {
+		foreach ($appRelease in @($appReleases.Where({ (Compare-Version $_.Tag_Name.Trim('v', ' ').split(' ')[0] $appMajorVersion) -gt 0 }))) {
 			[Console]::ForegroundColor = 'Green'
 			Write-Output ($script:msg.MediumBoldBorder)
 			Write-Output ($script:msg.ToolUpdateLog -f $appRelease.tag_name)

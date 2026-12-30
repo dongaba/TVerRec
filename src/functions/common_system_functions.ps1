@@ -100,9 +100,9 @@ function Get-RemainingCapacity {
 			- UNC パス (`\\server\share`) の場合は `dir` コマンドを利用。
 	#>
 	[CmdletBinding()]
-	[OutputType([int64])]
+	[OutputType([Int64])]
 	Param (
-		[Parameter(Mandatory = $true, ValueFromPipeline = $true)][string]$targetDir
+		[Parameter(Mandatory = $true, ValueFromPipeline = $true)][String]$targetDir
 	)
 	process {
 		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $targetDir)
@@ -127,10 +127,10 @@ function Get-RemainingCapacity {
 		} else {
 			try {
 				# * macOSのdfは、-Pだけだと512バイト単位で返すため、-kで1024バイト単位を指定する
-				$freeSpace = [int64](((& df -Pk $targetDir) | Select-Object -Skip 1) -split '\s+')[3] * 1024
+				$freeSpace = [Int64](((& df -Pk $targetDir) | Select-Object -Skip 1) -split '\s+')[3] * 1024
 			} catch { Write-Information ($script:msg.CapacityUnknown -f $targetDir) ; $freeSpace = 9999999999 }
 		}
-		return [int64]($freeSpace / 1MB)
+		return [Int64]($freeSpace / 1MB)
 	}
 }
 #endregion ディスク監視

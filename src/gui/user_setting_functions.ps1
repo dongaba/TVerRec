@@ -515,7 +515,7 @@ function Get-StopScheduleFromSetting {
 		$stopString = $stopDetail.Groups[1].Value
 		foreach ($day in $Days) {
 			if ($stopString -match "'$day'\s*=\s*@\(([^)]*)\)") {
-				$hoursOfDay = @($matches[1].Split(',').Trim().where({ $_ }).ForEach({ [Int]$_ }))
+				$hoursOfDay = @($matches[1].Split(',').Trim().Where({ $_ }).ForEach({ [Int]$_ }))
 				if ($hoursOfDay.Count -ne 0) { $result[$day] = $hoursOfDay }
 			}
 		}

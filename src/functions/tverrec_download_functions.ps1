@@ -164,8 +164,7 @@ function Resolve-DownloadDecision {
 			Sync-LatestHistoryCache
 			$histMatch = @(if ((Get-HistoryCacheIndex).Paths.Contains([String]$VideoInfo.fileRelPath)) { $true })
 		} else { $histMatch = @($HistFileData.Where({ $_.videoPath -eq $VideoInfo.fileRelPath })) }
-	}
-	else {
+	} else {
 		Write-Warning ($script:msg.FileNameRetrievalFailed)
 		$Result.Value = [PSCustomObject]@{ Stop = $true ; NewVideo = $null ; SkipDownload = $false }
 		return

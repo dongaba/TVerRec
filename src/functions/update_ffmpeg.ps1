@@ -443,7 +443,7 @@ function Update-FfmpegMac {
 			$uriBase = 'https://ffmpeg.martin-riedl.de/'
 			$uriBasePage = Invoke-WebRequest -Uri $uriBase -TimeoutSec $script:timeoutSec
 			foreach ($file in $downloadFiles) {
-				$downloadLink = $uriBasePage.links.where({
+				$downloadLink = $uriBasePage.links.Where({
 						$_.href -match $arch `
 							-and $_.href -match $latestBuild `
 							-and $_.outerHTML -match $file `

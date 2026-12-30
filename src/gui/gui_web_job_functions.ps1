@@ -273,7 +273,7 @@ function Stop-WebJobChildProcess {
 	$otherIds = [System.Collections.Generic.List[Int]]::new()
 	foreach ($childProcess in $childProcesses) {
 		$isTarget = ($childProcess.Name -in $targetNames) -or
-			($commandLines.ContainsKey($childProcess.Id) -and (Test-WebToolCommandLine -CommandLine $commandLines[$childProcess.Id] -ToolPath $toolPaths))
+		($commandLines.ContainsKey($childProcess.Id) -and (Test-WebToolCommandLine -CommandLine $commandLines[$childProcess.Id] -ToolPath $toolPaths))
 		if (!$isTarget) { continue }
 		# macOS・Linuxのyt-dlpは、強制終了すると一時ファイルが残るので、ほかのプロセスを止めた後に、片付けさせてから終わらせる
 		if (!$IsWindows -and (($childProcess.Name -eq $ytdlName) -or

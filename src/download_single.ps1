@@ -255,7 +255,7 @@ try {
 		}
 
 		# 入力の検証
-		$script:videoPageList = $script:videoPageList.where({ $_ -ne '' })
+		$script:videoPageList = $script:videoPageList.Where({ $_ -ne '' })
 		if (-not $script:videoPageList) { break }
 
 		# ダウンロード処理

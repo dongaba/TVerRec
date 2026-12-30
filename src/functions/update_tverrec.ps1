@@ -176,7 +176,7 @@ function Move-File() {
 #----------------------------------------------------------------------
 # 存在したら削除
 #----------------------------------------------------------------------
-Function Remove-IfExist {
+function Remove-IfExist {
 	<#
 		.SYNOPSIS
 			存在する場合に、ファイルまたはディレクトリを削除します。
@@ -204,7 +204,7 @@ Function Remove-IfExist {
 #----------------------------------------------------------------------
 # 存在したらリネーム
 #----------------------------------------------------------------------
-Function Rename-IfExist {
+function Rename-IfExist {
 	<#
 		.SYNOPSIS
 			存在する場合に、ファイルの名前を変更します。
@@ -236,7 +236,7 @@ Function Rename-IfExist {
 #----------------------------------------------------------------------
 # 存在したら移動
 #----------------------------------------------------------------------
-Function Move-IfExist {
+function Move-IfExist {
 	<#
 		.SYNOPSIS
 			存在する場合に、ファイルを移動します。
@@ -412,7 +412,7 @@ if (Test-Path (Join-Path $script:scriptRoot '../db/list.csv')) {
 	$propertyNames = @('episodePageURL', 'seriesPageURL', 'descriptionText')
 	if ($currentListFile) {
 		$currentProperties = @($currentListFile | Get-Member -MemberType NoteProperty).Name
-		if ($propertyNames.where({ $currentProperties -notContains $_ })) {
+		if ($propertyNames.Where({ $currentProperties -notContains $_ })) {
 			foreach ($propertyName in $propertyNames) {
 				if ($currentProperties -notContains $propertyName) { $currentListFile | Add-Member -MemberType NoteProperty -Name $propertyName -Value '' }
 			}
@@ -434,7 +434,7 @@ if ( Test-Path (Join-Path $script:scriptRoot '../conf/user_setting.ps1') ) {
 		ForEach-Object { $_ -replace 'addBrodcastDate', 'addBroadcastDate' } |
 		Out-File (Convert-Path (Join-Path $script:scriptRoot '../conf/user_setting.ps1')) -Encoding UTF8
 
-(Get-Content (Convert-Path (Join-Path $script:scriptRoot '../conf/system_setting.ps1')) -Encoding UTF8) |
+	(Get-Content (Convert-Path (Join-Path $script:scriptRoot '../conf/system_setting.ps1')) -Encoding UTF8) |
 		ForEach-Object { $_ -replace 'addBrodcastDate', 'addBroadcastDate' } |
 		Out-File (Convert-Path (Join-Path $script:scriptRoot '../conf/system_setting.ps1')) -Encoding UTF8
 	if (Test-Path (Join-Path $script:scriptRoot '../conf/user_setting.ps1')) {

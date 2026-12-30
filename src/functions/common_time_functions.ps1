@@ -94,9 +94,9 @@ function ConvertFrom-UnixTime {
 			- `.ToLocalTime()` を使用して、現在のタイムゾーンの時刻に変換します。
 			- `Remove-Variable` は変数の明示的な削除を試みますが、影響は限定的です。
 	#>
-        [CmdletBinding()]
-        [OutputType([datetime])]
-        Param ([Parameter(Mandatory = $true)][int64]$UnixTime)
+	[CmdletBinding()]
+	[OutputType([DateTime])]
+	Param ([Parameter(Mandatory = $true)][Int64]$UnixTime)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$EpochDate = Get-Date -Year 1970 -Month 1 -Day 1 -Hour 0 -Minute 0 -Second 0 -AsUTC
 	return ($EpochDate.AddSeconds($UnixTime).ToLocalTime())
@@ -147,11 +147,11 @@ function ConvertTo-UnixTime {
 			- `Math.Round()` を使用して、秒単位で切り捨てまたは四捨五入します。
 	#>
 	[CmdletBinding()]
-	[OutputType([int64])]
+	[OutputType([Int64])]
 	Param ([Parameter(Mandatory = $true)][DateTime]$InputDate)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$unixTime = New-TimeSpan -Start '1970-01-01' -End $InputDate.ToUniversalTime()
-	return [int64][math]::Round($unixTime.TotalSeconds)
+	return [Int64][math]::Round($unixTime.TotalSeconds)
 }
 
 #----------------------------------------------------------------------

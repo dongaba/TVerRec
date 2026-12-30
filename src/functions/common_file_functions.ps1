@@ -101,7 +101,7 @@ function Remove-File {
 	begin {
 		Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 		$limitDateTime = (Get-Date).AddDays(-1 * $delPeriod)
-		$targetFiles = [System.Collections.Generic.List[string]]::new()
+		$targetFiles = [System.Collections.Generic.List[String]]::new()
 	}
 
 	process {
@@ -450,7 +450,7 @@ function Lock-File {
 	#>
 	[CmdletBinding()]
 	[OutputType([PSCustomObject])]
-	Param ([parameter(Mandatory = $true)][String]$path)
+	Param ([Parameter(Mandatory = $true)][String]$path)
 	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
 	try {
 		# ファイルを開こうとしファイルロックを検出
@@ -494,7 +494,7 @@ function Wait-FileLock {
 	[CmdletBinding()]
 	[OutputType([Void])]
 	Param (
-		[parameter(Mandatory = $true)][String]$path,
+		[Parameter(Mandatory = $true)][String]$path,
 		[Int32]$timeoutSeconds = 60
 	)
 	$stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -556,7 +556,7 @@ function Unlock-File {
 	#>
 	[CmdletBinding()]
 	[OutputType([PSCustomObject])]
-	Param ([parameter(Mandatory = $true)][String]$path)
+	Param ([Parameter(Mandatory = $true)][String]$path)
 	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $path)
 	if (Test-Path $path) {
 		if ($script:fileStream[$path]) {

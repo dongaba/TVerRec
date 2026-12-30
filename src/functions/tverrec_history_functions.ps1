@@ -817,7 +817,7 @@ function Optimize-HistoryFile {
 		$originalLists = Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8
 		# videoValidatedがNullでなく、整数に変換可能。downloadDateが日付に変換できるものを残す
 		$cleanedHist = $originalLists.Where({
-			($null -ne $_.videoValidated) `
+				($null -ne $_.videoValidated) `
 					-and ([Int]::TryParse($_.videoValidated, [Ref]0)) `
 					-and ([DateTime]::TryParseExact($_.downloadDate, 'yyyy-MM-dd HH:mm:ss', $null, [System.Globalization.DateTimeStyles]::None, [Ref]([DateTime]::MinValue)))
 			})
@@ -910,8 +910,8 @@ function Repair-HistoryFile {
 		Wait-FileLock $script:histLockFilePath
 		$locked = $true
 		$latestHists = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -ErrorAction Stop |
-			Group-Object -Property 'videoPage' |
-			ForEach-Object { $_.Group | Sort-Object -Property downloadDate -Stable | Select-Object -Last 1 })	# * 同じ秒のレコードは後から追記したほうを最新とする(Get-LatestHistoryと同じ)
+				Group-Object -Property 'videoPage' |
+				ForEach-Object { $_.Group | Sort-Object -Property downloadDate -Stable | Select-Object -Last 1 })	# * 同じ秒のレコードは後から追記したほうを最新とする(Get-LatestHistoryと同じ)
 		$uniquedHist = @($latestHists.Where({ $_.videoValidated -ne '3' }))
 		$tempPath = '{0}.{1}.tmp' -f $script:histFilePath, [Guid]::NewGuid().ToString('N')
 		if ($uniquedHist.Count -gt 0) {
