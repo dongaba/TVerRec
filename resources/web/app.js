@@ -81,6 +81,7 @@ const ICONS = {
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
 	WebTrialDone: 'ok', WebTrialNotFound: 'warning', WebTrialFailed: 'error',
 	WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
+	WebThemeAuto: 'display', WebThemeLight: 'sun', WebThemeDark: 'moon',
 };
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -98,10 +99,11 @@ function buildIcon(name, title = '') {
 // ラベルの先頭の絵文字を除く
 const stripEmoji = (text) => text.replace(/^[^\p{L}\p{N}\s(]+\s+/u, '');
 
-// 部品に、アイコンとラベルの文字を入れる
+// 部品に、アイコンとラベルの文字を入れる。data-icon="only"の部品は、アイコンだけを表示し、文字は、マウスを乗せたときの説明と読み上げ用の名前にする
 function setLabel(node, key, value) {
 	const text = label(key, value);
-	if (ICONS[key]) node.replaceChildren(buildIcon(ICONS[key]), el('span', { textContent: stripEmoji(text) }));
+	if (node.dataset.icon === 'only') { node.replaceChildren(buildIcon(ICONS[key])); node.title = text; node.setAttribute('aria-label', text); }
+	else if (ICONS[key]) node.replaceChildren(buildIcon(ICONS[key]), el('span', { textContent: stripEmoji(text) }));
 	else node.textContent = node.dataset.icon === 'none' ? stripEmoji(text) : text;
 	return node;
 }

@@ -156,6 +156,9 @@ test('iPadの縦向きの幅でも、メニューをたためて、実行ログ�
 
 test('配色を切り替えられること', async () => {
 	const page = await openPage();
+	// アイコンだけを表示し、名前は、マウスを乗せたときの説明と、読み上げ用の名前で伝える
+	const buttons = await page.$$eval('[data-theme-choice]', (nodes) => nodes.map((node) => [node.title, node.getAttribute('aria-label'), node.textContent, node.querySelector('use').getAttribute('href')]));
+	assert.deepEqual(buttons, [['OSに合わせる', 'OSに合わせる', '', '#i-display'], ['ライト', 'ライト', '', '#i-sun'], ['ダーク', 'ダーク', '', '#i-moon']]);
 	await page.click('[data-theme-choice=dark]');
 	assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
 	await page.click('[data-theme-choice=light]');

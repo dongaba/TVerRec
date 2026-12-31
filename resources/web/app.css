@@ -94,6 +94,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .top-nav .btn[aria-current], .top-nav .btn[aria-current]:disabled { background: var(--selected); color: var(--selected-ink); font-weight: 600; }
 .theme-switch { flex: none; display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-s); background: var(--btn); }
 .theme-switch button { appearance: none; min-height: 28px; padding: 3px 11px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.theme-switch button[data-icon="only"] { min-width: 34px; padding: 3px 8px; font-size: 14px; }
 .theme-switch button:hover { color: var(--ink); }
 .theme-switch button[aria-pressed="true"] { background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
 
@@ -632,6 +633,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 /* 指で操作する端末(iPadなど)。ボタンを押しやすい大きさにする。入力欄は、文字が16pxより小さいと、触れたときに画面が拡大されるので、大きくする */
 @media (pointer: coarse) {
 	.btn, .links .btn, .theme-switch button, .setting-tabs button { min-height: 44px; }
+	.theme-switch button[data-icon="only"] { min-width: 44px; }
 	.btn-small { min-height: 40px; }
 	input[type="text"], input[type="search"], select, textarea, .item input[type="text"], .item select, .wizard .field input, .connect .field input { min-height: 44px; font-size: 16px; }
 	.code-view { font-size: 16px; }
