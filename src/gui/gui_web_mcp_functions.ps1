@@ -36,6 +36,10 @@ $script:webMcpMaxBody = 256KB
 $script:webMcpMaxCall = 120
 # 1本の番組に付けられる目次の数。操作の一覧にも書くので、mcp_bridge.ps1からも読める、このファイルに置く
 $script:webChapterMax = 60
+# 見どころの場面の数、見るリストの番組の数、1回に保存できる翻訳の行数も、同じ
+$script:webHighlightMax = 30
+$script:webWatchListMax = 50
+$script:webTranslationMax = 300
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #region 手順(MCP)
@@ -308,6 +312,10 @@ function Get-WebMcpTool {
 		type = 'array' ; description = [String]$script:msg.McpArgChapters ; maxItems = $script:webChapterMax
 		items = [Ordered]@{ type = 'object' ; properties = [Ordered]@{ time = (& $text 'McpArgChapterTime') ; title = (& $text 'McpArgChapterTitle') } ; required = @('time', 'title') ; additionalProperties = $false }
 	}
+	$scenes = [Ordered]@{
+		type = 'array' ; description = [String]$script:msg.McpArgScenes ; maxItems = $script:webHighlightMax
+		items = [Ordered]@{ type = 'object' ; properties = [Ordered]@{ start = (& $text 'McpArgSceneStart') ; end = (& $text 'McpArgSceneEnd') ; title = (& $text 'McpArgSceneTitle') } ; required = @('start', 'end', 'title') ; additionalProperties = $false }
+	}
 	$changes = [Ordered]@{
 		type = 'array' ; description = [String]$script:msg.McpArgChanges ; minItems = 1 ; maxItems = 20
 		items = [Ordered]@{ type = 'object' ; properties = [Ordered]@{ name = (& $text 'McpArgSettingName') ; value = (& $text 'McpArgSettingValue') } ; required = @('name', 'value') ; additionalProperties = $false }
@@ -321,6 +329,19 @@ function Get-WebMcpTool {
 		@{ Name = 'list_series_episodes' ; Key = 'McpSeries' ; Properties = [Ordered]@{ series = (& $text 'McpArgSeries') ; limit = (& $number 'McpArgLimit' 1 100 50) ; offset = (& $number 'McpArgOffset' 0 1000000 0) } ; Required = @('series') }
 		@{ Name = 'read_subtitles' ; Key = 'McpReadSubtitle' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; from_seconds = (& $number 'McpArgFromSeconds' 0 1000000 0) } ; Required = @('id') }
 		@{ Name = 'set_chapters' ; Key = 'McpChapter' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; chapters = $chapters } ; Required = @('id', 'chapters') ; Write = $true }
+		@{ Name = 'get_now_playing' ; Key = 'McpNow' ; Properties = [Ordered]@{ minutes = (& $number 'McpArgNowMinutes' 1 180 10) } }
+		@{ Name = 'set_highlights' ; Key = 'McpHighlight' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; scenes = $scenes } ; Required = @('id', 'scenes') ; Write = $true }
+		@{ Name = 'read_subtitle_lines' ; Key = 'McpSubtitleLine' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; from_line = (& $number 'McpArgFromLine' 1 100000 1) } ; Required = @('id') }
+		@{ Name = 'save_translation' ; Key = 'McpTranslation' ; Properties = [Ordered]@{
+				id = (& $text 'McpArgVideoId') ; language = (& $text 'McpArgLanguage')
+				lines = [Ordered]@{ type = 'array' ; description = [String]$script:msg.McpArgTranslationLines ; items = @{ type = 'string' } ; maxItems = $script:webTranslationMax }
+			} ; Required = @('id', 'language', 'lines') ; Write = $true
+		}
+		@{ Name = 'set_watch_list' ; Key = 'McpWatchList' ; Properties = [Ordered]@{
+				title = (& $text 'McpArgWatchListTitle')
+				ids = [Ordered]@{ type = 'array' ; description = [String]$script:msg.McpArgWatchListIds ; items = @{ type = 'string' } ; maxItems = $script:webWatchListMax }
+			} ; Required = @('title', 'ids') ; Write = $true
+		}
 		@{ Name = 'find_missing_episodes' ; Key = 'McpMissing' ; Properties = [Ordered]@{ series = (& $text 'McpArgSeriesFilter') ; days = (& $number 'McpArgMissingDays' 1 3650 60) } }
 		@{ Name = 'suggest_videos' ; Key = 'McpSuggest' ; Properties = [Ordered]@{ max_minutes = (& $number 'McpArgMaxMinutes' 0 1000 0) ; query = (& $text 'McpArgSuggestQuery') ; limit = (& $number 'McpArgLimit' 1 30 12) } }
 		@{ Name = 'get_viewing_habits' ; Key = 'McpHabit' ; Properties = [Ordered]@{} }
@@ -423,6 +444,20 @@ function Invoke-WebMcpTool {
 				# 指定を忘れたときに、前の目次を消さない
 				if ($Arguments['chapters'] -isnot [System.Collections.IList]) { [String]$script:msg.McpChapterInvalid }
 				else { Set-WebMcpChapter -Id (Get-WebMcpText -Value $Arguments['id']) -Chapter @($Arguments['chapters']) }
+			}
+			'get_now_playing' { Get-WebMcpNowPlaying -Minutes (Get-WebMcpNumber -Value $Arguments['minutes'] -Min 1 -Max 180 -Default 10) }
+			'set_highlights' {
+				if ($Arguments['scenes'] -isnot [System.Collections.IList]) { [String]$script:msg.McpHighlightInvalid }
+				else { Set-WebMcpHighlight -Id (Get-WebMcpText -Value $Arguments['id']) -Scene @($Arguments['scenes']) }
+			}
+			'read_subtitle_lines' { Get-WebMcpSubtitleLine -Id (Get-WebMcpText -Value $Arguments['id']) -From (Get-WebMcpNumber -Value $Arguments['from_line'] -Min 1 -Max 100000 -Default 1) }
+			'save_translation' {
+				if (($Arguments['lines'] -isnot [System.Collections.IList]) -or ($Arguments['lines'].Count -gt $script:webTranslationMax)) { [String]$script:msg.McpTranslationInvalid }
+				else { Add-WebMcpTranslation -Id (Get-WebMcpText -Value $Arguments['id']) -Language (Get-WebMcpText -Value $Arguments['language']) -Line @($Arguments['lines']) }
+			}
+			'set_watch_list' {
+				if (($Arguments['ids'] -isnot [System.Collections.IList]) -or ($Arguments['ids'].Count -gt $script:webWatchListMax)) { [String]$script:msg.McpWatchListInvalid -f $script:webWatchListMax }
+				else { Set-WebMcpWatchList -Title (Get-WebMcpText -Value $Arguments['title']) -Id @($Arguments['ids'].ForEach({ [String]$_ })) }
 			}
 			'find_missing_episodes' { Get-WebMcpMissing -Text (Get-WebMcpText -Value $Arguments['series']) -Days (Get-WebMcpNumber -Value $Arguments['days'] -Min 1 -Max 3650 -Default 60) }
 			'suggest_videos' { Get-WebMcpSuggestion -Text (Get-WebMcpText -Value $Arguments['query']) -MaxMinutes (Get-WebMcpNumber -Value $Arguments['max_minutes'] -Min 0 -Max 1000 -Default 0) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 30 -Default 12) }

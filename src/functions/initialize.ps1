@@ -216,6 +216,10 @@ $script:subtitleIndexFilePath = Join-Path $script:dbDir 'subtitle_index.tsv'
 
 # 番組の目次のパス(AIに頼んで作ったもの。「番組を見る」の画面に出す)
 $script:chapterFilePath = Join-Path $script:dbDir 'chapters.tsv'
+# 同じように、AIに頼んで作った、見どころの場面、見るリスト、翻訳した字幕のパス
+$script:highlightFilePath = Join-Path $script:dbDir 'highlights.tsv'
+$script:watchListFilePath = Join-Path $script:dbDir 'watch_list.json'
+$script:translationDir = Join-Path $script:dbDir 'translations'
 
 # ダウンロードリストのパス
 $script:listFilePath = Join-Path $script:listDir 'list.csv'

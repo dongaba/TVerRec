@@ -1625,7 +1625,7 @@ async function loadStats(period) {
 
 // ---------------------------------------------------------------- 番組を見る
 const VIDEO_PAGE = 100;
-const video = { items: [], places: [], filters: {}, details: {}, detailed: 0, found: new Set(), foundFor: '', timer: 0, version: '', loaded: false, loading: false, sort: 'new', current: null, start: 0, watch: {}, savedAt: 0, isMarked: false, retry: 0, chapters: [] };
+const video = { items: [], places: [], filters: {}, details: {}, detailed: 0, found: new Set(), foundFor: '', timer: 0, version: '', loaded: false, loading: false, sort: 'new', current: null, start: 0, watch: {}, savedAt: 0, isMarked: false, retry: 0, chapters: [], highlights: [], isDigest: false, digestFrom: 0, caption: '', reportedAt: 0, watchList: { title: '', names: [] }, isQueued: false };
 
 // 番組を見た記録(番組の名前ごとに、at=見た位置(秒)、of=長さ(秒)、done=最後まで見たか)。
 // どの端末からも続きを見られるように、TVerRecの側に保存する。場所ではなく名前で記録するので、番組を移動しても引き継がれる
@@ -1650,7 +1650,7 @@ async function sendWatch(status, at, of) {
 }
 
 // 前回の位置に移る前に、最初の位置で上書きしない。ボタンで変えた記録も、上書きしない
-const canSaveWatch = (screen) => Boolean(video.current) && screen.duration > 0 && !video.start && !video.isMarked;
+const canSaveWatch = (screen) => Boolean(video.current) && screen.duration > 0 && !video.start && !video.isMarked && !video.isDigest;
 
 // 開いただけの番組や、変わっていない記録は送らない。最後まで見た番組は、しばらく見直すまでは、視聴済みのままにする
 function isWatchToSend(seen, at, isDone) {
@@ -1838,7 +1838,7 @@ function buildVideoItem(item) {
 	if (video.foundFor && !hasWords(item, splitWords(video.foundFor))) button.append(buildVideoMark('WebVideoTextMatch'));
 	const mark = buildVideoState(item);
 	if (mark) button.append(mark);
-	button.addEventListener('click', () => playVideo(item));
+	button.addEventListener('click', () => playVideo(item, video.sort === 'list'));
 	return button;
 }
 
@@ -1859,10 +1859,10 @@ function videoText(item) {
 }
 
 // 検索の言葉と、選んだ条件のすべてに合う番組を選ぶ(説明文で見つけた番組は、今の検索の言葉で探したものだけを使う)
-function filterVideos(words, filters) {
+function filterVideos(source, words, filters) {
 	const text = $('videoFilter').value.trim();
 	const isFound = (item) => hasWords(item, words) || (video.foundFor === text && video.found.has(item.id));
-	return video.items.filter((item) => filters.every((filter) => filter.test(item, video.filters[filter.id])) && isFound(item));
+	return source.filter((item) => filters.every((filter) => filter.test(item, video.filters[filter.id])) && isFound(item));
 }
 
 function showVideoCount(count, isFiltered) {
@@ -1879,6 +1879,7 @@ function showFilterCount(count) {
 // 番組が1つも無いときの案内
 function buildVideoEmpty() {
 	const key = video.hasFolder ? 'WebVideoEmpty' : 'WebVideoNoFolder';
+	if (video.sort === 'list' && !watchListItems().length) return el('p', { className: 'video-empty', textContent: label('WebWatchListEmpty') });
 	return el('p', { className: 'video-empty', textContent: label(video.items.length ? 'WebVideoNoMatch' : key) });
 }
 
@@ -1904,7 +1905,9 @@ function showVideos(isUpdate = false) {
 	const words = splitWords($('videoFilter').value);
 	const filters = VIDEO_FILTERS.filter((filter) => video.filters[filter.id]);
 	const isFiltered = words.length > 0 || filters.length > 0;
-	const items = isFiltered ? filterVideos(words, filters) : video.items;
+	const source = video.sort === 'list' ? watchListItems() : video.items;
+	const items = isFiltered ? filterVideos(source, words, filters) : source;
+	$('videoWatchList').hidden = video.sort !== 'list';
 	showFilterCount(filters.length);
 	showVideoCount(items.length, isFiltered);
 	const box = $('videoList');
@@ -1912,7 +1915,7 @@ function showVideos(isUpdate = false) {
 	// 並べ直す前に、今の並べた数、開いたフォルダ、見ている位置を控える
 	const kept = isUpdate ? { top: box.scrollTop, shown: box.querySelectorAll(':scope > .video-item').length, opened: [...box.querySelectorAll('details[open]')].map((details) => details.dataset.series) } : { top: 0, shown: 0, opened: [] };
 	box.replaceChildren();
-	if (video.sort === 'new') appendVideos(box, items, 0, Math.max(VIDEO_PAGE, kept.shown));
+	if (video.sort !== 'series') appendVideos(box, items, 0, Math.max(VIDEO_PAGE, kept.shown));
 	else appendVideoGroups(box, items, new Set(kept.opened));
 	box.scrollTop = kept.top;
 }
@@ -1953,6 +1956,7 @@ async function loadVideos(mode = '') {
 function openVideo() {
 	showView('viewVideo');
 	loadWatch();
+	loadWatchList();
 	if (video.loaded) { showVideos(true); watchVideoDetails(); } else loadVideos();
 }
 
@@ -1961,6 +1965,7 @@ function stopVideo() {
 	saveWatch();
 	video.current = null;
 	video.isMarked = false;
+	video.isDigest = false;
 	showWatchButton();
 	screen.pause();
 	// 読み込みも止める
@@ -1975,20 +1980,27 @@ function closeVideo() {
 	$('videoName').textContent = '';
 	$('videoNote').textContent = '';
 	$('videoText').textContent = '';
-	showChapters([]);
+	showVideoNotes([], [], []);
 	showView('viewMain');
 }
 
-function playVideo(item) {
+function showVideoNotes(chapters, highlights, languages) {
+	showChapters(chapters);
+	showHighlights(highlights);
+	showCaptions(languages);
+}
+
+function playVideo(item, isQueued = false) {
 	stopVideo();
 	video.current = item;
+	video.isQueued = isQueued;
 	video.retry = 0;
 	for (const button of document.querySelectorAll('.video-item')) { if (button.dataset.id === item.id) button.setAttribute('aria-current', 'true'); else button.removeAttribute('aria-current'); }
 	$('videoName').textContent = item.name;
 	$('videoNote').textContent = item.playable ? [item.series, formatDay(item.time), formatBytes(item.size)].filter(Boolean).join(' · ') : label(item.size < 0 ? 'WebVideoUnreadableText' : 'WebVideoNotPlayableText');
 	$('videoText').textContent = '';
-	showChapters([]);
-	api('GET', `/api/videos/detail?id=${item.id}`).then(({ text, chapters }) => { if (video.current !== item) return; $('videoText').textContent = text; showChapters(item.playable ? chapters : []); }).catch(() => { /* 説明文は空のままにする */ });
+	showVideoNotes([], [], []);
+	api('GET', `/api/videos/detail?id=${item.id}`).then(({ text, chapters, highlights, languages }) => { if (video.current !== item) return; $('videoText').textContent = text; if (item.playable) showVideoNotes(chapters, highlights, languages); }).catch(() => { /* 説明文は空のままにする */ });
 	$('videoBlank').hidden = true;
 	$('videoPlayer').scrollIntoView({ block: 'nearest' });
 	showWatchButton();
@@ -1997,37 +2009,153 @@ function playVideo(item) {
 	startVideo(seen && !seen.done ? seen.at : 0);
 }
 
-// AIに頼んで作った目次。押すと、その場面から再生する
-function showChapters(chapters) {
-	video.chapters = chapters;
-	$('videoChapters').hidden = !chapters.length;
-	$('videoChapterList').replaceChildren(...chapters.map((chapter) => {
-		const button = el('button', { type: 'button', className: 'video-chapter' }, [el('time', { textContent: formatClock(chapter.at) }), el('span', { textContent: chapter.title })]);
+// AIに頼んで作った目次か見どころを並べる。押すと、その場面から再生する
+function showScenes(box, list, scenes) {
+	$(box).hidden = !scenes.length;
+	$(list).replaceChildren(...scenes.map((scene) => {
+		const time = scene.to ? `${formatClock(scene.at)} – ${formatClock(scene.to)}` : formatClock(scene.at);
+		const button = el('button', { type: 'button', className: 'video-chapter' }, [el('time', { textContent: time }), el('span', { textContent: scene.title })]);
 		button.addEventListener('click', () => {
-			const screen = $('videoScreen');
-			// 読み込む前に押したときは、読み込んだあとに移る
-			if (screen.readyState) screen.currentTime = chapter.at; else video.start = chapter.at;
-			screen.play().catch(() => { /* 再生ボタンが押されるのを待つ */ });
+			seekVideo(scene.at);
+			$('videoScreen').play().catch(() => { /* 再生ボタンが押されるのを待つ */ });
 		});
 		return el('li', {}, button);
 	}));
-	markChapter();
 }
 
-// いまの場面の目次に、印を付ける
-function markChapter() {
-	if (!video.chapters.length) return;
+function seekVideo(at) {
+	const screen = $('videoScreen');
+	// 読み込む前なら、読み込んだあとに移る
+	if (screen.readyState) screen.currentTime = at; else video.start = at;
+}
+
+function showChapters(chapters) {
+	video.chapters = chapters;
+	showScenes('videoChapters', 'videoChapterList', chapters);
+	markScenes();
+}
+
+function showHighlights(highlights) {
+	video.highlights = highlights;
+	showScenes('videoHighlights', 'videoHighlightList', highlights);
+	showDigestButton();
+	markScenes();
+}
+
+// いまの場面の目次と見どころに、印を付ける
+function markScenes() {
 	const at = $('videoScreen').currentTime + 0.5;
-	const now = video.chapters.reduce((found, chapter, index) => (chapter.at <= at ? index : found), -1);
-	[...$('videoChapterList').children].forEach((item, index) => { if (index === now) item.firstChild.setAttribute('aria-current', 'true'); else item.firstChild.removeAttribute('aria-current'); });
+	for (const [list, scenes] of [['videoChapterList', video.chapters], ['videoHighlightList', video.highlights]]) {
+		const now = scenes.reduce((found, scene, index) => (scene.at <= at && (!scene.to || at < scene.to) ? index : found), -1);
+		[...$(list).children].forEach((item, index) => { if (index === now) item.firstChild.setAttribute('aria-current', 'true'); else item.firstChild.removeAttribute('aria-current'); });
+	}
 }
 
-async function clearChapters() {
+async function clearScenes(name, show) {
 	const item = video.current;
 	try {
-		await api('POST', '/api/videos/chapters/clear', { id: item.id });
-		if (video.current === item) showChapters([]);
+		await api('POST', `/api/videos/${name}/clear`, { id: item.id });
+		if (video.current === item) show([]);
 	} catch (error) { showMessage(error.message); }
+}
+
+// 見どころだけの再生。飛ばして見るので、その間は、見た記録を変えない
+function showDigestButton() {
+	const total = video.highlights.reduce((sum, scene) => sum + scene.to - scene.at, 0);
+	setLabel($('videoHighlightPlay'), video.isDigest ? 'WebHighlightStop' : 'WebHighlightPlay', formatClock(total));
+	$('videoHighlightPlay').setAttribute('aria-pressed', String(video.isDigest));
+}
+
+function startDigest() {
+	const screen = $('videoScreen');
+	saveWatch();
+	Object.assign(video, { isDigest: true, digestFrom: video.start || screen.currentTime });
+	showDigestButton();
+	seekVideo(video.highlights[0].at);
+	screen.play().catch(() => { /* 再生ボタンが押されるのを待つ */ });
+}
+
+// ふつうの再生に戻すときは、見どころを見る前の位置に戻る
+function stopDigest() {
+	video.isDigest = false;
+	showDigestButton();
+	seekVideo(video.digestFrom);
+}
+
+// 見どころの場面を外れたら、次の場面に移る
+function stepDigest() {
+	const screen = $('videoScreen');
+	if (!video.isDigest || screen.seeking || video.start) return;
+	const at = screen.currentTime;
+	if (video.highlights.some((scene) => at >= scene.at - 0.5 && at < scene.to)) return;
+	const next = video.highlights.find((scene) => scene.at > at);
+	if (next) screen.currentTime = next.at; else { screen.pause(); stopDigest(); }
+}
+
+// AIが翻訳した字幕。選んだ言語は、次の番組でも使う
+function showCaptions(languages) {
+	const names = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames([document.documentElement.lang], { type: 'language', fallback: 'code' }) : { of: (language) => language };
+	const select = $('videoCaptionLang');
+	$('videoCaption').hidden = !languages.length;
+	select.replaceChildren(el('option', { value: '', textContent: label('WebVideoCaptionNone') }), ...languages.map((language) => el('option', { value: language, textContent: names.of(language) })));
+	select.value = languages.includes(video.caption) ? video.caption : '';
+	showCaption();
+}
+
+function showCaption() {
+	const screen = $('videoScreen');
+	const select = $('videoCaptionLang');
+	for (const track of screen.querySelectorAll('track')) track.remove();
+	if (!select.value) return;
+	const track = el('track', { kind: 'subtitles', srclang: select.value, label: select.selectedOptions[0].textContent, src: `/api/videos/subtitles?id=${video.current.id}&lang=${select.value}` });
+	screen.append(track);
+	track.track.mode = 'showing';
+}
+
+// 見ている番組と位置をTVerRecに伝える。AIに「いま何の話?」と聞くときに使う
+function reportNow(isForced = false) {
+	const screen = $('videoScreen');
+	if (!video.current || !screen.readyState || video.start || (!isForced && Date.now() - video.reportedAt < 15000)) return;
+	video.reportedAt = Date.now();
+	api('POST', '/api/videos/now', { id: video.current.id, at: Math.floor(screen.currentTime) }).catch(() => { /* 次に伝える */ });
+}
+
+// AIが選んだ番組のリスト。番組の名前で届くので、一覧の番組と突き合わせる
+async function loadWatchList() {
+	try { video.watchList = await api('GET', '/api/videos/playlist'); } catch (error) { return; }
+	showWatchList();
+	if (video.loaded && video.sort === 'list') showVideos(true);
+}
+
+function showWatchList() {
+	const { title, names } = video.watchList;
+	$('videoSortList').hidden = !names.length;
+	if (!names.length && video.sort === 'list') { video.sort = 'new'; if (video.loaded) showVideos(); }
+	$('videoWatchListName').textContent = title || label('WebWatchList');
+	$('videoWatchList').hidden = video.sort !== 'list';
+}
+
+function watchListItems() {
+	const found = new Map();
+	for (const item of video.items) { const name = watchName(item); if (!found.has(name)) found.set(name, item); }
+	return video.watchList.names.map((name) => found.get(name)).filter(Boolean);
+}
+
+async function clearWatchList() {
+	try {
+		await api('POST', '/api/videos/playlist/clear', {});
+		video.watchList = { title: '', names: [] };
+		showWatchList();
+	} catch (error) { showMessage(error.message); }
+}
+
+// リストから再生した番組が終わったら、リストの次の番組を再生する
+function playNext() {
+	if (!video.isQueued) return;
+	const items = watchListItems();
+	const index = items.findIndex((item) => item.id === video.current.id);
+	const next = index < 0 ? null : items.slice(index + 1).find((item) => item.playable);
+	if (next) playVideo(next, true);
 }
 
 function startVideo(from) {
@@ -2041,10 +2169,17 @@ function startVideo(from) {
 
 function watchVideo(screen) {
 	screen.addEventListener('loadedmetadata', () => { if (video.start) { screen.currentTime = Math.min(video.start, screen.duration - 1); video.start = 0; } });
-	screen.addEventListener('timeupdate', () => { markChapter(); if (Date.now() - video.savedAt > 30000) saveWatch(); });
-	screen.addEventListener('pause', () => saveWatch());
-	screen.addEventListener('ended', () => saveWatch(true));
-	screen.addEventListener('playing', () => { video.retry = 0; });
+	screen.addEventListener('timeupdate', () => { stepDigest(); markScenes(); reportNow(); if (Date.now() - video.savedAt > 30000) saveWatch(); });
+	screen.addEventListener('pause', () => { saveWatch(); reportNow(true); });
+	screen.addEventListener('seeked', () => reportNow(true));
+	screen.addEventListener('ended', () => {
+		// 見どころの再生から戻って、もう終わりの位置にいないとき
+		if (!screen.ended) return;
+		if (video.isDigest) { stopDigest(); return; }
+		saveWatch(true);
+		playNext();
+	});
+	screen.addEventListener('playing', () => { video.retry = 0; reportNow(true); });
 	// 端末を休ませたときや、通信が切れたときは、続きから読み込み直す
 	screen.addEventListener('error', () => {
 		if (!video.current || !screen.error) return;
@@ -2057,7 +2192,7 @@ function watchVideo(screen) {
 	});
 	// タブを閉じたり、ほかのアプリに切り替えたりする前に、位置を覚える
 	// 戻ってきたときは、ほかの端末で見た記録を受け取る
-	document.addEventListener('visibilitychange', () => { if (document.hidden) saveWatch(); else if (!$('viewVideo').hidden) { loadWatch(); watchVideoDetails(); } });
+	document.addEventListener('visibilitychange', () => { if (document.hidden) saveWatch(); else if (!$('viewVideo').hidden) { loadWatch(); loadWatchList(); watchVideoDetails(); } });
 }
 
 // ---------------------------------------------------------------- ほかの端末で開く
@@ -2321,7 +2456,7 @@ async function loadInit() {
 	$('btnMcp').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
 	document.querySelector('.top-nav').hidden = init.videoOnly;
-	$('videoClose').hidden = $('videoRebuild').hidden = $('videoChapterClear').hidden = init.videoOnly;
+	$('videoClose').hidden = $('videoRebuild').hidden = $('videoChapterClear').hidden = $('videoHighlightClear').hidden = $('videoWatchListClear').hidden = init.videoOnly;
 	applyLabels();
 	return init;
 }
@@ -2387,7 +2522,11 @@ function bindKeyword() {
 // 「番組を見る」の画面
 function bindVideo() {
 	$('btnVideo').addEventListener('click', openVideo);
-	$('videoChapterClear').addEventListener('click', clearChapters);
+	$('videoChapterClear').addEventListener('click', () => clearScenes('chapters', showChapters));
+	$('videoHighlightClear').addEventListener('click', () => { if (video.isDigest) stopDigest(); clearScenes('highlights', showHighlights); });
+	$('videoHighlightPlay').addEventListener('click', () => { if (video.isDigest) stopDigest(); else startDigest(); });
+	$('videoCaptionLang').addEventListener('change', () => { video.caption = $('videoCaptionLang').value; showCaption(); });
+	$('videoWatchListClear').addEventListener('click', clearWatchList);
 	$('videoClose').addEventListener('click', closeVideo);
 	$('videoRefresh').addEventListener('click', () => loadVideos('refresh'));
 	$('videoRebuild').addEventListener('click', () => { $('rebuildText').textContent = label('WebVideoRebuildText'); $('dlgRebuild').showModal(); });

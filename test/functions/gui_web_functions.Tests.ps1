@@ -24,6 +24,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_tailscale_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_assist_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_library_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_player_functions.ps1')
 	# ダウンロードリストの保存で使う、ファイルのロックと置き換えの関数(本番では、initialize.ps1が読み込む)
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	# リストの番組を履歴に移すときに使う関数

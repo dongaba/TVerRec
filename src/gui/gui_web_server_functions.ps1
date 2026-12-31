@@ -383,7 +383,7 @@ function Invoke-WebRequestHandler {
 	# 「番組を見る」だけを許可した端末には、番組を見るための要求だけを通す(操作、設定、ファイル、実行ログには届かない)
 	$route = '{0} {1}' -f $method, $path
 	$isVideoOnly = [Boolean]$Request.Peer -and !(Test-WebRemoteDevice -Address $Request.Peer -Right 'all')
-	$videoRoutes = 'GET /api/init', 'GET /api/videos', 'GET /api/videos/list', 'GET /api/videos/details', 'GET /api/videos/search', 'GET /api/videos/detail', 'GET /api/videos/watch', 'POST /api/videos/watch'
+	$videoRoutes = 'GET /api/init', 'GET /api/videos', 'GET /api/videos/list', 'GET /api/videos/details', 'GET /api/videos/search', 'GET /api/videos/detail', 'GET /api/videos/subtitles', 'GET /api/videos/playlist', 'GET /api/videos/watch', 'POST /api/videos/watch', 'POST /api/videos/now'
 	if ($isVideoOnly -and ($route -cnotin $videoRoutes) -and ($route -cnotmatch '\AGET /api/video/')) { return (New-WebJsonResponse -Status 403 -Data @{ error = [String]$script:msg.WebRemoteVideoOnly }) }
 
 	$body = @{}
@@ -504,12 +504,27 @@ function Invoke-WebRequestHandler {
 		'GET /api/videos/details' { return (New-WebVideoDetailResponse) }
 		'GET /api/videos/search' { return (New-WebJsonResponse -Data @{ ids = @(Find-WebVideoText -Text ([String]$Request.Query['text'])) }) }
 		'GET /api/videos/detail' {
-			$detail = $script:webVideoDetail.Found[[String]$Request.Query['id']]
-			return (New-WebJsonResponse -Data @{ text = $(if ($null -ne $detail) { $detail[2] } else { '' }) ; chapters = @(Get-WebChapter -Id ([String]$Request.Query['id'])) })
+			$id = [String]$Request.Query['id']
+			$detail = $script:webVideoDetail.Found[$id]
+			return (New-WebJsonResponse -Data @{ text = $(if ($null -ne $detail) { $detail[2] } else { '' }) ; chapters = @(Get-WebVideoNote -Path $script:chapterFilePath -Id $id) ; highlights = @(Get-WebVideoNote -Path $script:highlightFilePath -Id $id) ; languages = @(Get-WebTranslationLanguage -Id $id) })
 		}
 		'POST /api/videos/chapters/clear' {
-			$isCleared = Save-WebChapter -Id ([String]$body['id']) -Chapter @()
+			$isCleared = Save-WebVideoNote -Path $script:chapterFilePath -Id ([String]$body['id']) -Value @()
 			return (New-WebJsonResponse -Status $(if ($isCleared) { 200 } else { 409 }) -Data $(if ($isCleared) { @{ ok = $true } } else { @{ error = [String]$script:msg.WebFileBusy } }))
+		}
+		'POST /api/videos/highlights/clear' {
+			$isCleared = Save-WebVideoNote -Path $script:highlightFilePath -Id ([String]$body['id']) -Value @()
+			return (New-WebJsonResponse -Status $(if ($isCleared) { 200 } else { 409 }) -Data $(if ($isCleared) { @{ ok = $true } } else { @{ error = [String]$script:msg.WebFileBusy } }))
+		}
+		'GET /api/videos/subtitles' { return (New-WebTranslationResponse -Id ([String]$Request.Query['id']) -Language ([String]$Request.Query['lang'])) }
+		'GET /api/videos/playlist' { return (New-WebJsonResponse -Data (Get-WebWatchList)) }
+		'POST /api/videos/playlist/clear' {
+			$isCleared = Save-WebWatchList -Title '' -Name @()
+			return (New-WebJsonResponse -Status $(if ($isCleared) { 200 } else { 409 }) -Data $(if ($isCleared) { @{ ok = $true } } else { @{ error = [String]$script:msg.WebFileBusy } }))
+		}
+		'POST /api/videos/now' {
+			$status = Set-WebNowPlaying -Data $body
+			return (New-WebJsonResponse -Status $status -Data @{ ok = $status -eq 200 })
 		}
 		'GET /api/videos/watch' { return (New-WebJsonResponse -Data (Get-WebWatchRecord)) }
 		'POST /api/videos/watch' {

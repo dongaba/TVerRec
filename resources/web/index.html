@@ -195,6 +195,16 @@
 		<h3 id="videoName"></h3>
 		<p class="video-note" id="videoNote"></p>
 		<button type="button" class="btn video-watched" id="videoWatched" hidden></button>
+		<label class="video-caption" id="videoCaption" hidden><span data-label="WebVideoCaption"></span><select id="videoCaptionLang"></select></label>
+		<section class="video-chapters" id="videoHighlights" hidden>
+			<div class="video-chapters-head">
+				<h4 data-label="WebHighlightTitle"></h4>
+				<button type="button" class="btn" id="videoHighlightPlay" aria-pressed="false"></button>
+				<button type="button" class="btn btn-small" id="videoHighlightClear" data-label="WebHighlightClear"></button>
+			</div>
+			<p class="file-note" data-label="WebChapterNote"></p>
+			<ol id="videoHighlightList"></ol>
+		</section>
 		<section class="video-chapters" id="videoChapters" hidden>
 			<div class="video-chapters-head">
 				<h4 data-label="WebChapterTitle"></h4>
@@ -211,6 +221,7 @@
 			<div class="theme-switch" id="videoSort" role="group" data-aria-label="WebVideoSort">
 				<button type="button" data-sort="new" data-label="WebVideoSortNew" aria-pressed="true"></button>
 				<button type="button" data-sort="series" data-label="WebVideoSortSeries" aria-pressed="false"></button>
+				<button type="button" data-sort="list" data-label="WebWatchList" aria-pressed="false" id="videoSortList" hidden></button>
 			</div>
 			<button type="button" class="btn btn-small" id="videoFilterOpen" aria-expanded="false" aria-controls="videoFilters"></button>
 			<span class="video-count" id="videoCount" role="status"></span>
@@ -219,6 +230,13 @@
 		</div>
 		<div class="video-filters" id="videoFilters" hidden></div>
 		<p class="video-status" id="videoStatus" hidden></p>
+		<div class="video-watchlist" id="videoWatchList" hidden>
+			<div class="video-chapters-head">
+				<h4 id="videoWatchListName"></h4>
+				<button type="button" class="btn btn-small" id="videoWatchListClear" data-label="WebWatchListClear"></button>
+			</div>
+			<p class="file-note" data-label="WebWatchListNote"></p>
+		</div>
 		<div class="video-list" id="videoList"></div>
 	</section>
 </main>

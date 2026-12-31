@@ -14,7 +14,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	# 見た記録を書くときに使う、ロックと追記の関数
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
-	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_assist_functions', 'gui_web_library_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
+	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	# 番組のフォルダを作り、状態を初期化する
@@ -38,6 +38,9 @@ BeforeAll {
 		$script:fileStream = @{}
 		$script:watchFilePath = Join-Path $script:tvRoot 'watch_history.csv'
 		$script:chapterFilePath = Join-Path $script:tvRoot 'chapters.tsv'
+		$script:highlightFilePath = Join-Path $script:tvRoot 'highlights.tsv'
+		$script:watchListFilePath = Join-Path $script:tvRoot 'watch_list.json'
+		$script:translationDir = Join-Path $script:tvRoot 'translations'
 		$script:watchLockFilePath = Join-Path $script:tvRoot 'watch.lock'
 		$script:videoIndexFilePath = Join-Path $script:tvRoot 'video_index.json.gz'
 		$script:videoDetailFilePath = Join-Path $script:tvRoot 'video_detail.tsv'

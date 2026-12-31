@@ -93,22 +93,22 @@ Describe 'AIが保存した番組を調べる機能' -Skip:$IsWindows {
 		It '時刻の順に保存して、番組を移動しても、画面に返すこと' {
 			$result = Set-WebMcpChapter -Id $script:tlId -Chapter @(@{ time = '0:12:34' ; title = "後半`tの`n話" }, @{ time = '1:05' ; title = 'はじまり' })
 			$result.count | Should -Be 2
-			$chapters = @(Get-WebChapter -Id $script:tlId)
+			$chapters = @(Get-WebVideoNote -Path $script:chapterFilePath -Id $script:tlId)
 			$chapters.at | Should -Be @(65, 754)
 			$chapters.title | Should -Be @('はじまり', '後半 の 話')
 			New-Item -ItemType Directory -Path (Join-Path $script:saveBaseDir 'ほか') | Out-Null
 			Move-Item -LiteralPath (Join-Path $script:saveBaseDir '番組A/ガイド 第1話.mp4') -Destination (Join-Path $script:saveBaseDir 'ほか')
 			Update-TestIndex
-			@(Get-WebChapter -Id (Get-TestId 'ガイド 第1話')).Count | Should -Be 2
+			@(Get-WebVideoNote -Path $script:chapterFilePath -Id (Get-TestId 'ガイド 第1話')).Count | Should -Be 2
 		}
 
 		It '作り直すと置き換わり、消すと空になること。書きかけの行があっても、壊れないこと' {
 			Set-WebMcpChapter -Id $script:tlId -Chapter @(@{ time = '0:01' ; title = '前' }) | Out-Null
 			[System.IO.File]::AppendAllText($script:chapterFilePath, '書きかけ')
 			Set-WebMcpChapter -Id $script:tlId -Chapter @(@{ time = '0:02' ; title = '後' }) | Out-Null
-			@(Get-WebChapter -Id $script:tlId).title | Should -Be '後'
+			@(Get-WebVideoNote -Path $script:chapterFilePath -Id $script:tlId).title | Should -Be '後'
 			(Set-WebMcpChapter -Id $script:tlId -Chapter @()).result | Should -Be 'cleared'
-			@(Get-WebChapter -Id $script:tlId).Count | Should -Be 0
+			@(Get-WebVideoNote -Path $script:chapterFilePath -Id $script:tlId).Count | Should -Be 0
 		}
 
 		It '正しくない時刻や、番組より後ろの時刻は、断ること' {

@@ -268,24 +268,57 @@ function ConvertFrom-WebSubtitle {
 		.SYNOPSIS
 			字幕(SRTかWebVTT)を、1行に1つの「始まる秒数、タブ、文字」にします。文字の色などの指定は除きます。
 
+		.PARAMETER Timing
+			「始まるミリ秒、タブ、終わるミリ秒、タブ、文字」にします(翻訳した字幕を、同じ時刻に出すため)。
+
 		.OUTPUTS
 			[String]
 	#>
 	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
+		[Switch]$Timing
+	)
 	$lines = [System.Collections.Generic.List[String]]::new()
 	$last = ''
 	foreach ($block in ($Text -replace '\r\n?', "`n") -split '\n{2,}') {
-		if ($block -notmatch '(?m)^\s*(?:(\d+):)?(\d{1,2}):(\d{2})[,.]\d+\s*-->.*$') { continue }
+		if ($block -notmatch '(?m)^\s*(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d+)\s*-->\s*(?:(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d+))?.*$') { continue }
 		$seconds = [Int]('0{0}' -f $Matches[1]) * 3600 + [Int]$Matches[2] * 60 + [Int]$Matches[3]
+		$start = $seconds * 1000 + [Int]$Matches[4].PadRight(3, '0').Substring(0, 3)
+		$end = if ($Matches.ContainsKey(8)) { ([Int]('0{0}' -f $Matches[5]) * 3600 + [Int]$Matches[6] * 60 + [Int]$Matches[7]) * 1000 + [Int]$Matches[8].PadRight(3, '0').Substring(0, 3) } else { $start + 3000 }
 		$body = $block.Substring($block.IndexOf($Matches[0], [StringComparison]::Ordinal) + $Matches[0].Length)
 		$body = ([System.Net.WebUtility]::HtmlDecode(($body -replace '<[^>]*>|\{\\[^}]*\}', '')) -replace '\s+', ' ').Trim()
+		if (!$body) { continue }
+		if ($Timing) { Add-WebSubtitleCue -Line $lines -Start $start -End $end -Text $body }
 		# 同じ文字が続けて出るときは、最初の1つだけを残す
-		if (!$body -or ($body -ceq $last)) { continue }
-		$last = $body
-		$lines.Add(('{0}{1}{2}' -f $seconds, "`t", $body))
+		elseif ($body -cne $last) { $lines.Add(('{0}{1}{2}' -f $seconds, "`t", $body)) ; $last = $body }
 	}
 	return ($lines -join "`n")
+}
+
+function Add-WebSubtitleCue {
+	<#
+		.SYNOPSIS
+			終わりの時刻が付いた字幕の行を足します。同じ文字がすぐに続くときは、行を足さずに、前の行の終わりを延ばします。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.List[String]]$Line,
+		[Parameter(Mandatory = $true)][Int64]$Start,
+		[Parameter(Mandatory = $true)][Int64]$End,
+		[Parameter(Mandatory = $true)][String]$Text
+	)
+	if ($Line.Count -gt 0) {
+		$fields = $Line[$Line.Count - 1].Split([Char[]]"`t", 3)
+		if (($fields[2] -ceq $Text) -and ($Start - [Int64]$fields[1] -le 500)) {
+			$Line[$Line.Count - 1] = '{0}{1}{2}{1}{3}' -f $fields[0], "`t", $End, $Text
+			return
+		}
+	}
+	$Line.Add(('{0}{1}{2}{1}{3}' -f $Start, "`t", $End, $Text))
 }
 
 #----------------------------------------------------------------------
@@ -298,16 +331,19 @@ function Read-WebSubtitle {
 
 		.OUTPUTS
 			[String]
-			1行に1つの「始まる秒数、タブ、文字」。字幕がなければ、空文字列。読めなければ、例外をスローします。
+			1行に1つの「始まる秒数、タブ、文字」。Timingを指定すると「始まるミリ秒、タブ、終わるミリ秒、タブ、文字」。字幕がなければ、空文字列。読めなければ、例外をスローします。
 	#>
 	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][String]$Path)
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Switch]$Timing
+	)
 	$base = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($Path), [System.IO.Path]::GetFileNameWithoutExtension($Path))
 	foreach ($extension in '.srt', '.vtt', '.ja.srt', '.ja.vtt') {
-		if ([System.IO.File]::Exists($base + $extension)) { return (ConvertFrom-WebSubtitle -Text ([System.IO.File]::ReadAllText($base + $extension))) }
+		if ([System.IO.File]::Exists($base + $extension)) { return (ConvertFrom-WebSubtitle -Text ([System.IO.File]::ReadAllText($base + $extension)) -Timing:$Timing) }
 	}
 	if ([System.IO.Path]::GetExtension($Path) -ne '.mp4') { return '' }
-	return (Read-WebMp4Subtitle -Path $Path)
+	return (Read-WebMp4Subtitle -Path $Path -Timing:$Timing)
 }
 
 function Read-WebMp4Subtitle {
@@ -325,10 +361,13 @@ function Read-WebMp4Subtitle {
 
 		.OUTPUTS
 			[String]
-			1行に1つの「始まる秒数、タブ、文字」。字幕がなければ、空文字列。
+			1行に1つの「始まる秒数、タブ、文字」。Timingを指定すると「始まるミリ秒、タブ、終わるミリ秒、タブ、文字」。字幕がなければ、空文字列。
 	#>
 	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][String]$Path)
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Switch]$Timing
+	)
 	# 動画の本体は読まないので、先読みを小さくする
 	$stream = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete, 4096)
 	try {
@@ -392,16 +431,18 @@ function Read-WebMp4Subtitle {
 				$position = if ($isLong) { ((& $number $chunks (8 * $chunk)) -shl 32) -bor (& $number $chunks (8 * $chunk + 4)) } else { & $number $chunks (4 + 4 * $chunk) }
 				for ($i = 0 ; ($i -lt $perChunk) -and ($sample -lt $total) ; $i++) {
 					$size = if ($fixedSize -gt 0) { $fixedSize } else { & $number $sizes (12 + 4 * $sample) }
+					while (($durationRest -eq 0) -and ($durationIndex + 1 -lt (& $number $durations 4))) { $durationIndex++ ; $durationRest = & $number $durations (8 + 8 * $durationIndex) }
+					$length = & $number $durations (12 + 8 * $durationIndex)
 					# 先頭の2バイトは、文字の長さ。その後ろには、文字の色などが入る
 					if (($size -gt 2) -and ($size -lt 65536)) {
 						$stream.Position = $position
 						$bytes = $reader.ReadBytes([Int]$size)
 						if ($bytes.Length -lt $size) { throw 'unexpected end of file' }
 						$body = ([System.Text.Encoding]::UTF8.GetString($bytes, 2, [Math]::Min([Int]$bytes[0] * 256 + $bytes[1], $bytes.Length - 2)) -replace '\s+', ' ').Trim()
-						if ($body -and ($body -cne $last)) { $lines.Add(('{0}{1}{2}' -f [Int][Math]::Floor($time / $scale), "`t", $body)) ; $last = $body }
+						if ($body -and $Timing) { Add-WebSubtitleCue -Line $lines -Start ([Math]::Floor($time * 1000 / $scale)) -End ([Math]::Floor(($time + $length) * 1000 / $scale)) -Text $body }
+						elseif ($body -and ($body -cne $last)) { $lines.Add(('{0}{1}{2}' -f [Int][Math]::Floor($time / $scale), "`t", $body)) ; $last = $body }
 					}
-					while (($durationRest -eq 0) -and ($durationIndex + 1 -lt (& $number $durations 4))) { $durationIndex++ ; $durationRest = & $number $durations (8 + 8 * $durationIndex) }
-					$time += & $number $durations (12 + 8 * $durationIndex)
+					$time += $length
 					$durationRest--
 					$position += $size
 					$sample++

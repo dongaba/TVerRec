@@ -116,6 +116,7 @@ try {
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_mcp_functions.ps1'))
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_assist_functions.ps1'))
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_library_functions.ps1'))
+	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_player_functions.ps1'))
 } catch { throw ($script:msg.LoadWebGuiFuncFailed) }
 
 #endregion 環境設定

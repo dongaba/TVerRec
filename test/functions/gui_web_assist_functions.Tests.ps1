@@ -11,7 +11,7 @@ BeforeAll {
 	$script:confDir = $TestDrive
 	foreach ($name in 'common_system', 'common_file', 'common_time', 'tver_format', 'tverrec_history', 'tverrec_ignore', 'tverrec_stats') { . (Join-Path $script:repoRoot ('src/functions/{0}_functions.ps1' -f $name)) }
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
-	foreach ($name in 'instance', 'server', 'job', 'video', 'remote', 'tailscale', 'keyword', 'stats', 'mcp', 'assist', 'library') {
+	foreach ($name in 'instance', 'server', 'job', 'video', 'remote', 'tailscale', 'keyword', 'stats', 'mcp', 'assist', 'library', 'player') {
 		$path = Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)
 		if (Test-Path -LiteralPath $path) { . $path }
 	}
@@ -225,9 +225,14 @@ Describe 'AIの便利機能' -Skip:$IsWindows {
 			ConvertFrom-WebSubtitle -Text '' | Should -Be ''
 		}
 
+		It '終わりの時刻も読めること。同じ文字がすぐに続くときは延ばし、間が空けば分けること' {
+			ConvertFrom-WebSubtitle -Timing -Text "1`n00:00:01,000 --> 00:00:03,500`nA`n`n2`n00:00:03,500 --> 00:00:04,000`nA`n`n3`n01:00:09.25 --> 01:00:10.000`nA`n" | Should -Be "1000`t4000`tA`n3609250`t3610000`tA"
+		}
+
 		It 'mp4の中の字幕を読み、隣に字幕のファイルがあれば、そちらを使うこと' {
 			$path = New-TestVideo -Name '番組A/a.mp4' -Subtitle
 			Read-WebSubtitle -Path $path | Should -Be "1`tおはようございます`n5`t今日の天気は、晴れです。`n12`t富士山が見えますね"
+			foreach ($line in (Read-WebSubtitle -Path $path -Timing).Split("`n")) { $line | Should -Match '\A\d+\t\d+\t\S' ; [Int]$line.Split("`t")[1] | Should -BeGreaterThan ([Int]$line.Split("`t")[0]) }
 			[System.IO.File]::WriteAllText([System.IO.Path]::ChangeExtension($path, '.srt'), "1`n00:00:09,000 --> 00:00:10,000`nX`n")
 			Read-WebSubtitle -Path $path | Should -Be "9`tX"
 			{ Read-WebSubtitle -Path (New-TestVideo -Name '番組A/b.mp4') } | Should -Throw

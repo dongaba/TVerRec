@@ -14,7 +14,7 @@ BeforeAll {
 	$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
-	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions', 'gui_web_assist_functions', 'gui_web_library_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
+	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	# Tailscaleのコマンドの代わり。serveの設定は、本物と同じ形のJSONで、ファイルに残す
@@ -260,7 +260,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 		It '「AIとつなぐ」だけの端末は、AI専用の窓口だけを使えて、画面・操作・ファイルには届かないこと' {
 			Invoke-TestPeer @script:tsMcp | Out-Null
 			(Set-TestRight -Body '{"id":"nPad","ai":true}').Data.devices[0].ai | Should -BeTrue
-			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 29
+			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 34
 			$page = Invoke-TestPeer
 			$page.Status | Should -Be 401
 			$page.Text | Should -Match '「AIとつなぐ」だけ'
@@ -273,6 +273,9 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			Mock Get-WebVideoState { @{ version = '' } }
 			$script:watchFilePath = Join-Path $TestDrive 'watch.json'
 			$script:chapterFilePath = Join-Path $TestDrive 'chapters.tsv'
+			$script:highlightFilePath = Join-Path $TestDrive 'highlights.tsv'
+			$script:watchListFilePath = Join-Path $TestDrive 'watch_list.json'
+			$script:translationDir = Join-Path $TestDrive 'translations'
 			Invoke-TestPeer | Out-Null
 			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
 			(Invoke-TestPeer).Status | Should -Be 200
@@ -283,7 +286,10 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			foreach ($path in $script:tsVideoPaths) { (Invoke-TestPeer -Path $path).Status | Should -BeIn 200, 404 -Because $path }
 			(Invoke-TestPeer -Path '/api/video/0123456789abcdef').Status | Should -Be 404
 			(Invoke-TestPeer -Path '/api/videos/watch' -Method 'POST').Status | Should -Not -Be 403
-			(Invoke-TestPeer -Path '/api/videos/chapters/clear' -Method 'POST').Status | Should -Be 403
+			foreach ($name in 'chapters', 'highlights', 'playlist') { (Invoke-TestPeer -Path ('/api/videos/{0}/clear' -f $name) -Method 'POST').Status | Should -Be 403 }
+			(Invoke-TestPeer -Path '/api/videos/playlist').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos/subtitles').Status | Should -Be 404
+			(Invoke-TestPeer -Path '/api/videos/now' -Method 'POST').Status | Should -Be 400
 			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 403
 		}
 

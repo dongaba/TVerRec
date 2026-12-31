@@ -60,6 +60,9 @@ function Get-WebMcpSubtitleText {
 		.PARAMETER From
 			何秒目から読むか。
 
+		.PARAMETER To
+			何秒目までを読むか。指定すると、その先は返さず、長くても途中で区切りません。
+
 		.OUTPUTS
 			[Object]
 			読めなければ、理由の文字列。
@@ -67,7 +70,8 @@ function Get-WebMcpSubtitleText {
 	[OutputType([Object])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Id,
-		[Parameter(Mandatory = $true)][Int]$From
+		[Parameter(Mandatory = $true)][Int]$From,
+		[Parameter(Mandatory = $false)][Int]$To = -1
 	)
 	$reason = Test-WebVideoReady
 	if ($reason) { return $reason }
@@ -82,9 +86,10 @@ function Get-WebMcpSubtitleText {
 		$tab = $line.IndexOf("`t")
 		$seconds = [Int]$line.Substring(0, $tab)
 		if ($seconds -lt $From) { continue }
+		if (($To -ge 0) -and ($seconds -gt $To)) { break }
 		if ($seconds - $stamp -ge 20) {
 			# 続きを同じ時刻から読んでも、抜けや重なりがないように、時刻の変わり目で区切る
-			if ($text.Length -ge $script:webSubtitleMaxText) { $next = $seconds ; break }
+			if (($To -lt 0) -and ($text.Length -ge $script:webSubtitleMaxText)) { $next = $seconds ; break }
 			if ($text.Length -gt 0) { $text.Append("`n") | Out-Null }
 			$text.Append([TimeSpan]::FromSeconds($seconds).ToString('h\:mm\:ss')) | Out-Null
 			$stamp = $seconds
@@ -101,32 +106,39 @@ function Get-WebMcpSubtitleText {
 }
 
 #----------------------------------------------------------------------
-# 目次の読み込み
+# 番組ごとの控え(目次、見どころ)の読み書き
 #----------------------------------------------------------------------
-function Get-WebChapter {
+function Get-WebVideoNote {
 	<#
 		.SYNOPSIS
-			番組の目次を返します。目次がなければ、空の配列を返します。
+			番組ごとの控え(目次か、見どころの場面)を返します。なければ、空の配列を返します。
 
 		.DESCRIPTION
 			番組を見た記録と同じように、ファイルの名前(拡張子を除いたもの)で見分けるので、番組を移動しても引き継がれます。
 			ファイルには追記だけをするので、同じ番組の行は、最後の行を使います。
+
+		.PARAMETER Path
+			控えのファイル(chapterFilePathか、highlightFilePath)。
 
 		.PARAMETER Id
 			番組の番号。
 
 		.OUTPUTS
 			[Object[]]
-			at(秒)、title。
+			目次は、at(秒)、title。見どころは、at(秒)、to(秒)、title。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseLiteralInitializerForHashtable', '', Justification = '大文字と小文字を区別するハッシュテーブルが必要')]
 	[OutputType([Object[]])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Id)
-	$path = Get-WebVideoPath -Id $Id
-	$file = [System.IO.FileInfo]::new($script:chapterFilePath)
-	if (!$path -or !$file.Exists) { return @() }
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Id
+	)
+	$videoPath = Get-WebVideoPath -Id $Id
+	$file = [System.IO.FileInfo]::new($Path)
+	if (!$videoPath -or !$file.Exists) { return @() }
 	$stamp = '{0}|{1}' -f $file.Length, $file.LastWriteTimeUtc.Ticks
-	if (($null -eq $script:webChapter) -or ($script:webChapter.Stamp -cne $stamp)) {
+	$note = $script:webVideoNotes[$Path]
+	if (($null -eq $note) -or ($note.Stamp -cne $stamp)) {
 		$lines = [Hashtable]::new([StringComparer]::Ordinal)
 		$reader = [System.IO.StreamReader]::new([System.IO.FileStream]::new($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
 		try {
@@ -135,21 +147,19 @@ function Get-WebChapter {
 				if ($fields.Length -eq 2) { $lines[$fields[0]] = $fields[1] }
 			}
 		} finally { $reader.Dispose() }
-		$script:webChapter = @{ Stamp = $stamp ; Lines = $lines }
+		$note = @{ Stamp = $stamp ; Lines = $lines }
+		$script:webVideoNotes[$Path] = $note
 	}
-	$text = $script:webChapter.Lines[[System.IO.Path]::GetFileNameWithoutExtension($path).Normalize([System.Text.NormalizationForm]::FormC)]
+	$text = $note.Lines[(Get-WebVideoName -Path $videoPath)]
 	if (!$text) { return @() }
 	try { return @(ConvertFrom-Json -InputObject $text) }
 	catch { return @() }
 }
 
-#----------------------------------------------------------------------
-# 目次の保存
-#----------------------------------------------------------------------
-function Save-WebChapter {
+function Save-WebVideoNote {
 	<#
 		.SYNOPSIS
-			番組の目次を保存します。空の配列を指定すると、目次を消します。
+			番組ごとの控えを保存します。空の配列を指定すると、控えを消します。
 
 		.OUTPUTS
 			[Boolean]
@@ -157,29 +167,77 @@ function Save-WebChapter {
 	#>
 	[OutputType([Boolean])]
 	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Id,
-		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$Chapter
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$Value
 	)
-	$path = Get-WebVideoPath -Id $Id
-	if (!$path) { return $false }
-	$name = [System.IO.Path]::GetFileNameWithoutExtension($path).Normalize([System.Text.NormalizationForm]::FormC)
+	$videoPath = Get-WebVideoPath -Id $Id
+	if (!$videoPath) { return $false }
 	# JSONの中のタブと改行は、\tと\nになるので、1行に収まる
-	$bytes = [System.Text.Encoding]::UTF8.GetBytes(('{0}{1}{2}{3}' -f $name, "`t", (ConvertTo-Json -InputObject $Chapter -Compress), "`n"))
+	$isSaved = Add-WebNoteLine -Path $Path -Text ('{0}{1}{2}' -f (Get-WebVideoName -Path $videoPath), "`t", (ConvertTo-Json -InputObject $Value -Compress))
+	if ($isSaved) { $script:webVideoNotes.Remove($Path) }
+	return $isSaved
+}
+
+function Get-WebVideoName {
+	<#
+		.SYNOPSIS
+			番組の控えを見分けるための名前(拡張子を除いたファイルの名前)を返します。macOSのファイル名は、濁点が別の文字に分かれていることがあるので、そろえます。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	return [System.IO.Path]::GetFileNameWithoutExtension($Path).Normalize([System.Text.NormalizationForm]::FormC)
+}
+
+function Add-WebNoteLine {
+	<#
+		.SYNOPSIS
+			控えのファイルの後ろに、行を足します。
+
+		.OUTPUTS
+			[Boolean]
+			ほかの処理が書き込み中で、足せなければ$false。
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String]$Text
+	)
+	$bytes = [System.Text.Encoding]::UTF8.GetBytes($Text + "`n")
 	for ($i = 0 ; $i -lt 8 ; $i++) {
 		try {
 			# 書き終わるまで独占して、ほかのPCと同時に足さないようにする
-			$stream = [System.IO.File]::Open($script:chapterFilePath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+			$stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 			try {
 				# 書きかけの行が残っていれば、次の行とつながらないようにする
 				if ($stream.Length -gt 0) { $stream.Position = $stream.Length - 1 ; if ($stream.ReadByte() -ne 10) { $stream.WriteByte(10) } }
 				$stream.Position = $stream.Length
 				$stream.Write($bytes, 0, $bytes.Length)
 			} finally { $stream.Dispose() }
-			$script:webChapter = $null
 			return $true
 		} catch [System.IO.IOException] { Start-Sleep -Milliseconds 100 }
 	}
 	return $false
+}
+
+#----------------------------------------------------------------------
+# 目次の保存
+#----------------------------------------------------------------------
+function ConvertFrom-WebClock {
+	<#
+		.SYNOPSIS
+			「時:分:秒」か「分:秒」を、秒数にします。その形でなければ、-1を返します。
+
+		.OUTPUTS
+			[Int]
+	#>
+	[OutputType([Int])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	if ($Text -cnotmatch '\A(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)\z') { return -1 }
+	return [Int]('0{0}' -f $Matches[1]) * 3600 + [Int]$Matches[2] * 60 + [Int]$Matches[3]
 }
 
 function Set-WebMcpChapter {
@@ -214,15 +272,15 @@ function Set-WebMcpChapter {
 	foreach ($entry in $Chapter) {
 		$time = if ($entry -is [System.Collections.IDictionary]) { [String]$entry['time'] } else { '' }
 		$title = if ($time) { ([String]$entry['title'] -replace '[\p{Cc}\s]+', ' ').Trim() } else { '' }
-		if (!$title -or ($time -cnotmatch '\A(?:(\d{1,2}):)?(\d{1,3}):([0-5]\d)\z')) { return [String]$script:msg.McpChapterInvalid }
-		$seconds = [Int]('0{0}' -f $Matches[1]) * 3600 + [Int]$Matches[2] * 60 + [Int]$Matches[3]
+		$seconds = ConvertFrom-WebClock -Text $time
+		if (!$title -or ($seconds -lt 0)) { return [String]$script:msg.McpChapterInvalid }
 		# 番組より後ろの時刻は、AIの間違い
 		if (($length -gt 0) -and ($seconds -ge $length)) { return ([String]$script:msg.McpChapterOutside -f $time) }
 		if ($title.Length -gt $script:webChapterMaxText) { $title = $title.Substring(0, $script:webChapterMaxText) + '…' }
 		$items[$seconds] = $title
 	}
 	$list = @(foreach ($key in $items.Keys) { [Ordered]@{ at = $key ; title = $items[$key] } })
-	if (!(Save-WebChapter -Id $Id -Chapter $list)) { return [String]$script:msg.WebFileBusy }
+	if (!(Save-WebVideoNote -Path $script:chapterFilePath -Id $Id -Value $list)) { return [String]$script:msg.WebFileBusy }
 	$name = [System.IO.Path]::GetFileNameWithoutExtension($path)
 	Add-WebLog -Type 'Information' -Text ([String]$(if ($list.Count -gt 0) { $script:msg.McpChapterLog } else { $script:msg.McpChapterClearLog }) -f $name)
 	return [Ordered]@{ result = $(if ($list.Count -gt 0) { 'saved' } else { 'cleared' }) ; title = $name ; count = $list.Count }

@@ -215,6 +215,7 @@ Describe '起動中かどうかの確認' -Skip:$IsWindows {
 		. (Join-Path $script:repoRoot 'src/gui/gui_web_tailscale_functions.ps1')
 		. (Join-Path $script:repoRoot 'src/gui/gui_web_assist_functions.ps1')
 		. (Join-Path $script:repoRoot 'src/gui/gui_web_library_functions.ps1')
+		. (Join-Path $script:repoRoot 'src/gui/gui_web_player_functions.ps1')
 	}
 	BeforeEach {
 		$script:scriptRoot = $script:realScriptRoot

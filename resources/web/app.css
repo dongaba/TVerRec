@@ -405,10 +405,15 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .video-chapters { flex: none; border: 1px solid var(--line); border-radius: var(--radius-s); padding: 10px 12px; }
 /* 目次があるときは、映像と目次が一緒に見えるように、映像を小さくする */
 .video-player:has(.video-chapters:not([hidden])) video { max-height: max(200px, calc(100vh - 520px)); }
-.video-chapters-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.video-chapters-head h4 { margin: 0; font-size: 14px; }
+.video-chapters-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.video-chapters-head h4 { flex: 1 1 auto; margin: 0; font-size: 14px; white-space: nowrap; }
 .video-chapters ol { max-height: 260px; margin: 6px 0 0; padding: 0; overflow: auto; list-style: none; }
 .video-chapter { display: grid; grid-template-columns: 4.6em 1fr; gap: 8px; width: 100%; min-height: 36px; align-items: center; padding: 5px 8px; border: 0; border-radius: var(--radius-s); background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+#videoHighlightList .video-chapter { grid-template-columns: 8.8em 1fr; }
+.video-caption { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.video-caption select { min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; font-size: 14px; }
+.video-watchlist { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.video-watchlist h4 { flex-basis: 0; overflow-wrap: anywhere; white-space: normal; }
 .video-chapter:hover { background: var(--field); }
 .video-chapter[aria-current] { background: var(--field); font-weight: 600; }
 .video-chapter time { color: var(--muted); font-variant-numeric: tabular-nums; }

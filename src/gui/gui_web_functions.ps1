@@ -168,8 +168,9 @@ function Initialize-WebGuiState {
 	$script:webProposals = [System.Collections.Generic.List[Object]]::new()
 	$script:webSavedEpisode = $null
 	$script:webVideoItems = $null
-	# 番組の目次(gui_web_library_functions.ps1)を読み込んだ結果
-	$script:webChapter = $null
+	# 番組の目次と見どころを読み込んだ結果(gui_web_library_functions.ps1)と、画面で見ている番組と位置(gui_web_player_functions.ps1)
+	$script:webVideoNotes = @{}
+	$script:webNowPlaying = $null
 	# AIから聞かれて、番組を探し直した時刻
 	$script:webMcpVideoAt = [DateTime]::MinValue
 	$script:webSubtitle = @{ Version = '' ; Known = [System.Collections.Concurrent.ConcurrentDictionary[String, Object]]::new() ; Found = [System.Collections.Concurrent.ConcurrentDictionary[String, Object]]::new() ; Shared = @{ Checked = 0 ; Total = 0 ; IsDone = $false ; Stop = $false } ; Background = $null }
