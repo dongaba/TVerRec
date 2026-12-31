@@ -62,7 +62,7 @@ TVerRec automatically downloads and saves programs from TVer, a Japanese TV stre
 Register program names, performers, genres and so on, leave it running, and it saves new programs as they become available.
 There are no commercials in the files, and you can keep your favorite programs after they leave TVer.
 
-It runs on Windows, Mac and Linux. You can use it from a screen in your web browser or from the command line.
+It runs on Windows, Mac and Linux. You can use it from a screen in your web browser or from the command line. Saved programs play right in the browser, and you can also use TVerRec from a tablet or phone, or through an AI.
 
 <img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Main-en.png" alt="Main screen" width="800">
 
@@ -71,7 +71,7 @@ It runs on Windows, Mac and Linux. You can use it from a screen in your web brow
 ### Choose programs
 
 - **In bulk**: register program names, performers, genres, TV stations and so on, and download every program that matches. Programs and specials registered on your TVer My Page can also be used. You can even save **every program on TVer**.
-- **Narrowed down**: combine a search with a genre, and leave out trailers and other programs that are not main episodes, or reruns of episodes you already have.
+- **Narrowed down**: combine a search with a genre, and leave out trailers, audio-described versions and other programs that are not main episodes (chosen by kind), or reruns of episodes you already have.
 - **From a list**: create a list of matching programs and download only the ones you keep in it.
 - **One by one**: download a program by its URL.
 
@@ -88,14 +88,25 @@ It runs on Windows, Mac and Linux. You can use it from a screen in your web brow
 - Find and play saved programs in your web browser, and pick up where you left off.
 - You can also watch programs and control TVerRec from a tablet or phone, even away from home. (This uses [Tailscale](https://tailscale.com/), which connects your own devices securely)
 
+### Ask an AI
+
+Connect an **AI** such as Claude or ChatGPT and ask in everyday words.
+
+- Ask how things are going: "What is downloading now?" "Why did it fail last night?"
+- Have it find and save programs: "Save tonight's drama." "What expires soon?"
+- Search the subtitles of saved programs for the scene where something was said. It can also write a recap, make chapters, or translate subtitles.
+- Get advice on cleaning up watched programs or on your settings. Nothing changes until you confirm the AI's proposal on the screen.
+
+See [AIから使う](https://github.com/dongaba/TVerRec/wiki/AI%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) in the Wiki (in Japanese).
+
 ### Keep running
 
 - You can pause downloads on the days and at the hours you choose.
 - TVerRec can keep the PC awake while it is working and turn it off when it is done.
 - Desktop notifications tell you what is going on.
-- You can ask an **AI** such as Claude or ChatGPT how things are going, or have it find and save programs.
 - youtube-dl and ffmpeg, which are used for downloading, are kept up to date automatically. You are notified when a new stable version of TVerRec is released. Your settings and history are backed up automatically before an update.
-- If something does not work, the **diagnosis** shows what is wrong and how to fix it.
+- If something does not work, the **diagnosis** shows what is wrong and how to fix it. "Need help?" on the screen gathers the information to paste when you ask a question.
+- When TVerRec suddenly stops working, for example after a change on TVer, a notice is shown on the screen.
 - You can specify a proxy to get around the check that you are connecting from Japan (Geo IP check). The proxy is used only for that check.
 
 For details, see [Main features](https://github.com/dongaba/TVerRec/wiki/%E4%B8%BB%E3%81%AA%E6%A9%9F%E8%83%BD) on the Wiki. (The Wiki is in Japanese.)
@@ -213,12 +224,8 @@ You normally use only the files that start TVerRec, and the `conf`, `db` and `lo
     │  └─ system_setting.ps1  Default settings (do not change)
     ├─ db/ ............... Records
     │  ├─ history.csv ....... Download history
-    │  ├─ saved_episode.csv . Saved programs (used to detect reruns)
-    │  ├─ download_stats.csv  Statistics records
-    │  ├─ watch_history.csv . Watch records
-    │  ├─ chapters.tsv ...... Program chapters made by an AI
     │  ├─ list.csv .......... List for downloading from a list
-    │  └─ Others ............ Cached program information and subtitles
+    │  └─ Others ............ Statistics, watch records, cached program information and subtitles
     ├─ backup/ ........... Settings and records saved before updates
     ├─ log/ .............. Logs (deleted automatically after a while)
     ├─ bin/ .............. youtube-dl and ffmpeg (downloaded automatically)
