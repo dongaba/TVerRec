@@ -107,6 +107,21 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .links .btn { justify-content: flex-start; min-height: 34px; padding: 4px 9px; overflow: hidden; background: transparent; box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; font-weight: 400; white-space: nowrap; }
 .links .btn:hover { background: var(--btn); }
 
+/* 左のメニューをたたむボタン。広げているときは、最初の見出しの右に置く */
+#menuFold { align-self: flex-end; margin-bottom: -44px; padding: 2px 6px; font-size: 15px; z-index: 1; }
+
+/* たたんだとき(is-compactは、app.jsが付ける)。アイコンだけを縦に並べる。文字は、読み上げのために残して、見えなくする */
+.main.is-compact { grid-template-columns: 64px minmax(0, 1fr); }
+.is-compact .controls { gap: 8px; padding: 10px 8px; }
+.is-compact #menuFold { align-self: center; margin-bottom: 0; }
+.is-compact .group + .group { padding-top: 8px; border-top: 1px solid var(--line); }
+.is-compact .group-title, .is-compact .job-text, .is-compact .links span { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.is-compact .btn.job { position: relative; grid-template-columns: 36px; justify-content: center; min-height: 40px; padding: 2px; }
+.is-compact .links { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0; }
+.is-compact .links .btn { position: relative; justify-content: center; min-height: 32px; padding: 4px; box-shadow: none; font-size: 15px; }
+.menu-tip { position: fixed; left: 68px; z-index: 5; max-width: 440px; padding: 6px 12px; border-radius: var(--radius-s); background: var(--ink); color: var(--panel); font-size: 13px; pointer-events: none; transform: translateY(-50%); }
+.menu-tip strong, .menu-tip span { display: block; }
+
 .work { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; padding: 18px 24px 20px; }
 .status-row { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 12px 10px 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .status-main { flex: 1; min-width: 0; }
@@ -154,11 +169,11 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .log .t-Information { color: var(--log-Information); }
 
 /* 実行中のプロセス。親が起動したものを、線でつないで字下げする */
-.process-panel { flex: none; }
+.process-panel { position: relative; flex: none; }
 .process-panel summary { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: var(--radius); cursor: pointer; }
 .process-panel summary::-webkit-details-marker { display: none; }
 .process-panel summary::before { content: "›"; transition: transform 0.12s; }
-.process-panel[open] summary::before { transform: rotate(90deg); }
+.process-panel [open] summary::before { transform: rotate(90deg); }
 .process-panel summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 #processCount { color: var(--muted); font-variant-numeric: tabular-nums; }
 .process-tree { max-height: 32vh; padding: 0 18px 12px; overflow-y: auto; color: var(--muted); font-size: 13px; }
@@ -172,6 +187,21 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .process-target { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
 .process-id, .process-time { flex: none; font-variant-numeric: tabular-nums; }
 .process-time { min-width: 4.5em; text-align: right; }
+
+/* 並べ方の切り替え。左右に並べられる幅があり、欄を開いているときだけ表示する */
+#processLayout { position: absolute; top: 5px; right: 12px; }
+#processLayout button { padding: 3px 8px; font-size: 14px; }
+
+/* 左右に並べるとき(is-sideは、app.jsが付ける)。番組名は、2行目に折り返して表示する */
+.is-side .work { display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 560px); grid-template-rows: auto minmax(0, 1fr); }
+.is-side .status-row { grid-column: 1 / -1; }
+.is-side .process-panel { grid-area: 2 / 2; min-height: 0; overflow-y: auto; }
+.is-side .log-panel { grid-area: 2 / 1; }
+.is-side .process-tree { max-height: none; overflow: visible; }
+.is-side .process-row { flex-wrap: wrap; gap: 0 12px; }
+.is-side .process-name { flex: 1; }
+.is-side .process-target { order: 1; flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; }
+.is-side .process-target:empty { display: none; }
 
 /* 個別ダウンロードのURL入力欄 */
 .input-panel { display: flex; flex-direction: column; gap: 8px; margin: 0 14px 12px; padding: 12px 14px 14px; border: 1.5px solid var(--brand-strong); border-radius: var(--radius-s); }

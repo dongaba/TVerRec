@@ -80,6 +80,7 @@ const ICONS = {
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash',
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
 	WebTrialDone: 'ok', WebTrialNotFound: 'warning', WebTrialFailed: 'error',
+	WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
 };
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -224,6 +225,67 @@ function showWorkProgress(progress) {
 	$('workProgressBar').value = progress.rate;
 }
 
+// ---------------------------------------------------------------- メイン画面の並べ方(左のメニューをたたむ、実行中のプロセスの位置)
+// 選んだ並べ方は、配色と同じように、このブラウザーに覚えさせる
+const MENU_KEY = 'tverrec.menu';
+const LAYOUT_KEY = 'tverrec.layout';
+const layoutChoice = { isCompact: false, isStack: false };
+// 縦に並べる狭い画面では、左のメニューがないので、たたまない。左右に並べるのは、実行ログの幅も十分に残るときだけにする
+const menuQuery = window.matchMedia('(min-width: 901px)');
+const sideQuery = window.matchMedia('(min-width: 1400px)');
+const compactSideQuery = window.matchMedia('(min-width: 1040px)');
+
+function applyLayout() {
+	const isCompact = layoutChoice.isCompact && menuQuery.matches;
+	const canSide = $('processPanel').open && (isCompact ? compactSideQuery : sideQuery).matches;
+	$('viewMain').classList.toggle('is-compact', isCompact);
+	$('viewMain').classList.toggle('is-side', canSide && !layoutChoice.isStack);
+	$('processLayout').hidden = !canSide;
+	for (const [layout, name] of [['side', label('WebProcSide')], ['stack', label('WebProcStack')]]) {
+		const button = document.querySelector(`[data-layout=${layout}]`);
+		button.setAttribute('aria-pressed', String((layout === 'stack') === layoutChoice.isStack));
+		button.title = name;
+		button.replaceChildren(buildIcon(layout, name));
+	}
+	const fold = $('menuFold');
+	fold.hidden = !menuQuery.matches;
+	fold.setAttribute('aria-expanded', String(!isCompact));
+	fold.title = label(isCompact ? 'WebMenuUnfold' : 'WebMenuFold');
+	fold.replaceChildren(buildIcon('menu', fold.title));
+	$('menuTip').hidden = true;
+}
+
+function saveLayout(key, value) {
+	try { localStorage.setItem(key, value); } catch (error) { /* 保存できないブラウザーでは、覚えないだけ */ }
+	applyLayout();
+}
+
+// たたんだメニューのボタンの名前と説明を、ボタンの右に表示する
+function showMenuTip(event) {
+	const button = event.target.closest('#controls .group .btn');
+	const isShown = Boolean(button) && $('viewMain').classList.contains('is-compact');
+	$('menuTip').hidden = !isShown;
+	if (!isShown) return;
+	const box = button.getBoundingClientRect();
+	$('menuTip').style.top = `${box.top + box.height / 2}px`;
+	$('menuTip').replaceChildren(...(button.dataset.job
+		? [el('strong', { textContent: button.querySelector('.job-name').textContent }), el('span', { textContent: button.querySelector('.job-desc').textContent })]
+		: [button.textContent]));
+}
+
+function bindLayout() {
+	try {
+		layoutChoice.isCompact = localStorage.getItem(MENU_KEY) === 'compact';
+		layoutChoice.isStack = localStorage.getItem(LAYOUT_KEY) === 'stack';
+	} catch (error) { /* はじめの並べ方にする */ }
+	$('menuFold').addEventListener('click', () => { layoutChoice.isCompact = !layoutChoice.isCompact; saveLayout(MENU_KEY, layoutChoice.isCompact ? 'compact' : ''); });
+	for (const button of document.querySelectorAll('[data-layout]')) button.addEventListener('click', () => { layoutChoice.isStack = button.dataset.layout === 'stack'; saveLayout(LAYOUT_KEY, button.dataset.layout); });
+	for (const type of ['pointerover', 'focusin']) $('controls').addEventListener(type, showMenuTip);
+	for (const type of ['pointerleave', 'focusout', 'scroll', 'click']) $('controls').addEventListener(type, () => { $('menuTip').hidden = true; });
+	for (const query of [menuQuery, sideQuery, compactSideQuery]) query.addEventListener('change', applyLayout);
+	applyLayout();
+}
+
 // ---------------------------------------------------------------- 実行中のプロセス(yt-dlpとffmpeg)
 // 開いているかどうかは、このブラウザーに覚えさせる
 const PROCESS_KEY = 'tverrec.process';
@@ -276,6 +338,7 @@ function toggleProcesses() {
 	const isOpen = $('processPanel').open;
 	try { localStorage.setItem(PROCESS_KEY, isOpen ? 'open' : ''); } catch (error) { /* 保存できないブラウザーでは、覚えないだけ */ }
 	if (!isOpen) $('processCount').textContent = '';
+	applyLayout();
 	updateProcesses();
 }
 
@@ -2074,6 +2137,7 @@ async function start() {
 	bindWizard();
 	bindLog();
 	bindProcess();
+	bindLayout();
 	bindSetting();
 	bindInput();
 	poll();
