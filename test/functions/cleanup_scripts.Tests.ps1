@@ -91,7 +91,7 @@ Describe 'move_video.ps1' {
 	It '番組の字幕ファイルを、番組と一緒に移動すること' {
 		foreach ($path in 'down/番組/a.mp4', 'down/番組/a.ja.srt') { New-TestVideo $path }
 		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'save/番組') | Out-Null
-		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting '$script:disableCheckPowerShellUpdate = $true', ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
 		(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'save/番組')).Name | Sort-Object | Should -Be @('a.ja.srt', 'a.mp4')
 		($output -join "`n") | Should -Not -Match '⚠️'
 	}
