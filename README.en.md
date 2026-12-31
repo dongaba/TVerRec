@@ -82,6 +82,11 @@ It runs on Windows, Mac and Linux. You can use it from a screen in your web brow
 - Checks that the saved files are **not broken**.
 - **Organizes** the files into a folder for each program.
 
+### Watch saved programs
+
+- Find and play saved programs in your web browser, and pick up where you left off.
+- You can also watch programs and control TVerRec from a tablet or phone, even away from home. (This uses [Tailscale](https://tailscale.com/), which connects your own devices securely)
+
 ### Keep running
 
 - You can pause downloads on the days and at the hours you choose.
@@ -100,6 +105,7 @@ For details, see [Main features](https://github.com/dongaba/TVerRec/wiki/%E4%B8%
 | youtube-dl, ffmpeg | Downloaded automatically | Downloaded automatically |
 
 - TVerRec does not run on "Windows PowerShell", which comes with Windows.
+- With [Tailscale](https://tailscale.com/download), TVerRec becomes even handier: you can also use it from your tablet or phone. Tailscale is a service from another company, with a free plan for personal, non-commercial use. Without it, you can still use every feature on the PC running TVerRec.
 - TVerRec also runs on Docker. PowerShell is included in the container, and ffmpeg and yt-dlp are installed automatically the first time it runs. You can also use the browser GUI from the PC running Docker. See [Docker container](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A) on the Wiki.
 
 ## How to use
@@ -123,6 +129,16 @@ Start TVerRec with the file below, and the screen opens in your web browser. The
 
 <img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Setting-en.png" alt="Settings screen" width="800">
 
+### From your tablet or phone
+
+Adding Tailscale makes TVerRec even handier. Leave TVerRec running on your PC, and watch programs or start downloads from the device in your hand, even away from home. TVerRec is not opened to your home network or the internet. Only devices that are connected through Tailscale and that you allow can open it.
+
+1. Install [Tailscale](https://tailscale.com/download) on the PC running TVerRec and on the other device, and sign in with the same account.
+2. On the PC, choose Watch > Open on another device > Turn on.
+3. Open the URL shown there on the other device, then choose Allow next to its name on the PC. You do this once per device.
+
+For details, see [ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) on the Wiki. This does not work when TVerRec runs on Docker.
+
 ### From the command line
 
 Run the `.cmd` files in the `win` folder on Windows, or the `.sh` files in the `unix` folder on Mac and Linux. Most of them are in the `cui` folder inside it.
@@ -145,6 +161,7 @@ Run the `.cmd` files in the `win` folder on Windows, or the `.sh` files in the `
 | --- | --- |
 | Guides by goal | [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) |
 | Using the screen | [GUI版の使い方](https://github.com/dongaba/TVerRec/wiki/GUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
+| Using TVerRec from a tablet or phone | [ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) |
 | Using the command line | [CUI版の使い方](https://github.com/dongaba/TVerRec/wiki/CUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | Choosing programs to download | [ダウンロード対象番組の設定](https://github.com/dongaba/TVerRec/wiki/%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E5%AF%BE%E8%B1%A1%E7%95%AA%E7%B5%84%E3%81%AE%E8%A8%AD%E5%AE%9A) |
 | Choosing programs not to download | [ダウンロード対象外番組の設定](https://github.com/dongaba/TVerRec/wiki/%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E5%AF%BE%E8%B1%A1%E5%A4%96%E7%95%AA%E7%B5%84%E3%81%AE%E8%A8%AD%E5%AE%9A) |

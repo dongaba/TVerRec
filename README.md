@@ -82,6 +82,11 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 - 保存したファイルが**壊れていないか**を確かめます。
 - 番組ごとのフォルダに**自動で整理**します。
 
+### 保存した番組を見る
+
+- 保存した番組を、ブラウザーの画面で探して再生します。途中まで見た番組は、続きから見られます。
+- iPadやスマートフォンからも、番組を見たり、TVerRecを操作したりできます。外出先でも使えます。(自分の端末どうしを安全につなぐ[Tailscale](https://tailscale.com/)と組み合わせて使います)
+
 ### 動かし続ける
 
 - 曜日と時間帯を指定して、ダウンロードを止めておけます。
@@ -100,6 +105,7 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 | youtube-dl、ffmpeg | 自動でダウンロードします | 自動でダウンロードします |
 
 - Windowsに最初から入っている「Windows PowerShell」では動きません。
+- [Tailscale](https://tailscale.com/download)を入れると、iPadやスマートフォンからも使えて、さらに便利になります。別の会社のサービスで、個人の非商用の利用なら、無料のプランで使えます。入れなくても、TVerRecを動かしているPCでは、すべての機能を使えます。
 - Dockerでも動かせます。PowerShellはコンテナに入っていて、ffmpegとyt-dlpは、最初に動かしたときに自動で入ります。ブラウザーで操作するGUIも、Dockerを動かしているPCから使えます。くわしくは、Wikiの[Dockerコンテナ](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A)を参照してください。
 
 ## 使い方
@@ -123,6 +129,16 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 
 <img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Setting.png" alt="設定画面" width="800">
 
+### iPadやスマートフォンからも使う
+
+Tailscaleを入れると、さらに便利に使えます。TVerRecはPCで動かしたまま、番組を見るのも、ダウンロードを始めるのも、手元の端末でできます。外出先でも使えます。TVerRecは、家のLANにもインターネットにも公開しません。開けるのは、Tailscaleでつながっていて、自分が許可した端末だけです。
+
+1. TVerRecを動かすPCと、使いたい端末に[Tailscale](https://tailscale.com/download)を入れ、同じアカウントでログインします。
+2. PCの画面で「番組を見る」→「ほかの端末で開く」→「使えるようにする」を押します。
+3. 表示されたURLを使いたい端末で開き、PCの画面に出た端末の名前の横の「許可」を押します。許可は、端末ごとに1回だけです。
+
+くわしくは、Wikiの[ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86)を参照してください。Dockerで動かしているTVerRecでは、この方法は使えません。
+
 ### コマンドで使う
 
 Windowsは`win`フォルダの`.cmd`、Mac・Linuxは`unix`フォルダの`.sh`を実行します。多くは、その中の`cui`フォルダにあります。
@@ -145,6 +161,7 @@ Windowsは`win`フォルダの`.cmd`、Mac・Linuxは`unix`フォルダの`.sh`�
 | --- | --- |
 | 目的ごとの手順 | [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) |
 | 画面の使い方 | [GUI版の使い方](https://github.com/dongaba/TVerRec/wiki/GUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
+| iPadやスマートフォンからの使い方 | [ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) |
 | コマンドの使い方 | [CUI版の使い方](https://github.com/dongaba/TVerRec/wiki/CUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | ダウンロードする番組の決め方 | [ダウンロード対象番組の設定](https://github.com/dongaba/TVerRec/wiki/%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E5%AF%BE%E8%B1%A1%E7%95%AA%E7%B5%84%E3%81%AE%E8%A8%AD%E5%AE%9A) |
 | ダウンロードしない番組の決め方 | [ダウンロード対象外番組の設定](https://github.com/dongaba/TVerRec/wiki/%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E5%AF%BE%E8%B1%A1%E5%A4%96%E7%95%AA%E7%B5%84%E3%81%AE%E8%A8%AD%E5%AE%9A) |
