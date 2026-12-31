@@ -131,6 +131,7 @@
 - 起動と設定
   - Windowsの、専用のウィンドウのGUI(`src/gui/gui_main.ps1`、`src/gui/gui_setting.ps1`、`resources/xaml`、`resources/b64`)と、このGUIだけで使っていた設定`$script:guiRefreshIntervalMs`(GUIの更新間隔)を廃止
   - 設定ファイルの後ろの行にも同じ項目が書かれていて、GUIで保存した値が使われない場合に、設定画面で項目と行番号を知らせるように変更
+  - 設定画面の説明を、短い段落と箇条書きに書き直し、くわしい説明があるWikiのページへのリンクを追加。分類ごとに、すべての説明をまとめて開く・たたむボタンも追加
   - Windowsで、PowerShellをインストールした後、起動し直さずに、続けて処理を始めるように変更(`update_tverrec.cmd`を除く)。インストールの案内に、英語の表示を追加
   - Mac・Linuxで、`update_tverrec.sh`をダブルクリックなどで実行した場合に、結果を読めるように、Enterを押すまで端末を閉じないように変更。シェルから実行した場合は、これまでどおりすぐに終了 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/209#discussioncomment-12583613))
   - 空白を含むパスのフォルダに置いても使えるように変更
