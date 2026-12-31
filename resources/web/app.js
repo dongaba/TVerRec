@@ -74,7 +74,7 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebRemoteCopy: 'copy',
+	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebRemoteCopy: 'copy', WebRemoteAllow: 'check',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash',
@@ -1844,19 +1844,88 @@ function watchVideo(screen) {
 	document.addEventListener('visibilitychange', () => { if (document.hidden) saveWatch(); else if (!$('viewVideo').hidden) { loadWatch(); watchVideoDetails(); } });
 }
 
+// ---------------------------------------------------------------- ほかの端末で開く
+const remote = { state: null, timer: 0 };
+
+function remoteUrlRow(url) {
+	const input = el('input', { type: 'text', value: url, readOnly: true });
+	input.setAttribute('aria-label', 'URL');
+	input.addEventListener('focus', () => input.select());
+	const copy = setLabel(el('button', { type: 'button', className: 'btn' }), 'WebRemoteCopy');
+	copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); setLabel(copy, 'WebLogCopied'); } catch (error) { input.focus(); } });
+	return el('div', { className: 'remote-url' }, [input, copy]);
+}
+
+function remoteDeviceRow(device, isAllowed) {
+	const button = setLabel(el('button', { type: 'button', className: isAllowed ? 'btn' : 'btn btn-primary' }), isAllowed ? 'WebRemoteRevoke' : 'WebRemoteAllow');
+	button.addEventListener('click', async () => {
+		button.disabled = true;
+		try { showRemoteDevices(await api('POST', '/api/remote/device', { id: device.id, allow: !isAllowed })); }
+		catch (error) { button.disabled = false; $('remoteNote').textContent = error.message; }
+	});
+	const detail = [device.os, device.added && label('WebRemoteAdded', device.added)].filter(Boolean).join(' · ');
+	return el('li', {}, [el('span', { textContent: device.name }), el('small', { textContent: detail }), button]);
+}
+
+function showRemoteDevices({ pending, devices }) {
+	const key = JSON.stringify([pending, devices]);
+	if (remote.key === key) return;
+	remote.key = key;
+	const allowed = devices.map((device) => device.id);
+	const group = (title, list, isAllowed) => (list.length ? [el('h4', { textContent: label(title) }), el('ul', { className: 'remote-devices' }, list.map((device) => remoteDeviceRow(device, isAllowed)))] : []);
+	$('remoteDevices').replaceChildren(
+		...group('WebRemotePending', pending.filter((device) => !allowed.includes(device.id)), false),
+		...group('WebRemoteDevices', devices, true));
+}
+
+function showRemote(data) {
+	remote.state = data;
+	remote.key = '';
+	const isOn = data.status === 'on';
+	$('remoteTitle').textContent = label('WebRemoteOpen');
+	$('remoteText').textContent = label({ on: 'WebRemoteText', off: 'WebRemoteOff', stopped: 'WebRemoteStopped', missing: 'WebRemoteMissing' }[data.status]);
+	$('remoteLink').hidden = data.status !== 'missing';
+	$('remoteLink').href = 'https://tailscale.com/download';
+	$('remoteLink').textContent = label('WebRemoteDownload');
+	$('remoteNote').textContent = '';
+	const rows = isOn ? [remoteUrlRow(data.url)] : [];
+	if (data.urls.length) rows.push(el('p', { textContent: label('WebRemoteTokenText') }), ...data.urls.map(remoteUrlRow));
+	$('remoteUrls').replaceChildren(...rows);
+	if (isOn) showRemoteDevices(data); else $('remoteDevices').replaceChildren();
+	$('remoteOn').hidden = data.status !== 'off';
+	$('remoteOff').hidden = !isOn || !data.canChange;
+	// 目立たせるボタンは、1つだけにする
+	$('remoteClose').classList.toggle('btn-primary', data.status !== 'off');
+}
+
+// Tailscaleの設定を変える。設定が終わるまで、ボタンを押せないようにする
+async function changeRemote(enable) {
+	for (const id of ['remoteOn', 'remoteOff']) $(id).disabled = true;
+	$('remoteNote').textContent = label('WebRemoteWorking');
+	try { showRemote(await api('POST', '/api/remote', { enable })); }
+	catch (error) {
+		$('remoteNote').textContent = error.message;
+		const link = error.data && error.data.link;
+		if (link) {
+			$('remoteLink').href = link;
+			$('remoteLink').textContent = label('WebRemoteConsentOpen');
+			$('remoteLink').hidden = false;
+		}
+	}
+	for (const id of ['remoteOn', 'remoteOff']) $(id).disabled = false;
+}
+
 async function openRemote() {
 	try {
-		const { urls } = await api('GET', '/api/remote');
-		$('remoteTitle').textContent = label('WebRemoteOpen');
-		$('remoteText').textContent = label(urls.length ? 'WebRemoteText' : 'WebRemoteNone');
-		$('remoteUrls').replaceChildren(...urls.map((url) => {
-			const input = el('input', { type: 'text', value: url, readOnly: true });
-			input.addEventListener('focus', () => input.select());
-			const copy = setLabel(el('button', { type: 'button', className: 'btn' }), 'WebRemoteCopy');
-			copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); setLabel(copy, 'WebLogCopied'); } catch (error) { input.focus(); } });
-			return el('div', { className: 'remote-url' }, [input, copy]);
-		}));
+		showRemote(await api('GET', '/api/remote'));
 		$('dlgRemote').showModal();
+		// 開いている間は、許可を待つ端末を調べ直す
+		clearInterval(remote.timer);
+		remote.timer = setInterval(async () => {
+			if (!$('dlgRemote').open) { clearInterval(remote.timer); return; }
+			if (remote.state.status !== 'on') return;
+			try { showRemoteDevices(await api('GET', '/api/remote?devices=1')); } catch (error) { /* 次の回に調べ直す */ }
+		}, 3000);
 	} catch (error) { showMessage(error.message); }
 }
 
@@ -1869,7 +1938,7 @@ async function loadInit() {
 	$('lblVersion').textContent = `Version ${init.version}`;
 	$('hostName').textContent = init.hostName;
 	$('btnExit').hidden = !init.canExit;
-	$('videoRemote').hidden = init.isRemote;
+	$('videoRemote').hidden = !init.canRemote;
 	applyLabels();
 	return init;
 }
@@ -1926,6 +1995,8 @@ function bindVideo() {
 	$('videoFilterOpen').addEventListener('click', toggleVideoFilters);
 	$('videoWatched').addEventListener('click', toggleWatched);
 	$('videoRemote').addEventListener('click', openRemote);
+	$('remoteOn').addEventListener('click', () => changeRemote(true));
+	$('remoteOff').addEventListener('click', () => changeRemote(false));
 	$('videoFilter').addEventListener('input', () => {
 		showVideos();
 		clearTimeout(video.searchTimer);

@@ -138,6 +138,12 @@ function Initialize-WebGuiState {
 	$script:webRemoteCookieName = 'tverrec_remote'
 	$script:webRemoteRelay = $null
 	$script:webRemoteShared = $null
+	# 画面から使えるようにしたとき(gui_web_tailscale_functions.ps1)。Savedは保存してある内容、Peersは端末を調べた結果、Pendingは許可を待っている端末
+	$script:webRemotePort = 0
+	$script:webRemoteTargetPort = 0
+	$script:webRemoteSaved = @{ Secret = '' ; Host = '' ; Devices = @() }
+	$script:webRemotePeers = @{}
+	$script:webRemotePending = @{}
 	# 個別ダウンロードのURL入力を、処理(スレッドジョブ)と画面の間で受け渡すための入れ物(同じプロセスの中で共有する)
 	$script:webBridge = [Hashtable]::Synchronized(@{
 			Pending = $false
@@ -331,10 +337,14 @@ function Get-WebInitData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			version、lang、labels、jobs、os、canOpen、canExit、isRemote、hostName、logLimit、needSetting。
+			version、lang、labels、jobs、os、canOpen、canExit、canRemote、isRemote、hostName、logLimit、needSetting。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
-	Param ([Switch]$Remote)
+	Param (
+		[Switch]$Remote,
+		# Tailscaleで見分けて、許可した端末から開いているとき
+		[Switch]$Device
+	)
 	$labels = [Ordered]@{}
 	foreach ($property in $script:msg.PSObject.Properties) { $labels[$property.Name] = [String]$property.Value }
 	return [Ordered]@{
@@ -347,6 +357,8 @@ function Get-WebInitData {
 		# コンテナは、docker stop で止める(画面から終了しても、再起動の設定ですぐに起動し直すため、終了ボタンを出さない)
 		# ほかの端末からは、終了すると起動し直せないので、出さない
 		canExit     = !$script:webContainer -and !$Remote
+		# 「ほかの端末で開く」の画面を使えるかどうか(合言葉で開いた端末からは、使えない)
+		canRemote   = !$script:webContainer -and (!$Remote -or $Device)
 		isRemote    = [Boolean]$Remote
 		hostName    = [System.Net.Dns]::GetHostName()
 		logLimit    = if ((Test-Path Variable:Script:guiMaxExecLogLines) -and ([Int]$script:guiMaxExecLogLines -gt 0)) { [Int]$script:guiMaxExecLogLines } else { 0 }

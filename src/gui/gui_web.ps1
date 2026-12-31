@@ -46,7 +46,7 @@
 		コンテナの外では、指定しないでください(ほかのPCからの接続を受け付けてしまいます)。
 
 	.PARAMETER RemotePort
-		ほかの端末から開くための中継が、待ち受けるポート番号。設定($script:guiRemoteHost)に名前を書いたときだけ使います。
+		ほかの端末から開くための中継が、待ち受けるポート番号。画面の「ほかの端末で開く」で使えるようにしたときか、設定($script:guiRemoteHost)に名前を書いたときだけ使います。
 
 	.EXAMPLE
 		pwsh -NoProfile ./gui_web.ps1
@@ -57,7 +57,7 @@
 		前提条件:
 		- PowerShell 7.0以上が必要です(追加のモジュールは使いません)
 		- Windowsでは win/TVerRec.cmd、macOS・Linuxでは unix/TVerRec.sh から起動します
-		- 画面は、同じPCのブラウザーで開きます。ほかの端末からは、$script:guiRemoteHostを設定したときだけ、Tailscaleを通して開けます
+		- 画面は、同じPCのブラウザーで開きます。ほかの端末からは、「ほかの端末で開く」で使えるようにしたときか、$script:guiRemoteHostを設定したときだけ、Tailscaleを通して開けます
 		- ユーザー設定ファイル(user_setting.ps1)が無くても起動します。その場合は、最初に設定画面を表示します
 
 	.LINK
@@ -112,6 +112,7 @@ try {
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_video_functions.ps1'))
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_remote_functions.ps1'))
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_process_functions.ps1'))
+	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_tailscale_functions.ps1'))
 } catch { throw ($script:msg.LoadWebGuiFuncFailed) }
 
 #endregion 環境設定
@@ -155,7 +156,7 @@ if ($null -ne $webGui) {
 	else {
 		Write-Output ($script:msg.WebGuiHowToExit)
 		if ($canReopen) { Write-Output ($script:msg.WebGuiHowToReopen) }
-		if (Start-WebRemote -Port $RemotePort -TargetPort $webGui.Port) { Write-Output ($script:msg.WebGuiRemoteReady -f $RemotePort) }
+		if (Start-WebRemote -Port $RemotePort -TargetPort $webGui.Port) { Write-Output ($script:msg.WebGuiRemoteReady) }
 		# ブラウザーを開けないとき(画面の無いLinuxなど)は、表示したURLを開いてもらう
 		if ($NoBrowser -or !(Open-WebBrowser -Url $webGui.Url)) { Write-Output ($script:msg.WebGuiOpenManually) }
 		else { $minimizeWindow = Test-WebWindowMinimizable }

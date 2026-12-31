@@ -359,8 +359,15 @@
 	<form method="dialog">
 		<h3 id="remoteTitle"></h3>
 		<p id="remoteText"></p>
+		<a id="remoteLink" target="_blank" rel="noopener noreferrer" hidden></a>
 		<div id="remoteUrls"></div>
-		<div class="dialog-buttons"><button type="submit" class="btn btn-primary" data-label="WebWizardClose"></button></div>
+		<div id="remoteDevices"></div>
+		<p id="remoteNote" role="status"></p>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="remoteOff" data-label="WebRemoteDisable" hidden></button>
+			<button type="button" class="btn btn-primary" id="remoteOn" data-label="WebRemoteEnable" hidden></button>
+			<button type="submit" class="btn" id="remoteClose" data-label="WebWizardClose"></button>
+		</div>
 	</form>
 </dialog>
 

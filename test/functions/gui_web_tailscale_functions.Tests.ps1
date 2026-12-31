@@ -1,0 +1,260 @@
+Import-Module Pester -MinimumVersion 6.0
+
+# * ほかのブラウザー版GUIのテストと同じ理由で、Windowsでは実行しない(gui_web_functions.Tests.ps1の先頭を参照)
+
+BeforeAll {
+	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
+	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+	$script:scriptRoot = Convert-Path (Join-Path $script:repoRoot 'src')
+	$script:msg = (Get-Content -Path (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json).'ja-JP'
+	$script:appVersion = '0.0.0'
+	$script:confDir = $TestDrive
+	$script:ytdlPath = '/opt/tverrec/bin/yt-dlp'
+	$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
+	$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
+	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
+	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
+	Write-Host ('　テスト対象の関数を読み込みました')
+
+	# Tailscaleのコマンドの代わり。serveの設定は、本物と同じ形のJSONで、ファイルに残す
+	function script:New-TestTailscale {
+		$script:tsDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $script:tsDir | Out-Null
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'serve.json'), '{}')
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"Running","Self":{"DNSName":"Mini.example.ts.net."}}')
+		$script:tsPath = Join-Path $script:tsDir 'tailscale'
+		[System.IO.File]::WriteAllText($script:tsPath, @'
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+printf '%s|%s\n' "$TAILSCALE_BE_CLI" "$*" >> calls.txt
+case "$1 $2" in
+	'status --json') cat status.json ;;
+	'serve status') cat serve.json ;;
+	'serve --bg')
+		if [ -f consent ]; then echo 'To enable, visit:'; echo; echo '  https://login.tailscale.com/f/serve?node=abc'; exec sleep 30; fi
+		if [ -f denied ]; then echo "Access denied: $4" >&2; exit 0; fi
+		port="${3#--https=}"
+		printf '{"TCP":{"%s":{"HTTPS":true}},"Web":{"mini.example.ts.net:%s":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$port" "$port" "$4" > serve.json ;;
+	'serve --https='*) echo '{}' > serve.json ;;
+	'whois --json') if [ -f "whois-$3.json" ]; then cat "whois-$3.json"; else echo 'peer not found' >&2; exit 1; fi ;;
+esac
+'@)
+		& chmod 755 $script:tsPath
+		# iPadなどは、端末が名乗る名前がlocalhostになる。タグを付けた端末は、利用者がtagged-devicesになる
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'whois-100.64.0.2.json'), '{"Node":{"StableID":"nPad","Name":"ipad.example.ts.net.","ComputedName":"localhost","Tags":["tag:tablet"],"Hostinfo":{"OS":"iOS","Hostname":"localhost"}},"UserProfile":{"LoginName":"tagged-devices"}}')
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'whois-100.64.0.3.json'), '{"Node":{"StableID":"nOther","Name":"other.example.ts.net.","Hostinfo":{"OS":"linux"}},"UserProfile":{"LoginName":"tagged-devices"}}')
+	}
+	function script:Set-TestServe { Param ([String]$Json) ; [System.IO.File]::WriteAllText((Join-Path $script:tsDir 'serve.json'), $Json) }
+	function script:Get-TestCall { return @([System.IO.File]::ReadAllLines((Join-Path $script:tsDir 'calls.txt'))) }
+
+	# 要求を送り、GUIの側で処理して、応答を返す
+	function script:Invoke-TestHttp {
+		Param ([Int]$Port, [String]$Path = '/', [Hashtable]$Headers = @{}, [String]$Method = 'GET', [String]$Body = '{}')
+		$handler = [System.Net.Http.HttpClientHandler]@{ UseProxy = $false ; UseCookies = $false ; AllowAutoRedirect = $false }
+		$client = [System.Net.Http.HttpClient]::new($handler)
+		$request = [System.Net.Http.HttpRequestMessage]::new($Method, ('http://127.0.0.1:{0}{1}' -f $Port, $Path))
+		if ($Method -eq 'POST') { $request.Content = [System.Net.Http.StringContent]::new($Body) ; $request.Headers.Add('X-TVerRec', '1') }
+		foreach ($key in $Headers.Keys) { $request.Headers.TryAddWithoutValidation($key, [String]$Headers[$key]) | Out-Null }
+		try {
+			$task = $client.SendAsync($request)
+			$limit = [DateTime]::UtcNow.AddSeconds(20)
+			while (!$task.IsCompleted) { if ([DateTime]::UtcNow -gt $limit) { throw 'timeout' } ; Invoke-WebPendingRequest -Listener $script:tsGui.Listener -WaitMs 10 | Out-Null }
+			$response = $task.GetAwaiter().GetResult()
+			$text = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+			return [PSCustomObject]@{ Status = [Int]$response.StatusCode ; Text = $text ; Data = $(if ($text.StartsWith('{')) { $text | ConvertFrom-Json }) ; HasCookie = $response.Headers.Contains('Set-Cookie') }
+		} finally { $client.Dispose() }
+	}
+	# Tailscaleを通って届いた要求
+	function script:Invoke-TestPeer {
+		Param ([String]$Path = '/', [String]$Address = '100.64.0.2', [Hashtable]$Headers = @{}, [String]$Method = 'GET', [String]$Body = '{}')
+		return (Invoke-TestHttp -Port $script:webRemotePort -Path ('/{0}{1}' -f $script:webRemoteSaved.Secret, $Path) -Headers (@{ Host = 'mini.example.ts.net' ; 'X-Forwarded-For' = $Address } + $Headers) -Method $Method -Body $Body)
+	}
+}
+
+Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindows {
+	BeforeEach {
+		$script:guiRemoteHost = ''
+		Initialize-WebGuiState
+		New-TestTailscale
+		Mock Get-WebInstanceFilePath { Join-Path $script:tsDir 'private/TVerRec/gui-0123456789abcdef.json' }
+		Mock Get-WebTailscalePath { $script:tsPath }
+		$script:tsGui = Start-WebListener -Port 18900 -MaxTry 100
+		$probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0) ; $probe.Start()
+		$script:tsPort = $probe.LocalEndpoint.Port ; $probe.Stop()
+		Start-WebRemote -Port $script:tsPort -TargetPort $script:tsGui.Port | Should -BeFalse
+		$script:tsLocal = @{ Cookie = '{0}={1}' -f $script:webCookieName, $script:webToken }
+	}
+	AfterEach { Stop-WebGui -Listener $script:tsGui.Listener }
+
+	Context '使えるようにする' {
+		It 'このPCの名前を調べて、秘密のパス付きで設定し、起動し直しても続くこと' {
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Method 'POST' -Body '{"enable":true}' -Headers $script:tsLocal).Data
+			$state.status | Should -Be 'on'
+			$state.url | Should -Be 'https://mini.example.ts.net/'
+			$state.urls | Should -BeNullOrEmpty
+			Get-TestCall | Should -Contain ('1|serve --bg --https=443 http://127.0.0.1:{0}/{1}' -f $script:tsPort, $script:webRemoteSaved.Secret)
+			[String][System.IO.File]::GetUnixFileMode((Get-WebRemoteSavedPath)) | Should -Be 'UserWrite, UserRead'
+			$secret = $script:webRemoteSaved.Secret
+			Stop-WebRemote
+			Start-WebRemote -Port $script:tsPort -TargetPort $script:tsGui.Port | Should -BeTrue
+			$script:webRemoteSaved.Secret | Should -BeExactly $secret
+			(Get-WebRemoteState).status | Should -Be 'on'
+		}
+
+		It '443を<Name>のときは、<Expected>を使うこと' -ForEach @(
+			@{ Name = 'ほかの用途に使っている' ; Expected = '8443' ; Serve = '{"TCP":{"443":{"HTTPS":true}},"Web":{"mini.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}' }
+			@{ Name = 'ほかの用途にも使っている' ; Expected = '8443' ; Serve = '{"TCP":{"443":{"HTTPS":true}},"Web":{"mini.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:PORT"},"/x":{"Text":"x"}}}}}' }
+			@{ Name = 'インターネットに公開している' ; Expected = '8443' ; Serve = '{"TCP":{"443":{"HTTPS":true}},"Web":{"mini.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:PORT"}}}},"AllowFunnel":{"mini.example.ts.net:443":true}}' }
+			@{ Name = '手作業でTVerRecに使っている' ; Expected = '443' ; Serve = '{"TCP":{"443":{"HTTPS":true}},"Web":{"mini.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:PORT"}}}}}' }
+		) {
+			Set-TestServe -Json $Serve.Replace('PORT', [String]$script:tsPort)
+			(Enable-WebRemote).Count | Should -Be 0
+			(Get-TestCall) -match ('serve --bg --https={0} ' -f $Expected) | Should -HaveCount 1
+		}
+
+		It '管理画面での許可が必要なら、待ち続けずに、そのURLを返し、元に戻すこと' {
+			New-Item -ItemType File -Path (Join-Path $script:tsDir 'consent') | Out-Null
+			$time = [System.Diagnostics.Stopwatch]::StartNew()
+			$result = Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Method 'POST' -Body '{"enable":true}' -Headers $script:tsLocal
+			$time.Elapsed.TotalSeconds | Should -BeLessThan 10
+			$result.Status | Should -Be 400
+			$result.Data.link | Should -Be 'https://login.tailscale.com/f/serve?node=abc'
+			$script:webRemoteHosts | Should -BeNullOrEmpty
+			$script:webRemoteRelay | Should -BeNullOrEmpty
+			(Get-WebRemoteSaved).Host | Should -Be ''
+		}
+
+		It '終了コードが0でも、設定されていなければ失敗とし、秘密のパスを画面に出さないこと' {
+			New-Item -ItemType File -Path (Join-Path $script:tsDir 'denied') | Out-Null
+			$result = Enable-WebRemote
+			$result.error | Should -Match 'Access denied'
+			$result.error | Should -Not -Match $script:webRemoteSaved.Secret
+		}
+
+		It 'Tailscaleが<Name>ときは、<Expected>を返すこと' -ForEach @(
+			@{ Name = '入っていない' ; Expected = 'missing' }
+			@{ Name = '動いていない' ; Expected = 'stopped' }
+		) {
+			if ($Expected -eq 'missing') { Mock Get-WebTailscalePath { '' } }
+			else { [System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"Stopped"}') }
+			(Get-WebRemoteState).status | Should -Be $Expected
+			(Enable-WebRemote).error | Should -Be $script:msg.WebRemoteStopped
+		}
+
+		It 'やめると、中継を止め、許可した端末の一覧は残すこと' {
+			Enable-WebRemote | Out-Null
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			(Disable-WebRemote).Count | Should -Be 0
+			(Get-TestCall)[-2] | Should -Be '1|serve --https=443 off'
+			$script:webRemoteRelay | Should -BeNullOrEmpty
+			(Get-WebRemoteSaved).Devices.id | Should -Be 'nPad'
+			(Get-WebRemoteState).status | Should -Be 'off'
+		}
+	}
+
+	Context '端末の許可' {
+		BeforeEach { (Enable-WebRemote).Count | Should -Be 0 }
+
+		It '許可するまでは待つ画面を返し、許可すると、合言葉もCookieもなしで開けること' {
+			$page = Invoke-TestPeer
+			$page.Status | Should -Be 401
+			$page.Text | Should -Match 'ipad'
+			$page.Text | Should -Match 'http-equiv="refresh"'
+			$page.Text | Should -Not -Match '\{(name|text)\}'
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 401
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote?devices=1' -Headers $script:tsLocal).Data
+			@($state.pending).name | Should -Be 'ipad'
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","allow":true}' -Headers $script:tsLocal).Data
+			@($state.devices).id | Should -Be 'nPad'
+			$state.pending | Should -BeNullOrEmpty
+			$page = Invoke-TestPeer
+			$page.Status | Should -Be 200
+			$page.HasCookie | Should -BeFalse
+			(Invoke-TestPeer -Path '/api/init').Data.canRemote | Should -BeTrue
+			(Invoke-TestPeer -Address '100.64.0.3').Status | Should -Be 401
+		}
+
+		It '取り消すと、すぐに開けなくなること' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 200
+			Set-WebRemoteDevice -Id 'nPad' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 401
+		}
+
+		It '許可済みの端末から、ほかの端末を許可できるが、Tailscaleの設定は変えられないこと' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			Invoke-TestPeer -Address '100.64.0.3' | Out-Null
+			$state = (Invoke-TestPeer -Path '/api/remote').Data
+			$state.canChange | Should -BeFalse
+			$state.urls | Should -BeNullOrEmpty
+			(Invoke-TestPeer -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nOther","allow":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Address '100.64.0.3').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/remote' -Method 'POST' -Body '{"enable":false}').Status | Should -Be 403
+		}
+
+		It '待っていない端末は、許可できないこと' {
+			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeFalse
+			Set-WebRemoteDevice -Id '' -Allow | Should -BeFalse
+		}
+
+		It '許可していない端末は、合言葉を知っていても開けないこと' {
+			(Invoke-TestPeer -Headers @{ Cookie = 'tverrec_remote={0}' -f $script:webRemoteToken }).Status | Should -Be 401
+			(Invoke-TestPeer -Path ('/?token={0}' -f $script:webRemoteToken)).HasCookie | Should -BeFalse
+		}
+
+		It 'どの端末か分からないときは、待つ端末に入れず、開けないこと' {
+			$page = Invoke-TestPeer -Address '100.64.0.9'
+			$page.Status | Should -Be 401
+			$page.Text | Should -Match ([Regex]::Escape($script:msg.WebRemoteUnknown.Substring(0, 10)))
+			(Get-WebRemoteDeviceList).pending | Should -BeNullOrEmpty
+		}
+
+		It '秘密のパスを通らずに、許可した端末のふりをした要求は、開けないこと(<Name>)' -ForEach @(
+			@{ Name = '中継' ; UseGui = $false }
+			@{ Name = 'GUI' ; UseGui = $true }
+		) {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			$headers = @{ 'X-Forwarded-For' = '100.64.0.2' ; 'X-TVerRec-Peer' = '100.64.0.2' ; 'Tailscale-User-Login' = 'a@example.com' }
+			if (!$UseGui) { $headers.Host = 'mini.example.ts.net' }
+			(Invoke-TestHttp -Port $(if ($UseGui) { $script:tsGui.Port } else { $script:tsPort }) -Path '/api/init' -Headers $headers).Status | Should -Be 401
+		}
+
+		It '許可した端末からでも、<Name>は、断ること' -ForEach @(
+			@{ Name = 'インターネットへの公開を通った要求' ; Add = @{ 'Tailscale-Funnel-Request' = '?1' } }
+			@{ Name = '別のサイトからの要求' ; Add = @{ Origin = 'https://evil.example' } }
+			@{ Name = '別のサイトに埋め込まれた要求' ; Add = @{ 'Sec-Fetch-Site' = 'cross-site' } }
+		) {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/init' -Headers $Add).Status | Should -Be 403
+		}
+	}
+}
+
+Describe '秘密のパスの取り除き方' -Skip:$IsWindows {
+	It '<Path>は、<Expected>として扱うこと' -ForEach @(
+		@{ Path = '/abc/api/x?q=1' ; Expected = '/api/x?q=1' ; Peer = $true }
+		@{ Path = '/abc/' ; Expected = '/' ; Peer = $true }
+		@{ Path = '/abc' ; Expected = '/' ; Peer = $true }
+		@{ Path = '/abc?x=1' ; Expected = '/?x=1' ; Peer = $true }
+		@{ Path = '/abc/abc/x' ; Expected = '/abc/x' ; Peer = $true }
+		@{ Path = '/abcd/x' ; Expected = '/abcd/x' ; Peer = $false }
+		@{ Path = '/ABC/x' ; Expected = '/ABC/x' ; Peer = $false }
+		@{ Path = '/x' ; Expected = '/x' ; Peer = $false }
+	) {
+		$head = ConvertTo-WebRemoteHead -Head ("GET {0} HTTP/1.1`r`nHost: a`r`nX-Forwarded-For: 100.64.0.2`r`nX-TVerRec-Peer: fake`r`n`r`n" -f $Path) -TargetPort 1 -Gate 'g' -Secret 'abc'
+		$head | Should -Match ('\AGET {0} HTTP/1\.1\r\n' -f [Regex]::Escape($Expected))
+		$head | Should -Not -Match 'fake|X-Forwarded-For'
+		($head -match "\r\nX-TVerRec-Peer: 100\.64\.0\.2\r\n") | Should -Be $Peer
+	}
+
+	It 'アドレスが<Name>なら、断ること' -ForEach @(
+		@{ Name = 'ない' ; Add = '' }
+		@{ Name = '2つある' ; Add = "X-Forwarded-For: 100.64.0.2`r`nX-Forwarded-For: 100.64.0.3`r`n" }
+		@{ Name = '正しくない' ; Add = "X-Forwarded-For: --help`r`n" }
+	) { ConvertTo-WebRemoteHead -Head ("GET /abc/ HTTP/1.1`r`nHost: a`r`n{0}`r`n" -f $Add) -TargetPort 1 -Gate 'g' -Secret 'abc' | Should -BeExactly '' }
+}

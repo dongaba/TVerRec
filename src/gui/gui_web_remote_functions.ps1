@@ -8,7 +8,9 @@
 		iPadなどのほかの端末から、Tailscaleを通して、GUIを開けるようにする関数を定義します。
 
 	.DESCRIPTION
-		設定($script:guiRemoteHost)に、このPCのTailscaleでの名前を書いたときだけ使います。
+		次のどちらかのときだけ使います。
+		- 画面の「ほかの端末で開く」で、使えるようにしたとき(gui_web_tailscale_functions.ps1)。開ける端末は、1台ずつ許可します。
+		- 設定($script:guiRemoteHost)に、このPCのTailscaleでの名前を書いたとき。合言葉を付けたURLで開きます。
 
 			ほかの端末のブラウザー → Tailscale(serve) → 中継(127.0.0.1:8764) → GUI(127.0.0.1:8765)
 
@@ -17,6 +19,10 @@
 		中継が必要なのは、GUIの待ち受け(HttpListener)が、宛先の名前(Host)が127.0.0.1ではない要求を、
 		TVerRecに渡さずに断るためです。中継は、宛先の名前を書き換え、元の名前を別のヘッダーに入れて、GUIに渡します。
 		要求を受け付けるかどうかは、中継ではなく、GUIの側(Test-WebRequestAllowed)で決めます。
+
+		端末の見分け方: 画面から使えるようにしたときは、Tailscaleの中継先を、秘密のパス(http://127.0.0.1:8764/<乱数>)にします。
+		このパスで届いた要求だけを、Tailscaleが中継したものと認めて、Tailscaleが付けた端末のアドレス(X-Forwarded-For)を使います。
+		パスを知らない、このPCのほかのプログラムが、同じヘッダーを付けて直接送っても、端末のふりはできません。
 
 	.NOTES
 		このファイルは、gui_web.ps1から読み込まれます。読み込んだだけでは、何も実行しません。
@@ -45,6 +51,40 @@ function Get-WebRemoteHost {
 }
 
 #----------------------------------------------------------------------
+# 設定に書いてある名前
+#----------------------------------------------------------------------
+function Get-WebRemoteSetting {
+	<#
+		.SYNOPSIS
+			設定($script:guiRemoteHost)の内容を返します。設定がなければ、空文字列を返します。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ()
+	if (Test-Path Variable:Script:guiRemoteHost) { return [String]$script:guiRemoteHost }
+	return ''
+}
+
+#----------------------------------------------------------------------
+# 受け付ける名前の更新
+#----------------------------------------------------------------------
+function Update-WebRemoteHost {
+	<#
+		.SYNOPSIS
+			受け付ける名前を、設定に書いてある名前と、画面から使えるようにしたときの名前から、作り直します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'GUIの中だけで使う変数を変えるだけで、システムの状態は変更しない')]
+	[OutputType([Void])]
+	Param ()
+	$script:webRemoteHosts = @(@(Get-WebRemoteHost -Text (Get-WebRemoteSetting)) + @(if ($script:webRemoteSaved.Host) { $script:webRemoteSaved.Host }) | Select-Object -Unique)
+}
+
+#----------------------------------------------------------------------
 # 中継する要求の書き換え
 #----------------------------------------------------------------------
 function ConvertTo-WebRemoteHead {
@@ -55,7 +95,12 @@ function ConvertTo-WebRemoteHead {
 		.DESCRIPTION
 			- Hostを、GUIの待ち受けのアドレスに書き換え、元の名前をX-TVerRec-Hostに入れます。
 			- 中継を通ったことを示す合図(X-TVerRec-Gate)を付けます。外から同じ名前のヘッダーが届いても、捨てます。
+			- 秘密のパスで届いた要求は、パスから秘密の部分を取り除き、端末のアドレスをX-TVerRec-Peerに入れます。
+			  それ以外の要求には、X-TVerRec-Peerを付けません(外から届いた同じ名前のヘッダーも、捨てます)。
 			- 1つの接続で1つの要求だけを扱うように、Connection: closeにします。
+
+		.PARAMETER Secret
+			Tailscaleの中継先に付けた、秘密のパス。空なら、すべて、合言葉で確かめる要求として扱います。
 
 		.OUTPUTS
 			[String]
@@ -65,22 +110,38 @@ function ConvertTo-WebRemoteHead {
 	Param (
 		[Parameter(Mandatory = $true)][String]$Head,
 		[Parameter(Mandatory = $true)][Int]$TargetPort,
-		[Parameter(Mandatory = $true)][String]$Gate
+		[Parameter(Mandatory = $true)][String]$Gate,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Secret = ''
 	)
 	$lines = ($Head -replace '(\r\n)+\z').Split([String[]]"`r`n", [StringSplitOptions]::None)
-	if ($lines[0] -cnotmatch '\A[A-Z]+ /[^ ]* HTTP/1\.[01]\z') { return '' }
+	if ($lines[0] -cnotmatch '\A([A-Z]+) (/[^ ]*) (HTTP/1\.[01])\z') { return '' }
+	$method, $path, $version = $Matches[1], $Matches[2], $Matches[3]
+	$isFromTailscale = $Secret -and ($path -cmatch ('\A/{0}(?=[/?]|\z)' -f [Regex]::Escape($Secret)))
+	if ($isFromTailscale) {
+		$path = $path.Substring($Secret.Length + 1)
+		if (!$path.StartsWith('/')) { $path = '/' + $path }
+	}
 	$hostName = $null
+	$peer = $null
 	$result = [System.Collections.Generic.List[String]]::new()
-	$result.Add($lines[0])
+	$result.Add(('{0} {1} {2}' -f $method, $path, $version))
 	foreach ($line in ($lines | Select-Object -Skip 1)) {
 		if ($line -notmatch "\A([!#$%&'*+.^_``|~0-9A-Za-z-]+):[ \t]*([^\r\n]*?)[ \t]*\z") { return '' }
 		$name, $value = $Matches[1], $Matches[2]
 		if ($name -eq 'Host') {
 			if ($null -ne $hostName) { return '' }
 			$hostName = $value
-		} elseif ($name -notin 'Connection', 'Keep-Alive', 'Proxy-Connection', 'Upgrade', 'Expect', 'X-TVerRec-Host', 'X-TVerRec-Gate') { $result.Add($line) }
+		} elseif ($name -eq 'X-Forwarded-For') {
+			if ($null -ne $peer) { return '' }
+			$peer = $value
+		} elseif ($name -notin 'Connection', 'Keep-Alive', 'Proxy-Connection', 'Upgrade', 'Expect', 'X-TVerRec-Host', 'X-TVerRec-Gate', 'X-TVerRec-Peer') { $result.Add($line) }
 	}
 	if ([String]::IsNullOrEmpty($hostName)) { return '' }
+	if ($isFromTailscale) {
+		# どの端末か分からない要求は、合言葉の要求としても扱わずに、断る
+		if ([String]$peer -notmatch '\A[0-9A-Fa-f.:]{2,45}\z') { return '' }
+		$result.Add(('X-TVerRec-Peer: {0}' -f $peer))
+	}
 	$result.Add(('Host: 127.0.0.1:{0}' -f $TargetPort))
 	$result.Add(('X-TVerRec-Host: {0}' -f $hostName))
 	$result.Add(('X-TVerRec-Gate: {0}' -f $Gate))
@@ -105,6 +166,9 @@ function Invoke-WebRemoteRelay {
 		.PARAMETER Gate
 			中継を通ったことを示す合図。
 
+		.PARAMETER Secret
+			Tailscaleの中継先に付けた、秘密のパス。
+
 		.PARAMETER Shared
 			Stop(終わるかどうか)を持つ、共有の入れ物。
 
@@ -122,6 +186,7 @@ function Invoke-WebRemoteRelay {
 		[Parameter(Mandatory = $true)]$Listener,
 		[Parameter(Mandatory = $true)][Int]$TargetPort,
 		[Parameter(Mandatory = $true)][String]$Gate,
+		[Parameter(Mandatory = $true)][String]$Secret,
 		[Parameter(Mandatory = $true)][Hashtable]$Shared,
 		[Parameter(Mandatory = $false)][Int]$HeadSec = 15,
 		[Parameter(Mandatory = $false)][Int]$MaxConnection = 100
@@ -163,7 +228,7 @@ function Invoke-WebRemoteRelay {
 								$link.Tasks = @($link.Client.GetStream().ReadAsync($link.Buffer, $link.Count, $link.Buffer.Length - $link.Count))
 								break
 							}
-							$head = ConvertTo-WebRemoteHead -Head $text.Substring(0, $headLength) -TargetPort $TargetPort -Gate $Gate
+							$head = ConvertTo-WebRemoteHead -Head $text.Substring(0, $headLength) -TargetPort $TargetPort -Gate $Gate -Secret $Secret
 							if (!$head) { throw 'bad request' }
 							# 先頭と一緒に届いた、本文の始まりも渡す
 							$link.Bytes = $latin1.GetBytes($head + $text.Substring($headLength))
@@ -212,7 +277,7 @@ function Invoke-WebRemoteRelay {
 function Start-WebRemote {
 	<#
 		.SYNOPSIS
-			設定に名前があれば、中継を始めます。
+			設定に名前があるか、画面から使えるようにしてあれば、中継を始めます。
 
 		.DESCRIPTION
 			ほかの端末で使う合言葉は、起動し直しても変わらないように、このPCの、ユーザー専用のフォルダに保存します
@@ -236,20 +301,23 @@ function Start-WebRemote {
 		[Parameter(Mandatory = $true)][Int]$TargetPort,
 		[Parameter(Mandatory = $false)][String]$TokenPath = ((Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'remote-$1.txt')
 	)
-	$hosts = @(Get-WebRemoteHost -Text $(if (Test-Path Variable:Script:guiRemoteHost) { [String]$script:guiRemoteHost } else { '' }))
-	if ($hosts.Count -eq 0) { return $false }
+	$script:webRemotePort = $Port
+	$script:webRemoteTargetPort = $TargetPort
+	$script:webRemoteSaved = Get-WebRemoteSaved
+	Update-WebRemoteHost
+	if ($script:webRemoteHosts.Count -eq 0) { return $false }
 	$listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
 	try { $listener.Start() }
 	catch {
 		Write-Warning ($script:msg.WebGuiRemoteFailed -f $Port, $_.Exception.Message)
+		$script:webRemoteHosts = @()
 		return $false
 	}
-	$script:webRemoteHosts = $hosts
 	$script:webRemoteToken = Get-WebSavedToken -Path $TokenPath -Default (New-WebToken)
 	$script:webRemoteGate = New-WebToken
 	$script:webRemoteShared = [Hashtable]::Synchronized(@{ Stop = $false })
 	$script:webRemoteRelay = Start-WebBackground -Name 'Invoke-WebRemoteRelay', 'ConvertTo-WebRemoteHead' -Arguments @{
-		Listener = $listener ; TargetPort = $TargetPort ; Gate = $script:webRemoteGate ; Shared = $script:webRemoteShared
+		Listener = $listener ; TargetPort = $TargetPort ; Gate = $script:webRemoteGate ; Secret = $script:webRemoteSaved.Secret ; Shared = $script:webRemoteShared
 	}
 	return $true
 }
@@ -260,14 +328,15 @@ function Start-WebRemote {
 function Get-WebRemoteUrl {
 	<#
 		.SYNOPSIS
-			ほかの端末で最初に開く、合言葉付きのURLを返します。中継を使っていなければ、空の配列を返します。
+			設定($script:guiRemoteHost)に書いた名前で開くための、合言葉付きのURLを返します。中継を使っていなければ、空の配列を返します。
 
 		.OUTPUTS
 			[String[]]
 	#>
 	[OutputType([String[]])]
 	Param ()
-	return @($script:webRemoteHosts.ForEach({ 'https://{0}/?token={1}' -f $_, $script:webRemoteToken }))
+	if ($null -eq $script:webRemoteRelay) { return @() }
+	return @((Get-WebRemoteHost -Text (Get-WebRemoteSetting)).ForEach({ 'https://{0}/?token={1}' -f $_, $script:webRemoteToken }))
 }
 
 #----------------------------------------------------------------------

@@ -124,7 +124,11 @@ function Test-WebRequestAllowed {
 function Test-WebRequestAuthorized {
 	<#
 		.SYNOPSIS
-			要求のCookieの合言葉が、TVerRecの合言葉と一致するかどうかを返します。ほかの端末からの要求には、専用の合言葉を使います。
+			要求を受け付けてよい相手かどうかを返します。
+
+		.DESCRIPTION
+			Cookieの合言葉が、TVerRecの合言葉と一致するかどうかを確かめます。ほかの端末からの要求には、専用の合言葉を使います。
+			Tailscaleが端末を知らせてきた要求(Peerがあるもの)は、合言葉ではなく、許可した端末かどうかで決めます。
 
 		.PARAMETER Request
 			ConvertTo-WebRequestが返す要求のオブジェクト。
@@ -134,6 +138,7 @@ function Test-WebRequestAuthorized {
 	#>
 	[OutputType([Boolean])]
 	Param ([Parameter(Mandatory = $true)]$Request)
+	if ($Request.Peer) { return (Test-WebRemoteDevice -Address $Request.Peer) }
 	if ([String]::IsNullOrEmpty([String]$Request.Token)) { return $false }
 	return ([String]$Request.Token -ceq $(if ($Request.RemoteHost) { $script:webRemoteToken } else { $script:webToken }))
 }
@@ -155,7 +160,8 @@ function ConvertTo-WebRequest {
 		.OUTPUTS
 			[PSCustomObject]
 			Method、Path、Query、Host、Origin、FetchSite、ClientHeader、Token、Body、BodyTooLarge、Range、IfRange、
-			RemoteHost(中継を通った要求の、元の宛先。このPCからの要求では空)、IsFunnelを持つオブジェクト。
+			RemoteHost(中継を通った要求の、元の宛先。このPCからの要求では空)、
+			Peer(Tailscaleが知らせてきた、端末のアドレス。合言葉で確かめる要求では空)、IsFunnelを持つオブジェクト。
 	#>
 	[OutputType([PSCustomObject])]
 	Param (
@@ -198,6 +204,7 @@ function ConvertTo-WebRequest {
 		Range        = [String]$source.Headers['Range']
 		IfRange      = [String]$source.Headers['If-Range']
 		RemoteHost   = if ($isRemote) { [String]$source.Headers['X-TVerRec-Host'] } else { '' }
+		Peer         = if ($isRemote) { [String]$source.Headers['X-TVerRec-Peer'] } else { '' }
 		IsFunnel     = [Boolean]$source.Headers['Tailscale-Funnel-Request']
 	}
 }
@@ -287,7 +294,7 @@ function Invoke-WebRequestHandler {
 		.DESCRIPTION
 			次の順に確認します。どれかに当てはまらない要求は、処理を行わずに断ります。
 			1. 宛先と送り元が、このGUIのものであること(Test-WebRequestAllowed)
-			2. 合言葉がCookieに付いていること(起動時に表示したURLを開くと、合言葉がCookieに移ります。/connect、/connect.js、/login.css は除きます)
+			2. 合言葉がCookieに付いているか、許可した端末であること(起動時に表示したURLを開くと、合言葉がCookieに移ります。/connect、/connect.js、/login.css は除きます)
 			3. 表示以外の要求(POST)には、画面が付ける独自のヘッダー(X-TVerRec)があること
 			   (他のサイトのページに置かれたフォームなどからは、このヘッダーを付けられません)
 
@@ -308,6 +315,8 @@ function Invoke-WebRequestHandler {
 
 	# 起動時に開くURL(合言葉付き)。合言葉をCookieに移して、合言葉のないURLに移動させる(合言葉を、アドレスバーや履歴に残さない)
 	if (($method -eq 'GET') -and ($path -eq '/') -and $Request.Query.ContainsKey('token')) {
+		# 端末で見分けるときは、合言葉を使わない(前に使っていたURLで開かれたら、合言葉のないURLに移動させるだけ)
+		if ($Request.Peer) { return (New-WebResponse -Status 302 -ContentType 'text/plain; charset=utf-8' -Headers @{ 'Location' = '/' }) }
 		if ([String]$Request.Query['token'] -cne $(if ($isRemote) { $script:webRemoteToken } else { $script:webToken })) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
 		# ほかの端末では、ブラウザーを閉じても、次からそのまま開けるように、Cookieを残す(Max-Ageは、ブラウザーが認める上限の400日)
 		$cookie = if ($isRemote) { '{0}={1}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=34560000' -f $script:webRemoteCookieName, $script:webRemoteToken }
@@ -324,13 +333,21 @@ function Invoke-WebRequestHandler {
 	if (($method -eq 'GET') -and $publicFiles.ContainsKey($path)) {
 		return (New-WebResponse -ContentType $publicFiles[$path][1] -Bytes ([System.IO.File]::ReadAllBytes((Join-Path $script:webDir $publicFiles[$path][0]))))
 	}
-	if ($isRemote -and ($method -eq 'GET') -and ($path -eq '/') -and !(Test-WebRequestAuthorized -Request $Request)) {
+	$isAuthorized = Test-WebRequestAuthorized -Request $Request
+	if ($Request.Peer -and ($method -eq 'GET') -and ($path -eq '/') -and !$isAuthorized) {
+		$name = Add-WebRemotePending -Address $Request.Peer
+		$html = [System.IO.File]::ReadAllText((Join-Path $script:webDir 'wait.html'))
+		$html = $html.Replace('{text}', [System.Net.WebUtility]::HtmlEncode([String]$(if ($name) { $script:msg.WebRemoteWait } else { $script:msg.WebRemoteUnknown })))
+		$html = $html.Replace('{name}', [System.Net.WebUtility]::HtmlEncode($name))
+		return (New-WebResponse -Status 401 -ContentType 'text/html; charset=utf-8' -Bytes ([System.Text.Encoding]::UTF8.GetBytes($html)))
+	}
+	if ($isRemote -and ($method -eq 'GET') -and ($path -eq '/') -and !$isAuthorized) {
 		# ホーム画面に追加したアイコンで開くと、ブラウザーとは別にCookieを持つことがあるので、合言葉を入力できるようにする
 		$html = [System.IO.File]::ReadAllText((Join-Path $script:webDir 'login.html'))
 		foreach ($key in 'WebRemoteLoginText', 'WebRemoteLoginToken', 'WebRemoteLoginOpen') { $html = $html.Replace(('{{{0}}}' -f $key), [System.Net.WebUtility]::HtmlEncode([String]$script:msg.$key)) }
 		return (New-WebResponse -Status 401 -ContentType 'text/html; charset=utf-8' -Bytes ([System.Text.Encoding]::UTF8.GetBytes($html)))
 	}
-	if (!(Test-WebRequestAuthorized -Request $Request)) { return (New-WebTextResponse -Status 401 -Text ('TVerRec: {0}' -f $(if ($script:webContainer) { $script:msg.WebGuiUnauthorizedContainer } else { $script:msg.WebGuiUnauthorized }))) }
+	if (!$isAuthorized) { return (New-WebTextResponse -Status 401 -Text ('TVerRec: {0}' -f $(if ($script:webContainer) { $script:msg.WebGuiUnauthorizedContainer } else { $script:msg.WebGuiUnauthorized }))) }
 	if (($method -ne 'GET') -and ([String]$Request.ClientHeader -ne '1')) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
 	if ($Request.BodyTooLarge) { return (New-WebJsonResponse -Status 413 -Data @{ error = 'too large' }) }
 
@@ -357,7 +374,7 @@ function Invoke-WebRequestHandler {
 	if (($method -eq 'GET') -and ($path -cmatch '\A/api/video/([0-9a-f]{16})\z')) { return (New-WebVideoResponse -Id $Matches[1] -Range ([String]$Request.Range) -IfRange ([String]$Request.IfRange)) }
 
 	switch -CaseSensitive ('{0} {1}' -f $method, $path) {
-		'GET /api/init' { return (New-WebJsonResponse -Data (Get-WebInitData -Remote:$isRemote)) }
+		'GET /api/init' { return (New-WebJsonResponse -Data (Get-WebInitData -Remote:$isRemote -Device:([Boolean]$Request.Peer))) }
 		'GET /api/state' {
 			# 画面が動き始めてから送る要求なので、届けば、ブラウザーに画面が表示されている
 			if (!$isRemote) { $script:webPageShown = $true }
@@ -461,8 +478,22 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Status $status -Data @{ ok = $status -eq 200 })
 		}
 		'GET /api/remote' {
-			if ($isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
-			return (New-WebJsonResponse -Data @{ urls = @(Get-WebRemoteUrl) })
+			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			# 画面を開いている間に、許可を待つ端末を調べ直すときは、Tailscaleの状態を調べない
+			if ([String]$Request.Query['devices'] -eq '1') { return (New-WebJsonResponse -Data (Get-WebRemoteDeviceList)) }
+			return (New-WebJsonResponse -Data (Get-WebRemoteState -Remote:$isRemote))
+		}
+		'POST /api/remote' {
+			# Tailscaleの設定を変えられるのは、このPCだけ(ほかの端末でやめると、その端末では元に戻せない)
+			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			$result = if ($body['enable'] -eq $true) { Enable-WebRemote } else { Disable-WebRemote }
+			if ($result['error']) { return (New-WebJsonResponse -Status 400 -Data $result) }
+			return (New-WebJsonResponse -Data (Get-WebRemoteState))
+		}
+		'POST /api/remote/device' {
+			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			if (!(Set-WebRemoteDevice -Id ([String]$body['id']) -Allow:($body['allow'] -eq $true))) { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebRemoteDeviceFailed }) }
+			return (New-WebJsonResponse -Data (Get-WebRemoteDeviceList))
 		}
 		'GET /api/stats' {
 			# 記録がまだなければ、いまの履歴から作る(新しい版にして、まだ1本もダウンロードしていないとき)

@@ -393,6 +393,11 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .video-group .video-item { padding-left: 30px; border-bottom: 0; }
 .remote-url { display: flex; gap: 6px; margin-top: 6px; }
 .remote-url input { flex: 1; min-width: 0; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: 13px var(--mono); }
+.remote-devices { margin: 4px 0 0; padding: 0; list-style: none; }
+.remote-devices li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.remote-devices span { font-weight: 600; overflow-wrap: anywhere; }
+.remote-devices small { flex: 1; color: var(--muted); }
+#remoteDevices h4 { margin: 10px 0 0; font-size: 13px; }
 
 /* ダイアログ */
 .dialog { width: min(520px, calc(100vw - 40px)); padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); color: var(--ink); }
