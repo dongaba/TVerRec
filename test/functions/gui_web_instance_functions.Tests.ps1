@@ -1,7 +1,6 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ブラウザー版GUIは、Windowsの実機では、まだ動作を確認していない(gui_web_functions.Tests.ps1と同じ)。
-#   このため、このファイルのテストも、Windowsでは実行しない(各Describeの -Skip:$IsWindows)。実機で確認できたら外す
+# * ブラウザー版GUIのテストは、Windowsでも実行する。Windowsにない道具(chmod、sh、ファイルの権限など)を使うテストだけ、個別に -Skip:$IsWindows を付けている
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
@@ -42,7 +41,7 @@ BeforeAll {
 #----------------------------------------------------------------------
 # 起動中のGUIの情報の保存と読み込み
 #----------------------------------------------------------------------
-Describe '起動中のGUIの情報' -Skip:$IsWindows {
+Describe '起動中のGUIの情報' {
 	BeforeEach {
 		$script:scriptRoot = $script:realScriptRoot
 		# テストでは、実際のユーザーのフォルダの代わりに、テスト用のフォルダを置き場所にする
@@ -90,14 +89,14 @@ Describe '起動中のGUIの情報' -Skip:$IsWindows {
 		$info.Url | Should -BeExactly ('http://127.0.0.1:8765/?token={0}' -f $script:tiToken)
 	}
 
-	It '保存した情報(合言葉を含む)は、ほかのユーザーが読めないこと' {
+	It '保存した情報(合言葉を含む)は、ほかのユーザーが読めないこと' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		Save-WebInstanceInfo -Port 8765 -Token $script:tiToken -Path $script:tiPath | Should -BeTrue
 		(Get-Item -LiteralPath $script:tiPath).UnixMode | Should -Be '-rw-------'
 		(Get-Item -LiteralPath (Split-Path -Parent -Path $script:tiPath)).UnixMode | Should -Be 'drwx------'
 	}
 
-	It '保存し直すと、新しい情報に置き換わること(後から起動したものを開く)' {
+	It '保存し直すと、新しい情報に置き換わること(後から起動したものを開く)' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		Save-WebInstanceInfo -Port 8765 -Token ('1' * 64) -Path $script:tiPath | Should -BeTrue
 		Save-WebInstanceInfo -Port 8766 -Token ('2' * 64) -Path $script:tiPath | Should -BeTrue
@@ -173,7 +172,7 @@ Describe '起動中のGUIの情報' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 開き直すときに表示するメッセージ
 #----------------------------------------------------------------------
-Describe 'Get-WebInstanceMessage' -Skip:$IsWindows {
+Describe 'Get-WebInstanceMessage' {
 	BeforeEach { $script:scriptRoot = $script:realScriptRoot }
 
 	It '起動中のGUIと同じ言語のメッセージを返すこと: <_>' -ForEach @('ja-JP', 'en-US') {
@@ -202,7 +201,7 @@ Describe 'Get-WebInstanceMessage' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 保存してある情報のGUIが、今も起動しているかどうかの確認
 #----------------------------------------------------------------------
-Describe '起動中かどうかの確認' -Skip:$IsWindows {
+Describe '起動中かどうかの確認' {
 	BeforeAll {
 		# 待ち受けには、本物(gui_web_functions.ps1)を使う。そのために要る変数だけを用意する
 		$script:msg = $script:tiLangFile.'ja-JP'
@@ -280,7 +279,7 @@ Describe '起動中かどうかの確認' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # initialize.ps1より前に使えること、起動スクリプトでの使い方
 #----------------------------------------------------------------------
-Describe '起動スクリプト(gui_web.ps1)での使い方' -Skip:$IsWindows {
+Describe '起動スクリプト(gui_web.ps1)での使い方' {
 	BeforeAll {
 		$script:tiMain = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/gui/gui_web.ps1') -Raw -Encoding UTF8
 		$script:tiSource = Get-Content -LiteralPath $script:targetFile -Raw -Encoding UTF8

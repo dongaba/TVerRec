@@ -8,8 +8,13 @@ on:
 
 jobs:
   web-test:
-    name: Web GUI and Chrome extension
-    runs-on: ubuntu-latest
+    name: Web GUI and Chrome extension (${{ matrix.os }})
+    # 利用者の多いWindowsと、macOSでも、実際に起動して確かめる
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     steps:

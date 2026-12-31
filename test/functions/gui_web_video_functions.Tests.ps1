@@ -1,6 +1,6 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ほかのブラウザー版GUIのテストと同じ理由で、Windowsでは実行しない(gui_web_functions.Tests.ps1の先頭を参照)
+# * ブラウザー版GUIのテストは、Windowsでも実行する。Windowsにない道具(chmod、sh、ファイルの権限など)を使うテストだけ、個別に -Skip:$IsWindows を付けている
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
@@ -105,7 +105,7 @@ BeforeAll {
 	}
 }
 
-Describe '番組の一覧' -Skip:$IsWindows {
+Describe '番組の一覧' {
 	BeforeEach { Reset-TestVideo }
 	AfterEach { Stop-WebVideo }
 
@@ -236,7 +236,7 @@ Describe '番組の一覧' -Skip:$IsWindows {
 			[System.IO.File]::WriteAllText((Join-Path $script:tvRoot 'dl/追加.mp4'), 'x')
 		}
 
-		It '一覧を、自分だけが読めるファイルに残すこと' {
+		It '一覧を、自分だけが読めるファイルに残すこと' -Skip:$IsWindows {
 			(Get-Item -LiteralPath $script:tvCache).UnixMode | Should -Be '-rw-------'
 			Test-Path -LiteralPath ('{0}.tmp' -f $script:tvCache) | Should -BeFalse
 		}
@@ -380,7 +380,7 @@ Describe '番組の一覧' -Skip:$IsWindows {
 		$folder['files'].ForEach({ $_[0] }) -join ',' | Should -BeExactly 'B_3.mp4,a10_4.mp4,a2_6.mp4,b_1.mp4,あ_5.mp4,い_2.mp4,う_7.mp4,ち_0.mp4'
 	}
 
-	It '保存先がドライブの一番上(「V:\」や「/」)でも、保存先とフォルダが分かること' {
+	It '保存先がドライブの一番上(「V:\」や「/」)でも、保存先とフォルダが分かること' -Skip:$IsWindows {
 		Mock Find-WebVideoFile { @{ ':/ドラマ/番組D' = @{ path = '/ドラマ/番組D' ; time = 1 ; folders = @() ; files = @(, @('番組D.mp4', 1, 1)) } } }
 		$index = New-WebVideoIndex -Root '/' -CachePath '' -SharedPath $script:videoIndexFilePath
 		$reader = [System.IO.StreamReader]::new([System.IO.Compression.GZipStream]::new([System.IO.MemoryStream]::new($index.Bytes), [System.IO.Compression.CompressionMode]::Decompress))
@@ -396,7 +396,7 @@ Describe '番組の一覧' -Skip:$IsWindows {
 	}
 }
 
-Describe '番組の長さと説明文' -Skip:$IsWindows {
+Describe '番組の長さと説明文' {
 	BeforeAll {
 		# 必要なボックスだけの、小さなmp4を作る
 		function script:New-TestBox { Param ([String]$Name, [Byte[]]$Data) $size = [BitConverter]::GetBytes([UInt32]($Data.Length + 8)) ; [Array]::Reverse($size) ; return [Byte[]]($size + [System.Text.Encoding]::GetEncoding(28591).GetBytes($Name) + $Data) }
@@ -504,7 +504,7 @@ Describe '番組の長さと説明文' -Skip:$IsWindows {
 	}
 }
 
-Describe '番組を見た記録' -Skip:$IsWindows {
+Describe '番組を見た記録' {
 	BeforeEach {
 		Reset-TestVideo
 		$script:tvId = (Wait-TestVideoList).items.Where({ $_.name -eq '番組A 第1話' })[0].id
@@ -576,7 +576,7 @@ Describe '番組を見た記録' -Skip:$IsWindows {
 	}
 }
 
-Describe '保存先の見分け' -Skip:$IsWindows {
+Describe '保存先の見分け' {
 	BeforeEach { Reset-TestVideo }
 
 	It '番組ごとに、どの保存先にあるかを返すこと' {
@@ -599,7 +599,7 @@ Describe '保存先の見分け' -Skip:$IsWindows {
 	}
 }
 
-Describe 'Get-WebByteRange' -Skip:$IsWindows {
+Describe 'Get-WebByteRange' {
 	It '「<Range>」は、<Status>で、<Offset>から<Length>バイト' -ForEach @(
 		@{ Range = '' ; Status = 200 ; Offset = 0 ; Length = 1000 }
 		@{ Range = 'bytes=0-1' ; Status = 206 ; Offset = 0 ; Length = 2 }
@@ -620,7 +620,7 @@ Describe 'Get-WebByteRange' -Skip:$IsWindows {
 	}
 }
 
-Describe '番組の送信' -Skip:$IsWindows {
+Describe '番組の送信' {
 	BeforeEach {
 		Reset-TestVideo
 		$script:tvGui = Start-WebListener -Port 18900 -MaxTry 100
@@ -658,7 +658,7 @@ Describe '番組の送信' -Skip:$IsWindows {
 	}
 }
 
-Describe 'ほかの端末から開く' -Skip:$IsWindows {
+Describe 'ほかの端末から開く' {
 	BeforeAll {
 		$script:trName = 'mini.example.ts.net'
 		function script:Start-TestRemote {
@@ -736,7 +736,7 @@ Describe 'ほかの端末から開く' -Skip:$IsWindows {
 			(Invoke-TestHttp -Gui $script:tvGui -Port $script:trPort -Path '/api/remote' -Headers $script:trCookie).Status | Should -Be 403
 		}
 
-		It '合言葉は、起動し直しても変わらず、自分だけが読めるファイルに残すこと' {
+		It '合言葉は、起動し直しても変わらず、自分だけが読めるファイルに残すこと' -Skip:$IsWindows {
 			$token = $script:webRemoteToken
 			[String][System.IO.File]::GetUnixFileMode($script:trTokenPath) | Should -Be 'UserWrite, UserRead'
 			Stop-WebRemote
@@ -746,7 +746,7 @@ Describe 'ほかの端末から開く' -Skip:$IsWindows {
 	}
 }
 
-Describe 'ConvertTo-WebRemoteHead' -Skip:$IsWindows {
+Describe 'ConvertTo-WebRemoteHead' {
 	It '宛先を書き換え、外から届いた合図を捨てること' {
 		$head = ConvertTo-WebRemoteHead -Head "GET /a?b=1 HTTP/1.1`r`nhost: mini.example`r`nConnection: keep-alive`r`nx-tverrec-gate: fake`r`nX-TVerRec-Host: fake`r`nCookie: a=b`r`n`r`n" -TargetPort 8765 -Gate 'g'
 		$head | Should -BeExactly "GET /a?b=1 HTTP/1.1`r`nCookie: a=b`r`nHost: 127.0.0.1:8765`r`nX-TVerRec-Host: mini.example`r`nX-TVerRec-Gate: g`r`nConnection: close`r`n`r`n"
@@ -761,7 +761,7 @@ Describe 'ConvertTo-WebRemoteHead' -Skip:$IsWindows {
 	) { ConvertTo-WebRemoteHead -Head $Head -TargetPort 1 -Gate 'g' | Should -BeExactly '' }
 }
 
-Describe 'Invoke-WebRemoteRelay (ほかの端末からの要求の中継)' -Skip:$IsWindows {
+Describe 'Invoke-WebRemoteRelay (ほかの端末からの要求の中継)' {
 	It '届いた要求を書き換えてGUIに渡して、GUIの応答を返し、正しくない要求と、先頭が届かない接続は切ること' {
 		$relayListener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
 		$relayListener.Start()

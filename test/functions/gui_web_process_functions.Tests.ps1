@@ -1,6 +1,6 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ほかのブラウザー版GUIのテストと同じく、Windowsの実機で確認できるまで、Windowsでは実行しない
+# * ブラウザー版GUIのテストは、Windowsでも実行する。Windowsにない道具(chmod、sh、ファイルの権限など)を使うテストだけ、個別に -Skip:$IsWindows を付けている
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
@@ -22,7 +22,7 @@ BeforeAll {
 	}
 }
 
-Describe 'Get-WebProcessToolName' -Skip:$IsWindows {
+Describe 'Get-WebProcessToolName' {
 	BeforeEach { Reset-TestProcess }
 
 	It 'TVerRecが使うツールから起動されたプロセスだけを、ツールとみなすこと: <Name>' -ForEach @(
@@ -40,14 +40,14 @@ Describe 'Get-WebProcessToolName' -Skip:$IsWindows {
 		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine $Line) | Should -Be $Expected
 	}
 
-	It '実行ファイルの場所が分かるとき(Windows)は、それで判定すること' {
+	It '実行ファイルの場所が分かるとき(Windows)は、それで判定すること' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '"x"' -Path '/opt/tverrec/bin/ffmpeg') | Should -Be 'ffmpeg'
 		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '/opt/tverrec/bin/ffmpeg' -Path '/usr/bin/ffmpeg') | Should -Be ''
 	}
 }
 
-Describe 'Get-WebProcessTarget' -Skip:$IsWindows {
+Describe 'Get-WebProcessTarget' {
 	BeforeEach { Reset-TestProcess }
 
 	It 'TVerの番組は、記録した名前を返し、記録がなければエピソードIDを返すこと' {
@@ -77,7 +77,7 @@ Describe 'Get-WebProcessTarget' -Skip:$IsWindows {
 	}
 }
 
-Describe 'Get-WebProcessData' -Skip:$IsWindows {
+Describe 'Get-WebProcessData' {
 	BeforeAll {
 		# 開始時刻を調べられるように、実際に動いているプロセスのIDを使う
 		$script:tpSleep = @(1..5 | ForEach-Object { Start-Process -FilePath 'sleep' -ArgumentList '120' -PassThru })
