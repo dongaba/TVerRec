@@ -71,6 +71,7 @@ It runs on Windows, Mac and Linux. You can use it from a screen in your web brow
 ### Choose programs
 
 - **In bulk**: register program names, performers, genres, TV stations and so on, and download every program that matches. Programs and specials registered on your TVer My Page can also be used. You can even save **every program on TVer**.
+- **Narrowed down**: combine a search with a genre, and leave out trailers and other programs that are not main episodes, or reruns of episodes you already have.
 - **From a list**: create a list of matching programs and download only the ones you keep in it.
 - **One by one**: download a program by its URL.
 
@@ -78,7 +79,7 @@ It runs on Windows, Mac and Linux. You can use it from a screen in your web brow
 
 - Downloads several programs at the same time, so it is **fast**. (1 Gbps on a 1 Gbps line in the author's environment)
 - Downloads the programs that expire soonest first.
-- Embeds the **thumbnail** and, when TVer has them, the **subtitles** in the file.
+- Embeds the **thumbnail** and, when TVer has them, the **subtitles** in the file. Subtitles can also be saved as separate `.srt` files.
 - Checks that the saved files are **not broken**.
 - **Organizes** the files into a folder for each program.
 
@@ -90,8 +91,10 @@ It runs on Windows, Mac and Linux. You can use it from a screen in your web brow
 ### Keep running
 
 - You can pause downloads on the days and at the hours you choose.
+- TVerRec can keep the PC awake while it is working and turn it off when it is done.
 - Desktop notifications tell you what is going on.
-- youtube-dl and ffmpeg, which are used for downloading, are kept up to date automatically. You are notified when a new stable version of TVerRec is released.
+- You can ask an **AI** such as Claude or ChatGPT how things are going, or have it find and save programs.
+- youtube-dl and ffmpeg, which are used for downloading, are kept up to date automatically. You are notified when a new stable version of TVerRec is released. Your settings and history are backed up automatically before an update.
 - If something does not work, the **diagnosis** shows what is wrong and how to fix it.
 - You can specify a proxy to get around the check that you are connecting from Japan (Geo IP check). The proxy is used only for that check.
 
@@ -163,6 +166,7 @@ Run the `.cmd` files in the `win` folder on Windows, or the `.sh` files in the `
 | Guides by goal | [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) |
 | Using the screen | [GUI版の使い方](https://github.com/dongaba/TVerRec/wiki/GUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | Using TVerRec from a tablet or phone | [ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) |
+| Using TVerRec from an AI | [AIから使う](https://github.com/dongaba/TVerRec/wiki/AI%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) |
 | Using the command line | [CUI版の使い方](https://github.com/dongaba/TVerRec/wiki/CUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | Choosing programs to download | [ダウンロード対象番組の設定](https://github.com/dongaba/TVerRec/wiki/%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E5%AF%BE%E8%B1%A1%E7%95%AA%E7%B5%84%E3%81%AE%E8%A8%AD%E5%AE%9A) |
 | Choosing programs not to download | [ダウンロード対象外番組の設定](https://github.com/dongaba/TVerRec/wiki/%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E5%AF%BE%E8%B1%A1%E5%A4%96%E7%95%AA%E7%B5%84%E3%81%AE%E8%A8%AD%E5%AE%9A) |
@@ -208,12 +212,14 @@ You normally use only the files that start TVerRec, and the `conf`, `db` and `lo
     │  ├─ user_setting.ps1 .. Your settings (created when you save the settings on the screen)
     │  └─ system_setting.ps1  Default settings (do not change)
     ├─ db/ ............... Records
-    │  ├─ video_index.json.gz Cached list of programs (rebuilt if deleted)
-    │  ├─ video_detail.tsv .. Cached lengths and descriptions (rebuilt if deleted)
     │  ├─ history.csv ....... Download history
+    │  ├─ saved_episode.csv . Saved programs (used to detect reruns)
     │  ├─ download_stats.csv  Statistics records
     │  ├─ watch_history.csv . Watch records
-    │  └─ list.csv .......... List for downloading from a list
+    │  ├─ chapters.tsv ...... Program chapters made by an AI
+    │  ├─ list.csv .......... List for downloading from a list
+    │  └─ Others ............ Cached program information and subtitles
+    ├─ backup/ ........... Settings and records saved before updates
     ├─ log/ .............. Logs (deleted automatically after a while)
     ├─ bin/ .............. youtube-dl and ffmpeg (downloaded automatically)
     ├─ src/ .............. The program itself
