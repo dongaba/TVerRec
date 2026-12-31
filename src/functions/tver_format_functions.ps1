@@ -430,6 +430,27 @@ function Format-DescriptionText {
 }
 
 #----------------------------------------------------------------------
+# 番組情報のジャンルを、記録用の文字列に変換
+#----------------------------------------------------------------------
+function Format-GenreText {
+	<#
+		.SYNOPSIS
+			番組情報のジャンルを、「anime／アニメ／ヒーロー」のように、IDと名前を「／」でつないだ文字列にします。
+
+		.PARAMETER Genre
+			番組情報(contents-api)のgenresを指定します。
+
+		.OUTPUTS
+			[String]
+			IDと名前をつないだ文字列。ジャンルがなければ空文字。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][Object[]]$Genre)
+	$words = foreach ($item in $Genre) { [String](Get-JsonProperty $item @('id')) ; ([String](Get-JsonProperty $item @('name'))).Split('／') }
+	return (@($words).ForEach({ ([String]$_).Trim() }).Where({ $_ }) | Select-Object -Unique) -join '／'
+}
+
+#----------------------------------------------------------------------
 # 番組情報オブジェクトの作成(新旧APIで共通)
 #----------------------------------------------------------------------
 function Build-VideoInfoObject {
@@ -446,7 +467,7 @@ function Build-VideoInfoObject {
 			[PSCustomObject]
 			seriesName、seriesID、seriesPageURL、seasonName、seasonID、episodeNum、episodeID、episodePageURL、
 			episodeName、mediaName、providerName、broadcastDate、endTime、versionNum、isSubtitle、
-			videoInfoURL、descriptionText を持つオブジェクト。
+			videoInfoURL、descriptionText、genre を持つオブジェクト。
 	#>
 	[OutputType([PSCustomObject])]
 	Param (
@@ -464,7 +485,8 @@ function Build-VideoInfoObject {
 		[Parameter(Mandatory = $true)][AllowNull()]$VersionNum,
 		[Parameter(Mandatory = $true)][AllowNull()]$IsSubtitle,
 		[Parameter(Mandatory = $true)][String]$VideoInfoURL,
-		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$DescriptionText
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$DescriptionText,
+		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyString()][String]$Genre = ''
 	)
 	# 「《」と「》」で挟まれた文字の除去、シーズン名・エピソード番号・放送日の整形
 	$formatted = Format-VideoInfoText -SeriesName $SeriesName -SeasonName $SeasonName -EpisodeName $EpisodeName -EpisodeNum $EpisodeNum -BroadcastDate $BroadcastDate
@@ -486,5 +508,6 @@ function Build-VideoInfoObject {
 		isSubtitle      = $IsSubtitle
 		videoInfoURL    = $VideoInfoURL
 		descriptionText = $DescriptionText
+		genre           = $Genre
 	}
 }

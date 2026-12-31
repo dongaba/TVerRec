@@ -692,11 +692,13 @@ Describe 'Start-VideoDownloadProcess' {
 		$script:ytdlRandomIp = $false
 		$script:proxyUrl = ''
 		Mock Invoke-Ytdl {}
+		Mock Save-SeriesGenre {}
 		Mock Start-Sleep {}
 		Mock Write-Warning {}
 	}
-	It '番組ごとのディレクトリを作成して、youtube-dlを起動すること' {
+	It '番組ごとのディレクトリを作成し、ジャンルを記録して、youtube-dlを起動すること' {
 		Start-VideoDownloadProcess -VideoInfo $script:sdpVideoInfo 6>$null
+		Should -Invoke Save-SeriesGenre -Times 1 -Exactly
 		Test-Path -LiteralPath $script:sdpDir -PathType Container | Should -BeTrue
 		Should -Invoke Invoke-Ytdl -Times 1 -Exactly
 	}

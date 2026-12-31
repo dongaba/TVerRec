@@ -11,7 +11,7 @@ BeforeAll {
 
 	# TVerRecの写しを作ってスクリプトを実行し、画面の出力を返す
 	function Invoke-ScriptInSandbox {
-		Param ([String]$Name, [String[]]$Setting, [String[]]$IgnoreTitle = @())
+		Param ([String]$Name, [String[]]$Setting, [String[]]$IgnoreTitle = @(), [Hashtable]$DbFile = @{})
 		$appDir = Join-Path $script:sandbox 'app'
 		foreach ($dir in 'src', 'conf', 'resources', 'win', 'unix') { Copy-Item -LiteralPath (Join-Path $script:repoRoot $dir) -Destination (Join-Path $appDir $dir) -Recurse }
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'VERSION') -Destination $appDir
@@ -33,6 +33,7 @@ BeforeAll {
 		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/ignore.sample.conf') -Destination (Join-Path $appDir 'conf/ignore.conf')
 		Add-Content -LiteralPath (Join-Path $appDir 'conf/ignore.conf') -Encoding UTF8 -Value $IgnoreTitle
 		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/history.sample.csv') -Destination (Join-Path $appDir 'db/history.csv')
+		foreach ($fileName in $DbFile.Keys) { Set-Content -LiteralPath (Join-Path $appDir ('db/{0}' -f $fileName)) -Encoding UTF8 -Value $DbFile[$fileName] }
 		$pesterEnv = $env:PESTER
 		$env:PESTER = '1'
 		try { return @(& $script:pwshPath -NoProfile -File (Join-Path $appDir ('src/{0}.ps1' -f $Name)) 'web' 2>&1 | ForEach-Object { [String]$_ }) }
@@ -70,6 +71,22 @@ Describe 'move_video.ps1' {
 		Test-Path -LiteralPath (Join-Path $script:sandbox ('save/{0}/a.mp4' -f $nfc)) | Should -BeTrue
 		Test-Path -LiteralPath (Join-Path $script:sandbox 'save $HOME x/normal/b.mp4') | Should -BeTrue
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/saved/same')).Name | Should -Be @('c.mp4')
+	}
+	It '移動先に同じ名前のフォルダが複数あるとき、番組のジャンルで移し分け、ジャンルが分からない番組は残すこと(設定: <setting>)' -ForEach @(@{ setting = 'アニメ=■Anime;ドラマ=★Drama' }, @{ setting = 'アニメ=■Anime' }, @{ setting = '' }) {
+		foreach ($name in 'アニメ版.mp4', 'アニメ版.srt', 'ドラマ版.mp4', '不明.mp4') { New-TestVideo ('down/同名の番組/{0}' -f $name) }
+		foreach ($dir in 'save/★Drama/2023/同名の番組', 'save/■Anime/同名の番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting '$script:preferredLanguage = ''ja-JP''', ('$script:moveDirByGenre = ''{0}''' -f $setting), ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save')) -DbFile @{
+			'history.csv'      = @('"videoPage","videoSeriesPage","genre","series","season","title","media","broadcastDate","downloadDate","videoDir","videoName","videoPath","videoValidated","subtitle"') +
+			@(@('ep1', 'sr1', 'アニメ版'), @('ep2', 'sr2', 'ドラマ版')).ForEach({ '"https://tver.jp/episodes/{0}","https://tver.jp/series/{1}","","","","","","","2026-12-31 00:00:00","","{2}.mp4","同名の番組/{2}.mp4","1","1"' -f $_ })
+			'series_genre.csv' = @('"seriesID","genre"', '"sr1","anime／アニメ／ヒーロー"', '"sr2","drama／ドラマ"')
+		}
+		$getNames = { Param ($Dir) @(Get-ChildItem -LiteralPath (Join-Path $script:sandbox $Dir) -File -ErrorAction SilentlyContinue).Name | Sort-Object }
+		if ($setting) {
+			& $getNames 'save/■Anime/同名の番組' | Should -Be @('アニメ版.mp4', 'アニメ版.srt')
+			& $getNames 'save/★Drama/2023/同名の番組' | Should -Be @('ドラマ版.mp4')
+			& $getNames 'down/同名の番組' | Should -Be @('不明.mp4')
+		} else { @(& $getNames 'down/同名の番組').Count | Should -Be 4 }
+		@($output -match '同名のフォルダが複数').Count | Should -Be 1
 	}
 	It '移動先がシンボリックリンクでも移動すること(macOS・Linux)' -Skip:$IsWindows {
 		New-TestVideo 'down/normal/b.mp4'

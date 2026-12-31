@@ -102,12 +102,13 @@ function Get-VideoInfo {
 		$broadcastDate = Format-BroadcastDateLabel (Get-JsonProperty $episode @('broadcast_date_label'))
 		$descriptionText = Format-DescriptionText (Get-JsonProperty $episode @('description'))
 		$videoEpisodeNum = Format-NarrowText (Get-JsonProperty $episode @('index_no'))
+		$videoGenre = Format-GenreText -Genre (Get-JsonProperty $episode @('genres'))
 	} catch {
 		# * 新世代APIで取得できなかった場合は旧APIにフォールバック
 		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
 		return (Get-VideoInfoLegacy -EpisodeID $EpisodeID)
 	}
-	return Build-VideoInfoObject -SeriesName $videoSeries -SeriesID $videoSeriesID -SeasonName $videoSeason -SeasonID $videoSeasonID -EpisodeNum $videoEpisodeNum -EpisodeID $videoEpisodeID -EpisodeName $episodeName -MediaName $mediaName -ProviderName $providerName -BroadcastDate $broadcastDate -EndTime $endTime -VersionNum $null -IsSubtitle $isSubtitle -VideoInfoURL $tverVideoInfoURL -DescriptionText $descriptionText
+	return Build-VideoInfoObject -SeriesName $videoSeries -SeriesID $videoSeriesID -SeasonName $videoSeason -SeasonID $videoSeasonID -EpisodeNum $videoEpisodeNum -EpisodeID $videoEpisodeID -EpisodeName $episodeName -MediaName $mediaName -ProviderName $providerName -BroadcastDate $broadcastDate -EndTime $endTime -VersionNum $null -IsSubtitle $isSubtitle -VideoInfoURL $tverVideoInfoURL -DescriptionText $descriptionText -Genre $videoGenre
 }
 
 #----------------------------------------------------------------------

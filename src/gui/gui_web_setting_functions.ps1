@@ -53,7 +53,7 @@ function Get-WebSettingDefinition {
 			'tabOperation' = @(
 				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'guiMinimizeWindow', 'histRetentionPeriod', 'loopCycle',
 				'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck', 'skipEndedEpisodeInList', 'cleanupDownloadBaseDir',
-				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'moveConflictAction', 'deleteSubtitleLessOnMove',
+				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove',
 				'updateChannel'
 			)
 			'tabMypage' = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')

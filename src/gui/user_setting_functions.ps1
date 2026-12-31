@@ -50,7 +50,7 @@ function Get-UserSettingAttribute {
 		'downloadWhenEpisodeIdChanged', 'detailedProgress', 'embedSubtitle', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 		'windowShowStyle', 'ffmpegDecodeOption', 'ytdlOption', 'ytdlNonTVerFileName', 'forceSingleDownload', 'extractDescTextToList',
 		'listGenHistoryCheck', 'skipEndedEpisodeInList', 'updateChannel', 'videoContainerFormat', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir',
-		'deleteUnrenamedFile', 'moveConflictAction', 'deleteSubtitleLessOnMove', 'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs',
+		'deleteUnrenamedFile', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove', 'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs',
 		'proxyUrl', 'ytdlRandomIp', 'scheduleStop', 'preferredLanguage'
 	)
 }

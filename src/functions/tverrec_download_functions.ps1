@@ -283,7 +283,7 @@ function Start-VideoDownloadProcess {
 
 		.DESCRIPTION
 			番組ごとのディレクトリが必要な設定で、ディレクトリがなければ作成します(作成に失敗したら警告を出して中止します)。
-			そのあとyoutube-dlを起動し、1秒待機します。
+			番組のジャンルを記録し(番組の移動先を選ぶために使います)、youtube-dlを起動して、1秒待機します。
 
 		.PARAMETER VideoInfo
 			ダウンロードする番組の情報を指定します。
@@ -300,6 +300,7 @@ function Start-VideoDownloadProcess {
 		try { New-Item -ItemType Directory -Path $VideoInfo.fileDir -Force -ErrorAction Stop | Out-Null }
 		catch { Write-Warning ($script:msg.CreateEpisodeDirFailed) ; return }
 	}
+	Save-SeriesGenre -VideoInfo $VideoInfo
 	# youtube-dl起動
 	if ($script:ytdlRandomIp -and $script:proxyUrl) {
 		Write-Output ($script:msg.MediumBoldBorder)

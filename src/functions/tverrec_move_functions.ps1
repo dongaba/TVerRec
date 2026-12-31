@@ -58,6 +58,227 @@ function Group-DirectoryPathByLeaf {
 }
 
 #----------------------------------------------------------------------
+# 番組のジャンルを記録
+#----------------------------------------------------------------------
+function Save-SeriesGenre {
+	<#
+		.SYNOPSIS
+			シリーズごとの番組のジャンルを、ファイル(db/series_genre.csv)に記録します。
+
+		.DESCRIPTION
+			番組を移動するときに、ジャンルで移動先を選ぶために使います。配信が終わった番組のジャンルはTVerから取得できないため、ダウンロードするときに記録します。
+			同じ内容がすでに記録されていれば、何もしません。記録できなくても、ダウンロードは続けます。
+
+		.PARAMETER VideoInfo
+			ダウンロードする番組の情報を指定します。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	if (!(Test-Path Variable:Script:genreFilePath) -or !$script:genreFilePath) { return }
+	foreach ($name in 'seriesID', 'genre') { if (!$VideoInfo.PSObject.Properties[$name] -or !$VideoInfo.$name) { return } }
+	$seriesID = [String]$VideoInfo.seriesID
+	$genre = [String]$VideoInfo.genre
+	try {
+		if (!(Test-Path Variable:Script:seriesGenreSaved) -or ($null -eq $script:seriesGenreSaved)) { $script:seriesGenreSaved = Import-SeriesGenre }
+		if ($script:seriesGenreSaved[$seriesID] -eq $genre) { return }
+		# * ロックファイルがないと、ロックできずに待ち続けてしまう
+		if (!(Test-Path -LiteralPath $script:genreLockFilePath -PathType Leaf)) { New-Item -ItemType File -Path $script:genreLockFilePath -ErrorAction SilentlyContinue | Out-Null }
+		Wait-FileLock $script:genreLockFilePath
+		try { [PSCustomObject]@{ seriesID = $seriesID ; genre = $genre } | Add-CsvRecordWithRetry -Path $script:genreFilePath }
+		finally { Unlock-File $script:genreLockFilePath | Out-Null }
+		$script:seriesGenreSaved[$seriesID] = $genre
+	} catch { Write-Warning ($script:msg.GenreSaveFailed) ; Write-Warning ('　{0}' -f $_.Exception.Message) }
+}
+
+#----------------------------------------------------------------------
+# 記録した番組のジャンルを読み込み
+#----------------------------------------------------------------------
+function Import-SeriesGenre {
+	<#
+		.SYNOPSIS
+			記録した番組のジャンルを読み込みます。
+
+		.OUTPUTS
+			[Hashtable]
+			キーがシリーズのID、値がジャンル。同じシリーズの記録が複数あれば、後のものを使います。記録がなければ空。
+	#>
+	[OutputType([Hashtable])]
+	Param ()
+	$genres = @{}
+	if (Test-Path -LiteralPath $script:genreFilePath -PathType Leaf) {
+		foreach ($record in (Import-Csv -LiteralPath $script:genreFilePath -Encoding UTF8 -ErrorAction Stop)) {
+			if ($record.seriesID) { $genres[$record.seriesID] = [String]$record.genre }
+		}
+	}
+	return $genres
+}
+
+#----------------------------------------------------------------------
+# ジャンルごとの移動先の設定を読み取り
+#----------------------------------------------------------------------
+function ConvertFrom-GenreMoveSetting {
+	<#
+		.SYNOPSIS
+			ジャンルごとの移動先の設定($script:moveDirByGenre)を、ジャンルとフォルダの組にします。
+
+		.PARAMETER Setting
+			「アニメ=Anime;ドラマ=Drama」の形の文字列を指定します。
+
+		.OUTPUTS
+			[PSCustomObject[]]
+			Genre(ジャンル)とFolder(フォルダ)を持つオブジェクト。形が違う指定は、警告を表示して除きます。
+	#>
+	[OutputType([PSCustomObject])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$Setting)
+	foreach ($entry in $Setting.Split(';').Trim().Where({ $_ })) {
+		$genre, $folder = ($entry -split '[=＝]', 2).ForEach({ $_.Trim() })
+		if (!$genre -or !$folder -or !$folder.Trim('\', '/')) { Write-Warning ($script:msg.MoveGenreRuleInvalid -f $entry) ; continue }
+		[PSCustomObject]@{ Genre = $genre ; Folder = $folder }
+	}
+}
+
+#----------------------------------------------------------------------
+# 番組のジャンルで移動先を選択
+#----------------------------------------------------------------------
+function Select-DestinationByGenre {
+	<#
+		.SYNOPSIS
+			移動先の候補から、番組のジャンルに合うものを1つ選びます。
+
+		.DESCRIPTION
+			番組のジャンルに指定したフォルダの中にある候補が1つなら、それを選びます。
+			1つもなければ、ほかのジャンルに指定したフォルダの中にある候補を除き、残りが1つなら、それを選びます。
+			フォルダの大文字小文字と、濁点などの形式(NFC/NFD)の違いは区別しません。
+
+		.PARAMETER Path
+			移動先の候補のパスを指定します。
+
+		.PARAMETER Genre
+			番組のジャンル(Format-GenreTextの戻り値)を指定します。
+
+		.PARAMETER Rule
+			ジャンルとフォルダの組(ConvertFrom-GenreMoveSettingの戻り値)を指定します。
+
+		.OUTPUTS
+			[String]
+			選んだ移動先のパス。1つに決まらなければ空文字。
+	#>
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][String[]]$Path,
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$Genre,
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][PSCustomObject[]]$Rule
+	)
+	if (!$Genre -or !$Rule) { return '' }
+	$genreWords = $Genre.Split('／')
+	$own = [Collections.Generic.List[String]]::new()
+	$unassigned = [Collections.Generic.List[String]]::new()
+	foreach ($candidate in $Path) {
+		# パスを「/」で区切った形にそろえ、フォルダの名前が途中で切れずに一致するかを調べる
+		$target = '/{0}/' -f $candidate.Normalize([Text.NormalizationForm]::FormC).Replace('\', '/').Trim('/')
+		$matched = @($Rule.Where({ $target.Contains(('/{0}/' -f $_.Folder.Normalize([Text.NormalizationForm]::FormC).Replace('\', '/').Trim('/')), [StringComparison]::OrdinalIgnoreCase) }))
+		if ($matched.Count -eq 0) { $unassigned.Add($candidate) }
+		elseif ($matched.Where({ @($_.Genre -split '\s*[／/]\s*').Where({ $_ -in $genreWords }) })) { $own.Add($candidate) }
+	}
+	$selected = @(if ($own.Count -ne 0) { $own } else { $unassigned })
+	if ($selected.Count -eq 1) { return $selected[0] }
+	return ''
+}
+
+#----------------------------------------------------------------------
+# ダウンロード済みの番組ファイルのジャンルを取得
+#----------------------------------------------------------------------
+function Get-VideoFileGenre {
+	<#
+		.SYNOPSIS
+			ダウンロードディレクトリにある番組ファイルのジャンルを返します。
+
+		.DESCRIPTION
+			ダウンロード履歴から番組のシリーズを調べ、記録したジャンルを返します。
+			記録がなければ、TVerから番組情報を取得します(配信が終わった番組は取得できません)。
+			ダウンロード履歴とジャンルの記録は、はじめて使うときに読み込み、使い回します。
+
+		.PARAMETER Path
+			番組ファイルのパスを指定します。
+
+		.OUTPUTS
+			[String]
+			ジャンル(Format-GenreTextの戻り値)。分からなければ空文字。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# 字幕などのファイルも番組ファイルと同じ場所へ移動するため、拡張子を除いて比べる
+	$toKey = { Param ([String]$Value) ([IO.Path]::ChangeExtension($Value, $null)).Normalize([Text.NormalizationForm]::FormC).Replace('\', '/').Trim('/').ToLowerInvariant() }
+	try {
+		if (!(Test-Path Variable:Script:moveHistoryIndex) -or ($null -eq $script:moveHistoryIndex)) {
+			$index = @{}
+			foreach ($record in (Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -ErrorAction Stop)) {
+				if ($record.videoPath -and ($record.videoPath -ne '-- IGNORED --')) { $index[(& $toKey $record.videoPath)] = $record }
+			}
+			$script:moveSeriesGenre = Import-SeriesGenre
+			$script:moveHistoryIndex = $index
+		}
+		$record = $script:moveHistoryIndex[(& $toKey ([IO.Path]::GetRelativePath((Convert-Path -LiteralPath $script:downloadBaseDir), $Path)))]
+		if (!$record) { return '' }
+		$seriesID = ([String]$record.videoSeriesPage).Split('/')[-1]
+		if (!$script:moveSeriesGenre.ContainsKey($seriesID)) {
+			# * 取得できなくても、同じシリーズの番組ごとに問い合わせないように、結果を残す
+			$script:moveSeriesGenre[$seriesID] = ''
+			$videoInfo = Get-VideoInfo -EpisodeID (([String]$record.videoPage).Split('/')[-1]) -WarningAction SilentlyContinue 3>$null
+			if ($videoInfo) { $script:moveSeriesGenre[$seriesID] = [String]$videoInfo.genre }
+		}
+		return $script:moveSeriesGenre[$seriesID]
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) ; return '' }
+}
+
+#----------------------------------------------------------------------
+# 移動するファイルを移動先ごとにまとめる
+#----------------------------------------------------------------------
+function Get-MoveFileGroup {
+	<#
+		.SYNOPSIS
+			同じ名前の移動元と移動先のフォルダについて、移動するファイルを移動先ごとにまとめます。
+
+		.DESCRIPTION
+			移動先が1つなら、すべてのファイルをその移動先にまとめます。
+			移動先が複数あるときは、ファイルごとに、番組のジャンルで移動先を選びます。
+
+		.PARAMETER SourceDir
+			移動元のフォルダのパスを指定します。
+
+		.PARAMETER DestinationDir
+			移動先のフォルダのパスを指定します。
+
+		.PARAMETER Rule
+			ジャンルとフォルダの組(ConvertFrom-GenreMoveSettingの戻り値)を指定します。
+
+		.OUTPUTS
+			[PSCustomObject[]]
+			Source(移動元)、Destination(移動先。決まらなければ空文字)、Files(ファイル)を持つオブジェクト。
+	#>
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][String[]]$SourceDir,
+		[Parameter(Mandatory = $true)][String[]]$DestinationDir,
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][PSCustomObject[]]$Rule
+	)
+	foreach ($source in $SourceDir) {
+		$files = @(Get-ChildItem -LiteralPath $source -File -ErrorAction SilentlyContinue)
+		if ($DestinationDir.Count -eq 1) { [PSCustomObject]@{ Source = $source ; Destination = $DestinationDir[0] ; Files = $files } ; continue }
+		if (!$Rule) { [PSCustomObject]@{ Source = $source ; Destination = '' ; Files = $files } ; continue }
+		$files |
+			Group-Object -Property { Select-DestinationByGenre -Path $DestinationDir -Genre (Get-VideoFileGenre -Path $_.FullName) -Rule $Rule } |
+			ForEach-Object { [PSCustomObject]@{ Source = $source ; Destination = $_.Name ; Files = @($_.Group) } }
+	}
+}
+
+#----------------------------------------------------------------------
 # 番組ファイルの移動(移動先に同名ファイルがある場合の動作を指定可能)
 #----------------------------------------------------------------------
 function Move-VideoFileToDestination {
