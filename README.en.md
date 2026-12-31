@@ -148,8 +148,9 @@ Run the `.cmd` files in the `win` folder on Windows, or the `.sh` files in the `
 | `cui/start_tverrec` | Repeats downloading, deleting unneeded files, checking and organizing until you stop it |
 | `cui/stop_tverrec` | Stops `cui/start_tverrec` |
 | `cui/a.download_bulk`, `cui/b.delete_trash`, `cui/c.validate_video`, `cui/d.move_video` | Run the four steps above one at a time |
+| `cui/e.repair_subtitle` | Fixes subtitles that never appear (zero-second subtitles) in all saved programs |
 | `cui/x.generate_list`, `cui/y.download_list` | Create a list of programs, and download from the list |
-| `cui/z.download_single` | Downloads programs one by one |
+| `cui/z.download_single` | Downloads programs one by one (add program URLs when you run it to skip the prompt) |
 | `diagnose` | Checks whether TVerRec is ready to run |
 | `update_tverrec` | Updates TVerRec |
 

@@ -148,8 +148,9 @@ Windowsは`win`フォルダの`.cmd`、Mac・Linuxは`unix`フォルダの`.sh`�
 | `cui/start_tverrec` | ダウンロード、不要なファイルの削除、検証、整理を、止めるまで繰り返す |
 | `cui/stop_tverrec` | `cui/start_tverrec`を止める |
 | `cui/a.download_bulk`、`cui/b.delete_trash`、`cui/c.validate_video`、`cui/d.move_video` | 上の4つの処理を、1つずつ動かす |
+| `cui/e.repair_subtitle` | 保存済みの番組の、表示されない字幕(0秒字幕)をまとめて直す |
 | `cui/x.generate_list`、`cui/y.download_list` | 番組の一覧を作る、一覧からダウンロードする |
-| `cui/z.download_single` | 番組を1本ずつダウンロードする |
+| `cui/z.download_single` | 番組を1本ずつダウンロードする(番組のURLを付けて実行すると、入力を待たずにダウンロードする) |
 | `diagnose` | 動かす準備ができているかを診断する |
 | `update_tverrec` | TVerRecを更新する |
 

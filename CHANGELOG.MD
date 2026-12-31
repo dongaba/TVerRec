@@ -16,7 +16,7 @@
 
 ### 4.0.0 アップデートするときの注意
 
-- v3.xからv4.0.0への更新は、利用者が選んだ場合だけ進めるように変更。`update_tverrec`を実行すると、変わる点を表示し、`yes`と入力した場合だけ更新(入力できないタスクスケジューラなどからの実行では、更新せずに終了)。元のバージョンに自動で戻す機能はないため、必要に応じて、更新する前にTVerRecのフォルダのコピーを推奨
+- v3.xからv4.0.0への更新は、利用者が選んだ場合だけ進めるように変更。`update_tverrec`を実行すると、変わる点を表示し、`yes`と入力した場合だけ更新(入力できないタスクスケジューラなどからの実行では、更新せずに終了)。元のバージョンに自動で戻す機能はないため、必要に応じて、更新する前にTVerRecのフォルダのコピーを推奨(設定と履歴だけは、更新のたびに`backup`フォルダへ自動で保存)
 - Windowsの、専用のウィンドウのGUIを廃止。`win/TVerRec.cmd`で、ブラウザーで操作するGUIを起動するように変更。設定、キーワード、ダウンロードリスト、ダウンロード履歴は、そのまま引き継ぎ
 - 専用のウィンドウの設定画面(`win/Setting.cmd`)を廃止。設定は、ブラウザーで操作するGUIの設定画面で変更可能
 - 使わなくなった古いファイル(廃止したGUIのファイル、移動前の起動ファイルなど)は、アップデート時に自動で削除
@@ -46,6 +46,9 @@
   - 「番組を見る」画面に、番組の一覧を最初から作り直す「作り直す」ボタンを追加。作り直している間も、番組の選択と再生が可能(見た記録は維持。番組の追加や削除だけなら、「一覧を更新」で反映)
   - iPadやスマートフォンなどのほかの端末から、GUIの操作と番組の再生ができる機能を追加。「番組を見る」の「ほかの端末で開く」で使えるようにし、開いてよい端末を1台ずつ許可。端末ごとに「番組を見る」「AIとつなぐ」「操作と設定」から許可する内容を選べ、あとから変更も可能。TVerの認証情報は隠して表示(自分の端末どうしを安全につなぐ別のアプリ[Tailscale](https://tailscale.com/)が必要。家のLANやインターネットには非公開。既定は無効)
   - ClaudeやChatGPTなどのAIとつなぐ窓口(MCP)を追加。状況、空き容量、警告とエラー、保存した番組、ダウンロードの記録、統計、診断の確認と、TVerの番組の検索、キーワードの追加・無効化、ダウンロードの開始・停止を、AIに頼むことが可能。つなぎ方は「AIとつなぐ」に表示し、ほかの端末のAIは、その端末に「AIとつなぐ」を許可した場合だけ利用可能(番組を選んでの削除や移動、設定の表示と変更は不可)
+  - キーワードの画面に、最後の検索で番組が見つからなかったキーワードと、いつから見つからないかを表示し、選んで外せる欄を追加(自動では外さない。記録は`db/keyword_missing.csv`に保存) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-5078202)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12818170))
+  - TVerの番組・タレント・エピソードのページで押すと、その番組をキーワードの画面に追加できるブックマークを追加。エピソードのページから追加した場合は、その回だけのダウンロードも可能 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-4477334))
+  - メイン画面に、実行中の処理(ループ実行は、今の1周)が終わったらPCの電源を切る「電源を切る」を追加。切る前に60秒の猶予があり、取り消しも可能(Dockerを除く) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6651072))
   - 配色を、OSに合わせる・ライト・ダークから選べる設定を追加
   - ブラウザーを閉じた後にもう一度起動すると、起動中の画面を開き直す機能を追加(アップデート後などに起動し直す場合は、画面の「終了」ボタンで終了してから起動)
   - 画面の「終了」ボタンで終了すると、ブラウザーのタブも自動で閉じる機能を追加(ブラウザーが閉じることを許さない場合は、タブを閉じてよいことを表示)
@@ -57,10 +60,18 @@
   - TVerRecを動かす準備ができているかを確認し、問題の直し方を表示する診断(`win/diagnose.cmd`、`unix/diagnose.sh`)を追加。結果は、個人の情報を伏せて、GitHubのIssueなどに貼れる形でも表示
   - Mac・LinuxでGUIを起動するときに、PowerShellの有無を確認し、ない場合に入れ方を表示する機能を追加。HomebrewのあるMacと、Debian・Ubuntu系のLinuxでは、確認後のインストールにも対応
   - リリースに、使うだけなら不要なファイルを除いた配布用のzipを追加
+  - アップデートの前に、設定と履歴を`backup`フォルダのzipに自動で保存する機能を追加(新しい5件を保存。保存できない場合は、アップデートを中止)。zipには認証情報も含まれるため、ほかの人に渡さないよう注意 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/1#discussioncomment-4602010)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/69#discussioncomment-8574945))
 - ダウンロードと整理
   - ダウンロードリストの配信終了日時を過ぎた番組をスキップする設定`$script:skipEndedEpisodeInList`を追加。既定はスキップしない(`$false`) ([Issue #327](https://github.com/dongaba/TVerRec/issues/327))
   - 番組移動で、移動先に字幕付きの同名のファイルがある場合に、字幕のない移動元のファイルを削除する設定`$script:deleteSubtitleLessOnMove`を追加。既定は削除しない(`$false`) ([Issue #312](https://github.com/dongaba/TVerRec/issues/312))
   - 同じ番組名のドラマとアニメなどで、移動先に同じ名前のフォルダが複数ある場合に、番組のジャンルで移動先を選ぶ設定`$script:moveDirByGenre`を追加(例: `アニメ=Anime;ドラマ=Drama`)。既定は指定なし(従来どおり、移動せずに警告を表示) ([Issue #314](https://github.com/dongaba/TVerRec/issues/314)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13819317))
+  - 字幕を、番組ファイルとは別の字幕ファイル(`.srt`)としても保存する設定`$script:saveSubtitleFile`を追加。既定は保存しない(`$false`)。番組移動では、番組ファイルと一緒に移動 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19443202))
+  - 保存済みの番組の、表示時間が0秒で表示されない字幕をまとめて直す処理を追加(GUIのボタンと、`cui/e.repair_subtitle`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19407026))
+  - 予告、番宣、ダイジェスト、解説放送版など、本編ではない番組を、一括ダウンロードとリスト作成の対象から外す設定`$script:skipNonMainEpisode`を追加。番組名のかっこの中の言葉で判定。既定は外さない(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-17805556)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-15467649))
+  - `z.download_single`に番組のURLを付けて実行すると、入力を待たずにダウンロードする機能を追加(Windowsでは7件まで) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13192330))
+  - 個別ダウンロードの完了と失敗を、OSの通知で知らせる機能を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12711639))
+  - 処理をしている間、PCが自動でスリープしないようにする設定`$script:preventSleep`を追加。既定は無効(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13116472))
+  - 実行ログを`log`フォルダのファイルに保存する設定`$script:saveExecLog`と、残す日数の設定`$script:execLogRetentionDays`(既定は30日)を追加。既定は保存しない(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-7741160))
   - 起動時のPowerShellの新しいバージョンの確認を止める設定(`$script:disableCheckPowerShellUpdate`)を、GUIの設定画面に追加
   - キーワードサンプルファイルに、ニュースのジャンルと放送局のtagを追加
 
