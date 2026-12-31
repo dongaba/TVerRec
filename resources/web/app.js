@@ -2174,7 +2174,13 @@ function bindSetting() {
 	$('btnCancel').addEventListener('click', closeSetting);
 	$('btnSave').addEventListener('click', saveSetting);
 	$('btnExit').addEventListener('click', async () => {
-		try { await api('POST', '/api/exit', {}); state.stopped = true; showOverlay(label('WebExited')); }
+		try {
+			await api('POST', '/api/exit', {});
+			state.stopped = true;
+			// 閉じられるのは、TVerRecが開いたままのタブだけ(ブラウザーの決まり)。閉じられないときは、案内が残る
+			showOverlay(label('WebExited'));
+			window.close();
+		}
 		catch (error) { showMessage(error.status === 409 ? label('WebBusyExit') : error.message); }
 	});
 	$('fileCancel').addEventListener('click', () => $('dlgFile').close());
