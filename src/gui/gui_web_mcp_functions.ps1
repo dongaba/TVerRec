@@ -15,8 +15,8 @@
 			ほかの端末のAI → Tailscale → 中継 → GUI(/mcp)
 
 		AIにできるのは、Get-WebMcpToolに並べた操作だけです。画面用の操作(/api/)とは、別に作ってあります。
-		番組の移動・上書き、設定の表示と変更、端末の許可は、できません。
-		番組の削除と、ダウンロード対象外リストへの追加は、提案だけができ、利用者が画面で確かめてから行います(gui_web_assist_functions.ps1)。
+		番組の移動・上書き、端末の許可は、できません。設定は、認証情報やフォルダの場所を除いた一部だけを返します。
+		番組の削除、ダウンロード対象外リストへの追加、設定の変更は、提案だけができ、利用者が画面で確かめてから行います(gui_web_assist_functions.ps1)。
 		AIに返す文字からは、認証情報と、このPCのフォルダの場所を取り除きます(Protect-WebMcpText)。
 
 		手順には、2026-07-28版(要求ごとに版を伝える)と、それより前の版(最初にinitializeを送る)があり、両方に答えます。
@@ -34,6 +34,8 @@ $script:webMcpOldVersions = @('2025-11-25', '2025-06-18', '2025-03-26', '2024-11
 $script:webMcpMaxBody = 256KB
 # 1分間に受け付ける操作の数。AIが同じ操作を繰り返しても、画面が使えなくならないようにする
 $script:webMcpMaxCall = 120
+# 1本の番組に付けられる目次の数。操作の一覧にも書くので、mcp_bridge.ps1からも読める、このファイルに置く
+$script:webChapterMax = 60
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #region 手順(MCP)
@@ -302,12 +304,26 @@ function Get-WebMcpTool {
 	$number = { Param ($Key, $Min, $Max, $Default) [Ordered]@{ type = 'integer' ; description = [String]$script:msg.$Key ; minimum = $Min ; maximum = $Max ; default = $Default } }
 	$choice = { Param ($Key, $Values) [Ordered]@{ type = 'string' ; description = [String]$script:msg.$Key ; enum = $Values ; default = $Values[0] } }
 	$names = { Param ($Key) [Ordered]@{ type = 'array' ; description = [String]$script:msg.$Key ; items = @{ type = 'string' } ; minItems = 1 ; maxItems = 200 } }
+	$chapters = [Ordered]@{
+		type = 'array' ; description = [String]$script:msg.McpArgChapters ; maxItems = $script:webChapterMax
+		items = [Ordered]@{ type = 'object' ; properties = [Ordered]@{ time = (& $text 'McpArgChapterTime') ; title = (& $text 'McpArgChapterTitle') } ; required = @('time', 'title') ; additionalProperties = $false }
+	}
+	$changes = [Ordered]@{
+		type = 'array' ; description = [String]$script:msg.McpArgChanges ; minItems = 1 ; maxItems = 20
+		items = [Ordered]@{ type = 'object' ; properties = [Ordered]@{ name = (& $text 'McpArgSettingName') ; value = (& $text 'McpArgSettingValue') } ; required = @('name', 'value') ; additionalProperties = $false }
+	}
 	# Writeは、内容を変える操作。Destructiveは、途中のものが失われる操作。Openは、TVerに問い合わせる操作
 	$definitions = @(
 		@{ Name = 'check_health' ; Key = 'McpHealth' ; Properties = [Ordered]@{} }
 		@{ Name = 'get_status' ; Key = 'McpStatus' ; Properties = [Ordered]@{ log_lines = (& $number 'McpArgLogLines' 0 100 20) } }
 		@{ Name = 'search_saved_videos' ; Key = 'McpVideos' ; Properties = [Ordered]@{ query = (& $text 'McpArgVideoQuery') ; watched = (& $choice 'McpArgWatched' @('any', 'no', 'partly', 'yes')) ; limit = (& $number 'McpArgLimit' 1 50 20) ; offset = (& $number 'McpArgOffset' 0 1000000 0) } }
 		@{ Name = 'search_subtitles' ; Key = 'McpSubtitle' ; Properties = [Ordered]@{ query = (& $text 'McpArgSubtitleQuery') ; title = (& $text 'McpArgSubtitleTitle') ; limit = (& $number 'McpArgLimit' 1 20 10) ; offset = (& $number 'McpArgSubtitleOffset' 0 1000000 0) } ; Required = @('query') }
+		@{ Name = 'list_series_episodes' ; Key = 'McpSeries' ; Properties = [Ordered]@{ series = (& $text 'McpArgSeries') ; limit = (& $number 'McpArgLimit' 1 100 50) ; offset = (& $number 'McpArgOffset' 0 1000000 0) } ; Required = @('series') }
+		@{ Name = 'read_subtitles' ; Key = 'McpReadSubtitle' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; from_seconds = (& $number 'McpArgFromSeconds' 0 1000000 0) } ; Required = @('id') }
+		@{ Name = 'set_chapters' ; Key = 'McpChapter' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; chapters = $chapters } ; Required = @('id', 'chapters') ; Write = $true }
+		@{ Name = 'find_missing_episodes' ; Key = 'McpMissing' ; Properties = [Ordered]@{ series = (& $text 'McpArgSeriesFilter') ; days = (& $number 'McpArgMissingDays' 1 3650 60) } }
+		@{ Name = 'suggest_videos' ; Key = 'McpSuggest' ; Properties = [Ordered]@{ max_minutes = (& $number 'McpArgMaxMinutes' 0 1000 0) ; query = (& $text 'McpArgSuggestQuery') ; limit = (& $number 'McpArgLimit' 1 30 12) } }
+		@{ Name = 'get_viewing_habits' ; Key = 'McpHabit' ; Properties = [Ordered]@{} }
 		@{ Name = 'list_downloads' ; Key = 'McpDownloads' ; Properties = [Ordered]@{
 				from = (& $text 'McpArgFrom') ; to = (& $text 'McpArgTo') ; result = (& $choice 'McpArgResult' @('any', 'failed')) ; query = (& $text 'McpArgDownloadQuery')
 				limit = (& $number 'McpArgLimit' 1 100 50) ; offset = (& $number 'McpArgOffset' 0 1000000 0)
@@ -333,6 +349,8 @@ function Get-WebMcpTool {
 		@{ Name = 'propose_cleanup' ; Key = 'McpProposeCleanup' ; Properties = [Ordered]@{ ids = (& $names 'McpArgCleanupIds') ; reason = (& $text 'McpArgReason') } ; Required = @('ids', 'reason') ; Write = $true }
 		@{ Name = 'find_ignore_candidates' ; Key = 'McpIgnore' ; Properties = [Ordered]@{ min_count = (& $number 'McpArgMinCount' 2 100 5) } }
 		@{ Name = 'propose_ignore' ; Key = 'McpProposeIgnore' ; Properties = [Ordered]@{ text = (& $text 'McpArgIgnoreText') ; reason = (& $text 'McpArgReason') } ; Required = @('text', 'reason') ; Write = $true }
+		@{ Name = 'get_settings' ; Key = 'McpSetting' ; Properties = [Ordered]@{} }
+		@{ Name = 'propose_settings' ; Key = 'McpProposeSetting' ; Properties = [Ordered]@{ changes = $changes ; reason = (& $text 'McpArgReason') } ; Required = @('changes', 'reason') ; Write = $true }
 	)
 	return @($definitions.ForEach({
 				$title = [String]$script:msg.('{0}Title' -f $_.Key)
@@ -399,6 +417,18 @@ function Invoke-WebMcpTool {
 				Search-WebMcpSubtitle -Text (Get-WebMcpText -Value $Arguments['query']) -Title (Get-WebMcpText -Value $Arguments['title']) `
 					-Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 20 -Default 10) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0)
 			}
+			'list_series_episodes' { Get-WebMcpSeries -Text (Get-WebMcpText -Value $Arguments['series']) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 100 -Default 50) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0) }
+			'read_subtitles' { Get-WebMcpSubtitleText -Id (Get-WebMcpText -Value $Arguments['id']) -From (Get-WebMcpNumber -Value $Arguments['from_seconds'] -Min 0 -Max 1000000 -Default 0) }
+			'set_chapters' {
+				# 指定を忘れたときに、前の目次を消さない
+				if ($Arguments['chapters'] -isnot [System.Collections.IList]) { [String]$script:msg.McpChapterInvalid }
+				else { Set-WebMcpChapter -Id (Get-WebMcpText -Value $Arguments['id']) -Chapter @($Arguments['chapters']) }
+			}
+			'find_missing_episodes' { Get-WebMcpMissing -Text (Get-WebMcpText -Value $Arguments['series']) -Days (Get-WebMcpNumber -Value $Arguments['days'] -Min 1 -Max 3650 -Default 60) }
+			'suggest_videos' { Get-WebMcpSuggestion -Text (Get-WebMcpText -Value $Arguments['query']) -MaxMinutes (Get-WebMcpNumber -Value $Arguments['max_minutes'] -Min 0 -Max 1000 -Default 0) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 30 -Default 12) }
+			'get_viewing_habits' { Get-WebMcpHabit }
+			'get_settings' { Get-WebMcpSetting }
+			'propose_settings' { Add-WebMcpSetting -Change @(@($Arguments['changes']).Where({ $_ -is [System.Collections.IDictionary] }) | Select-Object -First 20) -Reason (Get-WebMcpText -Value $Arguments['reason']) }
 			'find_cleanup_candidates' {
 				Get-WebMcpCleanup -Watched (Get-WebMcpText -Value $Arguments['watched']) -OlderThanDays (Get-WebMcpNumber -Value $Arguments['older_than_days'] -Min 0 -Max 3650 -Default 0) -Sort (Get-WebMcpText -Value $Arguments['sort']) `
 					-Text (Get-WebMcpText -Value $Arguments['query']) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 100 -Default 30) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0)
@@ -693,7 +723,7 @@ function Find-WebMcpVideo {
 			$folder = [System.IO.Path]::GetDirectoryName($path)
 			$name = [System.IO.Path]::GetFileNameWithoutExtension($path)
 			$file = [System.IO.FileInfo]::new((Resolve-WebVideoPath -Path $path))
-			$item = [Ordered]@{ title = $name ; series = $(if ($folder -cin $roots) { '' } else { [System.IO.Path]::GetFileName($folder) }) }
+			$item = [Ordered]@{ id = $id ; title = $name ; series = $(if ($folder -cin $roots) { '' } else { [System.IO.Path]::GetFileName($folder) }) }
 			if ($file.Exists) { $item.saved = $file.LastWriteTime.ToString('yyyy-MM-dd') ; $item.megabytes = [Int]($file.Length / 1MB) }
 			if ($found.ContainsKey($id)) {
 				if ($found[$id][0] -gt 0) { $item.minutes = [Int][Math]::Round($found[$id][0] / 60) }

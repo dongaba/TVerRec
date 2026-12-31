@@ -214,6 +214,9 @@ $script:videoIndexFilePath = Join-Path $script:dbDir 'video_index.json.gz'
 $script:videoDetailFilePath = Join-Path $script:dbDir 'video_detail.tsv'
 $script:subtitleIndexFilePath = Join-Path $script:dbDir 'subtitle_index.tsv'
 
+# 番組の目次のパス(AIに頼んで作ったもの。「番組を見る」の画面に出す)
+$script:chapterFilePath = Join-Path $script:dbDir 'chapters.tsv'
+
 # ダウンロードリストのパス
 $script:listFilePath = Join-Path $script:listDir 'list.csv'
 $script:listFileSamplePath = Join-Path $script:sampleDir 'list.sample.csv'

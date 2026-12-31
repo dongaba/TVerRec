@@ -70,7 +70,7 @@ function showOverlay(text) { $('overlayText').textContent = text; $('overlay').h
 // btnで始まるラベルは、Windowsの専用ウィンドウのGUIと共用で、先頭に絵文字が付いている。この画面では、絵文字を外して、アイコンに置き換える
 const ICONS = {
 	btnLoop: 'loop', btnSingle: 'download', btnBulk: 'download-all', btnListGen: 'list-update', btnList: 'list-download',
-	btnDelete: 'trash', btnValidate: 'verify', btnMove: 'folder-move', btnRepair: 'captions', WebProposalOpen: 'ai', WebProposalCleanupYes: 'trash', WebProposalIgnoreYes: 'exclude', WebProposalNo: 'close',
+	btnDelete: 'trash', btnValidate: 'verify', btnMove: 'folder-move', btnRepair: 'captions', WebProposalOpen: 'ai', WebProposalCleanupYes: 'trash', WebProposalIgnoreYes: 'exclude', WebProposalSettingYes: 'settings', WebProposalNo: 'close',
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
@@ -1625,7 +1625,7 @@ async function loadStats(period) {
 
 // ---------------------------------------------------------------- 番組を見る
 const VIDEO_PAGE = 100;
-const video = { items: [], places: [], filters: {}, details: {}, detailed: 0, found: new Set(), foundFor: '', timer: 0, version: '', loaded: false, loading: false, sort: 'new', current: null, start: 0, watch: {}, savedAt: 0, isMarked: false, retry: 0 };
+const video = { items: [], places: [], filters: {}, details: {}, detailed: 0, found: new Set(), foundFor: '', timer: 0, version: '', loaded: false, loading: false, sort: 'new', current: null, start: 0, watch: {}, savedAt: 0, isMarked: false, retry: 0, chapters: [] };
 
 // 番組を見た記録(番組の名前ごとに、at=見た位置(秒)、of=長さ(秒)、done=最後まで見たか)。
 // どの端末からも続きを見られるように、TVerRecの側に保存する。場所ではなく名前で記録するので、番組を移動しても引き継がれる
@@ -1975,6 +1975,7 @@ function closeVideo() {
 	$('videoName').textContent = '';
 	$('videoNote').textContent = '';
 	$('videoText').textContent = '';
+	showChapters([]);
 	showView('viewMain');
 }
 
@@ -1986,13 +1987,47 @@ function playVideo(item) {
 	$('videoName').textContent = item.name;
 	$('videoNote').textContent = item.playable ? [item.series, formatDay(item.time), formatBytes(item.size)].filter(Boolean).join(' · ') : label(item.size < 0 ? 'WebVideoUnreadableText' : 'WebVideoNotPlayableText');
 	$('videoText').textContent = '';
-	api('GET', `/api/videos/detail?id=${item.id}`).then(({ text }) => { if (video.current === item) $('videoText').textContent = text; }).catch(() => { /* 説明文は空のままにする */ });
+	showChapters([]);
+	api('GET', `/api/videos/detail?id=${item.id}`).then(({ text, chapters }) => { if (video.current !== item) return; $('videoText').textContent = text; showChapters(item.playable ? chapters : []); }).catch(() => { /* 説明文は空のままにする */ });
 	$('videoBlank').hidden = true;
 	$('videoPlayer').scrollIntoView({ block: 'nearest' });
 	showWatchButton();
 	if (!item.playable) return;
 	const seen = watchOf(item);
 	startVideo(seen && !seen.done ? seen.at : 0);
+}
+
+// AIに頼んで作った目次。押すと、その場面から再生する
+function showChapters(chapters) {
+	video.chapters = chapters;
+	$('videoChapters').hidden = !chapters.length;
+	$('videoChapterList').replaceChildren(...chapters.map((chapter) => {
+		const button = el('button', { type: 'button', className: 'video-chapter' }, [el('time', { textContent: formatClock(chapter.at) }), el('span', { textContent: chapter.title })]);
+		button.addEventListener('click', () => {
+			const screen = $('videoScreen');
+			// 読み込む前に押したときは、読み込んだあとに移る
+			if (screen.readyState) screen.currentTime = chapter.at; else video.start = chapter.at;
+			screen.play().catch(() => { /* 再生ボタンが押されるのを待つ */ });
+		});
+		return el('li', {}, button);
+	}));
+	markChapter();
+}
+
+// いまの場面の目次に、印を付ける
+function markChapter() {
+	if (!video.chapters.length) return;
+	const at = $('videoScreen').currentTime + 0.5;
+	const now = video.chapters.reduce((found, chapter, index) => (chapter.at <= at ? index : found), -1);
+	[...$('videoChapterList').children].forEach((item, index) => { if (index === now) item.firstChild.setAttribute('aria-current', 'true'); else item.firstChild.removeAttribute('aria-current'); });
+}
+
+async function clearChapters() {
+	const item = video.current;
+	try {
+		await api('POST', '/api/videos/chapters/clear', { id: item.id });
+		if (video.current === item) showChapters([]);
+	} catch (error) { showMessage(error.message); }
 }
 
 function startVideo(from) {
@@ -2006,7 +2041,7 @@ function startVideo(from) {
 
 function watchVideo(screen) {
 	screen.addEventListener('loadedmetadata', () => { if (video.start) { screen.currentTime = Math.min(video.start, screen.duration - 1); video.start = 0; } });
-	screen.addEventListener('timeupdate', () => { if (Date.now() - video.savedAt > 30000) saveWatch(); });
+	screen.addEventListener('timeupdate', () => { markChapter(); if (Date.now() - video.savedAt > 30000) saveWatch(); });
 	screen.addEventListener('pause', () => saveWatch());
 	screen.addEventListener('ended', () => saveWatch(true));
 	screen.addEventListener('playing', () => { video.retry = 0; });
@@ -2199,9 +2234,29 @@ const proposalChosen = () => [...$('proposalBody').querySelectorAll('input:check
 
 function sumProposal() {
 	const ids = new Set(proposalChosen());
+	if (proposalNow.type === 'setting') { $('proposalSum').textContent = ''; $('proposalYes').disabled = ids.size === 0; return; }
 	const size = proposalNow.items.filter((item) => ids.has(item.id)).reduce((total, item) => total + item.size, 0);
 	$('proposalSum').textContent = label('WebProposalSelected', ids.size, (size / 1024 ** 3).toFixed(1));
 	$('proposalYes').disabled = ids.size === 0;
+}
+
+// 提案の種類ごとの文言
+const PROPOSAL_LABELS = {
+	cleanup: { text: 'WebProposalCleanupText', yes: 'WebProposalCleanupYes' },
+	ignore: { text: 'WebProposalIgnoreText', yes: 'WebProposalIgnoreYes' },
+	setting: { text: 'WebProposalSettingText', yes: 'WebProposalSettingYes' }
+};
+
+// 設定の値。空なら、デフォルト値
+const settingText = (value, item) => value || (item.defaultText ? label('WebProposalSettingDefault', item.defaultText) : label('SettingDefault'));
+
+function buildProposalSetting(item) {
+	return el('label', { className: 'proposal-item proposal-setting' }, [
+		el('input', { type: 'checkbox', value: item.name, checked: true, onchange: sumProposal }),
+		el('span', { className: 'proposal-name', textContent: item.label }),
+		el('span', { className: 'proposal-change', textContent: label('WebProposalSettingChange', settingText(item.from, item), settingText(item.to, item)) }),
+		el('span', { className: 'proposal-note', textContent: item.desc })
+	]);
 }
 
 async function openProposal() {
@@ -2211,11 +2266,11 @@ async function openProposal() {
 		if (items.length === 0) { $('dlgProposal').close(); showMessage(label('WebProposalNone')); return; }
 		[proposalNow] = items;
 		const isCleanup = proposalNow.type === 'cleanup';
-		$('proposalText').textContent = label(isCleanup ? 'WebProposalCleanupText' : 'WebProposalIgnoreText');
+		$('proposalText').textContent = label(PROPOSAL_LABELS[proposalNow.type].text);
 		$('proposalReason').textContent = proposalNow.reason ? label('WebProposalReason', proposalNow.reason) : '';
 		$('proposalYes').className = `btn ${isCleanup ? 'btn-danger' : 'btn-primary'}`;
 		$('proposalYes').disabled = false;
-		setLabel($('proposalYes'), isCleanup ? 'WebProposalCleanupYes' : 'WebProposalIgnoreYes');
+		setLabel($('proposalYes'), PROPOSAL_LABELS[proposalNow.type].yes);
 		if (isCleanup) {
 			const watched = { yes: 'WebProposalSeen', partly: 'WebProposalSeenPartly', no: 'WebProposalNotSeen' };
 			$('proposalBody').replaceChildren(...proposalNow.items.map((item) => el('label', { className: 'proposal-item' }, [
@@ -2223,6 +2278,9 @@ async function openProposal() {
 				el('span', { className: 'proposal-name', textContent: item.title }),
 				el('span', { className: 'proposal-note', textContent: `${label(watched[item.watched])}　${item.saved}　${formatBytes(item.size)}` }),
 			])));
+			sumProposal();
+		} else if (proposalNow.type === 'setting') {
+			$('proposalBody').replaceChildren(...proposalNow.items.map(buildProposalSetting));
 			sumProposal();
 		} else {
 			$('proposalBody').replaceChildren(
@@ -2240,7 +2298,7 @@ async function answerProposal(accept) {
 	const buttons = [$('proposalYes'), $('proposalNo')];
 	for (const button of buttons) button.disabled = true;
 	try {
-		const result = await api('POST', '/api/proposals', { id: proposalNow.id, accept, items: accept && proposalNow.type === 'cleanup' ? proposalChosen() : [] });
+		const result = await api('POST', '/api/proposals', { id: proposalNow.id, accept, items: accept && proposalNow.type !== 'ignore' ? proposalChosen() : [] });
 		$('dlgProposal').close();
 		const count = Number($('btnProposal').dataset.count) - 1;
 		showProposalCount(Math.max(0, count));
@@ -2263,7 +2321,7 @@ async function loadInit() {
 	$('btnMcp').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
 	document.querySelector('.top-nav').hidden = init.videoOnly;
-	$('videoClose').hidden = $('videoRebuild').hidden = init.videoOnly;
+	$('videoClose').hidden = $('videoRebuild').hidden = $('videoChapterClear').hidden = init.videoOnly;
 	applyLabels();
 	return init;
 }
@@ -2329,6 +2387,7 @@ function bindKeyword() {
 // 「番組を見る」の画面
 function bindVideo() {
 	$('btnVideo').addEventListener('click', openVideo);
+	$('videoChapterClear').addEventListener('click', clearChapters);
 	$('videoClose').addEventListener('click', closeVideo);
 	$('videoRefresh').addEventListener('click', () => loadVideos('refresh'));
 	$('videoRebuild').addEventListener('click', () => { $('rebuildText').textContent = label('WebVideoRebuildText'); $('dlgRebuild').showModal(); });

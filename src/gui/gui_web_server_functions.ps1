@@ -505,7 +505,11 @@ function Invoke-WebRequestHandler {
 		'GET /api/videos/search' { return (New-WebJsonResponse -Data @{ ids = @(Find-WebVideoText -Text ([String]$Request.Query['text'])) }) }
 		'GET /api/videos/detail' {
 			$detail = $script:webVideoDetail.Found[[String]$Request.Query['id']]
-			return (New-WebJsonResponse -Data @{ text = $(if ($null -ne $detail) { $detail[2] } else { '' }) })
+			return (New-WebJsonResponse -Data @{ text = $(if ($null -ne $detail) { $detail[2] } else { '' }) ; chapters = @(Get-WebChapter -Id ([String]$Request.Query['id'])) })
+		}
+		'POST /api/videos/chapters/clear' {
+			$isCleared = Save-WebChapter -Id ([String]$body['id']) -Chapter @()
+			return (New-WebJsonResponse -Status $(if ($isCleared) { 200 } else { 409 }) -Data $(if ($isCleared) { @{ ok = $true } } else { @{ error = [String]$script:msg.WebFileBusy } }))
 		}
 		'GET /api/videos/watch' { return (New-WebJsonResponse -Data (Get-WebWatchRecord)) }
 		'POST /api/videos/watch' {

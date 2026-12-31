@@ -5,10 +5,10 @@
 ###################################################################################
 <#
 	.SYNOPSIS
-		AI専用の窓口(gui_web_mcp_functions.ps1)から使う、1本だけの保存、見逃し防止、字幕の検索、片付けと除外の提案の関数を定義します。
+		AI専用の窓口(gui_web_mcp_functions.ps1)から使う、1本だけの保存、見逃し防止、字幕の検索、片付け・除外・設定の提案の関数を定義します。
 
 	.DESCRIPTION
-		番組の削除と、ダウンロード対象外リストへの追加は、AIにはできません。
+		番組の削除、ダウンロード対象外リストへの追加、設定の変更は、AIにはできません。
 		AIができるのは提案だけで、TVerRecの画面で利用者が確かめて「はい」と答えたときに、はじめて行います。
 
 	.NOTES
@@ -668,7 +668,7 @@ function Search-WebMcpSubtitle {
 				if ($scenes.Count -ge 5) { continue }
 				$scenes.Add([Ordered]@{ time = [TimeSpan]::FromSeconds($seconds).ToString('h\:mm\:ss') ; text = (@($lines[$from..$to].ForEach({ $_.Substring($_.IndexOf("`t") + 1) })) -join ' / ') })
 			}
-			if ($count -gt 0) { $videos.Add([Ordered]@{ title = $name ; scenes = $scenes.ToArray() ; scene_count = $count }) }
+			if ($count -gt 0) { $videos.Add([Ordered]@{ id = $id ; title = $name ; scenes = $scenes.ToArray() ; scene_count = $count }) }
 		}
 	} finally { if ($null -ne $stream) { $stream.Dispose() } }
 	$result = [Ordered]@{ videos = $videos.ToArray() ; with_subtitles = $subtitle.Found.Count ; next_offset = $next }
@@ -947,6 +947,172 @@ function Add-WebMcpIgnore {
 }
 
 #----------------------------------------------------------------------
+# 設定の提案
+#----------------------------------------------------------------------
+function Get-WebSettingRule {
+	<#
+		.SYNOPSIS
+			AIが変更を提案できる設定項目と、選べる値を返します。
+
+		.DESCRIPTION
+			選択肢から選ぶ項目と、数の項目のうち、変えても、番組や記録が消えず、更新も止まらないものだけです。
+			番組を消す設定や、ツールの更新を止める設定は、利用者が設定画面で変えます。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			項目の名前ごとに、Choices(選べる値)か、Min、Max。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$definition = Get-WebSettingDefinition
+	$rules = [Ordered]@{}
+	foreach ($entry in @(
+			@('loopCycle', 60, 86400), @('execLogRetentionDays', 1, 3650), @('multithreadNum', 1, 100), @('guiMaxExecLogLines', 100, 100000),
+			@('parallelDownloadFileNum', 1, 20), @('parallelDownloadNumPerFile', 1, 50), @('rateLimit', 0, 1000000), @('ytdlTimeoutSec', 0, 86400), @('timeoutSec', 5, 600),
+			@('minDownloadWorkDirCapacity', 100, 10000000), @('minDownloadBaseDirCapacity', 100, 10000000)
+		)) { $rules[$entry[0]] = @{ Min = $entry[1] ; Max = $entry[2] } }
+	$blocked = @(
+		'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'deleteSubtitleLessOnMove', 'moveConflictAction',
+		'updateChannel', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate', 'disableCheckTVerRecUpdate', 'preferredYoutubedl', 'disableValidation'
+	)
+	foreach ($name in $definition.TrueFalseItems) { if ($name -cnotin $blocked) { $rules[$name] = @{ Choices = @([String]$script:msg.SettingTrue, [String]$script:msg.SettingFalse) } } }
+	foreach ($name in $definition.Options.Keys) { if ($name -cnotin $blocked) { $rules[$name] = @{ Choices = @($definition.Options[$name]) } } }
+	# 画質を選ぶ項目。自由に書ける項目なので、設定画面のボタンにある値だけにする
+	$rules['ytdlOption'] = @{ Choices = @($definition.Presets['ytdlOption'].ForEach({ $_.Value }).Where({ $_ })) }
+	return $rules
+}
+
+function Get-WebMcpSetting {
+	<#
+		.SYNOPSIS
+			設定項目の名前、説明、いまの値を返します。認証情報、フォルダの場所、自由に書ける項目の内容は返しません。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$schema = Get-WebSettingSchema
+	$rules = Get-WebSettingRule
+	$definition = Get-WebSettingDefinition
+	$fixed = @($schema.overrides.ForEach({ $_.name }))
+	$hidden = [System.Collections.Generic.List[String]]::new()
+	$items = @(foreach ($item in $schema.items) {
+			$rule = $rules[$item.name]
+			$choices = @(if ($null -eq $rule) { $item.options } elseif ($rule.ContainsKey('Choices')) { $rule.Choices })
+			# 選択肢も数の範囲もない項目には、フォルダの場所や認証情報が入ることがある
+			if (($null -eq $rule) -and ($choices.Count -eq 0)) { $hidden.Add($item.label) ; continue }
+			$isCustom = !(Test-WebSettingValue -Rule $(if ($null -ne $rule) { $rule } else { @{ Choices = $choices } }) -Value $item.value) -or ($item.name -cin $fixed)
+			$entry = [Ordered]@{
+				name = $item.name ; label = $item.label ; description = $item.desc
+				value = $(if ($isCustom) { [String]$script:msg.McpSettingCustom } elseif ($item.value) { $item.value } else { 'default' })
+				default = [String]$item.defaultText ; can_propose = ($null -ne $rule) -and !$isCustom
+			}
+			if ($choices.Count -gt 0) { $entry.choices = $choices } else { $entry.min = $rule.Min ; $entry.max = $rule.Max }
+			if ($item.name -cin @($definition.Presets.Keys)) { $entry.choice_labels = @($definition.Presets[$item.name].Where({ $_.Value }).ForEach({ [String]$script:msg.($_.Label) })) }
+			$entry
+		})
+	return [Ordered]@{ settings = $items ; not_shown = $hidden.ToArray() }
+}
+
+function Test-WebSettingValue {
+	<#
+		.SYNOPSIS
+			設定の値が、選択肢か、数の範囲に入っているかどうかを返します。空文字列(デフォルト値)は、入っているとみなします。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $true)][Hashtable]$Rule,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Value
+	)
+	if (!$Value) { return $true }
+	if ($Rule.ContainsKey('Choices')) { return $Value -cin $Rule.Choices }
+	$number = 0
+	return ($Value -cmatch '\A[0-9]{1,9}\z') -and [Int]::TryParse($Value, [Ref]$number) -and ($number -ge $Rule.Min) -and ($number -le $Rule.Max)
+}
+
+function Add-WebMcpSetting {
+	<#
+		.SYNOPSIS
+			設定を変える提案を、TVerRecの画面に出します。変えるのは、利用者が画面で確かめたあとです。
+
+		.PARAMETER Change
+			name(項目の名前)と、value(新しい値。defaultなら、デフォルト値に戻す)の組。
+
+		.PARAMETER Reason
+			利用者に見せる理由。
+
+		.OUTPUTS
+			[Object]
+			提案できなければ、理由の文字列。
+	#>
+	[OutputType([Object])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$Change,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Reason
+	)
+	if ($script:webProposals.Count -ge $script:webProposalMax) { return [String]$script:msg.McpProposalFull }
+	$rules = Get-WebSettingRule
+	$schema = Get-WebSettingSchema
+	$fixed = @($schema.overrides.ForEach({ $_.name }))
+	$items = [Ordered]@{}
+	foreach ($entry in $Change) {
+		$name = [String]$entry['name']
+		$value = [String]$entry['value']
+		if ($value -ceq 'default') { $value = '' }
+		# 「する」「しない」は、AIがtrueやfalseと書くことがある
+		$rule = if ($rules.Contains($name)) { $rules[$name] } else { $null }
+		if (($null -ne $rule) -and $rule.ContainsKey('Choices') -and ($rule.Choices -ccontains [String]$script:msg.SettingTrue)) { if ($value -eq 'true') { $value = [String]$script:msg.SettingTrue } elseif ($value -eq 'false') { $value = [String]$script:msg.SettingFalse } }
+		if (($null -eq $rule) -or ($name -cin $fixed)) { return ([String]$script:msg.McpSettingBlocked -f $name) }
+		if (!(Test-WebSettingValue -Rule $rule -Value $value)) { return ([String]$script:msg.McpSettingInvalid -f $name) }
+		$item = $schema.items.Where({ $_.name -ceq $name }, 'First')[0]
+		# 自分で書いた式などは、置き換えない
+		if (!(Test-WebSettingValue -Rule $rule -Value $item.value)) { return ([String]$script:msg.McpSettingBlocked -f $name) }
+		# デフォルト値と同じ値を書いても、動きは変わらない
+		if (($item.value -ceq $value) -or (!$item.value -and ($value -ceq [String]$item.defaultText))) { continue }
+		$items[$name] = [Ordered]@{ name = $name ; label = $item.label ; desc = $item.desc ; from = $item.value ; to = $value ; defaultText = [String]$item.defaultText }
+	}
+	if ($items.Count -eq 0) { return [Ordered]@{ result = 'no_change' } }
+	Add-WebProposal -Type 'setting' -Reason $Reason -Content @{ items = @($items.Values) }
+	return [Ordered]@{ result = 'waiting_for_user' ; count = $items.Count ; note = [String]$script:msg.McpProposalNote }
+}
+
+function Set-WebProposedSetting {
+	<#
+		.SYNOPSIS
+			利用者が画面で選んだ設定の変更を、設定ファイルに保存します。ほかの設定は変えません。
+
+		.PARAMETER Change
+			変える項目(Add-WebMcpSettingが作ったもの)。
+
+		.OUTPUTS
+			[String]
+			変えたら空文字列。変えられなければ、理由。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面のボタンからのみ呼び出し、確認は画面で行う')]
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$Change)
+	if ($Change.Count -eq 0) { return '' }
+	$schema = Get-WebSettingSchema
+	$values = @{}
+	foreach ($item in $schema.items) { $values[$item.name] = $item.value }
+	$fixed = @($schema.overrides.ForEach({ $_.name }))
+	foreach ($item in $Change) {
+		# 提案のあとに、設定が変わっていれば、上書きしない
+		if (($values[$item.name] -cne $item.from) -or ($item.name -cin $fixed)) { return ([String]$script:msg.WebProposalSettingChanged -f $item.label) }
+		$values[$item.name] = $item.to
+	}
+	$reason = Save-WebUserSetting -Values $values -Schedule $schema.schedule
+	if ($reason) { return ([String]$script:msg.WebSettingNotSaved -f $reason) }
+	try { Update-WebSetting }
+	catch { return ([String]$script:msg.WebSettingLoadFailed -f $_.Exception.Message) }
+	return ''
+}
+
+#----------------------------------------------------------------------
 # 提案の追加
 #----------------------------------------------------------------------
 function Add-WebProposal {
@@ -959,7 +1125,7 @@ function Add-WebProposal {
 	#>
 	[OutputType([Void])]
 	Param (
-		[Parameter(Mandatory = $true)][ValidateSet('cleanup', 'ignore')][String]$Type,
+		[Parameter(Mandatory = $true)][ValidateSet('cleanup', 'ignore', 'setting')][String]$Type,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Reason,
 		[Parameter(Mandatory = $true)][Hashtable]$Content
 	)
@@ -985,7 +1151,7 @@ function Complete-WebProposal {
 			行うかどうか。
 
 		.PARAMETER Item
-			片付けの提案で、利用者が選んだ番組の番号。提案にない番組は、消しません。
+			片付けの提案で利用者が選んだ番組の番号か、設定の提案で利用者が選んだ項目の名前。提案にないものは、消したり変えたりしません。
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
@@ -1008,6 +1174,11 @@ function Complete-WebProposal {
 		if ($text -and !$text.EndsWith("`n")) { $text += "`n" }
 		if ((Save-WebFileContent -Name 'btnIgnoreOpen' -Text ('{0}{1}{2}' -f $text, $proposal.text, "`n") -Stamp $file.stamp) -ne 'saved') { return [Ordered]@{ ok = $false ; message = [String]$script:msg.WebFileBusy } }
 		$result.message = [String]$script:msg.WebProposalIgnoreDone -f $proposal.text
+	} elseif ($Accept -and ($proposal.type -ceq 'setting')) {
+		$chosen = @($proposal.items.Where({ $_.name -cin $Item }))
+		$problem = Set-WebProposedSetting -Change $chosen
+		if ($problem) { return [Ordered]@{ ok = $false ; message = $problem } }
+		$result.message = [String]$script:msg.WebProposalSettingDone -f $chosen.Count
 	} elseif ($Accept) {
 		$chosen = @($proposal.items.Where({ $_.id -cin $Item }))
 		$done = @(Remove-WebVideo -Video $chosen)
