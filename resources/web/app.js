@@ -961,6 +961,29 @@ function buildSchedule(setting) {
 	return el('div', {}, [el('p', { className: 'desc', textContent: label('scheduleSpecify') }), table]);
 }
 
+// 説明の文章を、段落と箇条書きに分ける(改行ごとに1つの段落。「・」か「- 」で始まる行は、箇条書き)
+function buildDescription(text) {
+	const blocks = [];
+	for (const line of text.split('\n').map((part) => part.trim()).filter(Boolean)) {
+		const point = line.match(/^(?:・|- )(.+)$/);
+		if (!point) { blocks.push(el('p', { textContent: line })); continue; }
+		if (blocks.at(-1)?.tagName !== 'UL') blocks.push(el('ul'));
+		blocks.at(-1).append(el('li', { textContent: point[1] }));
+	}
+	return el('div', { className: 'desc' }, blocks);
+}
+
+// 項目の説明を開く・たたむ
+function setHelpOpen(head, isOpen) {
+	$(head.getAttribute('aria-controls')).hidden = !isOpen;
+	head.setAttribute('aria-expanded', String(isOpen));
+}
+
+// 表示している分類の、すべての項目の説明を開く・たたむ
+function setAllHelpOpen(isOpen) {
+	for (const head of document.querySelectorAll('#settingItems section:not([hidden]) .item-label')) setHelpOpen(head, isOpen);
+}
+
 function showSettingTab(tabName) {
 	for (const button of $('settingTabs').children) button.setAttribute('aria-selected', String(button.dataset.tab === tabName));
 	for (const section of $('settingItems').children) section.hidden = section.dataset.tab !== tabName;
@@ -1092,13 +1115,14 @@ async function openSetting(received, returnTo = '') {
 		for (const item of setting.items.filter((entry) => entry.tab === tab.name)) {
 			const { field, input } = buildField(item);
 			// 左に項目名、そのすぐ右に入力欄を置く。項目名を押すと、入力欄の下に説明を開く(説明を入力欄と同じ列に置くと、どの画面の幅でも読みやすい長さで折り返せる)
-			const help = el('div', { className: 'item-help', id: `help-${item.name}`, hidden: true }, el('p', { className: 'desc', textContent: item.desc }));
+			const help = el('div', { className: 'item-help', id: `help-${item.name}`, hidden: true }, buildDescription(item.desc));
 			// 値を入力している間は、入力欄の薄い文言が見えないので、説明の下にも既定値を表示する(入力欄に収まらない長い値も、ここで全部読める)
 			if (item.defaultText !== null && item.defaultText !== undefined) help.append(el('p', { className: 'desc', textContent: defaultLabel(item) }));
+			if (item.wiki) help.append(el('p', { className: 'desc' }, el('a', { href: item.wiki.url, target: '_blank', rel: 'noopener noreferrer', textContent: label('WebSettingWiki', item.wiki.title) })));
 			const head = el('button', { type: 'button', className: 'item-label', id: `label-${item.name}`, textContent: item.label });
 			head.setAttribute('aria-expanded', 'false');
 			head.setAttribute('aria-controls', help.id);
-			head.addEventListener('click', () => { help.hidden = !help.hidden; head.setAttribute('aria-expanded', String(!help.hidden)); });
+			head.addEventListener('click', () => setHelpOpen(head, help.hidden));
 			input.setAttribute('aria-labelledby', head.id);
 			input.setAttribute('aria-describedby', help.id);
 			const value = el('div', { className: 'item-value' }, field);
@@ -2854,6 +2878,8 @@ function bindSetting() {
 	$('btnSetting').addEventListener('click', () => openSetting());
 	$('btnCancel').addEventListener('click', closeSetting);
 	$('btnSave').addEventListener('click', saveSetting);
+	$('helpExpand').addEventListener('click', () => setAllHelpOpen(true));
+	$('helpCollapse').addEventListener('click', () => setAllHelpOpen(false));
 	$('btnExit').addEventListener('click', async () => {
 		try {
 			await api('POST', '/api/exit', {});

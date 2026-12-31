@@ -1309,6 +1309,26 @@ Describe 'Get-WebSettingSchema' {
 		@($schema.items.Where({ $_.tab -ne '' }).ForEach({ $_.tab }) | Sort-Object -Unique) | Should -Be @($schema.tabs.ForEach({ $_.name }) | Sort-Object)
 	}
 
+	It '<Language>: 説明に、文字の置き換えの跡や、行の終わりの空白がないこと' -ForEach @(@{ Language = 'ja-JP' }, @{ Language = 'en-US' }) {
+		Set-StrictMode -Version Latest
+		$script:preferredLanguage = $Language
+		Update-WebLanguage
+		foreach ($item in (Get-WebSettingSchema).items) { $item.desc | Should -Not -Match '&(lt|gt|amp|quot);|[ \t](\n|$)' -Because ('{0}の説明' -f $item.name) }
+	}
+
+	It 'Wikiのページを決めた項目だけに、そのページのリンクを返すこと' {
+		Set-StrictMode -Version Latest
+		$pages = (Get-WebSettingDefinition).WikiPages
+		$items = (Get-WebSettingSchema).items
+		@($items.Where({ $null -ne $_.wiki }).ForEach({ $_.name }) | Sort-Object) | Should -Be @($pages.Keys | Sort-Object)
+		$option = $items.Where({ $_.name -eq 'ytdlOption' })[0].wiki
+		$option.title | Should -Be '解像度を指定して保存する'
+		[Uri]::UnescapeDataString($option.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/解像度を指定して保存する'
+		$decode = $items.Where({ $_.name -eq 'ffmpegDecodeOption' })[0].wiki
+		$decode.title | Should -Be '高度な設定'
+		[Uri]::UnescapeDataString($decode.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/高度な設定#ffmpegのデコードオプション'
+	}
+
 	It 'いくつでも選べる項目は、設定ファイルの値から、選ばれている選択肢を返すこと: <line>' -ForEach @(
 		@{ line = '$script:skipNonMainEpisode = $true' ; checked = 'trailer,pr,promo,digest,audiodesc,sign,mobile' ; custom = $false }
 		@{ line = '$script:skipNonMainEpisode = $false' ; checked = '' ; custom = $false }

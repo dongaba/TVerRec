@@ -182,6 +182,32 @@ test('設定画面で変えた値を、user_setting.ps1に保存すること', a
 	await page.context().close();
 });
 
+test('表示している分類の説明を、まとめて開いたり、たたんだりできること', async () => {
+	const page = await openPage();
+	await page.click('#btnSetting');
+	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+	await page.click('#settingTabs [data-tab="tabYtdlFfmpeg"]');
+	const count = () => page.evaluate(() => {
+		const heads = [...document.querySelectorAll('#settingItems .item-label')];
+		const shown = heads.filter((head) => !head.closest('section').hidden);
+		const open = (list) => list.filter((head) => head.getAttribute('aria-expanded') === 'true' && !document.getElementById(head.getAttribute('aria-controls')).hidden).length;
+		return { all: shown.length, open: open(shown), others: open(heads) - open(shown) };
+	});
+	const { all } = await count();
+	assert.ok(all > 5);
+	await page.click('#helpExpand');
+	assert.deepEqual(await count(), { all, open: all, others: 0 });
+	// 選択肢の説明は箇条書きにし、くわしい説明のある項目には、Wikiへのリンクを付ける
+	assert.equal(await page.locator('#help-windowShowStyle li').count(), 4);
+	assert.match(await page.locator('#help-ffmpegDecodeOption a').getAttribute('href'), /^https:\/\/github\.com\/dongaba\/TVerRec\/wiki\/%[0-9A-F%]+#ffmpeg/);
+	// 1つだけたたんだあとでも、まとめてたためる
+	await page.click('#label-windowShowStyle');
+	assert.equal((await count()).open, all - 1);
+	await page.click('#helpCollapse');
+	assert.deepEqual(await count(), { all, open: 0, others: 0 });
+	await page.context().close();
+});
+
 test('本編ではない番組の種類を、チェックで選んで保存でき、判定する言葉も見えること', async () => {
 	const page = await openPage();
 	await page.click('#btnSetting');

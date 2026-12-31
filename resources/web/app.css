@@ -239,8 +239,12 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .setting-tabs button { appearance: none; border: 0; border-radius: var(--radius-s); padding: 9px 12px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .setting-tabs button:hover { background: var(--btn); }
 .setting-tabs button[aria-selected="true"] { background: var(--selected); color: var(--selected-ink); font-weight: 600; }
-.setting-body { overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 22px 20px; }
-.setting-file { margin: 10px 0 4px; color: var(--muted); font-size: 12px; word-break: break-all; }
+/* 日本語を、単語の途中で折り返さない(対応していないブラウザーでは、ふつうに折り返す) */
+.setting-body { overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 22px 20px; line-break: strict; word-break: auto-phrase; }
+/* 保存先と、説明をまとめて開く・たたむボタン。下に送っても押せるように、上に残す */
+.setting-head { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -22px; padding: 6px 22px; background: var(--panel); }
+.setting-head .btn { flex: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
+.setting-file { flex: 1; min-width: 0; margin: 0; color: var(--muted); font-size: 12px; word-break: break-all; }
 
 /* 設定の項目。左に項目名、そのすぐ右に入力欄を、左端をそろえて並べる。項目名の列の幅は、その分類でいちばん長い項目名に合わせるので、広い画面でも入力欄が項目名から離れない */
 #settingItems section { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); }
@@ -264,8 +268,13 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .item .field.is-checks .check-name { min-width: 7em; }
 .item .field.is-checks .check-words { color: var(--muted); font-size: 0.9em; }
 .item .field.is-checks p { margin: 4px 0 0; }
-.item-help { display: flex; flex-direction: column; gap: 6px; }
-.item .desc { color: var(--muted); font-size: 13px; white-space: pre-line; max-width: 70ch; }
+.item-help { display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.item-help a { color: var(--brand-ink); }
+
+/* 説明。1行は全角で約46文字まで */
+.item .desc { max-width: 46em; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
+.item div.desc { display: flex; flex-direction: column; gap: 6px; }
+.item .desc ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: 1.4em; }
 .item input[type="text"], .item select, .wizard .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
 .item input.is-expr, .item select.is-expr { font-family: var(--mono); font-size: 13px; }
 
@@ -616,6 +625,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.item-label { max-width: none; padding: 14px 0 0; border-bottom: 0; }
 	.item-value { padding-top: 6px; }
 	.item .field:not(.is-short), .connect .field { max-width: none; }
+	.setting-head { flex-wrap: wrap; }
+	.setting-file { flex-basis: 100%; }
 }
 
 /* 指で操作する端末(iPadなど)。ボタンを押しやすい大きさにする。入力欄は、文字が16pxより小さいと、触れたときに画面が拡大されるので、大きくする */

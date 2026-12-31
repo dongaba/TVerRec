@@ -36,12 +36,13 @@ function Get-WebSettingDefinition {
 			Attributes(項目の名前。Get-UserSettingAttributeの値)、Layout(画面での分類(タブ)と、その中の項目の並び。
 			分類の名前が空のものは、分類の上に表示する基本的な設定)、LabelKeys(見出しのメッセージのキーが「項目の名前＋Header」ではない項目)、
 			TrueFalseItems(「する」「しない」から選ぶ項目)、Options(選択肢を持つ項目と、その選択肢)、CheckItems(いくつでも選べる項目と、その選択肢)、
-			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、
+			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、WikiPages(くわしい説明があるWikiのページ)、
 			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)。
 
 		.NOTES
 			設定項目を増やすときは、Get-UserSettingAttribute(user_setting_functions.ps1)と、ここのLayoutに追加し、
 			見出し(項目の名前＋Header)と説明(項目の名前＋Text)を、messages.jsonの両言語に追加してください。
+			説明は、改行ごとに1つの段落として表示します。文の途中では改行しないでください。「・」か「- 」で始まる行は、箇条書きになります。
 			「する」「しない」から選ぶ項目はTrueFalseItemsに、ほかの選択肢から選ぶ項目はOptionsにも追加してください。どちらにも無い項目は、文字の入力欄になります。
 	#>
 	[OutputType([Hashtable])]
@@ -121,6 +122,28 @@ function Get-WebSettingDefinition {
 				@{ Label = 'btnYtdlOption480' ; Value = '-f "bv[height<=480]+ba/b[height<=480]"' }
 				@{ Label = 'btnYtdlOption360' ; Value = '-f "bv[height<=360]+ba/b[height<=360]"' }
 			)
+		}
+		# 説明だけでは足りない項目の、くわしい説明があるWikiのページ。「#」の後ろは、ページの中の見出し
+		WikiPages      = @{
+			saveBaseDir                 = '番組別に整理して保存する'
+			cleanupDownloadBaseDir      = '高度な設定#不要ファイル削除時にダウンロードディレクトリのチェック'
+			cleanupSaveBaseDir          = '高度な設定#不要ファイル削除時に保存ディレクトリのチェック'
+			moveDirByGenre              = '高度な設定#ジャンルごとの移動先'
+			myPlatformUID               = 'platform_uid、platform_token、member_sidの取得'
+			myPlatformToken             = 'platform_uid、platform_token、member_sidの取得'
+			myMemberSID                 = 'platform_uid、platform_token、member_sidの取得'
+			rateLimit                   = '容量と通信量を抑える'
+			redownloadWhenSubtitleAdded = '高度な設定#字幕が追加された番組の再ダウンロード'
+			forceSingleDownload         = 'もう一度保存する・二重に保存しない'
+			skipNonMainEpisode          = 'いらない番組を除く'
+			skipRebroadcastEpisode      = 'もう一度保存する・二重に保存しない'
+			ytdlNonTVerFileName         = 'TVer以外のサイトから保存する'
+			ffmpegDecodeOption          = '高度な設定#ffmpegのデコードオプション'
+			simplifiedValidation        = '高度な設定#番組の整合性検証の高速化'
+			ytdlOption                  = '解像度を指定して保存する'
+			ytdlBaseArgs                = '高度な設定#tverサイト用youtube-dlの引数'
+			nonTVerYtdlBaseArgs         = '高度な設定#tverサイト以外youtube-dlの引数'
+			scheduleStop                = 'PCの起動時に始める・夜間に動かす'
 		}
 		FolderItems    = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 		SecretItems    = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
@@ -331,6 +354,10 @@ function Get-WebSettingSchema {
 					custom      = $isCustom
 					label       = if ($labelKey -in $messageKeys) { [String]$script:msg.$labelKey } else { $name }
 					desc        = if ($descKey -in $messageKeys) { [String]$script:msg.$descKey } else { '' }
+					wiki        = if ($definition.WikiPages.ContainsKey($name)) {
+						$page, $heading = $definition.WikiPages[$name].Split('#', 2)
+						[Ordered]@{ title = $page ; url = 'https://github.com/dongaba/TVerRec/wiki/{0}{1}' -f [Uri]::EscapeDataString($page), $(if ($heading) { '#{0}' -f [Uri]::EscapeDataString($heading) }) }
+					} else { $null }
 					options     = $options
 					presets     = @(if ($definition.Presets.ContainsKey($name)) { $definition.Presets[$name].ForEach({ @{ label = [String]$script:msg.($_.Label) ; value = $_.Value } }) })
 					folder      = [Boolean]($name -in $definition.FolderItems)

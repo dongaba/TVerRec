@@ -165,7 +165,11 @@
 <main id="viewSetting" class="setting" hidden>
 	<nav class="setting-tabs" id="settingTabs" data-aria-label="WebSettingCategory"></nav>
 	<div class="setting-body">
-		<p class="setting-file" id="settingFile"></p>
+		<div class="setting-head">
+			<p class="setting-file" id="settingFile"></p>
+			<button type="button" class="btn btn-small" id="helpExpand" data-label="WebSettingExpandAll"></button>
+			<button type="button" class="btn btn-small" id="helpCollapse" data-label="WebSettingCollapseAll"></button>
+		</div>
 		<div class="notice" id="settingOverride" hidden></div>
 		<div id="settingItems"></div>
 	</div>
