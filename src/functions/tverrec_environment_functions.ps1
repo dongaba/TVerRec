@@ -171,7 +171,7 @@ function Get-StatisticsEventParam {
 	#>
 	[OutputType([Hashtable])]
 	Param ()
-	$excludePattern = '(.*Schedule|my.*|embed.*|.*Update.*|.*Dir|.*Path|app.*|timeout.*|.*Preference|.*Max|.*Period|parallel.*|.*BaseArgs|.*FileName|proxy.*|ytdlOption|ytdlHttpHeader|ffmpegDecodeOption|loopCycle|multithreadNum|guiRemoteHost|rateLimit|windowShowStyle|skipEndedEpisodeInList)'
+	$excludePattern = '(.*Schedule|my.*|embed.*|.*Update.*|.*Dir|.*Path|app.*|timeout.*|.*Preference|.*Max|.*Period|parallel.*|.*BaseArgs|.*FileName|proxy.*|ytdlOption|ytdlHttpHeader|ffmpegDecodeOption|loopCycle|multithreadNum|guiRemoteHost|guiMinimizeWindow|rateLimit|windowShowStyle|skipEndedEpisodeInList)'
 	$eventParams = @{}	# max 25 parameters, max 40 chars of property name, 100 chars of property value
 	foreach ($clientSetting in $script:clientSettings) {
 		if (!($clientSetting.Name -match $excludePattern)) {

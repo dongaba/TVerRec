@@ -359,6 +359,8 @@ function Invoke-WebRequestHandler {
 	switch -CaseSensitive ('{0} {1}' -f $method, $path) {
 		'GET /api/init' { return (New-WebJsonResponse -Data (Get-WebInitData -Remote:$isRemote)) }
 		'GET /api/state' {
+			# 画面が動き始めてから送る要求なので、届けば、ブラウザーに画面が表示されている
+			if (!$isRemote) { $script:webPageShown = $true }
 			$since = 0
 			[Int]::TryParse([String]$Request.Query['since'], [Ref]$since) | Out-Null
 			$generation = 0
@@ -663,6 +665,47 @@ function Open-WebBrowser {
 	if (!(Test-WebDesktopAvailable)) { return $false }
 	try { Start-Process $Url -ErrorAction Stop ; return $true }
 	catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) ; return $false }
+}
+
+#----------------------------------------------------------------------
+# GUIを起動したウィンドウの最小化
+#----------------------------------------------------------------------
+function Test-WebWindowMinimizable {
+	<#
+		.SYNOPSIS
+			GUIを起動したウィンドウを、画面が表示された後に最小化するかどうかを返します。
+
+		.OUTPUTS
+			[Boolean]
+			設定(guiMinimizeWindow)が有効で、WindowsかmacOSの、出力をファイルなどに切り替えていないウィンドウなら$true。
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $false)][Boolean]$IsSupportedOS = ($IsWindows -or $IsMacOS),
+		[Parameter(Mandatory = $false)][Boolean]$IsRedirected = [Console]::IsOutputRedirected
+	)
+	return ($IsSupportedOS -and !$IsRedirected -and (Test-Path Variable:Script:guiMinimizeWindow) -and ($script:guiMinimizeWindow -eq $true))
+}
+
+function Get-WebWindowSequence {
+	<#
+		.SYNOPSIS
+			GUIを起動したウィンドウを、最小化する・元に戻すための文字列(エスケープシーケンス)を返します。
+
+		.DESCRIPTION
+			ウィンドウに書き出すと、そのウィンドウ自身が最小化します。Windowsのコンソール、Windows ターミナル、macOSのターミナルに共通の方法で、
+			ほかのアプリを操作する許可は要りません。対応していないターミナルでは、何も起きません。
+
+		.PARAMETER Restore
+			最小化したウィンドウを、元に戻します。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $false)][Switch]$Restore)
+	if ($Restore) { return "`e[1t" }
+	return "`e[2t"
 }
 
 #----------------------------------------------------------------------

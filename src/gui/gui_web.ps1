@@ -18,6 +18,7 @@
 		2. 待ち受けの開始
 		- 127.0.0.1(このPCからだけ開けるアドレス)で待ち受けます
 		- 起動ごとに変わる合言葉を付けたURLを表示し、ブラウザーで開きます
+		- WindowsとmacOSでは、画面がブラウザーに表示されたら、起動したウィンドウを最小化します($script:guiMinimizeWindow)
 
 		3. 要求の処理と、処理の監視
 		- 画面からの要求(処理の開始・強制停止、設定の読み書きなど)に応えます
@@ -142,6 +143,10 @@ if ($StartLoop -or $Container) {
 # もう一度起動されたときに、この画面を開き直せるよう、待ち受けの情報を残す(このPCのユーザー専用のフォルダに置く)
 $canReopen = ($null -ne $webGui) -and (Save-WebInstanceInfo -Port $webGui.Port -Token $script:webToken -Language $script:webLanguage)
 
+# このウィンドウを、画面がブラウザーに表示されてから最小化するかどうか(ブラウザーを自動で開けなかったときは、URLを読めるように、最小化しない)
+$minimizeWindow = $false
+$isMinimized = $false
+$isFailed = $false
 Write-Output ('')
 if ($null -ne $webGui) {
 	Write-Output ('TVerRec GUI: {0}' -f $webGui.Url)
@@ -152,6 +157,7 @@ if ($null -ne $webGui) {
 		if (Start-WebRemote -Port $RemotePort -TargetPort $webGui.Port) { Write-Output ($script:msg.WebGuiRemoteReady -f $RemotePort) }
 		# ブラウザーを開けないとき(画面の無いLinuxなど)は、表示したURLを開いてもらう
 		if ($NoBrowser -or !(Open-WebBrowser -Url $webGui.Url)) { Write-Output ($script:msg.WebGuiOpenManually) }
+		else { $minimizeWindow = Test-WebWindowMinimizable }
 	}
 }
 
@@ -169,12 +175,23 @@ try {
 		# 届いている要求を処理する(届いていなければ、少しだけ待つ)
 		if ($null -ne $webGui) { Invoke-WebPendingRequest -Listener $webGui.Listener | Out-Null }
 		else { Start-Sleep -Milliseconds 500 }
+		if ($minimizeWindow -and $script:webPageShown) {
+			[Console]::Write((Get-WebWindowSequence))
+			$minimizeWindow = $false
+			$isMinimized = $true
+		}
 	}
+} catch {
+	$isFailed = $true
+	throw
 } finally {
 	# 終了処理(画面の終了ボタン・Ctrl+C・ターミナルを閉じたとき、のどれでも実行する)
 	# * 先に、待ち受けの情報を消す(終了の途中で、もう一度起動されたときに、終了するほうの画面を開こうとしないため)
 	Remove-WebInstanceInfo -Token $script:webToken
 	Stop-WebGui -Listener $(if ($null -ne $webGui) { $webGui.Listener })
+	# エラーで止まったときは、内容を読めるように、ウィンドウを元に戻す
+	# macOSのターミナルは、終了してもウィンドウが残るので、Dockに溜まらないように、いつも元に戻す
+	if ($isMinimized -and ($isFailed -or $IsMacOS)) { [Console]::Write((Get-WebWindowSequence -Restore)) }
 	Write-Output ($script:msg.WebGuiExited)
 }
 

@@ -51,7 +51,7 @@ function Get-WebSettingDefinition {
 		Layout         = [Ordered]@{
 			'' = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 			'tabOperation' = @(
-				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'histRetentionPeriod', 'loopCycle',
+				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'guiMinimizeWindow', 'histRetentionPeriod', 'loopCycle',
 				'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck', 'skipEndedEpisodeInList', 'cleanupDownloadBaseDir',
 				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'moveConflictAction', 'deleteSubtitleLessOnMove',
 				'updateChannel'
@@ -81,7 +81,7 @@ function Get-WebSettingDefinition {
 			guiMaxExecLogLines       = 'maxExecLogLinesHeader'
 		}
 		TrueFalseItems = @(
-			'enableMultithread', 'disableToastNotification', 'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck',
+			'enableMultithread', 'disableToastNotification', 'guiMinimizeWindow', 'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck',
 			'skipEndedEpisodeInList', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile',
 			'deleteSubtitleLessOnMove', 'embedSubtitle', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 			'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged',

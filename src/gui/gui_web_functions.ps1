@@ -110,6 +110,8 @@ function Initialize-WebGuiState {
 	$script:webForceStopRequested = $false
 	$script:webExitRequested = $false
 	$script:webContextTask = $null
+	# このPCのブラウザーに、画面が表示されたかどうか
+	$script:webPageShown = $false
 	$script:webLanguage = ''
 	$script:webDiagnosisJob = $null
 	$script:webDiagnosis = $null

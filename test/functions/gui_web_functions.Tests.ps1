@@ -2449,6 +2449,41 @@ Describe 'Read-WebGuiUrlInput' -Skip:$IsWindows {
 	}
 }
 
+Describe 'GUIを起動したウィンドウの最小化' -Skip:$IsWindows {
+	BeforeEach {
+		Reset-TestWebGui
+		$script:guiMinimizeWindow = $true
+	}
+	AfterAll { Remove-Variable -Name guiMinimizeWindow -Scope Script -ErrorAction SilentlyContinue }
+
+	It '設定が有効で、対応するOSの、出力を切り替えていないウィンドウだけを、最小化すること' {
+		Set-StrictMode -Version Latest
+		Test-WebWindowMinimizable -IsSupportedOS $true -IsRedirected $false | Should -BeTrue
+		Test-WebWindowMinimizable -IsSupportedOS $false -IsRedirected $false | Should -BeFalse
+		Test-WebWindowMinimizable -IsSupportedOS $true -IsRedirected $true | Should -BeFalse
+		$script:guiMinimizeWindow = $false
+		Test-WebWindowMinimizable -IsSupportedOS $true -IsRedirected $false | Should -BeFalse
+		Remove-Variable -Name guiMinimizeWindow -Scope Script
+		Test-WebWindowMinimizable -IsSupportedOS $true -IsRedirected $false | Should -BeFalse
+	}
+
+	It '最小化する・元に戻すための文字列を返すこと' {
+		Set-StrictMode -Version Latest
+		Get-WebWindowSequence | Should -BeExactly "`e[2t"
+		Get-WebWindowSequence -Restore | Should -BeExactly "`e[1t"
+	}
+
+	It 'このPCの画面が動き始めたら、表示されたと判断すること。合言葉が違う要求や、ページを読んだだけでは、判断しないこと' {
+		Set-StrictMode -Version Latest
+		$script:webPageShown | Should -BeFalse
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/')).Status | Should -Be 200
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/api/state' -Token 'wrong')).Status | Should -Be 401
+		$script:webPageShown | Should -BeFalse
+		(Invoke-WebRequestHandler -Request (New-TestWebRequest -Path '/api/state')).Status | Should -Be 200
+		$script:webPageShown | Should -BeTrue
+	}
+}
+
 Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 	BeforeAll {
 		# 改行の種類も確かめるので、行に分けずに読む
