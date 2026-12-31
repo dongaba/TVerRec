@@ -596,6 +596,7 @@ function Invoke-EpisodeDownload {
 
 		.DESCRIPTION
 			一括ダウンロードと、リストダウンロードで使います。
+			まだダウンロードしていない番組を先にダウンロードし、字幕なしで保存済みの番組の字幕の確認は、そのあとで行います(それぞれの中では、指定した順のまま)。
 			空き容量が設定より少なくなったときは、警告を表示して、残りの番組をダウンロードしません。
 
 		.PARAMETER EpisodeID
@@ -630,10 +631,25 @@ function Invoke-EpisodeDownload {
 		[Parameter(Mandatory = $true)][String]$ToastGroup
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$videoTotal = $EpisodeID.Count
+	$recheckIDs = Get-SubtitleRecheckIDSet
+	$newVideoIDs = @($EpisodeID.Where({ !$recheckIDs.Contains($_) }))
+	$recheckTotal = $EpisodeID.Count - $newVideoIDs.Count
+	$videoTotal = $newVideoIDs.Count
 	$videoNum = 0
+	$isRechecking = $false
 	Set-WorkProgress -Text $script:msg.WebProgressDownload
-	foreach ($id in $EpisodeID) {
+	foreach ($id in @($newVideoIDs) + @($EpisodeID.Where({ $recheckIDs.Contains($_) }))) {
+		if (!$isRechecking -and ($videoNum -eq $newVideoIDs.Count)) {
+			# ここから先は、字幕の確認。件数と残り時間は、ダウンロードと分けて数え直す
+			$isRechecking = $true
+			$videoTotal = $recheckTotal
+			$videoNum = 0
+			$StartTime = Get-Date
+			Set-WorkProgress -Text $script:msg.WebProgressSubtitle
+			Write-Output ('')
+			Write-Output ($script:msg.MediumBoldBorder)
+			Write-Output ($script:msg.SubtitleRecheckStarted -f $recheckTotal)
+		}
 		$videoNum++
 		# ディレクトリの存在確認
 		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
@@ -666,6 +682,7 @@ function Invoke-EpisodeDownload {
 	}
 
 	# youtube-dlのプロセスが終わるまで待機
+	if ($isRechecking) { Set-WorkProgress -Text $script:msg.WebProgressDownload }
 	Write-Output ('')
 	Write-Output ($script:msg.WaitingDownloadCompletion)
 	Wait-DownloadCompletion

@@ -604,6 +604,32 @@ function Remove-SubtitleRecheckTarget {
 }
 
 #----------------------------------------------------------------------
+# 字幕の再確認の対象のエピソードIDの集合を取得
+#----------------------------------------------------------------------
+function Get-SubtitleRecheckIDSet {
+	<#
+		.SYNOPSIS
+			字幕の再確認の対象になる番組(字幕なしで保存済み)の、エピソードIDの集合(HashSet)を返します。
+
+		.DESCRIPTION
+			字幕の再確認が有効でない場合は、履歴を読まずに、空の集合を返します。
+
+		.OUTPUTS
+			[System.Collections.Generic.HashSet[String]] 大文字小文字を区別しないエピソードIDの集合
+	#>
+	[OutputType([System.Collections.Generic.HashSet[String]])]
+	Param ()
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$idSet = [System.Collections.Generic.HashSet[String]]::new([System.StringComparer]::OrdinalIgnoreCase)
+	if (Test-SubtitleTrackingEnabled) {
+		foreach ($record in @(Get-LatestHistoryCached)) {
+			if ($record -and $record.videoPage -and $record.PSObject.Properties['subtitle'] -and ($record.subtitle -eq '0')) { $idSet.Add($record.videoPage.Replace('https://tver.jp/episodes/', '')) | Out-Null }
+		}
+	}
+	return , $idSet
+}
+
+#----------------------------------------------------------------------
 # ダウンロード履歴データの成形
 #----------------------------------------------------------------------
 function Format-HistoryRecord {

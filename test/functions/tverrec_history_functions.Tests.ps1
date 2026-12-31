@@ -157,6 +157,18 @@ Describe '字幕の有無の記録と再ダウンロード(#312)' {
 			$old = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_old' })
 			@(Remove-SubtitleRecheckTarget $old).Count | Should -Be 1
 		}
+		It 'Get-SubtitleRecheckIDSet: 字幕なし(0)の番組のエピソードIDだけを、大文字と小文字を区別せずに返す' {
+			Mock Get-LatestHistoryCached { $script:subHists + @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep_old' }) }
+			$r = Get-SubtitleRecheckIDSet
+			@($r) | Should -Be @('ep_none')
+			$r.Contains('EP_NONE') | Should -BeTrue
+		}
+		It 'Get-SubtitleRecheckIDSet: 無効なら、履歴を読まずに空の集合を返す' {
+			$script:redownloadWhenSubtitleAdded = $false
+			Mock Get-LatestHistoryCached { $script:subHists }
+			(Get-SubtitleRecheckIDSet).Count | Should -Be 0
+			Should -Invoke Get-LatestHistoryCached -Times 0 -Exactly
+		}
 		It 'Invoke-HistoryMatchCheck: 字幕なしの番組は未ダウンロードとして返し、字幕あり・不明は除外する' {
 			Mock Get-LatestHistory { $script:subHists }
 			$videoLinks, $processedCount = Invoke-HistoryMatchCheck @('ep_has', 'ep_none', 'ep_unknown', 'ep_new')

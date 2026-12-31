@@ -739,6 +739,10 @@ Describe 'Invoke-EpisodeDownload' {
 		$script:minDownloadBaseDirCapacity = 100
 		$script:parallelDownloadFileNum = 3
 		$script:edCalls = [System.Collections.Generic.List[String]]::new()
+		$script:edRecheck = [System.Collections.Generic.HashSet[String]]::new()
+		Mock Get-SubtitleRecheckIDSet { , $script:edRecheck }
+		Mock Set-WorkProgress { $script:edStages.Add($Text) }
+		$script:edStages = [System.Collections.Generic.List[String]]::new()
 		Mock Get-RemainingCapacity { 1000 }
 		Mock Update-ProgressToast {}
 		Mock Wait-YtdlProcess {}
@@ -769,6 +773,30 @@ Describe 'Invoke-EpisodeDownload' {
 		Invoke-EpisodeDownload -EpisodeID @('ep1', 'ep2', 'ep3') -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
 		$script:edCalls | Should -Be @('ep1:', 'wait', 'clear', 'cleanup')
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.NoEnoughCapacity -f $script:edFull) }
+	}
+	It '新しい番組を先にダウンロードし、字幕の確認は後にして、件数を分けて数えること' {
+		foreach ($id in 'ep1', 'ep3') { $script:edRecheck.Add($id) | Out-Null }
+		$output = @(Invoke-EpisodeDownload -EpisodeID @('ep1', 'ep2', 'ep3', 'ep4', 'ep5') -StartTime (Get-Date).AddHours(-1) -ToastGroup 'Bulk')
+		$script:edCalls | Should -Be @('ep2:', 'ep4:', 'ep5:', 'ep1:', 'ep3:', 'wait', 'clear', 'cleanup')
+		$output.Where({ $_ -match '^\d+/\d+ - ' }) | Should -Be @('1/3 - ep2', '2/3 - ep4', '3/3 - ep5', '1/2 - ep1', '2/2 - ep3')
+		$output.Where({ $_ -eq ($script:msg.SubtitleRecheckStarted -f 2) }).Count | Should -Be 1
+		$script:edStages | Should -Be @($script:msg.WebProgressDownload, $script:msg.WebProgressSubtitle, $script:msg.WebProgressDownload)
+	}
+	It '字幕の確認だけのときも、新しい番組だけのときも、動くこと' {
+		$script:edRecheck.Add('ep1') | Out-Null
+		$output = @(Invoke-EpisodeDownload -EpisodeID @('ep1') -StartTime (Get-Date) -ToastGroup 'Bulk')
+		$output | Should -Contain '1/1 - ep1'
+		$script:edStages | Should -Contain $script:msg.WebProgressSubtitle
+		$script:edStages.Clear()
+		Invoke-EpisodeDownload -EpisodeID @('ep2') -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		$script:edStages | Should -Be @($script:msg.WebProgressDownload)
+	}
+	It '新しい番組の途中で空き容量が足りなくなったら、字幕の確認も行わないこと' {
+		$script:edRecheck.Add('ep1') | Out-Null
+		Mock Get-RemainingCapacity { if ($script:edCalls.Count -ge 1) { 10 } else { 1000 } }
+		Mock Write-Warning {}
+		Invoke-EpisodeDownload -EpisodeID @('ep1', 'ep2', 'ep3') -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		$script:edCalls | Should -Be @('ep2:', 'wait', 'clear', 'cleanup')
 	}
 	It 'ダウンロードする番組がなくても、エラーにならないこと' {
 		Invoke-EpisodeDownload -EpisodeID @() -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
