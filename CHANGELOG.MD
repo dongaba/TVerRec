@@ -215,6 +215,50 @@
 - テストをPester 6に統一
 - GitHub Actionsの各アクションを更新し、DependabotのPRを`dev`ブランチに作成するように設定 ([PR #321](https://github.com/dongaba/TVerRec/pull/321)、[#322](https://github.com/dongaba/TVerRec/pull/322)、[#323](https://github.com/dongaba/TVerRec/pull/323)、[#324](https://github.com/dongaba/TVerRec/pull/324)、[#325](https://github.com/dongaba/TVerRec/pull/325)、[#326](https://github.com/dongaba/TVerRec/pull/326))
 
+### 4.0.0 対応した要望とバグ報告
+
+GitHubに寄せられた要望とバグ報告のうち、このバージョンで対応したものの一覧。詳しい内容は、上の各項目に記載
+
+- 要望
+  - 番組を選ぶ
+    - ダウンロードリストの番組を、ダウンロード済みとして扱いたい: 「履歴に移す」ボタンを追加 ([Issue #311](https://github.com/dongaba/TVerRec/issues/311)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-18534218))
+    - 一括ダウンロードの前に、要らない番組を外したい: ダウンロードリストを作り、要らない番組を「履歴に移す」で外す方法で対応 ([Issue #330](https://github.com/dongaba/TVerRec/issues/330))
+    - 再配信された番組を、もう一度ダウンロードしたくない: `$script:skipRebroadcastEpisode`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711845)、[Issue #190](https://github.com/dongaba/TVerRec/issues/190#issuecomment-6407607698))
+    - 予告や解説放送版などを除いて、本編だけをダウンロードしたい: `$script:skipNonMainEpisode`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-17805556)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-15467649))
+    - キーワードを、特定のジャンルに絞りたい: `genre:`の条件を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-4475968))
+    - 番組が見つからなくなったキーワードを整理したい: キーワードの画面に、選んで外せる欄を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-5078202)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12818170))
+    - TVerのページから、番組を簡単に追加したい: 「TVerRecに追加」のブックマークを追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-4477334))
+    - 配信が終わった番組を、リストダウンロードで飛ばしたい: `$script:skipEndedEpisodeInList`を追加 ([Issue #327](https://github.com/dongaba/TVerRec/issues/327))
+    - URLを書いたCMDファイルから、個別ダウンロードをしたい: `z.download_single`でURLの指定に対応 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13192330))
+  - 保存する・整理する
+    - 同じ番組名のドラマとアニメなどを、別のフォルダに分けたい: 移動先をジャンルで選ぶ`$script:moveDirByGenre`を追加 ([Issue #314](https://github.com/dongaba/TVerRec/issues/314)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13819317))
+    - 字幕付きのファイルを、字幕のないファイルで上書きしたくない: `$script:deleteSubtitleLessOnMove`を追加(ファイル名への目印の追加は見送り) ([Issue #312](https://github.com/dongaba/TVerRec/issues/312))
+    - 字幕を、別のファイルでも残したい: `$script:saveSubtitleFile`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19443202))
+    - 保存済みの番組の、表示されない字幕を直したい: 字幕をまとめて直す処理を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19407026))
+    - 動画の中の題名の重複や、余分な情報、URLをなくしたい: `$script:embedFileNameAsTitle`と`$script:embedWithoutPageUrl`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711853)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-11653785))
+    - 不要ファイル削除を間違って実行しても、元に戻したい: `$script:trashRetentionDays`を追加 ([Issue #201](https://github.com/dongaba/TVerRec/issues/201))
+    - アップデートの前に、設定や履歴を自動で保存したい: `backup`フォルダへの自動保存を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/1#discussioncomment-4602010)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/69#discussioncomment-8574945))
+  - 実行と表示
+    - 処理が終わったら、PCの電源を切りたい: 「電源を切る」を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6651072))
+    - 処理の途中で、PCをスリープさせたくない: `$script:preventSleep`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13116472))
+    - 実行ログを、ファイルに残したい: `$script:saveExecLog`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-7741160))
+    - 個別ダウンロードでも、通知がほしい: 完了と失敗の通知を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12711639))
+    - 処理にかかった時間が分かるように、日時を表示してほしい: 各処理の開始日時と終了日時を表示 ([Issue #288](https://github.com/dongaba/TVerRec/issues/288)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13963474)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-19405520))
+    - 字幕の追加の確認に、時間がかかりすぎる: 確認の方法を変えて高速化 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20877154))
+    - 入力中に、ダウンロードのウィンドウへフォーカスを移さないでほしい: 最小化で開くときに、フォーカスを移さないように変更 ([Issue #299](https://github.com/dongaba/TVerRec/issues/299)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-14853999))
+    - PowerShellの新しいバージョンを知らせてほしい: 案内に、入れ方に合わせた更新のコマンドを表示 ([Issue #313](https://github.com/dongaba/TVerRec/issues/313)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-14643351))
+    - VPNを使うと起動が遅いので、TVerRecの更新の確認を止めたい: `$script:disableCheckTVerRecUpdate`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/216#discussioncomment-12636087))
+    - `update_tverrec.sh`の結果を読む前に、端末が閉じてしまう: ダブルクリックなどで実行した場合に、Enterを押すまで待つように変更 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/209#discussioncomment-12583613))
+- バグ報告
+  - macOSで、ffmpeg 9.0以降に更新するとダウンロードできない: 修正 ([Issue #308](https://github.com/dongaba/TVerRec/issues/308)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/292#discussioncomment-17899128))
+  - macOS・Linuxで、pycryptodomexがないとダウンロードできない: Pythonを内蔵したyt-dlpに変更 ([Issue #307](https://github.com/dongaba/TVerRec/issues/307)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/292#discussioncomment-17460115))
+  - macOSで、「ダウンロードの終了を待機しています」から先に進まないことがある: 停止しても、yt-dlpやffmpegが動き続ける問題を修正 ([Issue #243](https://github.com/dongaba/TVerRec/issues/243))
+  - ip-api.comから応答がないと、処理が止まる: 待つ時間を、最長でも15秒ほどに短縮 ([Issue #277](https://github.com/dongaba/TVerRec/issues/277))
+  - 同時に表示される字幕の、一部しか表示されない: 修復できていなかった字幕も直すように修正 ([Issue #168](https://github.com/dongaba/TVerRec/issues/168))
+  - `[`と`]`を含む番組名が、ダウンロード対象外リストに一致しない: ただの文字として扱うように変更 ([Issue #190](https://github.com/dongaba/TVerRec/issues/190))
+  - 整合性検証で、チェックNGが多発する: 番組ファイルがない場合を、壊れている場合と分けて表示 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-20875983))
+  - ダウンロード履歴を更新できず、警告が表示される: ファイルを置き換えられない場合に、別の方法で保存するように変更 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-19543220))
+
 ## [3.4.9](https://github.com/dongaba/TVerRec/releases/tag/v3.4.9)
 
 ### 3.4.9 Added
