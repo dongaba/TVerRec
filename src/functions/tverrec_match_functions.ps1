@@ -341,7 +341,7 @@ function Find-ExpiringEpisode {
 				if ($null -eq $info) { continue }
 				Format-VideoFileInfo $info
 				# 本編ではない番組を保存しない設定なら、それも、わざと保存していないものとして扱う
-				$isIgnored = [Boolean]($script:skipNonMainEpisode -and (Get-NonMainEpisodeTag -Name @($info.episodeName, $info.seriesName)))
+				$isIgnored = [Boolean](Get-NonMainEpisodeTag -Name @($info.episodeName, $info.seriesName) -Kind @(Get-NonMainEpisodeKind))
 				foreach ($ignoreTitle in $ignoreTitles) { if (Test-IgnoreMatch -Pattern $ignoreTitle -Target @($info.fileName, $info.seriesName) -Mode Wildcard) { $isIgnored = $true ; break } }
 				[PSCustomObject]@{ EpisodeID = $target.ID ; Series = $info.seriesName ; Title = $info.episodeName ; Media = $info.mediaName ; Keyword = $keywordMap[$target.ID] ; EndAt = $endAt ; Ignored = $isIgnored }
 			}

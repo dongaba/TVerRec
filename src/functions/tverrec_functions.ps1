@@ -56,6 +56,7 @@
 		- tverrec_download_functions.ps1 ....... ダウンロード処理
 		- tverrec_schedule_functions.ps1 ....... 停止時間帯の待機
 		- tverrec_cleanup_functions.ps1 ........ 失敗ファイルの削除
+		- tverrec_notice_functions.ps1 ......... 運営からのお知らせ
 		- tverrec_integrity_functions.ps1 ...... ffmpeg・字幕修復・整合性チェック
 		- tverrec_environment_functions.ps1 .... 環境情報・設定・統計情報
 		- tverrec_move_functions.ps1 ........... 番組ファイルの移動
@@ -83,6 +84,7 @@ Add-Type -AssemblyName 'System.Globalization' | Out-Null
 . (Join-Path $PSScriptRoot 'tverrec_download_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_schedule_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_cleanup_functions.ps1')
+. (Join-Path $PSScriptRoot 'tverrec_notice_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_integrity_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_environment_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_move_functions.ps1')

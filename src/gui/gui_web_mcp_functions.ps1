@@ -1084,10 +1084,10 @@ function Get-WebMcpState {
 	$data = [Ordered]@{ config = '' ; command = '' ; url = '' }
 	if (!$Remote) {
 		# AIのアプリは、PATHの設定を読まずに起動することがあるので、PowerShellの場所を書く
-		# 動いているものの場所(ProcessPath)は、版の番号を含むことがあり(HomebrewやMicrosoft Store)、PowerShellを更新すると使えなくなるので、PATHにある場所を優先する
+		# 動いているものの場所は、版の番号を含むことがあり(HomebrewやMicrosoft Store)、PowerShellを更新すると使えなくなるので、PATHにある場所を優先する
 		# PowerShellは、起動すると、自分の場所($PSHOME)をPATHの先頭に加えるので、それは除いて探す
 		$command = @(Get-Command -Name 'pwsh' -CommandType Application -All -ErrorAction SilentlyContinue).Where({ (Split-Path -Parent -Path $_.Source) -ne $PSHOME }, 'First')
-		$shell = if ($command.Count -gt 0) { [String]$command[0].Source } else { [Environment]::ProcessPath }
+		$shell = if ($command.Count -gt 0) { [String]$command[0].Source } else { [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName }
 		$arguments = @('-NoProfile') + @(if ($IsWindows) { '-ExecutionPolicy', 'Bypass' }) + @('-File', [System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')))
 		$data.config = ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = [Ordered]@{ command = $shell ; args = $arguments } } }) -Depth 5
 		$data.command = @(@($shell) + $arguments).ForEach({ if ($_ -match '[^\w./:\\-]') { '"{0}"' -f $_ } else { $_ } }) -join ' '

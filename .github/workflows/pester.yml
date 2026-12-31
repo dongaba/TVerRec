@@ -33,7 +33,9 @@ jobs:
           $config.Run.Exit = $true
           $config.Output.Verbosity = 'Detailed'
           $config.CodeCoverage.Enabled = $true
-          $config.CodeCoverage.Path = './src/functions/*.ps1'
+          # * ブラウザー版GUI(src/gui)も、計測の対象にする
+          # * 処理ごとのスクリプト(src直下)は、テストが別のプロセスで動かすので計測できない。対象に入れない
+          $config.CodeCoverage.Path = @('./src/functions/*.ps1', './src/gui/*.ps1')
           # * テストがSet-Locationで作業ディレクトリを変えるため、出力先は絶対パスで指定する
           $config.CodeCoverage.OutputPath = Join-Path $env:GITHUB_WORKSPACE 'coverage.xml'
           Invoke-Pester -Configuration $config

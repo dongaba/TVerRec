@@ -35,7 +35,7 @@ function Get-WebSettingDefinition {
 			[Hashtable]
 			Attributes(項目の名前。Get-UserSettingAttributeの値)、Layout(画面での分類(タブ)と、その中の項目の並び。
 			分類の名前が空のものは、分類の上に表示する基本的な設定)、LabelKeys(見出しのメッセージのキーが「項目の名前＋Header」ではない項目)、
-			TrueFalseItems(「する」「しない」から選ぶ項目)、Options(選択肢を持つ項目と、その選択肢)、
+			TrueFalseItems(「する」「しない」から選ぶ項目)、Options(選択肢を持つ項目と、その選択肢)、CheckItems(いくつでも選べる項目と、その選択肢)、
 			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、
 			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)。
 
@@ -67,7 +67,7 @@ function Get-WebSettingDefinition {
 			'tabVideoFile' = @('addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'ytdlNonTVerFileName')
 			'tabYtdlFfmpeg' = @(
 				'windowShowStyle', 'preferredYoutubedl', 'ffmpegDecodeOption', 'forceSoftwareDecodeFlag', 'simplifiedValidation',
-				'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckTVerRecUpdate', 'disableCheckPowerShellUpdate', 'ytdlOption',
+				'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckTVerRecUpdate', 'disableCheckNotice', 'disableCheckPowerShellUpdate', 'ytdlOption',
 				'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs'
 			)
 			'tabGeoIP' = @('proxyUrl', 'ytdlRandomIp')
@@ -85,9 +85,9 @@ function Get-WebSettingDefinition {
 			'enableMultithread', 'disableToastNotification', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck',
 			'skipEndedEpisodeInList', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile',
 			'deleteSubtitleLessOnMove', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
-			'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged', 'skipNonMainEpisode', 'skipRebroadcastEpisode',
+			'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged', 'skipRebroadcastEpisode',
 			'addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'forceSoftwareDecodeFlag',
-			'simplifiedValidation', 'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckTVerRecUpdate', 'disableCheckPowerShellUpdate',
+			'simplifiedValidation', 'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckTVerRecUpdate', 'disableCheckNotice', 'disableCheckPowerShellUpdate',
 			'ytdlRandomIp', 'scheduleStop'
 		)
 		Options        = @{
@@ -97,6 +97,10 @@ function Get-WebSettingDefinition {
 			windowShowStyle      = @('Minimized', 'Hidden', 'Normal', 'Maximized')
 			preferredYoutubedl   = @('yt-dlp', 'yt-dlp-nightly')
 			preferredLanguage    = @('日本語', 'English')
+		}
+		# いくつでも選べる項目と、その選択肢。値は、選んだものをカンマで区切った文字
+		CheckItems     = @{
+			skipNonMainEpisode = @((Get-NonMainEpisodeKindDefinition).GetEnumerator().ForEach({ @{ Value = $_.Key ; Label = ('NonMainKind_{0}' -f $_.Key) ; Words = @($_.Value.Words) } }))
 		}
 		Presets        = @{
 			ffmpegDecodeOption = @(
@@ -219,7 +223,7 @@ function Get-WebSecretMark {
 	try {
 		foreach ($value in $values) {
 			if ($value.Length -lt 6) { continue }
-			$marks[$value] = '*hidden-{0}*' -f [Convert]::ToHexString($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($value))).Substring(0, 12).ToLowerInvariant()
+			$marks[$value] = '*hidden-{0}*' -f [BitConverter]::ToString($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($value)), 0, 6).Replace('-', '').ToLowerInvariant()
 		}
 	} finally { $hmac.Dispose() }
 	return $marks
@@ -247,14 +251,30 @@ function Restore-WebSecret {
 
 		.OUTPUTS
 			[String]
-			戻せない印が残るときは$null(開いたあとに、認証情報かTVerRecの起動が変わったとき)。
+			戻せない印が残るときは$null(開いたあとに、認証情報かTVerRecの起動が変わったとき。印の一部だけが残っているとき)。
 	#>
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
 	$marks = Get-WebSecretMark
 	foreach ($value in $marks.Keys) { $Text = $Text.Replace($marks[$value], $value) }
-	if ($Text -cmatch '\*hidden-[0-9a-f]{12}\*') { return $null }
+	if (($Text -cmatch '\*hidden-[0-9a-f]{12}\*') -or (Test-WebSecretBroken -Text $Text)) { return $null }
 	return $Text
+}
+
+function Test-WebSecretBroken {
+	<#
+		.SYNOPSIS
+			印の一部だけが残っているかどうかを返します(印の途中を消したり、書き足したりしたとき)。
+
+		.DESCRIPTION
+			一部だけが残った印は、元の認証情報に戻せません。そのまま保存すると、残った文字が認証情報になってしまうので、保存の前に確かめます。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	return (($Text -creplace '\*hidden-[0-9a-f]{12}\*', '') -cmatch '\*hidden-|hidden-[0-9a-f]|-[0-9a-f]{12}\*')
 }
 
 #----------------------------------------------------------------------
@@ -290,10 +310,24 @@ function Get-WebSettingSchema {
 				$options = @(if ($definition.Options.ContainsKey($name)) { $definition.Options[$name] } elseif ($name -in $definition.TrueFalseItems) { $trueFalseOptions })
 				$placeholder = ConvertTo-SettingDisplayText -Attribute $attribute -Content @()
 				$value = ConvertTo-SettingDisplayText -Attribute $attribute -Content $userSettings
+				# いくつでも選べる項目は、いまの値から、選ばれているものを調べる。式など、読み取れない値は、そのまま残せるように印を付ける
+				$checks = @()
+				$isCustom = $false
+				if ($definition.CheckItems.ContainsKey($name)) {
+					$allChecks = @($definition.CheckItems[$name].ForEach({ $_.Value }))
+					$current = if ($value -eq $placeholder) { '' } else { $value }
+					$picked = @(if ($current -eq $script:msg.SettingTrue) { $allChecks } elseif ($current -ne $script:msg.SettingFalse) { $current.Split([Char[]]', ;', [StringSplitOptions]::RemoveEmptyEntries).ForEach({ $_.Trim().ToLowerInvariant() }) })
+					$isCustom = [Boolean]($current -and ($current -notin $script:msg.SettingTrue, $script:msg.SettingFalse) -and (@($picked.Where({ $_ -notin $allChecks })).Count -gt 0))
+					$checks = @($definition.CheckItems[$name].ForEach({
+								[Ordered]@{ value = $_.Value ; label = [String]$script:msg.($_.Label) ; words = [String]$script:msg.WebSettingCheckWords -f ($_.Words -join '、') ; checked = [Boolean](!$isCustom -and ($_.Value -in $picked)) }
+							}))
+				}
 				[Ordered]@{
 					name        = $name
 					tab         = $tab
-					kind        = if ($options.Count -gt 0) { 'combo' } else { 'text' }
+					kind        = if ($checks.Count -gt 0) { 'checks' } elseif ($options.Count -gt 0) { 'combo' } else { 'text' }
+					checks      = $checks
+					custom      = $isCustom
 					label       = if ($labelKey -in $messageKeys) { [String]$script:msg.$labelKey } else { $name }
 					desc        = if ($descKey -in $messageKeys) { [String]$script:msg.$descKey } else { '' }
 					options     = $options
@@ -528,13 +562,16 @@ function Start-WebDiagnosis {
 	<#
 		.SYNOPSIS
 			診断(diagnose.ps1)を、画面の応答を止めないよう、別のスレッドで始めます。実行中なら何もしません。
+			困ったときに貼る内容に載せるため、いまの実行ログの最後の300行も渡します。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '診断は確認だけを行い、設定やファイルを変更しない')]
 	[OutputType([Void])]
 	Param ()
 	if ($null -ne $script:webDiagnosisJob) { return }
 	$script:webDiagnosis = $null
-	$script:webDiagnosisJob = Start-ThreadJob -Name 'diagnosis' -ArgumentList (Join-Path $script:scriptRoot 'diagnose.ps1') -ScriptBlock { & $args[0] 'object' }
+	# 困ったときに貼る内容に載せる、最近の実行ログ(画面に出ているもの)も渡す
+	$logLines = [String[]]@(@($script:webLog | Select-Object -Last 300).ForEach({ if ($_.t -eq 'Output') { [String]$_.m } else { '{0}: {1}' -f $_.t, $_.m } }))
+	$script:webDiagnosisJob = Start-ThreadJob -Name 'diagnosis' -ArgumentList (Join-Path $script:scriptRoot 'diagnose.ps1'), $logLines -ScriptBlock { & $args[0] 'object' $args[1] }
 }
 
 #----------------------------------------------------------------------
@@ -582,7 +619,8 @@ function Get-WebDiagnosis {
 	$errorCount = @($data.items.Where({ $_.status -eq 'Error' })).Count
 	$warningCount = @($data.items.Where({ $_.status -eq 'Warning' })).Count
 	$data.summary = if ($errorCount -gt 0) { $script:msg.DiagSummaryError -f $errorCount } elseif ($warningCount -gt 0) { $script:msg.DiagSummaryWarning -f $warningCount } else { [String]$script:msg.DiagSummaryOK }
-	$data.report = @($script:webDiagnosis.Output.Report) -join "`n"
+	# 困ったときに貼る内容(診断の結果、変えている設定、最近の実行ログ)
+	$data.report = @(if ($script:webDiagnosis.Output.PSObject.Properties['Support']) { $script:webDiagnosis.Output.Support } else { $script:webDiagnosis.Output.Report }) -join "`n"
 	return $data
 }
 

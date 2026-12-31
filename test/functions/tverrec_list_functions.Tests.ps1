@@ -91,6 +91,14 @@ Describe 'Update-VideoList' {
 		$rows.episodeID | Should -Be @('epLIST0001', '#epLIST0001')
 		$rows.ignoreWord | Should -Be @('', '【予告】')
 	}
+	It '除外する種類を選んだときは、選んでいない種類を対象外にしないこと' {
+		Mock Get-VideoInfo { $info = New-TestListVideoInfo ; $info.episodeName = '【予告】第3話' ; $info }
+		$script:skipNonMainEpisode = 'audiodesc,sign'
+		try { Update-VideoList -Keyword 'k' -EpisodeID 'epLIST0001' 3>$null | Out-Null } finally { $script:skipNonMainEpisode = $false }
+		$script:skipNonMainEpisode = 'trailer'
+		try { Update-VideoList -Keyword 'k' -EpisodeID 'epLIST0001' 3>$null | Out-Null } finally { $script:skipNonMainEpisode = $false }
+		@(Import-Csv -LiteralPath $script:listFilePath -Encoding UTF8).episodeID | Should -Be @('epLIST0001', '#epLIST0001')
+	}
 	It '再配信された同じ話を飛ばす設定では、保存済みの話の再配信を対象外にして、理由を記録すること' {
 		Mock Find-SavedBroadcast { [PSCustomObject]@{ episodeID = 'epOld' ; title = '第3話' ; broadcastDate = '2026年07月01日' } }
 		Update-VideoList -Keyword 'k' -EpisodeID 'epLIST0001' | Out-Null

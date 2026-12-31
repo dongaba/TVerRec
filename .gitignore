@@ -109,3 +109,7 @@ ignore.conf.*
 
 #Ignore Claude Code local settings
 .claude/
+
+#画面のテスト(test/web)の道具
+node_modules/
+package-lock.json

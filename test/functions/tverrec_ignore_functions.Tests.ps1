@@ -361,4 +361,66 @@ Describe 'Get-NonMainEpisodeTag' {
 	It 'シリーズ名のかっこ書きも見ること' {
 		Get-NonMainEpisodeTag -Name '第1話', 'ドラマ【解説放送版】' | Should -BeExactly '【解説放送版】'
 	}
+	It '種類を指定したときは、その種類だけを見つけること' {
+		Get-NonMainEpisodeTag -Name '【予告】第1話' -Kind 'trailer' | Should -BeExactly '【予告】'
+		Get-NonMainEpisodeTag -Name '【予告】第1話' -Kind 'audiodesc', 'sign' | Should -BeExactly ''
+		Get-NonMainEpisodeTag -Name '【解説放送版】第1話' -Kind 'audiodesc', 'sign' | Should -BeExactly '【解説放送版】'
+		Get-NonMainEpisodeTag -Name '【予告】【手話付き】第1話' -Kind 'sign' | Should -BeExactly '【手話付き】'
+	}
+	It '種類を1つも指定しないときは、何も見つけないこと' {
+		Get-NonMainEpisodeTag -Name '【予告】第1話' -Kind @() | Should -BeExactly ''
+	}
+}
+
+Describe 'Get-NonMainEpisodeKindDefinition' {
+	It '7種類を、決まった順に返すこと' {
+		@((Get-NonMainEpisodeKindDefinition).Keys) | Should -Be @('trailer', 'pr', 'promo', 'digest', 'audiodesc', 'sign', 'mobile')
+	}
+	It '説明に載せる言葉は、その種類だけで見つかること: <_>' -ForEach @('trailer', 'pr', 'promo', 'digest', 'audiodesc', 'sign', 'mobile') {
+		$kind = $_
+		$definition = Get-NonMainEpisodeKindDefinition
+		$words = @($definition[$kind].Words)
+		$words.Count | Should -BeGreaterThan 0
+		foreach ($word in $words) {
+			Get-NonMainEpisodeTag -Name ('【{0}】第1話' -f $word) -Kind $kind | Should -BeExactly ('【{0}】' -f $word)
+			Get-NonMainEpisodeTag -Name ('【{0}】第1話' -f $word) -Kind @($definition.Keys.Where({ $_ -ne $kind })) | Should -BeExactly '' -Because $word
+		}
+	}
+	It '説明に載せる言葉は、設定ファイルの説明と、メッセージ(日本語・英語)にも、同じものが書かれていること' {
+		$root = Convert-Path (Join-Path $PSScriptRoot '../..')
+		$setting = Get-Content -LiteralPath (Join-Path $root 'conf/system_setting.ps1') -Raw -Encoding UTF8
+		$messages = Get-Content -LiteralPath (Join-Path $root 'resources/lang/messages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+		$definition = Get-NonMainEpisodeKindDefinition
+		foreach ($kind in $definition.Keys) {
+			$words = @($definition[$kind].Words) -join '、'
+			$setting | Should -Match ('(?m)^#.*\b{0}\b.*{1}' -f $kind, [Regex]::Escape($words))
+			foreach ($lang in 'ja-JP', 'en-US') {
+				[String]$messages.$lang.('NonMainKind_{0}' -f $kind) | Should -Not -BeNullOrEmpty
+				[String]$messages.$lang.skipNonMainEpisodeText | Should -Match ([Regex]::Escape($words))
+			}
+		}
+	}
+}
+
+Describe 'Get-NonMainEpisodeKind' {
+	AfterEach { Remove-Variable -Name skipNonMainEpisode -Scope Script -ErrorAction Ignore }
+	It '$trueなら、すべての種類を返すこと(以前の書き方)' {
+		$script:skipNonMainEpisode = $true
+		@(Get-NonMainEpisodeKind).Count | Should -Be 7
+	}
+	It '$false、空、設定なしなら、何も返さないこと' {
+		foreach ($value in $false, '', $null) { $script:skipNonMainEpisode = $value ; @(Get-NonMainEpisodeKind).Count | Should -Be 0 }
+		Remove-Variable -Name skipNonMainEpisode -Scope Script
+		@(Get-NonMainEpisodeKind).Count | Should -Be 0
+	}
+	It '種類の名前を、カンマや空白で区切った文字や、配列から読み取ること' {
+		$script:skipNonMainEpisode = 'trailer, PR promo'
+		@(Get-NonMainEpisodeKind) | Should -Be @('trailer', 'pr', 'promo')
+		$script:skipNonMainEpisode = @('sign', 'trailer', 'sign')
+		@(Get-NonMainEpisodeKind) | Should -Be @('trailer', 'sign')
+	}
+	It '知らない名前は無視すること' {
+		$script:skipNonMainEpisode = 'yes,audiodesc'
+		@(Get-NonMainEpisodeKind) | Should -Be @('audiodesc')
+	}
 }

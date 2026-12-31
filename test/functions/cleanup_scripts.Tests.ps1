@@ -228,14 +228,14 @@ Describe 'download_bulk.ps1' {
 		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
 	}
-	It 'キーワードのジャンルに合う番組だけを、本編だけにする設定と、再配信を飛ばす設定(<value>)を付けて、ダウンロードすること' -ForEach @(@{ value = '$true' }, @{ value = '$false' }) {
+	It 'キーワードのジャンルに合う番組だけを、本編だけにする設定と、再配信を飛ばす設定(<value>)を付けて、ダウンロードすること' -ForEach @(@{ value = '$true' ; kinds = 'trailer,pr,promo,digest,audiodesc,sign,mobile' }, @{ value = '$false' ; kinds = '' }, @{ value = "'sign, trailer'" ; kinds = 'trailer,sign' }) {
 		$output = Invoke-ScriptInSandbox -Name 'download_bulk' -Keyword '刑事 genre:ドラマ' -Setting ('$script:skipNonMainEpisode = {0}' -f $value), ('$script:skipRebroadcastEpisode = {0}' -f $value) -DevFunction @(
 			'function Get-Token {}'
 			'function Get-VideoLinksFromKeyword { Param ($Keyword) ; if ($Keyword -eq ''刑事'') { ''epdrama01'', ''epnews001'' } }'
 			'function Request-VideoInfoBatch { Param ($EpisodeIDs) ; $script:videoInfoPrefetch = @{} ; foreach ($id in $EpisodeIDs) { $genre = if ($id -eq ''epdrama01'') { [PSCustomObject]@{ id = ''drama'' ; name = ''ドラマ'' } } else { [PSCustomObject]@{ id = ''news_documentary'' ; name = ''報道／ドキュメンタリー'' } } ; $script:videoInfoPrefetch[$id] = [PSCustomObject]@{ series = [PSCustomObject]@{ id = (''sr'' + $id) } ; episode = [PSCustomObject]@{ genres = @($genre) } } } }'
 			'function Get-EpisodeIDSortedByEndAt { Param ($EpisodeIDs, $EndAtMap, [Switch]$FetchUnknown) ; $EpisodeIDs }'
-			'function Invoke-EpisodeDownload { Param ($EpisodeID, $KeywordMap, $StartTime, $ToastGroup, [Switch]$MainEpisodeOnly, [Switch]$SkipRebroadcast) ; Write-Output (''DOWNLOAD {0} {1} {2}'' -f ($EpisodeID -join '',''), $MainEpisodeOnly, $SkipRebroadcast) }'
+			'function Invoke-EpisodeDownload { Param ($EpisodeID, $KeywordMap, $StartTime, $ToastGroup, [Switch]$MainEpisodeOnly, [String[]]$NonMainKind, [Switch]$SkipRebroadcast) ; Write-Output (''DOWNLOAD {0} {1} {2} [{3}]'' -f ($EpisodeID -join '',''), $MainEpisodeOnly, $SkipRebroadcast, ($NonMainKind -join '','')) }'
 		)
-		$output.Where({ $_ -cmatch '^DOWNLOAD ' }) | Should -Be ('DOWNLOAD epdrama01 {0} {0}' -f ($value -eq '$true'))
+		$output.Where({ $_ -cmatch '^DOWNLOAD ' }) | Should -Be ('DOWNLOAD epdrama01 {0} {1} [{2}]' -f ($kinds -ne ''), ($value -ne '$false'), $kinds)
 	}
 }

@@ -41,6 +41,9 @@ function Register-IgnoredVideo {
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)も対象外にします。
 
+		.PARAMETER NonMainKind
+			MainEpisodeOnlyを指定したときに、対象外にする種類(trailer、sign など)を指定します。省略すると、すべての種類です。
+
 		.PARAMETER SkipRebroadcast
 			保存済みの話が、放送日を変えてもう一度配信されたものも対象外にします。
 
@@ -59,6 +62,7 @@ function Register-IgnoredVideo {
 		[Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo,
 		[Parameter(Mandatory = $true)][Ref]$Result,
 		[Switch]$MainEpisodeOnly,
+		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyCollection()][String[]]$NonMainKind,
 		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
@@ -71,7 +75,8 @@ function Register-IgnoredVideo {
 		}
 	}
 	if (!$isIgnored -and $MainEpisodeOnly) {
-		$nonMainTag = Get-NonMainEpisodeTag -Name @($VideoInfo.episodeName, $VideoInfo.seriesName)
+		# 種類の指定がなければ、すべての種類を対象外にする
+		$nonMainTag = if ($PSBoundParameters.ContainsKey('NonMainKind') -and ($null -ne $NonMainKind)) { Get-NonMainEpisodeTag -Name @($VideoInfo.episodeName, $VideoInfo.seriesName) -Kind $NonMainKind } else { Get-NonMainEpisodeTag -Name @($VideoInfo.episodeName, $VideoInfo.seriesName) }
 		if ($nonMainTag) { Write-Warning ($script:msg.NonMainEpisodeIgnored -f $nonMainTag) ; $isIgnored = $true }
 	}
 	if (!$isIgnored -and $SkipRebroadcast) {
@@ -164,6 +169,9 @@ function Resolve-DownloadDecision {
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)を、ダウンロード対象外にします。
 
+		.PARAMETER NonMainKind
+			MainEpisodeOnlyを指定したときに、対象外にする種類(trailer、sign など)を指定します。省略すると、すべての種類です。
+
 		.PARAMETER SkipRebroadcast
 			再配信された保存済みの話を、ダウンロード対象外にします。
 
@@ -181,6 +189,7 @@ function Resolve-DownloadDecision {
 		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][Object[]]$HistFileData,
 		[Parameter(Mandatory = $true)][Ref]$Result,
 		[Switch]$MainEpisodeOnly,
+		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyCollection()][String[]]$NonMainKind,
 		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
@@ -225,7 +234,7 @@ function Resolve-DownloadDecision {
 	if ($checkIgnoreAndDownload) {
 		# ダウンロード対象外リストと合致	→無視する
 		$ignoredVideo = $null
-		Register-IgnoredVideo -VideoInfo $VideoInfo -Result ([Ref]$ignoredVideo) -MainEpisodeOnly:$MainEpisodeOnly -SkipRebroadcast:$SkipRebroadcast
+		Register-IgnoredVideo -VideoInfo $VideoInfo -Result ([Ref]$ignoredVideo) -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
 		if ($ignoredVideo) { $newVideo = $ignoredVideo ; $skipDownload = $true }
 		else {
 			# ダウンロード対象外リストとも合致しない	→ダウンロードする
@@ -372,6 +381,9 @@ function Invoke-VideoDownload {
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)をダウンロードしません。一括ダウンロードで、skipNonMainEpisodeを有効にしたときに指定します。
 
+		.PARAMETER NonMainKind
+			MainEpisodeOnlyを指定したときに、対象外にする種類(trailer、sign など)を指定します。省略すると、すべての種類です。
+
 		.PARAMETER SkipRebroadcast
 			再配信された保存済みの話をダウンロードしません。一括ダウンロードで、skipRebroadcastEpisodeが有効なときに指定します。
 
@@ -406,6 +418,7 @@ function Invoke-VideoDownload {
 		[Parameter(Mandatory = $false)][Boolean]$Force = $false,
 		[Switch]$SkipIfRegistered,
 		[Switch]$MainEpisodeOnly,
+		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyCollection()][String[]]$NonMainKind,
 		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
@@ -456,7 +469,7 @@ function Invoke-VideoDownload {
 		#ダウンロード履歴ファイルのデータを読み込み(字幕の判定で読み込み済みの場合は再利用)
 		if (($null -eq $histFileData) -and !(Test-LatestHistoryCacheActive)) { $histFileData = @(Get-LatestHistoryCached) }
 		$decision = $null
-		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision) -MainEpisodeOnly:$MainEpisodeOnly -SkipRebroadcast:$SkipRebroadcast
+		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision) -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
 		if ($decision.Stop) { return }
 		$newVideo = $decision.NewVideo ; $skipDownload = $decision.SkipDownload
 	}
@@ -710,6 +723,7 @@ function Invoke-EpisodeDownload {
 		.DESCRIPTION
 			一括ダウンロードと、リストダウンロードで使います。
 			まだダウンロードしていない番組を先にダウンロードし、字幕なしで保存済みの番組の字幕の確認は、そのあとで行います(それぞれの中では、指定した順のまま)。
+			字幕の確認では、番組情報を20件ずつまとめて読み、字幕が追加されていない番組は、ダウンロードの空きを待たずに次へ進みます。
 			空き容量が設定より少なくなったときは、警告を表示して、残りの番組をダウンロードしません。
 
 		.PARAMETER EpisodeID
@@ -733,6 +747,9 @@ function Invoke-EpisodeDownload {
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)をダウンロードしません。
 
+		.PARAMETER NonMainKind
+			MainEpisodeOnlyを指定したときに、対象外にする種類(trailer、sign など)を指定します。省略すると、すべての種類です。
+
 		.PARAMETER SkipRebroadcast
 			再配信された保存済みの話をダウンロードしません。
 
@@ -749,17 +766,21 @@ function Invoke-EpisodeDownload {
 		[String]$ToastTitle = '',
 		[Parameter(Mandatory = $true)][String]$ToastGroup,
 		[Switch]$MainEpisodeOnly,
+		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyCollection()][String[]]$NonMainKind,
 		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$recheckIDs = Get-SubtitleRecheckIDSet
 	$newVideoIDs = @($EpisodeID.Where({ !$recheckIDs.Contains($_) }))
-	$recheckTotal = $EpisodeID.Count - $newVideoIDs.Count
+	$recheckVideoIDs = @($EpisodeID.Where({ $recheckIDs.Contains($_) }))
+	$recheckTotal = $recheckVideoIDs.Count
+	# 字幕の確認で、番組情報を一度にまとめて読む件数
+	$recheckBatchSize = 20
 	$videoTotal = $newVideoIDs.Count
 	$videoNum = 0
 	$isRechecking = $false
 	Set-WorkProgress -Text $script:msg.WebProgressDownload
-	foreach ($id in @($newVideoIDs) + @($EpisodeID.Where({ $recheckIDs.Contains($_) }))) {
+	foreach ($id in @($newVideoIDs) + $recheckVideoIDs) {
 		Invoke-SaveRequest
 		if (!$isRechecking -and ($videoNum -eq $newVideoIDs.Count)) {
 			# ここから先は、字幕の確認。件数と残り時間は、ダウンロードと分けて数え直す
@@ -794,13 +815,24 @@ function Invoke-EpisodeDownload {
 		Write-Output ($script:msg.ShortBoldBorder)
 		Write-Output ('{0}/{1} - {2}' -f $videoNum, $videoTotal, $id)
 
+		# 字幕の確認では、番組情報を、確認の直前に、小分けにまとめて読んでおく(1件ずつ通信を待たないため。先に全部を読むと、確認するころには古くなる)
+		$needsSlot = $true
+		if ($isRechecking) {
+			if ((($videoNum - 1) % $recheckBatchSize) -eq 0) {
+				try { Request-VideoInfoBatch -EpisodeIDs @($recheckVideoIDs[($videoNum - 1)..([Math]::Min($videoNum - 1 + $recheckBatchSize, $recheckTotal) - 1)]) }
+				catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+			}
+			# 字幕が追加されていない番組は、yt-dlpを起動しないので、ダウンロードの空きを待たない
+			$needsSlot = $false -ne (Get-VideoInfoPrefetchSubtitle -EpisodeID $id)
+		}
+
 		# ダウンロードプロセスの制御
-		Wait-YtdlProcess $script:parallelDownloadFileNum
+		if ($needsSlot) { Wait-YtdlProcess $script:parallelDownloadFileNum }
 		Suspend-Process
 
 		# ビデオのダウンロード
 		$videoKeyword = if ($KeywordMap.ContainsKey($id)) { $KeywordMap[$id] } else { $Keyword }
-		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly -SkipRebroadcast:$SkipRebroadcast
+		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
 	}
 
 	Invoke-SaveRequest

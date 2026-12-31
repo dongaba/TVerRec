@@ -390,6 +390,10 @@ Describe 'Find-ExpiringEpisode' {
 		try {
 			$script:skipNonMainEpisode = $true
 			(Find-ExpiringEpisode -Days 14).Episodes.Where({ $_.Ignored }).EpisodeID | Should -Be 'epSoon'
+			$script:skipNonMainEpisode = 'trailer'
+			(Find-ExpiringEpisode -Days 14).Episodes.Where({ $_.Ignored }).EpisodeID | Should -Be 'epSoon'
+			$script:skipNonMainEpisode = 'audiodesc'
+			(Find-ExpiringEpisode -Days 14).Episodes.Where({ $_.Ignored }).Count | Should -Be 0
 			$script:skipNonMainEpisode = $false
 			(Find-ExpiringEpisode -Days 14).Episodes.Where({ $_.Ignored }).Count | Should -Be 0
 		} finally { $script:skipNonMainEpisode = $saved }

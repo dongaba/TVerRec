@@ -292,6 +292,20 @@ Describe 'Get-YtdlKind' {
 	) { Get-YtdlKind -Kind $Kind | Should -Be $Expected }
 }
 
+Describe 'Get-RuntimeIdentifierName' {
+	It 'いまの環境の、OSとCPUの種類を表す名前を返すこと' {
+		$expectedOs = if ($IsWindows) { 'win' } elseif ($IsMacOS) { 'osx' } else { 'linux|alpine|ubuntu|debian' }
+		$arch = ([String][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture).ToLowerInvariant()
+		Get-RuntimeIdentifierName | Should -Match ('^({0}).*-{1}$' -f $expectedOs, $arch)
+	}
+
+	It 'PowerShell 7.0(.NETに名前を返す機能がない)でも、同じ形の名前を返すこと' {
+		$expectedOs = if ($IsWindows) { 'win' } elseif ($IsMacOS) { 'osx' } else { 'linux' }
+		$arch = ([String][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture).ToLowerInvariant()
+		Get-RuntimeIdentifierName -Legacy | Should -Match ('^{0}(-musl)?-{1}$' -f $expectedOs, $arch)
+	}
+}
+
 Describe 'Get-YtdlStandaloneName' {
 	It '<Kind> / <Rid> は「<Expected>」' -ForEach @(
 		@{ Kind = 'yt-dlp' ; Rid = 'osx-arm64' ; Expected = 'yt-dlp_macos' }

@@ -173,6 +173,32 @@ function Request-VideoInfoBatch {
 #----------------------------------------------------------------------
 # 番組情報の先読み結果の破棄
 #----------------------------------------------------------------------
+function Get-VideoInfoPrefetchSubtitle {
+	<#
+		.SYNOPSIS
+			Request-VideoInfoBatchで先読みした番組情報から、字幕の有無を返します。
+
+		.DESCRIPTION
+			先読みした番組情報は消しません(このあとで、Get-VideoInfoが使うため)。
+
+		.PARAMETER EpisodeID
+			エピソードIDを指定します。
+
+		.OUTPUTS
+			[Object]
+			`$true`: 字幕あり、`$false`: 字幕なし、`$null`: 分からない(先読みしていない、または、番組情報に字幕の有無がない)
+	#>
+	[OutputType([Object])]
+	Param ([Parameter(Mandatory = $true)][String]$EpisodeID)
+	if (!(Test-Path Variable:Script:videoInfoPrefetch) -or ($null -eq $script:videoInfoPrefetch) -or !$script:videoInfoPrefetch.ContainsKey($EpisodeID)) { return $null }
+	$value = Get-JsonProperty $script:videoInfoPrefetch[$EpisodeID] @('episode', 'is_subtitle')
+	if ($null -eq $value) { return $null }
+	return [Boolean]$value
+}
+
+#----------------------------------------------------------------------
+# 先読みした番組情報の破棄
+#----------------------------------------------------------------------
 function Clear-VideoInfoPrefetch {
 	<#
 		.SYNOPSIS

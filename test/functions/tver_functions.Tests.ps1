@@ -844,6 +844,29 @@ Describe 'Get-EpisodeIDSortedByEndAt' {
 	}
 }
 
+Describe 'Get-VideoInfoPrefetchSubtitle' {
+	AfterEach { Remove-Variable -Name videoInfoPrefetch -Scope Script -ErrorAction SilentlyContinue }
+
+	It '先読みした番組情報から、字幕の有無を返し、番組情報は消さないこと' {
+		$script:videoInfoPrefetch = @{
+			epYES = ('{"episode":{"id":"epYES","is_subtitle":true}}' | ConvertFrom-Json)
+			epNO  = ('{"episode":{"id":"epNO","is_subtitle":false}}' | ConvertFrom-Json)
+			epUNK = ('{"episode":{"id":"epUNK"}}' | ConvertFrom-Json)
+		}
+		Get-VideoInfoPrefetchSubtitle -EpisodeID 'epYES' | Should -BeTrue
+		Get-VideoInfoPrefetchSubtitle -EpisodeID 'epNO' | Should -BeFalse
+		Get-VideoInfoPrefetchSubtitle -EpisodeID 'epNO' | Should -Not -BeNullOrEmpty
+		Get-VideoInfoPrefetchSubtitle -EpisodeID 'epUNK' | Should -BeNullOrEmpty
+		Get-VideoInfoPrefetchSubtitle -EpisodeID 'epNONE' | Should -BeNullOrEmpty
+		$script:videoInfoPrefetch.Count | Should -Be 3
+	}
+
+	It '先読みしていないときは、分からない($null)と返すこと' {
+		Remove-Variable -Name videoInfoPrefetch -Scope Script -ErrorAction SilentlyContinue
+		Get-VideoInfoPrefetchSubtitle -EpisodeID 'ep1' | Should -BeNullOrEmpty
+	}
+}
+
 Describe 'Request-VideoInfoBatch / Clear-VideoInfoPrefetch' {
 	BeforeAll {
 		# * HttpClientはMockできないため、通信せずに応答を返すHttpMessageHandlerを差し込む

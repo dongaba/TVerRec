@@ -263,8 +263,8 @@ function Update-VideoList {
 		}
 	}
 	# 本編だけをダウンロードする設定なら、予告や解説放送版なども対象外にする
-	if (!$ignore -and $script:skipNonMainEpisode) {
-		$ignoreWord = Get-NonMainEpisodeTag -Name @($videoInfo.episodeName, $videoInfo.seriesName)
+	if (!$ignore) {
+		$ignoreWord = Get-NonMainEpisodeTag -Name @($videoInfo.episodeName, $videoInfo.seriesName) -Kind @(Get-NonMainEpisodeKind)
 		if ($ignoreWord) {
 			$ignore = $true
 			$videoInfo.episodeID = ('#{0}' -f $videoInfo.episodeID)

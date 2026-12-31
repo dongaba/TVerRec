@@ -77,7 +77,7 @@ const ICONS = {
 	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save',
-	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash',
+	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
 	WebTrialDone: 'ok', WebTrialNotFound: 'warning', WebTrialFailed: 'error',
 	WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
@@ -172,12 +172,14 @@ function appendLogs(logs, box, isFollowing) {
 
 // 届いた実行ログを表示する
 function showLogs(data) {
-	if (data.gen !== state.gen) { $('tbOutText').replaceChildren(); state.gen = data.gen; state.seq = 0; setLogPause(''); }
+	if (data.gen !== state.gen) { $('tbOutText').replaceChildren(); state.gen = data.gen; state.seq = 0; setLogPause(''); $('supportHint').hidden = true; }
 	// 処理が始まったら、止めていても、最新行に追いつく(始まったことが見えるように)
 	if (data.running && !state.running && logView.pause) setLogPause('');
 	// 定期確認と、操作の直後の確認が重なっても、同じ行を2回表示しないよう、受け取り済みの行は除く
 	const logs = data.logs.filter((log) => log.s > state.seq);
 	if (logs.length) { appendLogs(logs, $('tbOutText'), !logView.pause); logView.top = $('tbOutText').scrollTop; }
+	// エラーが出たら、原因を調べるための情報の集め方を案内する(ログを消すまで出しておく)
+	if (logs.some((log) => log.t === 'Error')) $('supportHint').hidden = false;
 	if (logs.length && wizard.trial) appendLogs(logs, $('trialLog'), isAtBottom($('trialLog')));
 	$('logCopy').disabled = !$('tbOutText').childElementCount;
 	state.seq = Math.max(state.seq, data.seq);
@@ -247,14 +249,14 @@ function showWorkProgress(progress) {
 const MENU_KEY = 'tverrec.menu';
 const LAYOUT_KEY = 'tverrec.layout';
 const layoutChoice = { isCompact: false, isStack: false };
-// 縦に並べる狭い画面では、左のメニューがないので、たたまない。左右に並べるのは、実行ログの幅も十分に残るときだけにする
+// 縦に並べる狭い画面(iPadの縦向きなど)では、たたんだメニューを、アイコンの帯にする(app.css)。左右に並べるのは、実行ログの幅も十分に残るときだけにする
 const menuQuery = window.matchMedia('(min-width: 901px)');
 const sideQuery = window.matchMedia('(min-width: 1400px)');
 const compactSideQuery = window.matchMedia('(min-width: 1040px)');
 
 function applyLayout() {
-	const isCompact = layoutChoice.isCompact && menuQuery.matches;
-	const canSide = $('processPanel').open && (isCompact ? compactSideQuery : sideQuery).matches;
+	const { isCompact } = layoutChoice;
+	const canSide = menuQuery.matches && $('processPanel').open && (isCompact ? compactSideQuery : sideQuery).matches;
 	$('viewMain').classList.toggle('is-compact', isCompact);
 	$('viewMain').classList.toggle('is-side', canSide && !layoutChoice.isStack);
 	$('processLayout').hidden = !canSide;
@@ -265,7 +267,6 @@ function applyLayout() {
 		button.replaceChildren(buildIcon(layout, name));
 	}
 	const fold = $('menuFold');
-	fold.hidden = !menuQuery.matches;
 	fold.setAttribute('aria-expanded', String(!isCompact));
 	fold.title = label(isCompact ? 'WebMenuUnfold' : 'WebMenuFold');
 	fold.replaceChildren(buildIcon('menu', fold.title));
@@ -280,7 +281,8 @@ function saveLayout(key, value) {
 // たたんだメニューのボタンの名前と説明を、ボタンの右に表示する
 function showMenuTip(event) {
 	const button = event.target.closest('#controls .group .btn');
-	const isShown = Boolean(button) && $('viewMain').classList.contains('is-compact');
+	// 縦に並べる狭い画面では、ボタンの右に場所がないので、出さない
+	const isShown = Boolean(button) && menuQuery.matches && $('viewMain').classList.contains('is-compact');
 	$('menuTip').hidden = !isShown;
 	if (!isShown) return;
 	const box = button.getBoundingClientRect();
@@ -383,6 +385,7 @@ function applyState(data) {
 	showWorkProgress(data.progress);
 	showInputPanel(data.input);
 	showProposalCount(data.proposals);
+	showNotices(data.notices || []);
 	updateTrial();
 }
 
@@ -458,7 +461,8 @@ function showFile(name, data, note = '') {
 	const remark = data.editable ? (data.exists ? '' : label('WebFileNew')) : label(isScript && !data.exists ? 'WebSettingFileNone' : 'WebFileReadOnly');
 	setLabel($('fileTitle'), name);
 	$('filePath').textContent = `${data.path} ${remark}`;
-	$('fileNote').textContent = note || (isScript && data.editable ? label('WebSettingFileHint') : '');
+	const isMasked = isScript && /\*hidden-[0-9a-f]{12}\*/.test(data.text);
+	$('fileNote').textContent = note || (isScript && data.editable ? `${label('WebSettingFileHint')}${isMasked ? `\n${label('WebSecretMaskedFile')}` : ''}` : '');
 	$('fileNote').hidden = !$('fileNote').textContent;
 	$('fileText').value = data.text;
 	$('fileText').readOnly = !data.editable;
@@ -874,7 +878,20 @@ function buildField(item) {
 	const short = item.kind === 'combo' || /^\d+$/.test(item.defaultText ?? '');
 	const field = el('div', { className: short ? 'field is-short' : 'field' });
 	let input;
-	if (item.kind === 'combo') {
+	if (item.kind === 'checks') {
+		// いくつでも選べる項目。保存する値(選んだものをカンマで区切った文字)は、見えない欄に持つ
+		// 何も変えなければ、読み込んだ値($trueや、手で書かれた式)のまま保存する
+		field.className = 'field is-checks';
+		input = el('input', { type: 'hidden', id: `set-${item.name}`, value: item.value });
+		const boxes = item.checks.map((check) => el('input', { type: 'checkbox', value: check.value, checked: check.checked }));
+		const sync = () => { input.value = boxes.filter((box) => box.checked).map((box) => box.value).join(','); note.hidden = true; };
+		const note = el('p', { className: 'is-expr', textContent: label('WebSettingExpression', item.value), hidden: !item.custom });
+		item.checks.forEach((check, index) => {
+			boxes[index].addEventListener('change', sync);
+			field.append(el('label', { className: 'check' }, [boxes[index], el('span', { className: 'check-name', textContent: check.label }), el('span', { className: 'check-words', textContent: check.words })]));
+		});
+		field.append(note);
+	} else if (item.kind === 'combo') {
 		input = el('select', { id: `set-${item.name}` });
 		input.append(el('option', { value: '', textContent: defaultLabel(item) }));
 		for (const option of item.options) input.append(el('option', { value: option, textContent: option }));
@@ -1085,6 +1102,8 @@ async function openSetting(received, returnTo = '') {
 			input.setAttribute('aria-labelledby', head.id);
 			input.setAttribute('aria-describedby', help.id);
 			const value = el('div', { className: 'item-value' }, field);
+			// ほかの端末で開いたときは、認証情報が印になっている。そのまま保存してよいことと、変えるときのやり方を、入力欄の下に出す
+			if (item.secret && /\*hidden-[0-9a-f]{12}\*/.test(item.value)) value.append(el('p', { className: 'desc secret-note', textContent: label('WebSecretMasked') }));
 			if (item.presets.length) {
 				value.append(el('div', { className: 'presets' }, item.presets.map((preset) => el('button', { type: 'button', className: 'btn', textContent: preset.label, onclick: () => { input.value = preset.value; input.dispatchEvent(new Event('input')); } }))));
 			}
@@ -1254,6 +1273,22 @@ async function startDiagnosis() {
 	} catch (error) { $('diagSummary').textContent = error.message; }
 	$('diagRetry').disabled = false;
 	wizard.diagnosing = false;
+}
+
+// 困ったときに貼る内容を、ファイルとして保存する(ブラウザーのダウンロード)
+function saveReport() {
+	const link = el('a', { href: URL.createObjectURL(new Blob([$('diagReport').value], { type: 'text/plain' })), download: 'tverrec_support_report.txt' });
+	document.body.append(link);
+	link.click();
+	link.remove();
+	setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// メイン画面の「困ったときは」。診断の画面を開き、貼る内容を見せる
+async function openSupport() {
+	try { await openWizard(!(await api('GET', '/api/init')).needSetting); } catch (error) { showMessage(error.message); return; }
+	showWizardStep(2);
+	$('diagReportBox').open = true;
 }
 
 async function copyReport() {
@@ -2375,6 +2410,32 @@ function sumProposal() {
 	$('proposalYes').disabled = ids.size === 0;
 }
 
+// 運営からのお知らせ。文字とリンクだけを出す(リンクは、TVerRecがhttpsのものだけを通している)
+let noticeShown = '';
+function showNotices(notices) {
+	// 同じ内容を書き直すと、読み上げソフトが何度も読むので、変わったときだけ書く
+	const key = JSON.stringify(notices);
+	if (key === noticeShown) return;
+	noticeShown = key;
+	$('notices').hidden = notices.length === 0;
+	$('notices').replaceChildren(...notices.map((notice) => el('article', { className: `news news-${notice.level}`, role: notice.level === 'info' ? 'status' : 'alert' }, [
+		el('div', { className: 'news-text' }, [
+			el('strong', { className: 'news-title' }, [el('span', { className: 'news-level', textContent: label(`NoticeLevel_${notice.level}`) }), notice.title]),
+			...(notice.body ? [el('p', { className: 'news-body', textContent: notice.body })] : []),
+			...(/^https:\/\//.test(notice.url) ? [el('a', { className: 'news-link', href: notice.url, target: '_blank', rel: 'noopener noreferrer', textContent: label('WebNoticeDetail') })] : []),
+		]),
+		el('button', { type: 'button', className: 'btn btn-small', textContent: label('WebNoticeClose'), onclick: () => closeNotice(notice.id) }),
+	])));
+}
+
+async function closeNotice(id) {
+	try {
+		await api('POST', '/api/notice', { id });
+		// 次の状態の取得を待たずに、画面から消す
+		showNotices(JSON.parse(noticeShown).filter((notice) => notice.id !== id));
+	} catch (error) { showMessage(error.message); }
+}
+
 // 提案の種類ごとの文言
 const PROPOSAL_LABELS = {
 	cleanup: { text: 'WebProposalCleanupText', yes: 'WebProposalCleanupYes' },
@@ -2396,12 +2457,13 @@ function buildProposalSetting(item) {
 
 async function openProposal() {
 	try {
-		const { items } = await api('GET', '/api/proposals');
+		const { items, trashDays } = await api('GET', '/api/proposals');
 		showProposalCount(items.length);
 		if (items.length === 0) { $('dlgProposal').close(); showMessage(label('WebProposalNone')); return; }
 		[proposalNow] = items;
 		const isCleanup = proposalNow.type === 'cleanup';
-		$('proposalText').textContent = label(PROPOSAL_LABELS[proposalNow.type].text);
+		// 削除するファイルを残す設定のときは、消した番組を戻せる
+		$('proposalText').textContent = (isCleanup && trashDays > 0) ? label('WebProposalCleanupTextTrash', trashDays) : label(PROPOSAL_LABELS[proposalNow.type].text);
 		$('proposalReason').textContent = proposalNow.reason ? label('WebProposalReason', proposalNow.reason) : '';
 		$('proposalYes').className = `btn ${isCleanup ? 'btn-danger' : 'btn-primary'}`;
 		$('proposalYes').disabled = false;
@@ -2566,6 +2628,8 @@ function bindWizard() {
 	$('wizNext').addEventListener('click', nextWizardStep);
 	$('diagRetry').addEventListener('click', startDiagnosis);
 	$('diagCopy').addEventListener('click', copyReport);
+	$('diagSave').addEventListener('click', saveReport);
+	$('btnSupport').addEventListener('click', openSupport);
 	$('trialForm').addEventListener('submit', (event) => { event.preventDefault(); startTrial(); });
 	$('trialStop').addEventListener('click', stopJob);
 }

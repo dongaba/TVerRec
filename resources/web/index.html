@@ -75,6 +75,7 @@
 		<button type="button" data-theme-choice="dark" data-label="WebThemeDark"></button>
 	</div>
 </header>
+<section class="news-bar" id="notices" data-aria-label="WebNoticeRegion" hidden></section>
 
 <main id="viewMain" class="main">
 	<div class="controls" id="controls">
@@ -143,8 +144,10 @@
 					<button type="button" class="btn btn-small" id="logFollow" data-label="WebLogFollow" aria-pressed="true"></button>
 					<button type="button" class="btn btn-small" id="logCopy" data-label="WebLogCopy" disabled></button>
 					<button type="button" class="btn btn-small" id="btnClearLog" data-label="btnClearLog"></button>
+					<button type="button" class="btn btn-small" id="btnSupport" data-label="WebSupportOpen"></button>
 				</div>
 			</div>
+			<p class="notice support-hint" id="supportHint" data-label="WebSupportHint" role="status" hidden></p>
 			<form id="inputPanel" class="input-panel" hidden>
 				<label for="inputUrls" data-label="SingleDownloadGUIMessage"></label>
 				<textarea id="inputUrls" rows="3" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/episodes/..."></textarea>
@@ -290,7 +293,15 @@
 				<summary data-label="WebDiagnosisReport"></summary>
 				<p data-label="DiagReportGuide"></p>
 				<textarea id="diagReport" rows="10" readonly wrap="off" data-aria-label="WebDiagnosisReport"></textarea>
-				<button type="button" class="btn" id="diagCopy" data-label="WebDiagnosisCopy"></button>
+				<div class="diag-buttons">
+					<button type="button" class="btn" id="diagCopy" data-label="WebDiagnosisCopy"></button>
+					<button type="button" class="btn" id="diagSave" data-label="WebDiagnosisSave"></button>
+				</div>
+				<p data-label="WebSupportAsk"></p>
+				<p class="diag-links">
+					<a href="https://github.com/dongaba/TVerRec/issues" target="_blank" rel="noopener noreferrer" data-label="WebSupportIssues"></a>
+					<a href="https://github.com/dongaba/TVerRec/discussions" target="_blank" rel="noopener noreferrer" data-label="WebSupportDiscussions"></a>
+				</p>
 			</details>
 		</section>
 		<section data-page="3" hidden>

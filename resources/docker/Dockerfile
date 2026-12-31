@@ -79,6 +79,12 @@ RUN sed -i -e "s|'TVerRec'|'TVerRecContainer'|g" ./conf/system_setting.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'video_index.json.gz'|\$script:containerDir 'video_index.json.gz'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'video_detail.tsv'|\$script:containerDir 'video_detail.tsv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'keyword_missing.csv'|\$script:containerDir 'keyword_missing.csv'|g" ./src/functions/*.ps1 \
+	&& sed -i -e "s|\$script:dbDir 'subtitle_index.tsv'|\$script:containerDir 'subtitle_index.tsv'|g" ./src/functions/*.ps1 \
+	&& sed -i -e "s|\$script:dbDir 'chapters.tsv'|\$script:containerDir 'chapters.tsv'|g" ./src/functions/*.ps1 \
+	&& sed -i -e "s|\$script:dbDir 'highlights.tsv'|\$script:containerDir 'highlights.tsv'|g" ./src/functions/*.ps1 \
+	&& sed -i -e "s|\$script:dbDir 'watch_list.json'|\$script:containerDir 'watch_list.json'|g" ./src/functions/*.ps1 \
+	&& sed -i -e "s|\$script:dbDir 'translations'|\$script:containerDir 'translations'|g" ./src/functions/*.ps1 \
+	&& sed -i -e "s|\$script:dbDir 'notice.json'|\$script:containerDir 'notice.json'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:listDir 'list.csv'|\$script:containerDir 'list.csv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:confDir 'keyword.conf'|\$script:containerDir 'keyword.conf'|g" ./src/*.ps1 \
 	&& sed -i -e "s|\$script:confDir 'user_setting.ps1'|\$script:containerDir 'user_setting.ps1'|g" ./src/*.ps1 \

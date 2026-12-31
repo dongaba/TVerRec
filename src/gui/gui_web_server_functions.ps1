@@ -456,7 +456,9 @@ function Invoke-WebRequestHandler {
 			$fileName = [String]$body['name']
 			$fileText = [String]$body['text']
 			if ($isRemote -and ($fileName -ceq 'btnUserSettingOpen')) {
+				$sentText = $fileText
 				$fileText = Restore-WebSecret -Text $fileText
+				if (($null -eq $fileText) -and (Test-WebSecretBroken -Text $sentText)) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebSecretBroken ; reason = 'secret' }) }
 				if ($null -eq $fileText) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged ; reason = 'changed' }) }
 			}
 			# reasonは、画面が、開き直してやり直すか(changed)、そのまま待つか(busy)を決めるのに使う
@@ -536,10 +538,15 @@ function Invoke-WebRequestHandler {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote))
 		}
-		'GET /api/proposals' { return (New-WebJsonResponse -Data @{ items = $script:webProposals.ToArray() }) }
+		'GET /api/proposals' { return (New-WebJsonResponse -Data @{ items = $script:webProposals.ToArray() ; trashDays = (Get-WebTrashDay) }) }
 		'POST /api/proposals' {
 			$result = Complete-WebProposal -Id ([String]$body['id']) -Accept ($body['accept'] -eq $true) -Item @(@($body['items']).Where({ $_ -is [String] }))
 			return (New-WebJsonResponse -Status $(if ($result.ok) { 200 } else { 409 }) -Data $(if ($result.ok) { $result } else { @{ error = $result.message } }))
+		}
+		'POST /api/notice' {
+			if ($body['id'] -isnot [String]) { return (New-WebJsonResponse -Status 400 -Data @{ error = 'bad request' }) }
+			Hide-WebNotice -Id $body['id']
+			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'GET /api/remote' {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
@@ -574,6 +581,7 @@ function Invoke-WebRequestHandler {
 			if ($isRemote -and ($body['values'] -is [System.Collections.IDictionary])) {
 				foreach ($name in @($body['values'].Keys)) {
 					$value = Restore-WebSecret -Text ([String]$body['values'][$name])
+					if (($null -eq $value) -and (Test-WebSecretBroken -Text ([String]$body['values'][$name]))) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebSecretBroken }) }
 					if ($null -eq $value) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged }) }
 					$body['values'][$name] = $value
 				}

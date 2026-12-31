@@ -654,6 +654,13 @@ Describe 'Register-IgnoredVideo(本編だけをダウンロードする設定)' 
 		$result.videoName | Should -BeExactly '-- IGNORED --'
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -match '再配信.*2026年07月01日|rebroadcast.*2026年07月01日' }
 	}
+	It '種類を指定したときは、その種類だけを対象外にすること' {
+		$result = $null
+		Register-IgnoredVideo -VideoInfo $script:rivInfo -Result ([Ref]$result) -MainEpisodeOnly -NonMainKind 'audiodesc'
+		$result | Should -BeNullOrEmpty
+		Register-IgnoredVideo -VideoInfo $script:rivInfo -Result ([Ref]$result) -MainEpisodeOnly -NonMainKind 'audiodesc', 'trailer'
+		$result.videoName | Should -BeExactly '-- IGNORED --'
+	}
 	It '本編は、指定しても対象外にしないこと' {
 		$script:rivInfo.episodeName = '第1話 殺人予告'
 		$result = $null
@@ -798,7 +805,11 @@ Describe 'Start-VideoDownloadProcess' {
 #----------------------------------------------------------------------
 Describe 'Invoke-EpisodeDownload' {
 	# TVerの関数(tver_functions.ps1)は、このテストでは読み込まないため、代わりを用意する
-	BeforeAll { function Clear-VideoInfoPrefetch { } }
+	BeforeAll {
+		function Clear-VideoInfoPrefetch { }
+		function Request-VideoInfoBatch { Param ([String[]]$EpisodeIDs) }
+		function Get-VideoInfoPrefetchSubtitle { Param ([String]$EpisodeID) }
+	}
 	BeforeEach {
 		$script:edSaved = @{}
 		foreach ($name in 'downloadBaseDir', 'downloadWorkDir', 'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'parallelDownloadFileNum') { $script:edSaved[$name] = Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Ignore }
@@ -819,6 +830,10 @@ Describe 'Invoke-EpisodeDownload' {
 		Mock Invoke-VideoDownload { $script:edCalls.Add(('{0}:{1}' -f $episodeID, $keyword)) }
 		Mock Wait-DownloadCompletion { $script:edCalls.Add('wait') }
 		Mock Clear-VideoInfoPrefetch { $script:edCalls.Add('clear') }
+		$script:edBatches = [System.Collections.Generic.List[String]]::new()
+		$script:edSubtitle = @{}
+		Mock Request-VideoInfoBatch { $script:edBatches.Add(('{0}@{1}' -f $EpisodeIDs.Count, $script:edCalls.Count)) ; foreach ($id in $EpisodeIDs) { if (!$script:edSubtitle.ContainsKey($id)) { $script:edSubtitle[$id] = $false } } }
+		Mock Get-VideoInfoPrefetchSubtitle { $script:edSubtitle[$EpisodeID] }
 		Mock Remove-UnRenamedTempFile { $script:edCalls.Add('cleanup') }
 	}
 	AfterEach { foreach ($name in $script:edSaved.Keys) { Set-Variable -Name $name -Scope Script -Value $script:edSaved[$name] } }
@@ -854,6 +869,32 @@ Describe 'Invoke-EpisodeDownload' {
 		$output.Where({ $_ -match '^\d+/\d+ - ' }) | Should -Be @('1/3 - ep2', '2/3 - ep4', '3/3 - ep5', '1/2 - ep1', '2/2 - ep3')
 		$output.Where({ $_ -eq ($script:msg.SubtitleRecheckStarted -f 2) }).Count | Should -Be 1
 		$script:edStages | Should -Be @($script:msg.WebProgressDownload, $script:msg.WebProgressSubtitle, $script:msg.WebProgressDownload)
+	}
+	It '字幕の確認では、番組情報を20件ずつ、確認の直前にまとめて読むこと' {
+		$ids = @(1..45 | ForEach-Object { "ep$_" })
+		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
+		Invoke-EpisodeDownload -EpisodeID (@('new1') + $ids) -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		# 「件数@それまでに処理した番組の数」。新しい番組(1件)のぶんは、まとめて読まない
+		$script:edBatches | Should -Be @('20@1', '20@21', '5@41')
+		$script:edCalls.Count | Should -Be 49
+	}
+	It '字幕が追加されていない番組の確認は、ダウンロードの空きを待たずに進めること' {
+		foreach ($id in 'ep1', 'ep2', 'ep3') { $script:edRecheck.Add($id) | Out-Null }
+		# ep1は字幕なし、ep2は字幕あり(再ダウンロードする)、ep3は番組情報から分からない(yt-dlpで確かめる)
+		$script:edSubtitle = @{ ep1 = $false ; ep2 = $true ; ep3 = $null }
+		$script:edWaits = [System.Collections.Generic.List[Int]]::new()
+		Mock Wait-YtdlProcess { $script:edWaits.Add($script:edCalls.Count) }
+		Invoke-EpisodeDownload -EpisodeID @('new1', 'ep1', 'ep2', 'ep3') -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		$script:edCalls | Should -Be @('new1:', 'ep1:', 'ep2:', 'ep3:', 'wait', 'clear', 'cleanup')
+		# 待つのは、新しい番組(0件処理したあと)、ep2(2件のあと)、ep3(3件のあと)の前だけ
+		$script:edWaits | Should -Be @(0, 2, 3)
+	}
+	It '番組情報をまとめて読めなくても、1件ずつの確認を続けること' {
+		foreach ($id in 'ep1', 'ep2') { $script:edRecheck.Add($id) | Out-Null }
+		Mock Request-VideoInfoBatch { throw 'offline' }
+		Invoke-EpisodeDownload -EpisodeID @('ep1', 'ep2') -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		$script:edCalls | Should -Be @('ep1:', 'ep2:', 'wait', 'clear', 'cleanup')
+		Should -Invoke Wait-YtdlProcess -Times 2 -Exactly
 	}
 	It '字幕の確認だけのときも、新しい番組だけのときも、動くこと' {
 		$script:edRecheck.Add('ep1') | Out-Null

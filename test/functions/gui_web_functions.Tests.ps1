@@ -35,6 +35,11 @@ BeforeAll {
 	# 実行ログの保存、スリープの防止、電源を切る関数
 	. (Join-Path $script:repoRoot 'src/functions/common_log_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/common_power_functions.ps1')
+	# 運営からのお知らせの関数(版の比較も使う)
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_startup_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_notice_functions.ps1')
+	# 設定画面が、本編ではない番組の種類(選択肢)を読むために使う
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
 	Write-Host ('　テスト対象の関数を読み込みました')
 	# initialize.ps1が読み込む共通関数の代わり
 	function script:Invoke-GarbageCollection { }
@@ -166,14 +171,14 @@ Describe 'Get-WebSettingDefinition' -Skip:$IsWindows {
 
 	It '選択肢・入力例・フォルダ・認証情報・見出しの指定が、項目の一覧にある項目へのものであること' {
 		Set-StrictMode -Version Latest
-		$names = @($script:sdDefinition.TrueFalseItems) + @($script:sdDefinition.Options.Keys) + @($script:sdDefinition.Presets.Keys) + @($script:sdDefinition.FolderItems) + @($script:sdDefinition.SecretItems) + @($script:sdDefinition.LabelKeys.Keys)
+		$names = @($script:sdDefinition.TrueFalseItems) + @($script:sdDefinition.CheckItems.Keys) + @($script:sdDefinition.Options.Keys) + @($script:sdDefinition.Presets.Keys) + @($script:sdDefinition.FolderItems) + @($script:sdDefinition.SecretItems) + @($script:sdDefinition.LabelKeys.Keys)
 		foreach ($name in $names) { $script:sdDefinition.Attributes | Should -Contain $name }
 	}
 
 	It '既定値が$true・$falseの項目は、すべて「する」「しない」から選ぶ項目であること' {
 		Set-StrictMode -Version Latest
 		$systemSetting = Get-Content -LiteralPath (Join-Path $script:repoRoot 'conf/system_setting.ps1') -Encoding UTF8
-		$booleans = @($script:sdDefinition.Attributes.Where({ $systemSetting -match ('^\$script:{0}\s*=\s*\$(true|false)\b' -f $_) }))
+		$booleans = @($script:sdDefinition.Attributes.Where({ $systemSetting -match ('^\$script:{0}\s*=\s*\$(true|false)\b' -f $_) }).Where({ $_ -notin $script:sdDefinition.CheckItems.Keys }))
 		$booleans.Count | Should -BeGreaterThan 20
 		@($script:sdDefinition.TrueFalseItems | Sort-Object) | Should -Be @($booleans | Sort-Object)
 		foreach ($name in $script:sdDefinition.Options.Keys) { $script:sdDefinition.TrueFalseItems | Should -Not -Contain $name }
@@ -1287,6 +1292,18 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 		@($schema.items.Where({ $_.tab -ne '' }).ForEach({ $_.tab }) | Sort-Object -Unique) | Should -Be @($schema.tabs.ForEach({ $_.name }) | Sort-Object)
 	}
 
+	It 'いくつでも選べる項目は、設定ファイルの値から、選ばれている選択肢を返すこと: <line>' -ForEach @(
+		@{ line = '$script:skipNonMainEpisode = $true' ; checked = 'trailer,pr,promo,digest,audiodesc,sign,mobile' ; custom = $false }
+		@{ line = '$script:skipNonMainEpisode = $false' ; checked = '' ; custom = $false }
+		@{ line = "`$script:skipNonMainEpisode = 'sign, trailer'" ; checked = 'trailer,sign' ; custom = $false }
+		@{ line = '$script:skipNonMainEpisode = $(if ($IsMacOS) { $true } else { $false })' ; checked = '' ; custom = $true }
+	) {
+		Set-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 -Value @('##Start Setting Generated from GUI', $line, '##End Setting Generated from GUI')
+		$item = (Get-WebSettingSchema).items.Where({ $_.name -eq 'skipNonMainEpisode' })[0]
+		(@($item.checks.Where({ $_.checked }).ForEach({ $_.value })) -join ',') | Should -Be $checked
+		$item.custom | Should -Be $custom
+	}
+
 	It '項目の種類に応じて、選択肢・入力例・フォルダを選ぶ印を返すこと' {
 		Set-StrictMode -Version Latest
 		$items = @{} ; (Get-WebSettingSchema).items.ForEach({ $items[$_.name] = $_ })
@@ -1295,6 +1312,12 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 		$items['enableMultithread'].kind | Should -Be 'combo'
 		$items['enableMultithread'].options | Should -Be @($script:msg.SettingTrue, $script:msg.SettingFalse)
 		$items['updateChannel'].options | Should -Be @('release', 'prerelease', 'master', 'beta', 'dev')
+		# いくつでも選べる項目(本編ではない番組の種類)は、選択肢ごとに、名前と、判定に使う言葉を返す
+		$items['skipNonMainEpisode'].kind | Should -Be 'checks'
+		@($items['skipNonMainEpisode'].checks.ForEach({ $_.value })) | Should -Be @('trailer', 'pr', 'promo', 'digest', 'audiodesc', 'sign', 'mobile')
+		$items['skipNonMainEpisode'].checks[4].label | Should -Be $script:msg.NonMainKind_audiodesc
+		$items['skipNonMainEpisode'].checks[4].words | Should -Match '解説放送版'
+		$items['skipNonMainEpisode'].value | Should -Be ''
 		$items['downloadBaseDir'].folder | Should -BeTrue
 		$items['loopCycle'].folder | Should -BeFalse
 		@($items['ytdlOption'].presets.ForEach({ $_.label })) | Should -Contain $script:msg.btnYtdlOption720
@@ -2192,7 +2215,7 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$script:pgHtml | Should -Not -Match '\sstyle='
 		$script:pgHtml | Should -Not -Match '\son\w+='
 		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
-		$external | Should -Be @('https://github.com/dongaba/TVerRec/wiki') -Because '外部へのリンクは、Wikiだけ'
+		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)だけ'
 		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
 		# TVerのページから移ってくる、受け取り用のページ
 		$connectHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.html') -Raw -Encoding UTF8
@@ -2700,5 +2723,50 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 		@(($before -split "`r`n") -eq 'set tverrecWebGui=1').Count | Should -Be 1
 		$before | Should -Not -Match 'gui_web\.ps1'
 		$after | Should -Match 'gui_web\.ps1'
+	}
+}
+
+Describe '運営からのお知らせ' -Skip:$IsWindows {
+	BeforeEach {
+		$script:noticeFilePath = Join-Path $TestDrive ('notice-{0}.json' -f [Guid]::NewGuid().ToString('N'))
+		$script:disableCheckNotice = $false
+		$script:preferredLanguage = 'ja-JP'
+		$json = '{"notices":[{"id":"n1","level":"critical","title":{"ja":"TVerの変更で動きません"},"body":{"ja":"更新してください"},"url":"https://github.com/dongaba/TVerRec/releases"},{"id":"n2","level":"info","title":{"ja":"別のお知らせ"}}]}'
+		Update-TVerRecNoticeCache -Path $script:noticeFilePath -Fetch { $json }.GetNewClosure() | Out-Null
+		Mock Start-ThreadJob { }
+	}
+	AfterEach { $script:preferredLanguage = '' ; $script:noticeFilePath = '' }
+
+	It '画面の状態に、お知らせを入れて返すこと' {
+		$notices = @((Invoke-TestWebApi -Path '/api/state').Data.notices)
+		$notices.id | Should -Be @('n1', 'n2')
+		$notices[0].level | Should -Be 'critical'
+		$notices[0].title | Should -Be 'TVerの変更で動きません'
+		$notices[0].url | Should -Be 'https://github.com/dongaba/TVerRec/releases'
+		Should -Invoke Start-ThreadJob -Times 0 -Exactly
+	}
+
+	It '画面で閉じたお知らせは、返さなくなること' {
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/notice' -Body @{ id = 'n1' }).Status | Should -Be 200
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).id | Should -Be @('n2')
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/notice' -Body @{ id = @('x') }).Status | Should -Be 400
+	}
+
+	It '前に取得してから時間が過ぎていれば、画面を止めずに、裏で取得し直すこと' {
+		$cache = Read-TVerRecNoticeCache -Path $script:noticeFilePath
+		$cache.nextCheckAt = [DateTime]::Now.AddMinutes(-1)
+		Write-TVerRecNoticeCache -Path $script:noticeFilePath -Cache $cache
+		$script:webNotice.At = [DateTime]::MinValue
+		@(Get-WebNotice).Count | Should -Be 2
+		Should -Invoke Start-ThreadJob -Times 1 -Exactly
+	}
+
+	It 'お知らせの確認を無効にしているときは、何も返さず、取得もしないこと' {
+		$script:disableCheckNotice = $true
+		$cache = Read-TVerRecNoticeCache -Path $script:noticeFilePath
+		$cache.nextCheckAt = [DateTime]::MinValue
+		Write-TVerRecNoticeCache -Path $script:noticeFilePath -Cache $cache
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).Count | Should -Be 0
+		Should -Invoke Start-ThreadJob -Times 0 -Exactly
 	}
 }

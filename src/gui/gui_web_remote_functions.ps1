@@ -192,7 +192,8 @@ function Invoke-WebRemoteRelay {
 		[Parameter(Mandatory = $false)][Int]$MaxConnection = 100
 	)
 	# 要求の先頭を、文字と1バイトずつ対応させて扱う(日本語などのバイト列を変えないため)
-	$latin1 = [System.Text.Encoding]::Latin1
+	# * [System.Text.Encoding]::Latin1は、PowerShell 7.0にない
+	$latin1 = [System.Text.Encoding]::GetEncoding(28591)
 	$links = [System.Collections.Generic.List[Object]]::new()
 	$accept = $null
 	try {

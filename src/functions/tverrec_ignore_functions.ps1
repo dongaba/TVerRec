@@ -296,13 +296,66 @@ function Find-IgnoreMatchedIndex {
 #----------------------------------------------------------------------
 # 予告や解説放送版など、本編ではない番組の判定
 #----------------------------------------------------------------------
+function Get-NonMainEpisodeKindDefinition {
+	<#
+		.SYNOPSIS
+			本編ではない番組の種類と、それぞれの判定に使う正規表現、説明に載せる言葉を返します。
+
+		.DESCRIPTION
+			設定($script:skipNonMainEpisode)で選ぶ種類の名前は、ここのキーです。
+			Wordsは、設定画面、system_setting.ps1の説明、Wikiに載せる代表的な言葉です(テストで、実際の判定と合っていることを確かめます)。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			種類の名前ごとに、Pattern(かっこの中全体と照合する正規表現)と、Words(説明に載せる言葉)。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$episodeNumber = '#?\d+話?|第\d+話'
+	return [Ordered]@{
+		trailer   = @{
+			Pattern = ('(?:本|次回|次週|最新|新|特別|最終回|最終話|スペシャル|メイン|特報|WEB|ロング|ショート|番組|\d+秒|{0})*予告(?:編|篇|動画|映像|[A-Z]|\d+)?' -f $episodeNumber)
+			Words   = @('予告', '次回予告', '本予告', '1話予告', '30秒予告', '予告編')
+		}
+		pr        = @{ Pattern = '(?:\d+秒|番組)?(?:PR|スポット|SPOT|CM)(?:動画|映像|[A-Z]|\d+)?' ; Words = @('PR', '番組PR', '15秒PR', 'スポット', 'CM') }
+		promo     = @{ Pattern = '番宣(?:動画|映像)?' ; Words = @('番宣', '番宣動画') }
+		digest    = @{ Pattern = 'ダイジェスト(?:版|動画|映像)?' ; Words = @('ダイジェスト', 'ダイジェスト版') }
+		audiodesc = @{ Pattern = '解説放送(?:版|付き|つき|あり)?' ; Words = @('解説放送', '解説放送版', '解説放送付き') }
+		sign      = @{ Pattern = '手話(?:通訳|放送|付き|つき|入り|版|あり)*' ; Words = @('手話', '手話付き', '手話通訳') }
+		mobile    = @{ Pattern = 'スマホ(?:用|版)|縦型(?:動画|版)?' ; Words = @('スマホ用', 'スマホ版', '縦型動画') }
+	}
+}
+
+function Get-NonMainEpisodeKind {
+	<#
+		.SYNOPSIS
+			設定($script:skipNonMainEpisode)から、ダウンロードの対象から外す、本編ではない番組の種類を返します。
+
+		.DESCRIPTION
+			$trueならすべての種類、$false・空・設定なしなら、なし。
+			種類の名前を、カンマか空白で区切った文字('trailer,pr'など)か、配列で書いたときは、その種類です。
+			知らない名前は無視します。
+
+		.OUTPUTS
+			[String[]]
+			種類の名前(Get-NonMainEpisodeKindDefinitionの順)。
+	#>
+	[OutputType([String[]])]
+	Param ()
+	$allKinds = @((Get-NonMainEpisodeKindDefinition).Keys)
+	$value = Get-Variable -Name skipNonMainEpisode -Scope Script -ValueOnly -ErrorAction Ignore
+	if ($value -is [Boolean]) { return [String[]]@(if ($value) { $allKinds }) }
+	$names = @(@($value).ForEach({ ([String]$_).Split([Char[]]', ;', [StringSplitOptions]::RemoveEmptyEntries) }).ForEach({ $_.Trim().ToLowerInvariant() }))
+	return [String[]]@($allKinds.Where({ $_ -in $names }))
+}
+
 function Get-NonMainEpisodeTag {
 	<#
 		.SYNOPSIS
 			番組の名前から、本編ではないことを表すかっこ書き(【予告】、【解説放送版】など)を探します。
 
 		.DESCRIPTION
-			かっこの中の文字全体が、次のどれかに当てはまるときだけ、本編ではないと判定します。
+			かっこの中の文字全体が、次のどれかに当てはまるときだけ、本編ではないと判定します(Get-NonMainEpisodeKindDefinition)。
 			- 予告(次回予告、本予告、1話予告、30秒予告など)、PR、スポット、番宣、ダイジェスト
 			- 解説放送版、手話付き、スマホ用
 			かっこの外の文字は見ません(「予告」「ダイジェスト」などが、本編の題名に使われることがあるため)。
@@ -310,6 +363,10 @@ function Get-NonMainEpisodeTag {
 
 		.PARAMETER Name
 			調べる名前(エピソード名、シリーズ名など)を指定します。
+
+		.PARAMETER Kind
+			探す種類(trailer、pr、promo、digest、audiodesc、sign、mobile)を指定します。
+			省略すると、すべての種類を探します。空の配列を指定すると、何も探しません。
 
 		.OUTPUTS
 			[String]
@@ -319,17 +376,14 @@ function Get-NonMainEpisodeTag {
 			Get-NonMainEpisodeTag -Name 'ドラマ', '【1話予告】新しい日々'
 	#>
 	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][AllowEmptyCollection()][String[]]$Name)
-	$episodeNumber = '#?\d+話?|第\d+話'
-	$nonMainPattern = '^(?:' + (@(
-			('(?:本|次回|次週|最新|新|特別|最終回|最終話|スペシャル|メイン|特報|WEB|ロング|ショート|番組|\d+秒|{0})*予告(?:編|篇|動画|映像|[A-Z]|\d+)?' -f $episodeNumber)
-			'(?:\d+秒|番組)?(?:PR|スポット|SPOT|CM)(?:動画|映像|[A-Z]|\d+)?'
-			'番宣(?:動画|映像)?'
-			'ダイジェスト(?:版|動画|映像)?'
-			'解説放送(?:版|付き|つき|あり)?'
-			'手話(?:通訳|放送|付き|つき|入り|版|あり)*'
-			'スマホ(?:用|版)|縦型(?:動画|版)?'
-		) -join '|') + ')$'
+	Param (
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][AllowEmptyCollection()][String[]]$Name,
+		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyCollection()][String[]]$Kind
+	)
+	$definition = Get-NonMainEpisodeKindDefinition
+	$kinds = @(if ($PSBoundParameters.ContainsKey('Kind')) { @($definition.Keys).Where({ $_ -in $Kind }) } else { $definition.Keys })
+	if ($kinds.Count -eq 0) { return '' }
+	$nonMainPattern = '^(?:' + (@($kinds.ForEach({ $definition[$_].Pattern })) -join '|') + ')$'
 	foreach ($text in $Name) {
 		if ([String]::IsNullOrEmpty($text)) { continue }
 		# 全角と半角の違いをそろえてから調べる

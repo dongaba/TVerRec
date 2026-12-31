@@ -175,6 +175,10 @@ if (Test-Path (Join-Path $script:scriptRoot '../log/updater_update.txt')) {
 Invoke-TVerRecUpdateCheck
 if (!$?) { Write-Warning ($script:msg.TVerRecVersionCheckFailed) }
 
+# 運営からのお知らせ(取得した結果と、閉じたお知らせの控えのパス)
+$script:noticeFilePath = Join-Path $script:dbDir 'notice.json'
+Show-TVerRecNotice
+
 #----------------------------------------------------------------------
 # ダウンロード対象キーワードのパス
 $script:keywordFileSamplePath = Join-Path $script:sampleDir 'keyword.sample.conf'

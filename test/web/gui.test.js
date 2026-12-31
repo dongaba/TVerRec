@@ -1,0 +1,222 @@
+// ブラウザー版GUIの画面(resources/web)のテスト
+// 本物のTVerRecを仮のフォルダで起動し、ブラウザーで主な操作を確かめる。TVerやGitHubとは通信しない
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const { copyApp, prepareApp, startGui } = require('./helper.js');
+
+const notice = (id, level, title, more = {}) => ({ id, level, title: { ja: title, en: title }, body: { ja: '', en: '' }, url: '', from: '', until: '', minVersion: '', maxVersion: '', os: [], ...more });
+let root;
+let gui;
+let browser;
+const pageErrors = [];
+
+// 画面を開く。初期設定の案内が出たら、閉じて、メイン画面にする
+async function openPage({ viewport = { width: 1280, height: 854 }, context = null } = {}) {
+	const owner = context || await browser.newContext({ viewport, locale: 'ja-JP' });
+	const page = await owner.newPage();
+	page.setDefaultTimeout(20000);
+	page.on('pageerror', (error) => pageErrors.push(error.message));
+	await page.goto(gui.url);
+	await page.waitForFunction(() => document.querySelector('[data-job=btnBulk] .job-name').textContent.length > 0);
+	await page.waitForFunction(() => !document.getElementById('viewMain').hidden || !document.getElementById('viewWizard').hidden);
+	if (await page.isVisible('#viewWizard')) await page.click('#wizLater');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	return page;
+}
+
+before(async () => {
+	root = copyApp();
+	prepareApp(root, {
+		notices: [
+			notice('test-critical', 'critical', 'TVerの変更で、ダウンロードできなくなっています', { body: { ja: '対応した版を準備しています。', en: '' }, url: 'https://github.com/dongaba/TVerRec/issues' }),
+			notice('test-info', 'info', '別のお知らせ'),
+			notice('test-old-version', 'warning', '古い版だけのお知らせ', { maxVersion: '0.0.1' }),
+		],
+	});
+	gui = await startGui(root, 18765 + Math.floor(Math.random() * 1000));
+	browser = await chromium.launch();
+});
+
+after(async () => {
+	if (browser) await browser.close();
+	if (gui) await gui.stop();
+});
+
+test('メイン画面に、版と処理のボタンを、日本語で表示すること', async () => {
+	const page = await openPage();
+	const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
+	assert.match(await page.textContent('#lblVersion'), new RegExp(version.replace(/\./g, '\\.')));
+	assert.equal(await page.textContent('[data-job=btnLoop] .job-name'), 'ループ実行');
+	assert.equal(await page.locator('#controls [data-job]').count(), 9);
+	// 文言を受け取れなかったときは、キーの名前がそのまま出る
+	const texts = await page.locator('#controls .job-desc, .top-nav .btn').allTextContents();
+	for (const text of texts) assert.doesNotMatch(text, /^(Web|btn|lbl)[A-Z]/);
+	await page.context().close();
+});
+
+test('運営からのお知らせを、重要なものから順に表示し、閉じると、開き直しても出ないこと', async () => {
+	const page = await openPage();
+	await page.waitForSelector('#notices:not([hidden]) .news');
+	assert.deepEqual(await page.locator('.news-title').allTextContents(), ['緊急TVerの変更で、ダウンロードできなくなっています', '情報別のお知らせ']);
+	assert.equal(await page.textContent('.news-critical .news-body'), '対応した版を準備しています。');
+	const link = page.locator('.news-critical .news-link');
+	assert.equal(await link.getAttribute('href'), 'https://github.com/dongaba/TVerRec/issues');
+	assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+	await page.click('.news-critical button');
+	await page.waitForFunction(() => document.querySelectorAll('.news').length === 1);
+	await page.reload();
+	await page.waitForSelector('#notices:not([hidden]) .news');
+	assert.deepEqual(await page.locator('.news-title').allTextContents(), ['情報別のお知らせ']);
+	const saved = JSON.parse(fs.readFileSync(path.join(root, 'db', 'notice.json'), 'utf8'));
+	assert.deepEqual(saved.dismissed, ['test-critical']);
+	await page.context().close();
+});
+
+test('お知らせの文は、文字として表示し、タグとして解釈しないこと', async () => {
+	const context = await browser.newContext({ viewport: { width: 1280, height: 854 }, locale: 'ja-JP' });
+	// 画面に届く前の状態を書き換えて、タグを含むお知らせを返す
+	await context.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		const data = await response.json();
+		data.notices = [{ id: 'x', level: 'warning', title: '<img src=x onerror="window.hacked=1">題名', body: '<b>本文</b>', url: 'javascript:alert(1)' }];
+		await route.fulfill({ response, json: data });
+	});
+	const page = await openPage({ context });
+	await page.waitForSelector('.news');
+	assert.equal(await page.locator('.news img, .news b').count(), 0);
+	assert.equal(await page.locator('.news-link').count(), 0);
+	assert.equal(await page.evaluate(() => window.hacked), undefined);
+	assert.match(await page.textContent('.news-title'), /<img src=x/);
+	await context.close();
+});
+
+test('左のメニューをたたむと、アイコンだけになり、開き直しても、たたんだままであること', async () => {
+	const page = await openPage();
+	const width = () => page.evaluate(() => document.getElementById('controls').getBoundingClientRect().width);
+	const before = await width();
+	await page.click('#menuFold');
+	assert.equal(await page.getAttribute('#menuFold', 'aria-expanded'), 'false');
+	assert.ok(await width() < before / 3);
+	await page.reload();
+	await page.waitForFunction(() => document.getElementById('viewMain').classList.contains('is-compact'));
+	await page.click('#menuFold');
+	assert.equal(await page.getAttribute('#menuFold', 'aria-expanded'), 'true');
+	await page.context().close();
+});
+
+test('iPadの縦向きの幅でも、メニューをたためて、実行ログが上に来ること', async () => {
+	const page = await openPage({ viewport: { width: 820, height: 1180 } });
+	assert.ok(await page.isVisible('#menuFold'));
+	const box = (selector) => page.evaluate((target) => { const rect = document.querySelector(target).getBoundingClientRect(); return { top: rect.top + window.scrollY, height: rect.height }; }, selector);
+	const open = await box('#controls');
+	const logOpen = await box('.log-panel');
+	await page.click('#menuFold');
+	const folded = await box('#controls');
+	const logFolded = await box('.log-panel');
+	assert.ok(folded.height < open.height / 3, `たたんだメニューの高さ ${folded.height} / ${open.height}`);
+	assert.ok(logFolded.top < logOpen.top - 300);
+	// たたんでも、すべての処理のボタンを押せる
+	assert.equal(await page.locator('#controls [data-job]:visible').count(), 9);
+	await page.click('#menuFold');
+	await page.context().close();
+});
+
+test('配色を切り替えられること', async () => {
+	const page = await openPage();
+	await page.click('[data-theme-choice=dark]');
+	assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+	await page.click('[data-theme-choice=light]');
+	assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+	await page.context().close();
+});
+
+test('設定画面で変えた値を、user_setting.ps1に保存すること', async () => {
+	const page = await openPage();
+	await page.click('#btnSetting');
+	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+	// 項目のある分類(タブ)を開く
+	const tab = await page.evaluate(() => document.querySelector('[data-setting=loopCycle]').closest('section').dataset.tab);
+	await page.click(`#settingTabs [data-tab="${tab}"]`);
+	const input = page.locator('[data-setting=loopCycle]');
+	assert.equal(await input.inputValue(), '3600');
+	await input.fill('7200');
+	await page.click('#btnSave');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	const setting = fs.readFileSync(path.join(root, 'conf', 'user_setting.ps1'), 'utf8');
+	assert.match(setting, /\$script:loopCycle = 7200/);
+	// ほかの行は、そのまま残す
+	assert.match(setting, /\$script:disableUpdateFfmpeg = \$true/);
+	await page.context().close();
+});
+
+test('本編ではない番組の種類を、チェックで選んで保存でき、判定する言葉も見えること', async () => {
+	const page = await openPage();
+	await page.click('#btnSetting');
+	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+	const tab = await page.evaluate(() => document.querySelector('[data-setting=skipNonMainEpisode]').closest('section').dataset.tab);
+	await page.click(`#settingTabs [data-tab="${tab}"]`);
+	const field = page.locator('.field.is-checks');
+	assert.equal(await field.locator('input[type=checkbox]').count(), 7);
+	assert.equal(await field.locator('input[type=checkbox]:checked').count(), 0);
+	// 種類ごとに、どの言葉で判定するかを見せる
+	assert.match(await field.locator('label', { hasText: '解説放送' }).first().innerText(), /解説放送、解説放送版、解説放送付き/);
+	await field.locator('input[value=sign]').check();
+	await field.locator('input[value=trailer]').check();
+	await page.click('#btnSave');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	assert.match(fs.readFileSync(path.join(root, 'conf', 'user_setting.ps1'), 'utf8'), /\$script:skipNonMainEpisode = 'trailer,sign'/);
+	// 開き直すと、選んだものにチェックが付いている
+	await page.click('#btnSetting');
+	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+	assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.field.is-checks input:checked')].map((box) => box.value)), ['trailer', 'sign']);
+	await page.context().close();
+});
+
+test('「困ったときは」から、診断の結果・設定・最近のログをまとめた内容を表示し、認証情報を載せないこと', async () => {
+	const page = await openPage();
+	await page.click('#btnSupport');
+	await page.waitForSelector('#viewWizard:not([hidden])');
+	await page.waitForSelector('#diagReportBox:not([hidden])', { timeout: 90000 });
+	assert.equal(await page.evaluate(() => document.getElementById('diagReportBox').open), true);
+	const report = await page.inputValue('#diagReport');
+	assert.match(report, /^TVerRec \d+\.\d+\.\d+/);
+	assert.match(report, /--- Settings \(user_setting\.ps1\) ---/);
+	assert.match(report, /disableUpdateFfmpeg = \$true/);
+	// フォルダの場所は伏せる
+	assert.match(report, /downloadBaseDir = <hidden>/);
+	assert.ok(!report.includes(root), 'TVerRecのフォルダの場所が残っています');
+	// 報告先への案内と、ファイルに保存するボタンがある
+	assert.equal(await page.isVisible('#diagSave'), true);
+	assert.match(await page.getAttribute('.diag-links a', 'href'), /^https:\/\/github\.com\/dongaba\/TVerRec\/issues$/);
+	await page.context().close();
+});
+
+test('除外リストを画面で編集して、保存できること', async () => {
+	const page = await openPage();
+	await page.click('[data-file=btnIgnoreOpen]');
+	await page.waitForSelector('#dlgFile[open]');
+	const text = await page.inputValue('#fileText');
+	await page.fill('#fileText', `${text}テストで足した番組\n`);
+	await page.click('#fileSave');
+	await page.waitForSelector('#dlgFile', { state: 'hidden' });
+	assert.match(fs.readFileSync(path.join(root, 'conf', 'ignore.conf'), 'utf8'), /テストで足した番組\n$/);
+	await page.context().close();
+});
+
+test('「番組を見る」と「統計」の画面を開けること', async () => {
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.waitForSelector('#viewVideo:not([hidden])');
+	await page.goBack().catch(() => null);
+	const again = await openPage({ context: page.context() });
+	await again.click('#btnStats');
+	await again.waitForSelector('#viewStats:not([hidden])');
+	await page.context().close();
+});
+
+test('画面で、スクリプトのエラーが起きていないこと', () => {
+	assert.deepEqual(pageErrors, []);
+});

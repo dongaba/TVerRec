@@ -312,6 +312,33 @@ function Get-YtdlKind {
 }
 
 #----------------------------------------------------------------------
+# OSとCPUの種類を表す名前
+#----------------------------------------------------------------------
+function Get-RuntimeIdentifierName {
+	<#
+		.SYNOPSIS
+			実行中の環境の、OSとCPUの種類を表す名前(linux-x64、osx-arm64など)を返します。
+
+		.DESCRIPTION
+			.NETが返す名前を使います。
+			PowerShell 7.0(.NET Core 3.1)には、名前を返す機能がないので、OSとCPUの種類から、同じ形の名前を作ります。
+
+		.PARAMETER Legacy
+			.NETが返す名前を使わずに、OSとCPUの種類から名前を作ります(テスト用)。
+
+		.OUTPUTS
+			[String] OSとCPUの種類を表す名前
+	#>
+	[OutputType([String])]
+	Param ([Switch]$Legacy)
+	$property = [System.Runtime.InteropServices.RuntimeInformation].GetProperty('RuntimeIdentifier')
+	if (!$Legacy -and ($null -ne $property)) { return [String]$property.GetValue($null) }
+	# Alpine Linuxは、ほかのLinuxとは違うライブラリ(musl)を使う
+	$os = if ($IsWindows) { 'win' } elseif ($IsMacOS) { 'osx' } elseif (Test-Path -LiteralPath '/etc/alpine-release') { 'linux-musl' } else { 'linux' }
+	return ('{0}-{1}' -f $os, ([String][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture).ToLowerInvariant())
+}
+
+#----------------------------------------------------------------------
 # Pythonを内蔵したyt-dlpのファイル名
 #----------------------------------------------------------------------
 function Get-YtdlStandaloneName {
@@ -331,7 +358,7 @@ function Get-YtdlStandaloneName {
 	[OutputType([String])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Kind,
-		[Parameter(Mandatory = $false)][String]$RuntimeIdentifier = [System.Runtime.InteropServices.RuntimeInformation]::RuntimeIdentifier
+		[Parameter(Mandatory = $false)][String]$RuntimeIdentifier = (Get-RuntimeIdentifierName)
 	)
 	if ($Kind -notin @('yt-dlp', 'yt-dlp-nightly')) { return '' }
 	switch -Regex ($RuntimeIdentifier) {

@@ -67,6 +67,19 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 
 /* 上の帯(ロゴ、メニュー、配色の切り替え) */
 .brand { flex: none; display: flex; align-items: center; gap: 16px; height: 60px; padding: 0 16px 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+/* 運営からのお知らせ(画面の上の帯) */
+.news-bar { flex: none; display: flex; flex-direction: column; max-height: 40vh; overflow-y: auto; border-bottom: 1px solid var(--line); }
+.news { display: flex; align-items: flex-start; gap: 12px; padding: 10px 16px; background: var(--panel); border-left: 5px solid var(--log-Information); }
+.news + .news { border-top: 1px solid var(--line); }
+.news-warning { border-left-color: var(--log-Warning); }
+.news-critical { border-left-color: var(--log-Error); background: var(--brand-tint); }
+.news-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.news-title { display: block; font-size: 15px; }
+.news-level { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--panel); background: var(--log-Information); }
+.news-warning .news-level { background: var(--log-Warning); }
+.news-critical .news-level { background: var(--log-Error); }
+.news-body { margin: 4px 0 0; white-space: pre-line; }
+.news-link { display: inline-block; margin-top: 4px; }
 .brand img { display: block; flex: none; height: 40px; width: auto; }
 :root:not([data-theme="dark"]) .logo-dark, :root[data-theme="dark"] .logo-light { display: none; }
 .brand-meta { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: baseline; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; }
@@ -241,6 +254,11 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 /* 文字を入れる欄(フォルダ、引数など)は、画面の幅に合わせて広げる。選択肢と数値の欄(is-short)は、広げない */
 .item .field { display: flex; gap: 6px; min-width: 0; max-width: var(--field-long); }
 .item .field.is-short { max-width: 22.5rem; }
+.item .field.is-checks { flex-direction: column; gap: 2px; max-width: none; }
+.item .field.is-checks .check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 32px; cursor: pointer; }
+.item .field.is-checks .check-name { min-width: 7em; }
+.item .field.is-checks .check-words { color: var(--muted); font-size: 0.9em; }
+.item .field.is-checks p { margin: 4px 0 0; }
 .item-help { display: flex; flex-direction: column; gap: 6px; }
 .item .desc { color: var(--muted); font-size: 13px; white-space: pre-line; max-width: 70ch; }
 .item input[type="text"], .item select, .wizard .field input { flex: 1; min-width: 0; height: 36px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
@@ -574,6 +592,11 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.status-row { order: 1; position: sticky; top: 8px; z-index: 2; flex-wrap: wrap; }
 	.status-row > :first-child { flex: 1 1 100%; }
 	.controls { order: 2; overflow: visible; padding: 14px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+	/* たたんだメニューは、アイコンを横に並べた帯にする(iPadの縦向きなどで、実行ログの場所を広く取る) */
+	.main.is-compact .controls { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
+	.is-compact .group, .is-compact .tools, .is-compact .links { display: contents; }
+	.is-compact .btn.job { flex: none; min-height: 44px; padding: 4px; margin: 0; }
+	.is-compact .links .btn { flex: none; min-width: 44px; min-height: 44px; }
 	.process-panel { order: 3; }
 	.log-panel { order: 4; flex: none; }
 	.log { min-height: 50vh; max-height: 70vh; }
@@ -593,3 +616,9 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	input[type="text"], input[type="search"], select, textarea, .item input[type="text"], .item select, .wizard .field input, .connect .field input { min-height: 44px; font-size: 16px; }
 	.code-view { font-size: 16px; }
 }
+#fileNote { white-space: pre-line; }
+
+/* 困ったときの情報(診断の画面の中)と、メイン画面の案内 */
+.diag-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.diag-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.support-hint { margin: 0 12px 8px 18px; }

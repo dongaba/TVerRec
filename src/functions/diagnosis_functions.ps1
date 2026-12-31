@@ -464,6 +464,40 @@ function Format-DiagnosisResult {
 }
 
 #----------------------------------------------------------------------
+# 問い合わせ用の出力で伏せる文字列
+#----------------------------------------------------------------------
+function Get-DiagnosisReplacement {
+	<#
+		.SYNOPSIS
+			問い合わせ用の出力で伏せる文字列(ユーザー名、フォルダの場所、プロキシ、TVerのID・トークン)と、置き換え後の文字列を返します。
+
+		.PARAMETER RootDir
+			TVerRecのフォルダのパスを指定します。
+
+		.OUTPUTS
+			[Hashtable]
+			伏せる文字列をキー、置き換え後の文字列を値にしたもの。
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $true)][String]$RootDir)
+	$replacement = @{}
+	# ユーザー名は、ほかの単語の一部を置き換えないように、3文字以上のときだけ対象にする(ホームフォルダのパスは、長さに関係なく対象)
+	if ([Environment]::UserName.Length -ge 3) { $replacement[[Environment]::UserName] = '<user>' }
+	$userHome = [Environment]::GetFolderPath('UserProfile')
+	if ($userHome.Length -gt 1) { $replacement[$userHome] = '<home>' }
+	$replacement[$RootDir] = '<TVerRec>'
+	foreach ($name in @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'proxyUrl', 'guiRemoteHost', 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'platformUID', 'platformToken')) {
+		$value = [String](Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+		$parts = if ($name -eq 'saveBaseDir') { $value.Split(';') } else { @($value) }
+		foreach ($part in $parts) {
+			$part = $part.Trim().TrimEnd('\', '/')
+			if ($part.Length -gt 1) { $replacement[$part] = ('<{0}>' -f $name) }
+		}
+	}
+	return $replacement
+}
+
+#----------------------------------------------------------------------
 # 問い合わせ用の出力
 #----------------------------------------------------------------------
 function Protect-DiagnosisText {
@@ -520,20 +554,7 @@ function Get-DiagnosisReport {
 		[Parameter(Mandatory = $true)][String]$RootDir,
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$AppVersion
 	)
-	$replacement = @{}
-	# ユーザー名は、ほかの単語の一部を置き換えないように、3文字以上のときだけ対象にする(ホームフォルダのパスは、長さに関係なく対象)
-	if ([Environment]::UserName.Length -ge 3) { $replacement[[Environment]::UserName] = '<user>' }
-	$userHome = [Environment]::GetFolderPath('UserProfile')
-	if ($userHome.Length -gt 1) { $replacement[$userHome] = '<home>' }
-	$replacement[$RootDir] = '<TVerRec>'
-	foreach ($name in @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'proxyUrl', 'guiRemoteHost', 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'platformUID', 'platformToken')) {
-		$value = [String](Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
-		$parts = if ($name -eq 'saveBaseDir') { $value.Split(';') } else { @($value) }
-		foreach ($part in $parts) {
-			$part = $part.Trim().TrimEnd('\', '/')
-			if ($part.Length -gt 1) { $replacement[$part] = ('<{0}>' -f $name) }
-		}
-	}
+	$replacement = Get-DiagnosisReplacement -RootDir $RootDir
 	$lines = @(
 		('TVerRec {0}' -f $AppVersion)
 		('PowerShell {0} / {1} / {2}' -f $PSVersionTable.PSVersion, [Runtime.InteropServices.RuntimeInformation]::OSDescription, [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)
@@ -546,4 +567,84 @@ function Get-DiagnosisReport {
 		$lines += (Protect-DiagnosisText -Text $line -Replacement $replacement)
 	}
 	return $lines
+}
+
+#----------------------------------------------------------------------
+# 困ったときに貼る内容(診断の結果、設定、最近のログ)
+#----------------------------------------------------------------------
+function Get-SupportReport {
+	<#
+		.SYNOPSIS
+			原因を調べるのに役立つ情報(診断の結果、変えている設定、最近の警告とエラー、最近のログ)を、1つの文字列にまとめます。
+
+		.DESCRIPTION
+			GitHubのIssueなどに貼るためのものです。自動では、どこにも送りません。
+			設定は、ユーザー設定ファイルに書かれている、TVerRecの設定項目(system_setting.ps1にある項目)だけを載せます。
+			TVerのID・トークン、プロキシ、フォルダの場所、HTTPヘッダーなどの値は「<hidden>」とし、ほかの値とログも、
+			ユーザー名、フォルダの場所、認証情報を伏せます(Protect-DiagnosisText)。
+
+		.PARAMETER DiagnosisReport
+			診断の結果(Get-DiagnosisReportの出力)を指定します。
+
+		.PARAMETER SettingContent
+			ユーザー設定ファイル(user_setting.ps1)の各行を指定します。
+
+		.PARAMETER LogLine
+			最近の実行ログの各行(古い順)を指定します。
+
+		.PARAMETER RootDir
+			TVerRecのフォルダのパスを指定します。
+
+		.PARAMETER MaxLogLine
+			載せるログの行数(最後からの行数)を指定します。
+
+		.OUTPUTS
+			[String[]] 1行ずつの文字列
+	#>
+	[OutputType([String[]])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][AllowEmptyString()][String[]]$DiagnosisReport,
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][AllowEmptyString()][String[]]$SettingContent,
+		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][AllowEmptyString()][String[]]$LogLine,
+		[Parameter(Mandatory = $true)][String]$RootDir,
+		[Parameter(Mandatory = $false)][Int]$MaxLogLine = 80
+	)
+	$replacement = Get-DiagnosisReplacement -RootDir $RootDir
+	$lines = [System.Collections.Generic.List[String]]::new()
+	$lines.AddRange([String[]]@($DiagnosisReport))
+
+	# 設定。TVerRecの設定項目だけを載せる(利用者が自分で足した変数は、何が入っているか分からないので載せない)
+	$systemSettingPath = Join-Path $RootDir 'conf/system_setting.ps1'
+	$knownNames = @(if (Test-Path -LiteralPath $systemSettingPath -PathType Leaf) { @(Get-Content -LiteralPath $systemSettingPath -Encoding UTF8).ForEach({ if ($_ -match '^\$script:(\w+)\s*=') { $Matches[1] } }) })
+	$hiddenPattern = '(?i)^my|token|uid|sid|password|secret|cookie|header|proxy|remotehost|dir$|path$'
+	$settingLines = @(foreach ($line in @(if ($null -ne $SettingContent) { $SettingContent })) {
+			if ($line -notmatch '^\s*\$script:(?<name>\w+)\s*=\s*(?<value>.*)$') { continue }
+			$name = $Matches['name'] ; $value = $Matches['value'].Trim()
+			if ($name -cnotin $knownNames) { continue }
+			# 複数行にわたる値(動作停止スケジュールなど)は、1行目だけなので載せない
+			if ($value -match '^@?[{(]\s*$') { continue }
+			if (($name -match $hiddenPattern) -and ($value -notin '$true', '$false')) { '{0} = <hidden>' -f $name ; continue }
+			if ($value.Length -gt 200) { $value = '{0}...' -f $value.Substring(0, 200) }
+			'{0} = {1}' -f $name, (Protect-DiagnosisText -Text $value -Replacement $replacement)
+		})
+	if ($settingLines.Count -gt 0) {
+		$lines.Add('')
+		$lines.Add('--- Settings (user_setting.ps1) ---')
+		$lines.AddRange([String[]]$settingLines)
+	}
+
+	# ログ。警告とエラーは、流れてしまっていても見つかるように、別に抜き出す
+	$logLines = @(@(if ($null -ne $LogLine) { $LogLine }).Where({ ![String]::IsNullOrWhiteSpace($_) }).ForEach({ Protect-DiagnosisText -Text $_ -Replacement $replacement }))
+	$problemLines = @($logLines.Where({ $_ -match '^(Warning|Error):|WARNING:|ERROR:|⚠️|❌|Exception' }) | Select-Object -Last 30)
+	if ($problemLines.Count -gt 0) {
+		$lines.Add('')
+		$lines.Add('--- Recent warnings and errors ---')
+		$lines.AddRange([String[]]$problemLines)
+	}
+	if ($logLines.Count -gt 0) {
+		$lines.Add('')
+		$lines.Add(('--- Recent log (last {0} lines) ---' -f [Math]::Min($MaxLogLine, $logLines.Count)))
+		$lines.AddRange([String[]]@($logLines | Select-Object -Last $MaxLogLine))
+	}
+	return [String[]]$lines.ToArray()
 }

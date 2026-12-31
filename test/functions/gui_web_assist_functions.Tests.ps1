@@ -9,7 +9,7 @@ BeforeAll {
 	$script:msg = (Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json).'ja-JP'
 	$script:appVersion = '0.0.0'
 	$script:confDir = $TestDrive
-	foreach ($name in 'common_system', 'common_file', 'common_time', 'tver_format', 'tverrec_history', 'tverrec_ignore', 'tverrec_stats') { . (Join-Path $script:repoRoot ('src/functions/{0}_functions.ps1' -f $name)) }
+	foreach ($name in 'common_system', 'common_file', 'common_time', 'tver_format', 'tverrec_history', 'tverrec_ignore', 'tverrec_stats', 'tverrec_cleanup') { . (Join-Path $script:repoRoot ('src/functions/{0}_functions.ps1' -f $name)) }
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
 	foreach ($name in 'instance', 'server', 'job', 'video', 'remote', 'tailscale', 'keyword', 'stats', 'mcp', 'assist', 'library', 'player') {
 		$path = Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)
@@ -299,6 +299,25 @@ Describe 'AIの便利機能' -Skip:$IsWindows {
 			$script:taNew | Should -Exist
 			$script:webProposals.Count | Should -Be 0
 			(Complete-WebProposal -Id $proposal.id -Accept $true -Item @($seen)).ok | Should -BeFalse
+		}
+
+		It '削除するファイルを残す日数を設定しているときは、消さずに、退避用のフォルダに移すこと' {
+			$script:trashRetentionDays = 3
+			$script:trashRunName = ''
+			try {
+				[System.IO.File]::WriteAllText([System.IO.Path]::ChangeExtension($script:taSeen, '.ja.srt'), 'x')
+				$ids = @((Get-WebMcpCleanup -Watched '' @script:getArgs).videos.id)
+				Add-WebMcpCleanup -Id $ids -Reason '' | Out-Null
+				$result = Complete-WebProposal -Id $script:webProposals[0].id -Accept $true -Item $ids
+				$result.message | Should -Be ($script:msg.WebProposalCleanupTrashed -f 1, 0, 3)
+				$script:taSeen | Should -Not -Exist
+				$trashed = @(Get-ChildItem -LiteralPath (Join-Path $script:saveBaseDir '.tverrec_trash') -Recurse -File -Force)
+				@($trashed.Name | Sort-Object) | Should -Be @('見た.ja.srt', '見た.mp4')
+				$trashed[0].Directory.Name | Should -Be '番組A'
+				# 退避したものは、番組の一覧に出ない
+				Update-TestIndex
+				(Get-WebMcpCleanup -Watched 'any' @script:getArgs).videos.title | Should -Be @('途中', 'まだ')
+			} finally { $script:trashRetentionDays = 0 }
 		}
 
 		It '断ったとき、大きさが変わった番組、検証が終わっていない番組は、消さないこと' {

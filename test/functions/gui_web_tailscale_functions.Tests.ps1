@@ -14,6 +14,8 @@ BeforeAll {
 	$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
+	# 設定画面の項目の定義が、本編ではない番組の種類(選択肢)を読むために使う
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
 	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
@@ -375,6 +377,20 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 409
 			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body '{"values":{"myPlatformUID":"*hidden-000000000000*"}}').Status | Should -Be 409
 			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Match 'uid-SECRET-1'
+			# 印の一部だけを消したとき(残った文字を、認証情報として保存しない)
+			$mark = [Regex]::Match($file.text, '\*hidden-[0-9a-f]{12}\*').Value
+			foreach ($broken in $mark.Substring(0, $mark.Length - 1), $mark.Substring(1), $mark.Substring(0, 12), ($mark.Substring(3) + 'x')) {
+				$answer = Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body (@{ values = @{ myPlatformUID = $broken } } | ConvertTo-Json)
+				$answer.Status | Should -Be 409
+				$answer.Data.error | Should -Be $script:msg.WebSecretBroken
+				$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = $file.text.Replace($mark, $broken) } | ConvertTo-Json
+				(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 409
+			}
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Match 'uid-SECRET-1'
+			# 印を全部消して、新しい値を入れたときは、その値で保存する
+			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body '{"values":{"myPlatformUID":"uid-NEW-9"}}').Status | Should -Be 200
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Match 'uid-NEW-9'
+			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body '{"values":{"myPlatformUID":"uid-SECRET-1"}}').Status | Should -Be 200
 			# 設定画面でも、隠した値のまま保存すると、元の値が残る
 			$items = (Invoke-TestPeer -Path '/api/settings').Data.items
 			$values = @{}

@@ -39,6 +39,8 @@
 
 Set-StrictMode -Version Latest
 $script:outputMode = if ($args.Count -gt 0) { [String]$args[0] } else { '' }
+# 2つ目の引数は、問い合わせ用の内容に載せる、最近の実行ログ(GUIが渡す)。なければ、保存してある実行ログから読む
+$script:supportLogLines = if ($args.Count -gt 1) { [String[]]@($args[1]) } else { $null }
 
 #----------------------------------------------------------------------
 # 初期化
@@ -158,7 +160,16 @@ if ($systemSettingError) {
 # まとめ
 #----------------------------------------------------------------------
 $report = Get-DiagnosisReport -Result $results.ToArray() -RootDir $script:rootDir -AppVersion $appVersion
-if ($script:outputMode -eq 'object') { return [PSCustomObject]@{ Result = $results.ToArray() ; Report = $report } }
+# 困ったときに貼る内容。診断の結果に、変えている設定と、最近の実行ログを足す(認証情報やフォルダの場所は伏せる)
+$logDir = [String](Get-Variable -Name logDir -Scope Script -ValueOnly -ErrorAction Ignore)
+if (($null -eq $script:supportLogLines) -and $logDir -and (Test-Path -LiteralPath $logDir -PathType Container)) {
+	# 実行ログを保存する設定(saveExecLog)のときだけ、ファイルがある
+	$logFile = @(Get-ChildItem -LiteralPath $logDir -Filter 'exec_*.log' -File -ErrorAction SilentlyContinue | Sort-Object -Property LastWriteTime | Select-Object -Last 1)
+	if ($logFile.Count -gt 0) { $script:supportLogLines = [String[]]@(Get-Content -LiteralPath $logFile[0].FullName -Encoding UTF8 -Tail 300 -ErrorAction SilentlyContinue) }
+}
+$settingContent = [String[]]@(if (Test-Path -LiteralPath (Join-Path $script:confDir 'user_setting.ps1') -PathType Leaf) { Get-Content -LiteralPath (Join-Path $script:confDir 'user_setting.ps1') -Encoding UTF8 -ErrorAction SilentlyContinue })
+$support = Get-SupportReport -DiagnosisReport $report -SettingContent $settingContent -LogLine $script:supportLogLines -RootDir $script:rootDir
+if ($script:outputMode -eq 'object') { return [PSCustomObject]@{ Result = $results.ToArray() ; Report = $report ; Support = $support } }
 
 $errorCount = $results.Where({ $_.Status -eq 'Error' }).Count
 $warningCount = $results.Where({ $_.Status -eq 'Warning' }).Count
@@ -169,7 +180,15 @@ else { Write-Output $script:msg.DiagSummaryOK }
 Write-Output ''
 Write-Output $script:msg.DiagReportGuide
 Write-Output '----------------------------------------'
-Write-Output $report
+Write-Output $support
 Write-Output '----------------------------------------'
+# 同じ内容を、ファイルにも保存する(長いと、画面からは写しにくいため)
+if ($logDir -and (Test-Path -LiteralPath $logDir -PathType Container)) {
+	$supportFile = Join-Path $logDir 'support_report.txt'
+	try {
+		$support | Out-File -LiteralPath $supportFile -Encoding UTF8 -Force -ErrorAction Stop
+		Write-Output ($script:msg.DiagSupportSaved -f $supportFile)
+	} catch { Write-Debug ('Failed to save support report: {0}' -f $_.Exception.Message) }
+}
 if ($errorCount -gt 0) { exit 1 }
 exit 0

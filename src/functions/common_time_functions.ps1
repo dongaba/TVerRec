@@ -98,7 +98,8 @@ function ConvertFrom-UnixTime {
 	[OutputType([DateTime])]
 	Param ([Parameter(Mandatory = $true)][Int64]$UnixTime)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$EpochDate = Get-Date -Year 1970 -Month 1 -Day 1 -Hour 0 -Minute 0 -Second 0 -AsUTC
+	# * Get-Dateの-AsUTCは、PowerShell 7.0にない
+	$EpochDate = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
 	return ($EpochDate.AddSeconds($UnixTime).ToLocalTime())
 }
 

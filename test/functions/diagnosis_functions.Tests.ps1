@@ -241,6 +241,58 @@ Describe 'Format-DiagnosisResult' {
 	}
 }
 
+Describe 'Get-SupportReport' {
+	BeforeEach {
+		$script:downloadBaseDir = '/Volumes/my-nas/video' ; $script:downloadWorkDir = '/tmp/work-secret' ; $script:saveBaseDir = ''
+		$script:proxyUrl = 'http://user:pass@proxy.example:8080' ; $script:myPlatformUID = 'UIDVALUE' ; $script:myPlatformToken = 'TOKENVALUE' ; $script:myMemberSID = 'SIDVALUE'
+		$script:srSetting = @(
+			'# $script:loopCycle = 1'
+			'##Start Setting Generated from GUI'
+			'$script:downloadBaseDir = ''/Volumes/my-nas/video'''
+			'$script:myPlatformUID = ''UIDVALUE'''
+			'$script:myPlatformToken = if ($IsMacOS) { ''TOKENVALUE'' } else { ''OTHERTOKEN'' }'
+			'$script:proxyUrl = ''http://user:pass@proxy.example:8080'''
+			'$script:ytdlHttpHeader = ''Cookie: abc=COOKIEVALUE'''
+			'$script:loopCycle = 7200'
+			'$script:skipNonMainEpisode = ''trailer,sign'''
+			'$script:stopSchedule = @{'
+			'	''Mon'' = @(1, 2)'
+			'}'
+			'##End Setting Generated from GUI'
+			'$script:myOwnSecretThing = ''PRIVATEVALUE'''
+		)
+		$script:srLog = @((1..200).ForEach({ 'line {0}' -f $_ })) + @('Warning: ⚠️ /Volumes/my-nas/video/a.mp4 を検証できません', 'Error: TOKENVALUE で失敗', 'last line')
+	}
+	AfterAll { foreach ($n in 'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'proxyUrl', 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'srSetting', 'srLog') { Remove-Variable -Name $n -Scope Script -ErrorAction SilentlyContinue } }
+	It '診断の結果、変えている設定、最近の警告とエラー、最近のログを、1つにまとめること' {
+		$report = @(Get-SupportReport -DiagnosisReport @('TVerRec 4.0.0', '[OK] PowerShell') -SettingContent $script:srSetting -LogLine $script:srLog -RootDir $script:repoRoot)
+		$report[0] | Should -Be 'TVerRec 4.0.0'
+		$text = $report -join "`n"
+		$text | Should -Match '(?m)^loopCycle = 7200$'
+		$text | Should -Match "(?m)^skipNonMainEpisode = 'trailer,sign'$"
+		$text | Should -Match '(?m)^Warning: .*<downloadBaseDir>/a\.mp4'
+		$text | Should -Match '(?m)^last line$'
+		# 古いログは、最後の80行だけにする
+		$text | Should -Not -Match '(?m)^line 100$'
+		$text | Should -Match '(?m)^line 200$'
+	}
+	It '認証情報、プロキシ、フォルダの場所、ヘッダー、知らない項目の値を、載せないこと' {
+		$text = @(Get-SupportReport -DiagnosisReport @('TVerRec 4.0.0') -SettingContent $script:srSetting -LogLine $script:srLog -RootDir $script:repoRoot) -join "`n"
+		foreach ($word in 'UIDVALUE', 'TOKENVALUE', 'OTHERTOKEN', 'SIDVALUE', 'user:pass', 'proxy.example', 'my-nas', 'COOKIEVALUE', 'PRIVATEVALUE', 'myOwnSecretThing') { $text | Should -Not -BeLike ('*{0}*' -f $word) }
+		$text | Should -Match '(?m)^myPlatformToken = <hidden>$'
+		$text | Should -Match '(?m)^proxyUrl = <hidden>$'
+		$text | Should -Match '(?m)^ytdlHttpHeader = <hidden>$'
+		$text | Should -Match '(?m)^downloadBaseDir = <hidden>$'
+		# 使っていない行(コメント)は、載せない
+		$text | Should -Not -Match 'loopCycle = 1\b'
+	}
+	It '設定もログもなくても、診断の結果だけで作れること' {
+		$report = @(Get-SupportReport -DiagnosisReport @('TVerRec 4.0.0') -SettingContent @() -LogLine @() -RootDir '/opt/TVerRec')
+		$report[0] | Should -Be 'TVerRec 4.0.0'
+		($report -join "`n") | Should -Not -Match 'Recent log'
+	}
+}
+
 Describe 'Get-DiagnosisReport' {
 	BeforeEach {
 		$script:downloadBaseDir = '/Volumes/my-nas/video/' ; $script:downloadWorkDir = '/Volumes/my-nas/video/work' ; $script:saveBaseDir = '/lib-one; /lib-two'

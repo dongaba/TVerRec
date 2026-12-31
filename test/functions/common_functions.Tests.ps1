@@ -82,6 +82,10 @@ Describe 'UNIX時間をDateTime型に変換' {
 		$expectedDateTime = (Get-Date -Year 1970 -Month 1 -Day 1 -Hour 0 -Minute 0 -Second 0)
 		ConvertFrom-UnixTime -UnixTime $unixTime | Should -BeExactly $expectedDateTime
 	}
+	It 'UNIX時間を、このPCの時刻に直すこと' {
+		ConvertFrom-UnixTime -UnixTime 1712050000 | Should -Be ([DateTimeOffset]::FromUnixTimeSeconds(1712050000).LocalDateTime)
+		(ConvertFrom-UnixTime -UnixTime 1712050000).Kind | Should -Be 'Local'
+	}
 	It '整数以外の値が渡された場合、エラーをスローすること' {
 		{ ConvertFrom-UnixTime -UnixTime 'NotAnInteger' } | Should -Throw
 	}

@@ -620,6 +620,10 @@ function Stop-WebAssist {
 		Remove-Job -Job $script:webExpiringJob -Force -ErrorAction SilentlyContinue
 		$script:webExpiringJob = $null
 	}
+	if ($null -ne $script:webNotice.Job) {
+		Remove-Job -Job $script:webNotice.Job -Force -ErrorAction SilentlyContinue
+		$script:webNotice.Job = $null
+	}
 }
 
 #----------------------------------------------------------------------
@@ -1014,10 +1018,12 @@ function Get-WebSettingRule {
 		)) { $rules[$entry[0]] = @{ Min = $entry[1] ; Max = $entry[2] } }
 	$blocked = @(
 		'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'deleteSubtitleLessOnMove', 'moveConflictAction',
-		'updateChannel', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate', 'disableCheckTVerRecUpdate', 'preferredYoutubedl', 'disableValidation'
+		'updateChannel', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate', 'disableCheckTVerRecUpdate', 'disableCheckNotice', 'preferredYoutubedl', 'disableValidation'
 	)
 	foreach ($name in $definition.TrueFalseItems) { if ($name -cnotin $blocked) { $rules[$name] = @{ Choices = @([String]$script:msg.SettingTrue, [String]$script:msg.SettingFalse) } } }
 	foreach ($name in $definition.Options.Keys) { if ($name -cnotin $blocked) { $rules[$name] = @{ Choices = @($definition.Options[$name]) } } }
+	# いくつでも選べる項目は、すべてを選ぶ(する)か、何も選ばない(しない)かだけにする
+	foreach ($name in $definition.CheckItems.Keys) { if ($name -cnotin $blocked) { $rules[$name] = @{ Choices = @([String]$script:msg.SettingTrue, [String]$script:msg.SettingFalse) } } }
 	# 画質を選ぶ項目。自由に書ける項目なので、設定画面のボタンにある値だけにする
 	$rules['ytdlOption'] = @{ Choices = @($definition.Presets['ytdlOption'].ForEach({ $_.Value }).Where({ $_ })) }
 	return $rules
@@ -1225,7 +1231,8 @@ function Complete-WebProposal {
 		$done = @(Remove-WebVideo -Video $chosen)
 		$size = [Int64]0
 		foreach ($video in $done) { $size += $video.size }
-		$result.message = [String]$script:msg.WebProposalCleanupDone -f $done.Count, [Math]::Round($size / 1GB, 1)
+		$trashDays = Get-WebTrashDay
+		$result.message = if ($trashDays -gt 0) { [String]$script:msg.WebProposalCleanupTrashed -f $done.Count, [Math]::Round($size / 1GB, 1), $trashDays } else { [String]$script:msg.WebProposalCleanupDone -f $done.Count, [Math]::Round($size / 1GB, 1) }
 		if ($done.Count -lt $chosen.Count) { $result.message += "`n" + ([String]$script:msg.WebProposalCleanupRest -f ($chosen.Count - $done.Count)) }
 		if ($done.Count -gt 0) { Get-WebVideoState -Refresh | Out-Null }
 	}
@@ -1234,12 +1241,28 @@ function Complete-WebProposal {
 	return $result
 }
 
+function Get-WebTrashDay {
+	<#
+		.SYNOPSIS
+			削除するファイルを、すぐに消さずに残す日数($script:trashRetentionDays)を返します。設定がなければ0です。
+
+		.OUTPUTS
+			[Int]
+	#>
+	[OutputType([Int])]
+	Param ()
+	if (!(Test-Path Variable:Script:trashRetentionDays)) { return 0 }
+	return [Math]::Max(0, [Int]$script:trashRetentionDays)
+}
+
 function Remove-WebVideo {
 	<#
 		.SYNOPSIS
-			番組のファイルと、同じ名前の字幕のファイルを消します。元に戻せません。
+			番組のファイルと、同じ名前の字幕のファイルを消します。
 
 		.DESCRIPTION
+			削除するファイルを残す日数($script:trashRetentionDays)を設定しているときは、消す代わりに、保存場所の中の退避用のフォルダに移します。
+			設定していないときは、元に戻せません。
 			提案したときから大きさが変わったファイルと、まだ検証が終わっていない番組は消しません
 			(検証の前に消すと、ダウンロードに失敗したとみなして、もう一度ダウンロードするため)。
 
@@ -1256,6 +1279,7 @@ function Remove-WebVideo {
 	if ($Video.Count -eq 0) { return }
 	$form = [System.Text.NormalizationForm]::FormC
 	$unchecked = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::Ordinal)
+	$roots = @(if ((Get-WebTrashDay) -gt 0) { Get-WebVideoRoot })
 	foreach ($record in @(Get-LatestHistory)) { if ($record.videoValidated -ne '1') { $unchecked.Add([System.IO.Path]::GetFileName(([String]$record.videoPath).Replace('\', '/')).Normalize($form)) | Out-Null } }
 	foreach ($item in $Video) {
 		$path = if ($null -ne $script:webVideoIndex) { [String]$script:webVideoIndex.Paths[$item.id] } else { '' }
@@ -1263,9 +1287,11 @@ function Remove-WebVideo {
 		try {
 			$file = [System.IO.FileInfo]::new((Resolve-WebVideoPath -Path $path))
 			if (!$file.Exists -or ($file.Length -ne $item.size)) { continue }
-			$file.Delete()
 			$base = [System.IO.Path]::Combine($file.DirectoryName, [System.IO.Path]::GetFileNameWithoutExtension($file.Name))
-			foreach ($extension in '.srt', '.vtt', '.ja.srt', '.ja.vtt') { if ([System.IO.File]::Exists($base + $extension)) { [System.IO.File]::Delete($base + $extension) } }
+			$targets = @($file.FullName) + @(('.srt', '.vtt', '.ja.srt', '.ja.vtt').ForEach({ $base + $_ }).Where({ [System.IO.File]::Exists($_) }))
+			# 番組のある保存場所。入れ子のときは、いちばん深いもの
+			$root = @($roots.Where({ $file.FullName.StartsWith($_.TrimEnd('/', '\') + [System.IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal) }) | Sort-Object -Property Length -Descending)
+			foreach ($target in $targets) { if ($root.Count -gt 0) { Move-ToTrash -Path $target -BaseDir $root[0] } else { [System.IO.File]::Delete($target) } }
 			$item
 		} catch { Write-Warning ('{0}: {1}' -f $item.title, $_.Exception.Message) }
 	}

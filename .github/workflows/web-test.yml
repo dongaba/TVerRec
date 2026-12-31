@@ -1,0 +1,29 @@
+name: Web GUI Test
+
+on:
+  push:
+    branches: [master, beta, dev]
+  pull_request:
+    branches: [master, beta, dev]
+
+jobs:
+  web-test:
+    name: Web GUI and Chrome extension
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # * Node.jsとPowerShellは、ランナーに入っているものを使う
+      - name: Install Playwright
+        working-directory: ./test/web
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      # ブラウザー版GUIを仮のフォルダで起動し、ブラウザーで主な操作を確かめる。Chrome拡張機能は、画面をそのまま開いて確かめる
+      - name: Run tests
+        working-directory: ./test/web
+        run: npm test
