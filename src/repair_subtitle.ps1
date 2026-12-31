@@ -83,8 +83,8 @@ foreach ($targetDir in @($targetDirs).Where({ $_ })) {
 	if (!(Test-Path -LiteralPath $targetDir -PathType Container)) { Write-Warning ($script:msg.RepairSubtitleDirNotFound -f $targetDir) ; continue }
 	Write-Output ('　{0}' -f $targetDir)
 	foreach ($path in [IO.Directory]::EnumerateFiles((Convert-Path -LiteralPath $targetDir), '*.mp4', $enumOptions)) {
-		# * エピソードIDだけの名前のファイルは、ダウンロードの途中のため除く
-		if ([IO.Path]::GetFileName($path) -cnotmatch '^ep(?!isode)[a-z0-9]{8,9}\.mp4$') { $videoPaths.Add($path) | Out-Null }
+		# * エピソードIDだけの名前のファイルは、ダウンロードの途中のため除く。退避したファイルも除く
+		if (!(Test-TrashPath -Path $path) -and [IO.Path]::GetFileName($path) -cnotmatch '^ep(?!isode)[a-z0-9]{8,9}\.mp4$') { $videoPaths.Add($path) | Out-Null }
 	}
 }
 

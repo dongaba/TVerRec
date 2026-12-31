@@ -129,6 +129,11 @@ $getChildItemParams = @{
 }
 Get-ChildItem @getChildItemParams -ErrorAction SilentlyContinue | Remove-File -DelPeriod 1
 
+# 前に退避したもののうち、残す日数を過ぎたものを削除
+$cleanupDirs = @($script:downloadWorkDir, $script:downloadBaseDir) + @(if ($script:saveBaseDir) { $script:saveBaseDirArray })
+if ([Int]$script:trashRetentionDays -gt 0) { Write-Output ($script:msg.TrashRetention -f $script:trashRetentionDays, $script:trashDirName) }
+Remove-ExpiredTrash -BaseDir $cleanupDirs
+
 # ダウンロードが中断したときに残るファイルの名前
 $trashFileNames = @('*.ytdl', '*.jpg', '*.webp', '*.srt', '*.vtt', '*.part*', '*.m4a-Frag*',
 	'*.live_chat.json', '*.temp.mp4', '*.temp.ts', '*.mp4-Frag*', '*.ts-Frag*')
@@ -146,7 +151,7 @@ $workDirParams = @{
 	File    = $true
 	Recurse = $true
 }
-Get-ChildItem @workDirParams -ErrorAction SilentlyContinue | Remove-File -DelPeriod 0
+Get-ChildItem @workDirParams -ErrorAction SilentlyContinue | Remove-LeftoverFile -BaseDir $script:downloadWorkDir
 
 # ダウンロード先
 $toastUpdateParams.Title = $script:downloadBaseDir
@@ -163,7 +168,7 @@ if ($script:cleanupDownloadBaseDir) {
 		ErrorAction = 'SilentlyContinue'
 	}
 	# * 番組と一緒に保存した字幕ファイルは、残す
-	Get-ChildItem @downloadDirParams -ErrorAction SilentlyContinue | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-File -DelPeriod 0
+	Get-ChildItem @downloadDirParams -ErrorAction SilentlyContinue | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-LeftoverFile -BaseDir $script:downloadBaseDir
 }
 
 # 移動先
@@ -179,7 +184,7 @@ if ($script:cleanupSaveBaseDir -and $script:saveBaseDir) {
 			File    = $true
 			Recurse = $true
 		}
-		Get-ChildItem @saveDirParams | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-File -DelPeriod 0
+		Get-ChildItem @saveDirParams | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-LeftoverFile -BaseDir $saveDir
 	}
 }
 
@@ -198,7 +203,7 @@ if ($script:forceSingleDownload) {
 } else {
 	# ダウンロード先にディレクトリがない場合や、ダウンロード対象外番組が登録されていない場合は、この処理(2/3)だけをスキップ
 	# * ここでreturnすると、以降の空ディレクトリの削除(3/3)と完了処理まで実行されなくなる
-	$workDirEntities = @(Get-ChildItem -LiteralPath $script:downloadBaseDir)
+	$workDirEntities = @(Get-ChildItem -LiteralPath $script:downloadBaseDir | Where-Object { !(Test-TrashPath -Path $_.FullName) })
 	$ignoreTitles = @(if ($workDirEntities.Count -ne 0) { Read-IgnoreList })
 	$ignoreDirs = New-Object System.Collections.Generic.List[Object]
 
@@ -210,7 +215,7 @@ if ($script:forceSingleDownload) {
 		foreach ($usedTitle in $matchResult.UsedTitle) { Update-IgnoreList $usedTitle }
 	}
 
-	Remove-DirectoryWithProgress -Directory $ignoreDirs -FailureMessage $script:msg.FileCannotBeDeleted -ToastGroup 'Delete' -NameOnly
+	Remove-DirectoryWithProgress -Directory $ignoreDirs -FailureMessage $script:msg.FileCannotBeDeleted -ToastGroup 'Delete' -NameOnly -TrashBaseDir $script:downloadBaseDir
 }
 
 #======================================================================
@@ -230,7 +235,7 @@ $toastUpdateParams.LeftText = ''
 $toastUpdateParams.RightText = $script:msg.Completed
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, toastUpdateParams, saveDir, workDirEntities, ignoreTitles, ignoreDirs, matchResult, usedTitle, trashFileNames -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, toastUpdateParams, saveDir, workDirEntities, ignoreTitles, ignoreDirs, matchResult, usedTitle, trashFileNames, cleanupDirs -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 

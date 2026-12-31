@@ -17,6 +17,148 @@
 
 Set-StrictMode -Version Latest
 
+# 削除する番組やファイルを、しばらく残しておくフォルダの名前(保存場所ごとに作る)
+# * 「.」で始まる名前にして、番組を見る画面や、メディアサーバーなどで番組として扱われないようにする
+$script:trashDirName = '.tverrec_trash'
+
+#----------------------------------------------------------------------
+# 退避用のフォルダの中かどうかの判定
+#----------------------------------------------------------------------
+function Test-TrashPath {
+	<#
+		.SYNOPSIS
+			パスが、退避用のフォルダ(.tverrec_trash)か、その中のものかどうかを返します。番組やフォルダを探すときに除くために使います。
+
+		.PARAMETER Path
+			ファイルやフォルダのパスを指定します。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Path)
+	return ('/{0}/' -f $Path.Replace('\', '/')).Contains(('/{0}/' -f $script:trashDirName), [StringComparison]::OrdinalIgnoreCase)
+}
+
+#----------------------------------------------------------------------
+# 削除する代わりに退避
+#----------------------------------------------------------------------
+function Move-ToTrash {
+	<#
+		.SYNOPSIS
+			ファイルやフォルダを、削除する代わりに、同じ保存場所の中の退避用のフォルダに移します。
+
+		.DESCRIPTION
+			「保存場所/.tverrec_trash/日時/元の相対パス」に移します。日時は、処理を始めてから最初に退避したときのもので、処理ごとに1つのフォルダになります。
+			同じ保存場所の中の移動なので、大きな番組でもすぐに終わります。移せなかったときは、例外を出します(元の場所に残ります)。
+
+		.PARAMETER Path
+			退避するファイルやフォルダのパスを指定します。
+
+		.PARAMETER BaseDir
+			保存場所(ダウンロード先、作業フォルダ、移動先)のパスを指定します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '削除の代わりに、内部の関数からのみ呼び出す')]
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String]$BaseDir
+	)
+	if (!(Test-Path Variable:Script:trashRunName) -or !$script:trashRunName) { $script:trashRunName = [DateTime]::Now.ToString('yyyyMMdd_HHmmss', [Globalization.CultureInfo]::InvariantCulture) }
+	$basePath = Convert-Path -LiteralPath $BaseDir
+	$relativePath = [IO.Path]::GetRelativePath($basePath, $Path)
+	if ([IO.Path]::IsPathRooted($relativePath) -or $relativePath.StartsWith('..')) { $relativePath = [IO.Path]::GetFileName($Path) }
+	$destination = [IO.Path]::Combine($basePath, $script:trashDirName, $script:trashRunName, $relativePath)
+	# 同じ名前のものがあれば、上書きせずに番号を付ける
+	$uniquePath = $destination
+	for ($i = 2 ; [IO.File]::Exists($uniquePath) -or [IO.Directory]::Exists($uniquePath) ; $i++) {
+		$uniquePath = [IO.Path]::Combine([IO.Path]::GetDirectoryName($destination), ('{0} ({1}){2}' -f [IO.Path]::GetFileNameWithoutExtension($destination), $i, [IO.Path]::GetExtension($destination)))
+	}
+	[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($uniquePath)) | Out-Null
+	if ([IO.Directory]::Exists($Path)) { [IO.Directory]::Move($Path, $uniquePath) } else { [IO.File]::Move($Path, $uniquePath) }
+}
+
+#----------------------------------------------------------------------
+# 退避してから日数が過ぎたものを削除
+#----------------------------------------------------------------------
+function Remove-ExpiredTrash {
+	<#
+		.SYNOPSIS
+			退避用のフォルダから、残す日数($script:trashRetentionDays)を過ぎたものを削除します。
+
+		.DESCRIPTION
+			残す日数が0日なら、前の設定で退避したものを、すべて削除します。
+			名前が日時の形のフォルダだけを削除します。退避用のフォルダが空になったら、それも削除します。
+
+		.PARAMETER BaseDir
+			保存場所(ダウンロード先、作業フォルダ、移動先)のパスを指定します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '不要なファイルの削除の処理からのみ呼び出す')]
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyCollection()][AllowEmptyString()][String[]]$BaseDir)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$limit = [DateTime]::Now.AddDays(-[Math]::Max(0, [Int]$script:trashRetentionDays))
+	foreach ($dir in $BaseDir) {
+		if (!$dir) { continue }
+		$trashDir = Join-Path $dir $script:trashDirName
+		if (!(Test-Path -LiteralPath $trashDir -PathType Container)) { continue }
+		foreach ($runDir in @(Get-ChildItem -LiteralPath $trashDir -Directory -Force -ErrorAction SilentlyContinue)) {
+			$movedAt = [DateTime]::MinValue
+			if (![DateTime]::TryParseExact($runDir.Name, 'yyyyMMdd_HHmmss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [Ref]$movedAt)) { continue }
+			if (([Int]$script:trashRetentionDays -gt 0) -and ($movedAt -gt $limit)) { continue }
+			Write-Information ($script:msg.DeleteFile -f $runDir.FullName)
+			try { Remove-Item -LiteralPath $runDir.FullName -Recurse -Force -ErrorAction Stop }
+			catch { Write-Warning ('{0} : {1}' -f $runDir.FullName, $script:msg.FileCannotBeDeleted) }
+		}
+		if (@(Get-ChildItem -LiteralPath $trashDir -Force -ErrorAction SilentlyContinue).Count -eq 0) { Remove-Item -LiteralPath $trashDir -Force -ErrorAction SilentlyContinue }
+	}
+}
+
+#----------------------------------------------------------------------
+# ダウンロードの途中で残ったファイルの削除
+#----------------------------------------------------------------------
+function Remove-LeftoverFile {
+	<#
+		.SYNOPSIS
+			ダウンロードの途中で残ったファイルを削除します。残す日数を設定しているときは、画像と字幕を、削除する代わりに退避します。
+
+		.DESCRIPTION
+			画像(.jpg、.webp)と字幕(.srt、.vtt)は、利用者が自分で置いたファイルのことがあるため、退避します。
+			それ以外(.part、.ytdlなど)は、ダウンロードの途中にしかできないファイルなので、すぐに削除します。
+
+		.PARAMETER File
+			削除するファイルを、パイプラインで指定します。
+
+		.PARAMETER BaseDir
+			保存場所(ダウンロード先、作業フォルダ、移動先)のパスを指定します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '不要なファイルの削除の処理からのみ呼び出す')]
+	[OutputType([Void])]
+	Param (
+		[Parameter(ValueFromPipeline = $true)][System.IO.FileInfo]$File,
+		[Parameter(Mandatory = $true)][String]$BaseDir
+	)
+	begin { $files = [System.Collections.Generic.List[System.IO.FileInfo]]::new() }
+	# * 列挙しながら退避すると、退避したファイルがもう一度見つかることがあるため、すべて集めてから処理する
+	process { if ($File -and !(Test-TrashPath -Path $File.FullName)) { $files.Add($File) } }
+	end {
+		foreach ($item in $files) {
+			if (([Int]$script:trashRetentionDays -le 0) -or ($item.Extension -notin '.jpg', '.webp', '.srt', '.vtt')) { $item | Remove-File -DelPeriod 0 ; continue }
+			try { Move-ToTrash -Path $item.FullName -BaseDir $BaseDir }
+			catch { Write-Warning ('{0} : {1}' -f $item.FullName, $script:msg.FileCannotBeDeleted) }
+		}
+	}
+}
+
 #----------------------------------------------------------------------
 # 移動に失敗したファイルを削除(作業フォルダ)
 #----------------------------------------------------------------------
@@ -28,6 +170,7 @@ function Remove-UnMovedTempFile {
 		.DESCRIPTION
 			作業フォルダ内の移動に失敗したファイルを削除します。
 			ファイル名が特定のパターンに一致するファイルを削除します。
+			残す日数($script:trashRetentionDays)を設定しているときは、削除する代わりに退避します。
 
 		.OUTPUTS
 			[Void]
@@ -50,7 +193,8 @@ function Remove-UnMovedTempFile {
 			try {
 				if ($PSCmdlet.ShouldProcess($file, 'Remove file')) {
 					Write-Information ($script:msg.DeleteFile -f $file)
-					Remove-Item -LiteralPath $file -Force -ErrorAction Stop
+					if ([Int]$script:trashRetentionDays -gt 0) { Move-ToTrash -Path ([String]$file) -BaseDir $script:downloadWorkDir }
+					else { Remove-Item -LiteralPath $file -Force -ErrorAction Stop }
 				}
 			} catch { Write-Warning ('{0} : {1}' -f $file, $script:msg.FileCannotBeDeleted) }
 		}
@@ -68,6 +212,7 @@ function Remove-UnRenamedTempFile {
 		.DESCRIPTION
 			ダウンロード先フォルダ内のリネームに失敗したファイルを削除します。
 			ファイル名が特定のパターンに一致するファイルを削除します。
+			残す日数($script:trashRetentionDays)を設定しているときは、削除する代わりに退避します。
 			`$script:deleteUnrenamedFile`が`$false`の場合は、削除せずに、残したファイルを警告として表示します。
 
 		.OUTPUTS
@@ -92,7 +237,7 @@ function Remove-UnRenamedTempFile {
 		$targetFiles = @()
 		try {
 			$foundFiles = @(@('ep*.mp4', 'ep*.ts').ForEach({ [IO.Directory]::EnumerateFiles($script:downloadBaseDir, $_, $enumOptions) }))
-			$targetFiles = @($foundFiles.Where({ [IO.Path]::GetFileName($_) -cmatch '^ep(?!isode)[a-z0-9]{8,9}\.(mp4|ts)$' }))
+			$targetFiles = @($foundFiles.Where({ [IO.Path]::GetFileName($_) -cmatch '^ep(?!isode)[a-z0-9]{8,9}\.(mp4|ts)$' -and !(Test-TrashPath -Path $_) }))
 		} catch { Write-Warning ('{0} : {1}' -f $script:downloadBaseDir, $_.Exception.Message) }
 	}
 	process {
@@ -106,7 +251,8 @@ function Remove-UnRenamedTempFile {
 			try {
 				if ($PSCmdlet.ShouldProcess($file, 'Remove file')) {
 					Write-Information ($script:msg.DeleteFile -f $file)
-					Remove-Item -LiteralPath $file -Force -ErrorAction Stop
+					if ([Int]$script:trashRetentionDays -gt 0) { Move-ToTrash -Path ([String]$file) -BaseDir $script:downloadBaseDir }
+					else { Remove-Item -LiteralPath $file -Force -ErrorAction Stop }
 				}
 			} catch { Write-Warning ('{0} : {1}' -f $file, $script:msg.FileCannotBeDeleted) }
 		}
@@ -137,6 +283,9 @@ function Remove-DirectoryWithProgress {
 		.PARAMETER NameOnly
 			画面に、パスの代わりにフォルダの名前だけを表示します。
 
+		.PARAMETER TrashBaseDir
+			保存場所のパスを指定します。残す日数($script:trashRetentionDays)を設定しているときは、削除する代わりに、この中の退避用のフォルダに移します。
+
 		.OUTPUTS
 			[String]
 			画面に表示する、削除するフォルダの一覧。
@@ -150,7 +299,8 @@ function Remove-DirectoryWithProgress {
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][System.IO.FileSystemInfo[]]$Directory,
 		[Parameter(Mandatory = $true)][String]$FailureMessage,
 		[Parameter(Mandatory = $true)][String]$ToastGroup,
-		[Switch]$NameOnly
+		[Switch]$NameOnly,
+		[String]$TrashBaseDir = ''
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$total = $Directory.Count
@@ -158,7 +308,9 @@ function Remove-DirectoryWithProgress {
 	$targets = @(for ($i = 0 ; $i -lt $total ; $i++) {
 			[PSCustomObject]@{ Num = $i + 1 ; Path = $Directory[$i].FullName ; Label = if ($NameOnly) { $Directory[$i].Name } else { $Directory[$i].FullName } }
 		})
-	if ($script:enableMultithread) {
+	$useTrash = $TrashBaseDir -and ([Int]$script:trashRetentionDays -gt 0)
+	# 退避は、同じ保存場所の中の移動で、すぐに終わるため、並列にしない
+	if ($script:enableMultithread -and !$useTrash) {
 		Write-Debug ('Multithread Processing Enabled')
 		$targets | ForEach-Object -Parallel {
 			$target = $_	# catchの中の$_はエラーの内容に変わるため、変数に取っておく
@@ -182,8 +334,10 @@ function Remove-DirectoryWithProgress {
 		}
 		Update-ProgressToast @toastUpdateParams
 		Write-Output ('　{0}/{1} - {2}' -f $target.Num, $total, $target.Label)
-		try { Remove-Item -LiteralPath $target.Path -Recurse -Force -ErrorAction Stop | Out-Null }
-		catch { Write-Warning ($FailureMessage -f $target.Path) }
+		try {
+			if ($useTrash) { Move-ToTrash -Path $target.Path -BaseDir $TrashBaseDir }
+			else { Remove-Item -LiteralPath $target.Path -Recurse -Force -ErrorAction Stop | Out-Null }
+		} catch { Write-Warning ($FailureMessage -f $target.Path) }
 	}
 }
 
@@ -213,6 +367,7 @@ function Remove-EmptyDownloadDirectory {
 	Param ([Parameter(Mandatory = $true)][String]$ToastGroup)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$emptyDirs = [System.IO.DirectoryInfo[]]@(foreach ($dir in (Get-ChildItem -Path $script:downloadBaseDir -Directory -Recurse -ErrorAction SilentlyContinue)) {
+			if (Test-TrashPath -Path $dir.FullName) { continue }
 			try { $visibleItems = @($dir.GetFileSystemInfos().Where({ !$_.Attributes.HasFlag([System.IO.FileAttributes]::Hidden) })) }
 			catch { Write-Debug ('{0} - {1}' -f $dir.FullName, $_.Exception.Message) ; continue }
 			if ($visibleItems.Count -eq 0) { $dir }

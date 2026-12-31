@@ -88,6 +88,15 @@ Describe 'move_video.ps1' {
 		} else { @(& $getNames 'down/同名の番組').Count | Should -Be 5 }
 		@($output -match '同名のフォルダが複数').Count | Should -Be 1
 	}
+	It '退避した番組を移動せず、移動先の退避用のフォルダへも移動しないこと' {
+		New-TestVideo 'down/番組/a.mp4'
+		New-TestVideo 'down/.tverrec_trash/20990101_000000/別の番組/b.mp4'
+		New-TestVideo 'save/.tverrec_trash/20990101_000000/番組/c.mp4'
+		foreach ($dir in 'save/番組', 'save/別の番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+		Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save')) | Out-Null
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'save/番組/a.mp4') | Should -BeTrue
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'down/.tverrec_trash/20990101_000000/別の番組/b.mp4') | Should -BeTrue
+	}
 	It '番組の字幕ファイルを、番組と一緒に移動すること' {
 		foreach ($path in 'down/番組/a.mp4', 'down/番組/a.ja.srt') { New-TestVideo $path }
 		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'save/番組') | Out-Null
@@ -111,6 +120,7 @@ Describe 'repair_subtitle.ps1' {
 	}
 	It 'ダウンロード先と移動先の番組の字幕を直し、ダウンロードの途中のファイルは調べないこと' {
 		$zero = "1`n00:00:01,000 --> 00:00:01,000`n一行目`n`n2`n00:00:01,000 --> 00:00:03,000`n二行目`n"
+		New-TestVideo 'down/.tverrec_trash/20990101_000000/番組/c.mp4'
 		foreach ($path in 'down/番組/a', 'save/番組/b', 'down/番組/epabcdefgh') {
 			New-TestVideo ('{0}.mp4' -f $path)
 			Set-Content -LiteralPath (Join-Path $script:sandbox ('{0}.ja.srt' -f $path)) -Value $zero -Encoding UTF8
@@ -146,5 +156,19 @@ Describe 'delete_trash.ps1' {
 		New-TestVideo 'down/番組/b.mp4'
 		Invoke-ScriptInSandbox -Name 'delete_trash' -IgnoreTitle '対象外の番組' -Setting ('$script:enableMultithread = {0}' -f $multithread) | Out-Null
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Name | Should -Be @('番組')
+	}
+	It '残す日数を設定すると、対象外の番組と、画像を、同じ場所の退避用のフォルダに移し、日数を過ぎたものを消すこと(並列処理: <multithread>)' -ForEach @(@{ multithread = '$true' }, @{ multithread = '$false' }) {
+		New-TestVideo 'down/対象外の番組/a.mp4'
+		New-TestVideo 'down/番組/b.mp4'
+		New-TestVideo 'down/番組/c.jpg'
+		New-TestVideo 'work/epabcdefgh.mp4.part'
+		New-TestVideo 'down/.tverrec_trash/20200101_000000/対象外の番組/old.mp4'
+		New-TestVideo 'down/.tverrec_trash/20990101_000000/対象外の番組/new.jpg'
+		$output = Invoke-ScriptInSandbox -Name 'delete_trash' -IgnoreTitle '対象外の番組', 'trash' -Setting ('$script:enableMultithread = {0}' -f $multithread), '$script:trashRetentionDays = 7', '$script:cleanupDownloadBaseDir = $true'
+		($output -join "`n") | Should -Match 'tverrec_trash'
+		$trashDir = Join-Path $script:sandbox 'down/.tverrec_trash'
+		(Get-ChildItem -LiteralPath $trashDir -Recurse -File -Force).Name | Sort-Object | Should -Be @('a.mp4', 'c.jpg', 'new.jpg')
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Where({ $_.Name -ne '.tverrec_trash' }).Name | Should -Be @('番組')
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'work') -Force).Count | Should -Be 0
 	}
 }

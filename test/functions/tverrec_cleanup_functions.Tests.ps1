@@ -184,3 +184,95 @@ Describe 'Remove-DirectoryWithProgress / Remove-EmptyDownloadDirectory' {
 		Should -Not -Invoke Update-ProgressToast
 	}
 }
+
+#----------------------------------------------------------------------
+# 削除するファイルの退避
+#----------------------------------------------------------------------
+Describe '削除するファイルの退避(trashRetentionDays)' {
+	BeforeEach {
+		$script:tdSaved = @{}
+		foreach ($name in 'downloadBaseDir', 'downloadWorkDir', 'enableMultithread', 'deleteUnrenamedFile') { $script:tdSaved[$name] = Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction Ignore }
+		$script:tdBase = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		$script:tdTrash = Join-Path $script:tdBase '.tverrec_trash'
+		New-Item -ItemType Directory -Path (Join-Path $script:tdBase '番組[1]') -Force | Out-Null
+		$script:tdFile = Join-Path $script:tdBase '番組[1]/epa1b2c3d4.mp4'
+		Set-Content -LiteralPath $script:tdFile -Value 'video'
+		$script:downloadBaseDir = $script:tdBase
+		$script:downloadWorkDir = $script:tdBase
+		$script:deleteUnrenamedFile = $true
+		$script:trashRetentionDays = 7
+		Mock Update-ProgressToast {}
+	}
+	AfterEach {
+		foreach ($name in $script:tdSaved.Keys) { Set-Variable -Name $name -Scope Script -Value $script:tdSaved[$name] }
+		$script:trashRetentionDays = 0
+	}
+	It '元の場所が分かる形で、同じ保存場所の中に移すこと' {
+		Move-ToTrash -Path $script:tdFile -BaseDir $script:tdBase
+		Test-Path -LiteralPath $script:tdFile | Should -BeFalse
+		$runDir = @(Get-ChildItem -LiteralPath $script:tdTrash -Force)
+		$runDir.Count | Should -Be 1
+		$runDir[0].Name | Should -Match '^\d{8}_\d{6}$'
+		Test-Path -LiteralPath (Join-Path $runDir[0].FullName '番組[1]/epa1b2c3d4.mp4') | Should -BeTrue
+	}
+	It '同じ名前のものがすでにあれば、上書きせずに別の名前で移すこと' {
+		Move-ToTrash -Path $script:tdFile -BaseDir $script:tdBase
+		Set-Content -LiteralPath $script:tdFile -Value 'video2'
+		Move-ToTrash -Path $script:tdFile -BaseDir $script:tdBase
+		@(Get-ChildItem -LiteralPath $script:tdTrash -Recurse -File -Force).Count | Should -Be 2
+	}
+	It '残す日数を過ぎたものだけを消すこと' {
+		$old = [DateTime]::Now.AddDays(-7).AddMinutes(-1).ToString('yyyyMMdd_HHmmss')
+		$new = [DateTime]::Now.AddDays(-6).ToString('yyyyMMdd_HHmmss')
+		foreach ($name in $old, $new, '自分で作ったフォルダ') { New-Item -ItemType Directory -Path (Join-Path $script:tdTrash $name) -Force | Out-Null ; Set-Content -LiteralPath (Join-Path $script:tdTrash "$name/a.mp4") -Value 'x' }
+		Remove-ExpiredTrash -BaseDir $script:tdBase, '', (Join-Path $script:tdBase 'none')
+		(Get-ChildItem -LiteralPath $script:tdTrash -Force).Name | Sort-Object | Should -Be @(@($new, '自分で作ったフォルダ') | Sort-Object)
+	}
+	It '残さない設定(0日)に戻したら、残っていたものを消し、退避用のフォルダもなくすこと' {
+		Move-ToTrash -Path $script:tdFile -BaseDir $script:tdBase
+		$script:trashRetentionDays = 0
+		Remove-ExpiredTrash -BaseDir $script:tdBase
+		Test-Path -LiteralPath $script:tdTrash | Should -BeFalse
+	}
+	It '名前を付けられなかった番組を退避し、退避したものは、次からは探さないこと' {
+		Remove-UnRenamedTempFile | Out-Null
+		Remove-UnRenamedTempFile | Out-Null
+		Test-Path -LiteralPath $script:tdFile | Should -BeFalse
+		@(Get-ChildItem -LiteralPath $script:tdTrash -Recurse -File -Force).Name | Should -Be @('epa1b2c3d4.mp4')
+	}
+	It '作業フォルダに残った番組を退避すること' {
+		Set-Content -LiteralPath (Join-Path $script:tdBase 'epz9y8x7w6.mp4') -Value 'x'
+		Remove-UnMovedTempFile
+		@(Get-ChildItem -LiteralPath $script:tdTrash -Recurse -File -Force).Name | Should -Be @('epz9y8x7w6.mp4')
+	}
+	It 'フォルダを中身ごと退避すること(並列処理: <_>)' -ForEach @($true, $false) {
+		$script:enableMultithread = $_
+		Remove-DirectoryWithProgress -Directory (Get-Item -LiteralPath (Join-Path $script:tdBase '番組[1]')) -FailureMessage 'NG {0}' -ToastGroup 'Delete' -NameOnly -TrashBaseDir $script:tdBase | Out-Null
+		Test-Path -LiteralPath (Join-Path $script:tdBase '番組[1]') | Should -BeFalse
+		@(Get-ChildItem -LiteralPath $script:tdTrash -Recurse -File -Force).Name | Should -Be @('epa1b2c3d4.mp4')
+	}
+	It '退避できなかったフォルダは、消さずに残して警告すること' {
+		Mock Move-ToTrash { throw 'busy' }
+		$output = @(Remove-DirectoryWithProgress -Directory (Get-Item -LiteralPath (Join-Path $script:tdBase '番組[1]')) -FailureMessage 'NG {0}' -ToastGroup 'Delete' -TrashBaseDir $script:tdBase 3>&1)
+		Test-Path -LiteralPath $script:tdFile | Should -BeTrue
+		@($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count | Should -Be 1
+	}
+	It '画像と字幕は退避し、ダウンロードの途中のファイルはすぐ消すこと' {
+		$files = foreach ($name in 'a.jpg', 'b.srt', 'c.mp4.part', 'd.ytdl') { Set-Content -LiteralPath (Join-Path $script:tdBase $name) -Value 'x' ; Get-Item -LiteralPath (Join-Path $script:tdBase $name) }
+		$files | Remove-LeftoverFile -BaseDir $script:tdBase
+		foreach ($file in $files) { Test-Path -LiteralPath $file.FullName | Should -BeFalse }
+		(Get-ChildItem -LiteralPath $script:tdTrash -Recurse -File -Force).Name | Sort-Object | Should -Be @('a.jpg', 'b.srt')
+	}
+	It '残さない設定(0日)では、画像と字幕もすぐ消すこと' {
+		$script:trashRetentionDays = 0
+		Set-Content -LiteralPath (Join-Path $script:tdBase 'a.jpg') -Value 'x'
+		Get-Item -LiteralPath (Join-Path $script:tdBase 'a.jpg') | Remove-LeftoverFile -BaseDir $script:tdBase
+		Test-Path -LiteralPath (Join-Path $script:tdBase 'a.jpg') | Should -BeFalse
+		Test-Path -LiteralPath $script:tdTrash | Should -BeFalse
+	}
+	It '空のフォルダを削除するときに、退避したものを消さないこと' {
+		New-Item -ItemType Directory -Path (Join-Path $script:tdTrash '20990101_000000/empty') -Force | Out-Null
+		Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Out-Null
+		Test-Path -LiteralPath (Join-Path $script:tdTrash '20990101_000000/empty') | Should -BeTrue
+	}
+}

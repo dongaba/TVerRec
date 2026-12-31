@@ -54,7 +54,7 @@ function Get-WebSettingDefinition {
 				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog',
 				'execLogRetentionDays', 'histRetentionPeriod', 'loopCycle',
 				'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck', 'skipEndedEpisodeInList', 'cleanupDownloadBaseDir',
-				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove',
+				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'trashRetentionDays', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove',
 				'updateChannel'
 			)
 			'tabMypage' = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')

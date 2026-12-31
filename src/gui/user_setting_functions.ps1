@@ -50,7 +50,7 @@ function Get-UserSettingAttribute {
 		'downloadWhenEpisodeIdChanged', 'skipNonMainEpisode', 'skipRebroadcastEpisode', 'detailedProgress', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 		'windowShowStyle', 'ffmpegDecodeOption', 'ytdlOption', 'ytdlNonTVerFileName', 'forceSingleDownload', 'extractDescTextToList',
 		'listGenHistoryCheck', 'skipEndedEpisodeInList', 'updateChannel', 'videoContainerFormat', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir',
-		'deleteUnrenamedFile', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove', 'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs',
+		'deleteUnrenamedFile', 'trashRetentionDays', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove', 'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs',
 		'proxyUrl', 'ytdlRandomIp', 'scheduleStop', 'preferredLanguage'
 	)
 }
@@ -325,7 +325,7 @@ function ConvertTo-UserSettingLine {
 	# * 文字列の設定項目まで数値として書き出すと、先頭の0が失われ、文字列としての処理(TrimEndなど)もエラーになる
 	$numericAttributes = @(
 		'$script:parallelDownloadFileNum', '$script:parallelDownloadNumPerFile', '$script:ytdlTimeoutSec',
-		'$script:minDownloadWorkDirCapacity', '$script:minDownloadBaseDirCapacity', '$script:loopCycle', '$script:execLogRetentionDays',
+		'$script:minDownloadWorkDirCapacity', '$script:minDownloadBaseDirCapacity', '$script:loopCycle', '$script:execLogRetentionDays', '$script:trashRetentionDays',
 		'$script:multithreadNum', '$script:rateLimit', '$script:timeoutSec',
 		'$script:guiMaxExecLogLines', '$script:histRetentionPeriod', '$script:fileNameLengthMax'
 	)

@@ -144,7 +144,7 @@ function Get-DirectoriesWithPlatformCheck {
 $moveToPathsHash = @{}
 if ($script:saveBaseDir) {
 	$script:saveBaseDirArray = $script:saveBaseDir.Split(';').Trim()
-	$saveBaseDirs = Get-DirectoriesWithPlatformCheck -Paths $script:saveBaseDirArray
+	$saveBaseDirs = @(@(Get-DirectoriesWithPlatformCheck -Paths $script:saveBaseDirArray).Where({ !(Test-TrashPath -Path $_) }))
 	$moveToPathsHash = Group-DirectoryPathByLeaf -Path @($saveBaseDirs)
 }
 
@@ -154,7 +154,7 @@ Write-Output ($script:msg.MediumBoldBorder)
 Write-Output ($script:msg.ListUpSourceDirs)
 $moveFromPathsHash = @{}
 if ($script:saveBaseDir) {
-	$moveFromFiles = @(Get-ChildItem -LiteralPath $script:downloadBaseDir -Include @('*.mp4', '*.ts') -Recurse -File -Force -ErrorAction SilentlyContinue)
+	$moveFromFiles = @(Get-ChildItem -LiteralPath $script:downloadBaseDir -Include @('*.mp4', '*.ts') -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { !(Test-TrashPath -Path $_.FullName) })
 	$moveFromPathsHash = Group-DirectoryPathByLeaf -Path @($moveFromFiles.ForEach({ $_.Directory.FullName }))
 }
 
