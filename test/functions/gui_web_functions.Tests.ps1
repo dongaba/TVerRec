@@ -2570,6 +2570,34 @@ Describe 'Read-WebGuiUrlInput' -Skip:$IsWindows {
 			$watch.ElapsedMilliseconds | Should -BeGreaterThan 400
 		} finally { Remove-Job -Job $job -Force }
 	}
+
+	It '画面からURLを付けて始めたときは、入力欄を出さずに、そのURLを使うこと' {
+		Set-StrictMode -Version Latest
+		Mock Start-Sleep { throw '入力を待ちました' }
+		$script:webBridge.Queue.Enqueue('https://tver.jp/episodes/a')
+		$script:webBridge.Queue.Enqueue('')
+		Read-WebGuiUrlInput -Bridge $script:webBridge | Should -Be @('https://tver.jp/episodes/a')
+		$script:webBridge.Pending | Should -BeFalse
+		@(Read-WebGuiUrlInput -Bridge $script:webBridge).Count | Should -Be 0
+	}
+
+	It '待っている間に、始めたダウンロードがすべて終わったら、1回だけ通知すること' {
+		Set-StrictMode -Version Latest
+		$funcAst = (Get-TestScriptAst 'src/download_single.ps1').Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Show-SingleDownloadToast' }, $true)
+		. ([ScriptBlock]::Create($funcAst.Extent.Text))
+		function Show-GeneralToast { Param ($Text1, $Text2) ; $script:toastTexts += @('{0}/{1}' -f $Text1, $Text2) }
+		function Get-YtdlProcessCount { return $(if ($script:sleepCount -lt 60) { 1 } else { 0 }) }
+		$script:toastTexts = @()
+		$script:sleepCount = 0
+		$script:isDownloadStarted = $true
+		# 待つ代わりに回数を数え、200回目で入力する
+		Mock Start-Sleep { $script:sleepCount++ ; if ($script:toastTexts.Count -and !$script:toastAt) { $script:toastAt = $script:sleepCount } ; if ($script:sleepCount -eq 200) { $script:webBridge.Queue.Enqueue('') } }
+		$script:toastAt = 0
+		Read-WebGuiUrlInput -Bridge $script:webBridge | Out-Null
+		$script:toastTexts.Count | Should -Be 1
+		$script:toastAt | Should -BeGreaterThan 60
+		$script:isDownloadStarted | Should -BeFalse
+	}
 }
 
 Describe 'GUIを起動したウィンドウの最小化' -Skip:$IsWindows {

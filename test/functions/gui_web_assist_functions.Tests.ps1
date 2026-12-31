@@ -23,6 +23,9 @@ BeforeAll {
 	$gzip.CopyTo($memory)
 	$script:taMp4 = $memory.ToArray()
 
+	# TVerのトークンの取得(テストでは、通信しないように差し替える)
+	function script:Get-Token {}
+
 	# 番組のファイルを作る
 	function script:New-TestVideo {
 		Param ([String]$Name, [Int]$Size = 100, [Int]$DaysAgo = 0, [Switch]$Subtitle)
@@ -122,6 +125,65 @@ Describe 'AIの便利機能' -Skip:$IsWindows {
 			Start-WebSaveIfDue
 			$script:webBridge.Queue.ToArray() | Should -Be 'https://tver.jp/episodes/epone'
 			$script:webSaveQueue.IsEmpty | Should -BeTrue
+		}
+	}
+
+	Context '番組の回の一覧' {
+		BeforeEach {
+			$script:platformUID = 'uid'
+			$script:platformToken = 'token'
+			Mock Get-Token { $script:platformToken = 'token2' }
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value 'videoPage', 'https://tver.jp/episodes/epsaved01'
+			Mock Invoke-RestMethod {
+				$contents = if ($Uri -match '/callSeriesSeasons/srabc\?') {
+					@{ type = 'season' ; content = @{ id = 'ss1' } }, @{ type = 'season' ; content = @{ id = 'ss2' } }, @{ type = 'other' ; content = @{ id = 'x' } }
+				} elseif ($Uri -match '/callSeasonEpisodes/ss1\?') {
+					@{ type = 'episode' ; content = @{ id = 'epsaved01' ; title = '第1話' ; seriesTitle = '番組A' ; broadcastDateLabel = '1月1日(木)放送分' ; endAt = 1798729140 } }
+				} elseif ($Uri -match '/callSeasonEpisodes/ss2\?') {
+					@{ type = 'episode' ; content = @{ id = 'epwait001' ; title = '第2話' ; seriesTitle = '番組A' } }, @{ type = 'live' ; content = @{ id = 'live1' } }
+				} else { throw '404' }
+				ConvertTo-Json -InputObject @{ result = @{ contents = @($contents) } } -Depth 9 | ConvertFrom-Json
+			}
+		}
+
+		It '「<Text>」で、すべての期の回と、保存済みか、待っているかを返すこと' -ForEach @(@{ Text = 'series/srabc' } ; @{ Text = 'https://tver.jp/series/srabc?x=1' } ; @{ Text = 'tver.jp/lp/series/srabc' }) {
+			$script:webSaveQueue.Enqueue('epwait001')
+			$data = Get-WebMcpEpisode -Text $Text
+			$data.program | Should -Be '番組A'
+			$data.more | Should -BeFalse
+			$data.episodes.ForEach({ '{0}|{1}|{2}|{3}' -f $_.episode, $_.ends, $_.saved, $_.waiting }) | Should -Be @('epsaved01|2026-12-31 23:59|True|False', 'epwait001||False|True')
+		}
+
+		It '「<Text>」は、番組ではないと答え、TVerに問い合わせないこと' -ForEach @(@{ Text = '' } ; @{ Text = 'episodes/epabc' } ; @{ Text = 'https://evil.example/series/srabc' } ; @{ Text = 'series/sr abc' }) {
+			Get-WebMcpEpisode -Text $Text | Should -Be $script:msg.McpEpisodeProgramInvalid
+			Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+		}
+
+		It '問い合わせに失敗したら、トークンを取り直して1回だけやり直し、それでもだめなら、失敗と答えること' {
+			Get-WebMcpEpisode -Text 'series/srnone' | Should -Be $script:msg.WebKeywordSearchFailed
+			Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+			Should -Invoke Get-Token -Times 1 -Exactly
+		}
+	}
+
+	Context '操作の呼び出し' {
+		It '一覧に載せた操作は、どれも、呼び出すと、内容か、できなかった理由を返すこと' {
+			# 通信と、処理の開始・停止・診断は、別のテストで確かめる
+			Mock Invoke-RestMethod { throw '404' }
+			Mock Get-Token {}
+			foreach ($name in 'Get-WebMcpDiagnosis', 'Start-WebMcpDownload', 'Stop-WebMcpDownload', 'Get-WebMcpKeyword', 'Set-WebMcpKeyword', 'Search-WebMcpTver', 'Get-WebStats', 'Get-WebMcpProblem', 'Get-WebMcpSetting', 'Add-WebMcpSetting', 'Get-WebMcpHealth', 'Get-WebMcpStatus') { Mock $name { 'mock' } }
+			Mock Get-WebVideoState { [Ordered]@{ scanning = $false ; detailed = 0 ; detailTotal = 0 } }
+			$script:webMcpMaxCall = 1000
+			Update-TestIndex
+			$names = @((Get-WebMcpTool).name)
+			$names.Count | Should -BeGreaterThan 20
+			foreach ($name in $names) {
+				$result = Invoke-WebMcpTool -Name $name -Arguments @{}
+				$text = [String]$result.content[0].text
+				$text | Should -Not -BeNullOrEmpty -Because $name
+				$text | Should -Not -Be 'null' -Because $name
+				$text | Should -Not -Be $script:msg.McpFailed -Because $name
+			}
 		}
 	}
 
