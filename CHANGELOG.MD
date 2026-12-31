@@ -27,6 +27,7 @@
 - コマンドで使う起動ファイル(`start_tverrec`、`stop_tverrec`、`a.download_bulk`～`d.move_video`、`x.generate_list`～`z.download_single`)を、`win`・`unix`フォルダの中の`cui`フォルダに移動。ショートカット、タスクスケジューラ、cronなどに登録している場合は、新しい場所への変更が必要
 - 番組名に含まれる`$`とバッククォートを、ファイル名・フォルダ名では全角(`＄`、`｀`)に置き換えるように変更
 - 移動先の不要ファイルの削除(`$script:cleanupSaveBaseDir`)が有効な場合に、v3.4.6から止まっていた`*.jpg`・`*.webp`・`*.srt`・`*.vtt`などの削除を再開
+- ループ処理の間隔の設定を、秒で指定する`$script:loopCycle`から、分で指定する`$script:loopIntervalMin`に変更(既定は`60`)。`user_setting.ps1`に書かれた秒の設定は、アップデート時に分に書き換え(1分未満の端数は切り上げ)。書き換えていない場合も、秒の設定のまま使用可能
 - ffmpegとyt-dlpの置き場所を、`bin`の直下から`bin/<OS>-<アーキテクチャ>`に変更。使用中のものは、起動時に自動で移動
 - 無限一括ダウンロードのPIDファイルの置き場所を、`win`・`unix`フォルダから`log`フォルダに変更。古いバージョンで起動したままのものも、`stop_tverrec`で停止可能
 - ダウンロード対象外リスト(`ignore.conf`)の`[`と`]`を、ただの文字として扱うように変更(ワイルドカードとして使えるのは、`*`と`?`のみ) ([Issue #190](https://github.com/dongaba/TVerRec/issues/190))
@@ -118,6 +119,7 @@
   - ffmpegとyt-dlpの更新で、起動を確認できたものだけを入れ替えるように変更(更新に失敗した場合は、使用中のものを維持)
 - 表示と説明
   - ロゴとアイコンを変更(テレビと録画の赤い丸)。コマンドで実行したときのロゴにも色を追加
+  - 無限一括ダウンロードの待ち時間に、残り時間(`1時間5分`のような形)と、次に始める時刻を、1分ごとに表示するように変更(これまでは、100秒ごとに残りの秒数を表示)
   - 各処理の開始日時と終了日時を表示するように変更 ([Issue #288](https://github.com/dongaba/TVerRec/issues/288)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13963474)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-19405520))
   - 字幕の再確認の対象がある場合に、新規のダウンロードの対象と分けて件数を表示するように変更
   - 整合性チェックで、番組ファイルがない場合は「ファイルが見つかりません」と表示し、ファイルが壊れている場合と区別するように変更。保存先のフォルダにアクセスできない場合は、チェックを中断 ([Discussion #320](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-20875983))
