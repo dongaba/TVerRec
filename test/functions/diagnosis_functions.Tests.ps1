@@ -318,17 +318,32 @@ Describe 'Get-DiagnosisReport' {
 Describe 'diagnose.ps1' {
 	BeforeAll {
 		# 実際の設定やツールに影響しないように、必要なものだけを別のフォルダへコピーして実行する
-		$script:sandbox = Join-Path $TestDrive 'TVerRec'
-		New-Item -ItemType Directory -Path $script:sandbox | Out-Null
-		foreach ($name in @('src', 'resources', 'VERSION')) { Copy-Item -LiteralPath (Join-Path $script:repoRoot $name) -Destination $script:sandbox -Recurse }
-		foreach ($name in @('bin', 'conf', 'db', 'log', 'unix', 'win', 'video', 'work')) { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $name) | Out-Null }
+		# * 計測用の写し(test/run_coverage.ps1 が作る)があれば、その中のスクリプトを実行する
+		$script:coverageApp = if ($env:TVERREC_COVERAGE_APP -and (Test-Path -LiteralPath (Join-Path $env:TVERREC_COVERAGE_APP 'src'))) { $env:TVERREC_COVERAGE_APP } else { '' }
+		if ($script:coverageApp) {
+			$script:sandbox = $script:coverageApp
+			foreach ($name in @('bin', 'conf', 'db', 'log', 'dev', 'video', 'work')) { if (Test-Path -LiteralPath (Join-Path $script:sandbox $name)) { Remove-Item -LiteralPath (Join-Path $script:sandbox $name) -Recurse -Force } }
+			foreach ($name in @('bin', 'conf', 'db', 'log', 'video', 'work')) { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $name) | Out-Null }
+		} else {
+			$script:sandbox = Join-Path $TestDrive 'TVerRec'
+			New-Item -ItemType Directory -Path $script:sandbox | Out-Null
+			foreach ($name in @('src', 'resources', 'VERSION')) { Copy-Item -LiteralPath (Join-Path $script:repoRoot $name) -Destination $script:sandbox -Recurse }
+			foreach ($name in @('bin', 'conf', 'db', 'log', 'unix', 'win', 'video', 'work')) { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $name) | Out-Null }
+		}
 		# 通信を待たないように、制限時間を短くする
 		(Get-Content -LiteralPath (Join-Path $script:repoRoot 'conf/system_setting.ps1') -Raw) -replace '\$script:timeoutSec = \d+', '$script:timeoutSec = 2' | Set-Content -LiteralPath (Join-Path $script:sandbox 'conf/system_setting.ps1')
 		$script:userSetting = Join-Path $script:sandbox 'conf/user_setting.ps1'
-		$script:runDiagnosis = {
-			$json = & pwsh -NoProfile -Command ('$r = & "{0}" object ; $r | ConvertTo-Json -Depth 5' -f (Join-Path $script:sandbox 'src/diagnose.ps1'))
-			($json -join "`n") | ConvertFrom-Json
+		# テストと同じプロセスで実行する(別のプロセスで実行すると、カバレッジに数えられないため)
+		function Invoke-DiagnoseScript {
+			Param ([Object[]]$Argument = @('object'))
+			$location = Get-Location
+			try { & (Join-Path $script:sandbox 'src/diagnose.ps1') @Argument }
+			finally { Set-Location -LiteralPath $location.Path }
 		}
+		$script:runDiagnosis = { Invoke-DiagnoseScript | ConvertTo-Json -Depth 5 | ConvertFrom-Json }
+	}
+	AfterAll {
+		if ($script:coverageApp) { foreach ($name in @('video', 'work')) { Remove-Item -LiteralPath (Join-Path $script:sandbox $name) -Recurse -Force -ErrorAction SilentlyContinue } }
 	}
 	It '設定ファイルがなくても最後まで確認し、何も作らない' {
 		Remove-Item -LiteralPath $script:userSetting -ErrorAction SilentlyContinue
@@ -385,5 +400,26 @@ Describe 'diagnose.ps1' {
 		$item.Status | Should -Be 'Error'
 		$item.ReportDetail | Should -BeLike '*line 2'
 		($r.Report -join "`n") | Should -Not -BeLike '*SECRETTOKEN*'
+	}
+	It 'コマンドで実行すると、結果と直し方を表示し、質問のときに貼る内容を、認証情報を伏せてファイルにも保存すること' {
+		Set-Content -LiteralPath $script:userSetting -Value @(('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'video')), ('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work')), '$script:myPlatformToken = ''SECRETTOKEN''', '$script:parallelDownloadFileNum = 3')
+		Set-Content -LiteralPath (Join-Path $script:sandbox 'log/exec_20260101.log') -Encoding UTF8 -Value @('古い実行ログの行', 'Error: 実行ログの中のエラー')
+		$output = @(Invoke-DiagnoseScript -Argument @() | ForEach-Object { [String]$_ })
+		$text = $output -join "`n"
+		$text | Should -Match 'yt-dlp'
+		$text | Should -Match 'parallelDownloadFileNum = 3'
+		$text | Should -Match '実行ログの中のエラー'
+		$text | Should -Not -Match 'SECRETTOKEN'
+		$saved = Get-Content -LiteralPath (Join-Path $script:sandbox 'log/support_report.txt') -Raw -Encoding UTF8
+		$saved | Should -Match 'parallelDownloadFileNum = 3'
+		$saved | Should -Not -Match 'SECRETTOKEN'
+		$text | Should -Match ([Regex]::Escape((Join-Path $script:sandbox 'log/support_report.txt')))
+	}
+	It '画面から渡された実行ログがあれば、保存してある実行ログの代わりに使うこと' {
+		Set-Content -LiteralPath $script:userSetting -Value @(('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'video')), ('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work')))
+		Set-Content -LiteralPath (Join-Path $script:sandbox 'log/exec_20260101.log') -Encoding UTF8 -Value '保存してある実行ログの行'
+		$r = Invoke-DiagnoseScript -Argument 'object', @('画面のログの行1', '画面のログの行2')
+		($r.Support -join "`n") | Should -Match '画面のログの行2'
+		($r.Support -join "`n") | Should -Not -Match '保存してある実行ログの行'
 	}
 }

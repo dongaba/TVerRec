@@ -60,6 +60,42 @@ if ($args.Count -gt 2) { & $args[2] -NoProfile -File $PSCommandPath $args[0] $ar
 		$text | Should -Match 'line-3'
 		$text | Should -Not -Match 'gui-line'
 	}
+	It '保存の途中でファイルが変わったら(日付が変わったときなど)切り替え、保存している間のGUIからの追記は別のファイルに書き、保存できないときは警告して続けること' {
+		# * テストと同じプロセスで動かす。保存している間のテストの表示もファイルに入るので、終わったら必ず保存をやめる
+		Remove-Variable -Name tverrecExecLog -Scope Global -ErrorAction SilentlyContinue
+		$firstDir = $script:logDir
+		$secondDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $secondDir | Out-Null
+		try {
+			Start-ExecLog
+			$firstPath = Get-ExecLogPath
+			$global:tverrecExecLog.Path | Should -Be $firstPath
+			# 保存している間は、画面(GUI)からの追記を、プロセスIDを付けた別のファイルに書く
+			Add-ExecLog -Line 'gui-line'
+			Get-Content -LiteralPath (Get-ExecLogPath -Suffix ('_{0}' -f $PID)) -Raw -Encoding UTF8 | Should -Match 'gui-line'
+			# 同じファイルなら、何もしない
+			$mutex = $global:tverrecExecLog.Mutex
+			Start-ExecLog
+			[Object]::ReferenceEquals($global:tverrecExecLog.Mutex, $mutex) | Should -BeTrue
+			# ファイルが変わったら、切り替える
+			$script:logDir = $secondDir
+			Start-ExecLog
+			$global:tverrecExecLog.Path | Should -Be (Get-ExecLogPath)
+			$global:tverrecExecLog.Path | Should -Not -Be $firstPath
+			Test-Path -LiteralPath (Get-ExecLogPath) | Should -BeTrue
+			# 保存できない場所なら、警告して、前の保存先を覚えたままにする
+			$script:logDir = Join-Path $TestDrive 'missing-dir'
+			$warnings = @(Start-ExecLog 3>&1)
+			$warnings.Count | Should -Be 1
+			[String]$warnings[0] | Should -Be ($script:msg.ExecLogSaveFailed -f (Get-ExecLogPath))
+		} finally {
+			try { Stop-Transcript | Out-Null } catch { Write-Debug $_.Exception.Message }
+			$current = Get-Variable -Name tverrecExecLog -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+			if ($current) { $current.Mutex.Dispose() }
+			Remove-Variable -Name tverrecExecLog -Scope Global -ErrorAction SilentlyContinue
+			$script:logDir = $firstDir
+		}
+	}
 }
 
 Describe 'スリープの防止' {
@@ -93,6 +129,56 @@ Describe 'Invoke-ComputerPowerOff' {
 		Mock Get-PowerOffCommand { $null }
 		Invoke-ComputerPowerOff | Should -Not -BeNullOrEmpty
 		Test-PowerOffAvailable | Should -BeFalse
+	}
+}
+Describe 'OSごとのコマンド(スリープの防止と、電源を切る処理)' {
+	It 'スリープを防ぐコマンドは、OSに合ったコマンドを、このプロセスが終わるまで動くように返し、なければ$nullを返すこと' -Skip:$IsWindows {
+		Mock Get-Command { [PSCustomObject]@{ Source = '/fake/{0}' -f $Name } } -ParameterFilter { $CommandType -eq 'Application' }
+		$command = Get-SleepPreventionCommand
+		$command.FilePath | Should -Be $(if ($IsMacOS) { '/fake/caffeinate' } else { '/fake/systemd-inhibit' })
+		$command.Arguments | Should -Match ('\b{0}\b' -f $PID)
+		Mock Get-Command { } -ParameterFilter { $CommandType -eq 'Application' }
+		Get-SleepPreventionCommand | Should -BeNullOrEmpty
+	}
+	It '電源を切るコマンドは、管理者の権限がいらない、OSに合ったコマンドを返し、なければ$nullを返すこと' {
+		Mock Get-Command { [PSCustomObject]@{ Source = '/fake/{0}' -f $Name } } -ParameterFilter { $CommandType -eq 'Application' }
+		$command = Get-PowerOffCommand
+		$expected = if ($IsWindows) { 'shutdown.exe' } elseif ($IsMacOS) { 'osascript' } else { 'systemctl' }
+		$command.FilePath | Should -Be ('/fake/{0}' -f $expected)
+		$command.Arguments.Count | Should -BeGreaterThan 0
+		Mock Get-Command { } -ParameterFilter { $CommandType -eq 'Application' }
+		Get-PowerOffCommand | Should -BeNullOrEmpty
+		Test-PowerOffAvailable | Should -BeFalse
+		Invoke-ComputerPowerOff | Should -Be 'command not found'
+	}
+	It '電源を切れるかどうかは、Linuxではsystemdの答えで決め、ほかのOSではコマンドがあれば切れるとすること' {
+		Mock Get-PowerOffCommand { [PSCustomObject]@{ FilePath = '/fake/poweroff' ; Arguments = @() } }
+		# Linuxでの問い合わせ(busctl)の代わり
+		$script:busctlAnswer = 's "yes"'
+		function busctl { $script:busctlAnswer }
+		Test-PowerOffAvailable | Should -BeTrue
+		$script:busctlAnswer = 's "challenge"'
+		Test-PowerOffAvailable | Should -Be (!$IsLinux)
+	}
+	It 'macOSでだけ、電源を切るための許可の確認画面を、先に出しておくこと' {
+		# * 本当に確認画面を出さないように、必ず差し替える
+		Mock Start-Process { }
+		Request-PowerOffPermission
+		Should -Invoke Start-Process -Times $(if ($IsMacOS) { 1 } else { 0 }) -Exactly
+		Mock Start-Process { throw '起動できません' }
+		{ Request-PowerOffPermission } | Should -Not -Throw
+	}
+	It 'スリープを防ぐコマンドを起動できなくても、エラーにならず、あとでやめても何も起きないこと' -Skip:$IsWindows {
+		Mock Get-SleepPreventionCommand { [PSCustomObject]@{ FilePath = (Join-Path $TestDrive 'no-such-command') ; Arguments = 'x' } }
+		{ Start-SleepPrevention ; Stop-SleepPrevention } | Should -Not -Throw
+		Get-Variable -Name tverrecSleepPrevention -Scope Global -ValueOnly -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+	}
+	It 'Windowsでは、スリープの防止を始めて、やめられること' -Skip:(!$IsWindows) {
+		Start-SleepPrevention
+		Get-Variable -Name tverrecSleepPrevention -Scope Global -ValueOnly | Should -Be 'windows'
+		Start-SleepPrevention
+		Stop-SleepPrevention
+		Get-Variable -Name tverrecSleepPrevention -Scope Global -ValueOnly | Should -BeNullOrEmpty
 	}
 }
 

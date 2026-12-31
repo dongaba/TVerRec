@@ -157,6 +157,12 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		function script:Initialize-UtInstall {
 			Param ([String]$Name = 'TVerRec', [String]$Channel = 'release')
 			$script:utRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N')) $Name
+			# 計測用の写し(test/run_coverage.ps1 が作る)があれば、その場所で実行する(フォルダの名前を変えて確かめるテストは除く)
+			$coverageRoot = if ($env:TVERREC_COVERAGE_APP) { '{0}_updater' -f $env:TVERREC_COVERAGE_APP } else { '' }
+			if (($Name -eq 'TVerRec') -and $coverageRoot -and (Test-Path -LiteralPath (Join-Path $coverageRoot 'src/functions/update_tverrec.ps1'))) {
+				$script:utRoot = $coverageRoot
+				foreach ($item in @(Get-ChildItem -LiteralPath $script:utRoot -Force)) { Remove-Item -LiteralPath $item.FullName -Recurse -Force }
+			}
 			$updater = Join-Path $script:utRoot 'src/functions/update_tverrec.ps1'
 			[IO.Directory]::CreateDirectory((Split-Path $updater -Parent)) | Out-Null
 			Copy-Item -LiteralPath $targetFile -Destination $updater

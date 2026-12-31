@@ -28,17 +28,9 @@ jobs:
           Import-Module Pester -MinimumVersion 6.0
           # * Actionsのpwshは、$ErrorActionPreferenceがStopになっている。TVerRecを実行するときと同じContinueに戻してから、テストを実行する
           $ErrorActionPreference = 'Continue'
-          $config = New-PesterConfiguration
-          $config.Run.Path = './test/functions'
-          $config.Run.Exit = $true
-          $config.Output.Verbosity = 'Detailed'
-          $config.CodeCoverage.Enabled = $true
-          # * ブラウザー版GUI(src/gui)も、計測の対象にする
-          # * 処理ごとのスクリプト(src直下)は、テストが別のプロセスで動かすので計測できない。対象に入れない
-          $config.CodeCoverage.Path = @('./src/functions/*.ps1', './src/gui/*.ps1')
+          # * 処理ごとのスクリプト(src直下)なども計測できるように、計測用の写しを作ってからテストを実行する(test/run_coverage.ps1)
           # * テストがSet-Locationで作業ディレクトリを変えるため、出力先は絶対パスで指定する
-          $config.CodeCoverage.OutputPath = Join-Path $env:GITHUB_WORKSPACE 'coverage.xml'
-          Invoke-Pester -Configuration $config
+          ./test/run_coverage.ps1 -OutputPath (Join-Path $env:GITHUB_WORKSPACE 'coverage.xml')
 
       - name: Upload coverage
         if: always()

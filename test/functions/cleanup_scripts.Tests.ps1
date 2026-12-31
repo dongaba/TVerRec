@@ -1,20 +1,29 @@
 Import-Module Pester -MinimumVersion 6.0
 
 #----------------------------------------------------------------------
-# src のスクリプト(move_video.ps1、delete_trash.ps1、download_single.ps1など)を、別のPowerShellで最初から最後まで実行するテスト
+# src のスクリプト(move_video.ps1、delete_trash.ps1、download_single.ps1など)を、最初から最後まで実行するテスト
 # * 通信・ツールの確認は、dev_functions.ps1で差し替える
 #----------------------------------------------------------------------
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
 	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-	$script:pwshPath = (Get-Process -Id $PID).Path
+	# 計測用の写し(test/coverage_app.ps1 が作る)があれば、その中のスクリプトを実行する
+	$script:coverageApp = if ($env:TVERREC_COVERAGE_APP -and (Test-Path -LiteralPath (Join-Path $env:TVERREC_COVERAGE_APP 'src'))) { $env:TVERREC_COVERAGE_APP } else { '' }
 
 	# TVerRecの写しを作ってスクリプトを実行し、画面の出力を返す
 	function Invoke-ScriptInSandbox {
-		Param ([String]$Name, [String[]]$Setting = @(), [String[]]$IgnoreTitle = @(), [Hashtable]$DbFile = @{}, [String[]]$Argument = @('web'), [String[]]$DevFunction = @(), [String[]]$Keyword = @())
-		$appDir = Join-Path $script:sandbox 'app'
-		foreach ($dir in 'src', 'conf', 'resources', 'win', 'unix') { Copy-Item -LiteralPath (Join-Path $script:repoRoot $dir) -Destination (Join-Path $appDir $dir) -Recurse }
-		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'VERSION') -Destination $appDir
+		Param ([String]$Name, [String[]]$Setting = @(), [String[]]$IgnoreTitle = @(), [Hashtable]$DbFile = @{}, [Object[]]$Argument = @('web'), [String[]]$DevFunction = @(), [String[]]$Keyword = @(), [Switch]$NewProcess)
+		$appDir = $script:appDir = if ($script:coverageApp) { $script:coverageApp } else { Join-Path $script:sandbox 'app' }
+		if ($script:coverageApp) {
+			# 計測用の写しは、スクリプトを残して、設定とデータだけを作り直す
+			foreach ($dir in 'conf', 'bin', 'db', 'log', 'dev') { if (Test-Path -LiteralPath (Join-Path $appDir $dir)) { Remove-Item -LiteralPath (Join-Path $appDir $dir) -Recurse -Force } }
+			Copy-Item -LiteralPath (Join-Path $script:repoRoot 'conf') -Destination (Join-Path $appDir 'conf') -Recurse
+		} else {
+			if (Test-Path -LiteralPath $appDir) { Remove-Item -LiteralPath $appDir -Recurse -Force }
+			New-Item -ItemType Directory -Path $appDir | Out-Null
+			foreach ($dir in 'src', 'conf', 'resources', 'win', 'unix') { Copy-Item -LiteralPath (Join-Path $script:repoRoot $dir) -Destination (Join-Path $appDir $dir) -Recurse }
+			Copy-Item -LiteralPath (Join-Path $script:repoRoot 'VERSION') -Destination $appDir
+		}
 		foreach ($dir in 'bin', 'db', 'log', 'dev') { New-Item -ItemType Directory -Path (Join-Path $appDir $dir) | Out-Null }
 		Set-Content -LiteralPath (Join-Path $appDir 'dev/dev_functions.ps1') -Encoding UTF8 -Value (@(
 			'function Get-JpIP { ''127.0.0.1'' }'
@@ -28,6 +37,7 @@ BeforeAll {
 				'$script:disableUpdateYoutubedl = $true'
 				'$script:disableUpdateFfmpeg = $true'
 				'$script:disableToastNotification = $true'
+				'$script:disableCheckNotice = $true'
 			) + $Setting)
 		# 通常は起動時の確認(Invoke-TverrecPathCheck)が作る、除外リストと履歴を用意する
 		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/ignore.sample.conf') -Destination (Join-Path $appDir 'conf/ignore.conf')
@@ -35,10 +45,15 @@ BeforeAll {
 		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/history.sample.csv') -Destination (Join-Path $appDir 'db/history.csv')
 		if ($Keyword) { Set-Content -LiteralPath (Join-Path $appDir 'conf/keyword.conf') -Encoding UTF8 -Value $Keyword }
 		foreach ($fileName in $DbFile.Keys) { Set-Content -LiteralPath (Join-Path $appDir ('db/{0}' -f $fileName)) -Encoding UTF8 -Value $DbFile[$fileName] }
+		# テストと同じプロセスで実行する(別のプロセスで実行すると、カバレッジに数えられないため)
 		$pesterEnv = $env:PESTER
 		$env:PESTER = '1'
-		try { return @(& $script:pwshPath -NoProfile -File (Join-Path $appDir ('src/{0}.ps1' -f $Name)) @Argument 2>&1 | ForEach-Object { [String]$_ }) }
-		finally { $env:PESTER = $pesterEnv }
+		$location = Get-Location
+		try {
+			# 画面への表示を確かめるときだけ、別のPowerShellで実行する
+			if ($NewProcess) { return @(& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $appDir ('src/{0}.ps1' -f $Name)) @Argument 2>&1 | ForEach-Object { [String]$_ }) }
+			return @(& { try { & (Join-Path $appDir ('src/{0}.ps1' -f $Name)) @Argument } catch { Write-Output ('ERROR {0}' -f $_) } } *>&1 | ForEach-Object { [String]$_ })
+		} finally { Set-Location -LiteralPath $location.Path ; $env:PESTER = $pesterEnv }
 	}
 	function New-TestVideo {
 		[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'テスト用のファイルを作るだけのため')]
@@ -215,9 +230,46 @@ Describe 'download_single.ps1' {
 		$output = Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'memo'
 		$output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST) ' }).Count | Should -Be 0
 	}
+	It '<mode>で実行すると、ダイアログを出さず、入力がなくなるまで、入力された番組をダウンロードすること' -ForEach @(@{ mode = '引数なし' ; argument = @() }, @{ mode = '旧版のGUIの引数(gui)' ; argument = @('gui') }) {
+		$global:tvTestReadCount = 0
+		try {
+			$output = Invoke-ScriptInSandbox -Name 'download_single' -Argument $argument -DevFunction ($script:singleFunction + @(
+					'function Read-Host { $global:tvTestReadCount++ ; if ($global:tvTestReadCount -eq 1) { '' https://tver.jp/episodes/epone  ftp://example.com/b memo '' } else { '''' } }'
+				))
+		} finally { Remove-Variable -Name tvTestReadCount -Scope Global -ErrorAction SilentlyContinue }
+		@($output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST|ERROR) ' }) -replace '^TOAST .*', 'TOAST') | Should -Be @('DOWNLOAD epone', 'OTHER ftp://example.com/b', 'TOAST')
+		Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/download_single.ps1') -Raw | Should -Not -Match 'Windows\.Forms'
+	}
+	It 'ブラウザー版GUIからは、URLを付けて始められたらそのURLを使い、そのあとは画面の入力を待って、待つ間にダウンロードが終われば通知すること' {
+		$bridge = [PSCustomObject]@{ Pending = $false ; Queue = [Collections.Concurrent.ConcurrentQueue[String]]::new() ; PendingSeen = $false ; ToastCount = 0 }
+		$bridge.Queue.Enqueue("https://tver.jp/episodes/epone`nhttps://tver.jp/episodes/eptwo")
+		$global:tvTestBridge = $bridge
+		$global:tvTestSleepCount = 0
+		try {
+			# 待つ代わりに、25回目(5秒相当)のあとで、画面から「終了」(空の入力)が届いたことにする
+			$output = Invoke-ScriptInSandbox -Name 'download_single' -Argument 'web', $bridge -DevFunction ($script:singleFunction + @(
+					'function Get-YtdlProcessCount { 0 }'
+					'function Show-GeneralToast { $global:tvTestBridge.ToastCount++ }'
+					'function Start-Sleep { $global:tvTestSleepCount++ ; if ($global:tvTestBridge.Pending) { $global:tvTestBridge.PendingSeen = $true } ; if ($global:tvTestSleepCount -ge 26) { $global:tvTestBridge.Queue.Enqueue('''') } }'
+				))
+		} finally { Remove-Variable -Name tvTestBridge, tvTestSleepCount -Scope Global -ErrorAction SilentlyContinue }
+		@($output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST|ERROR) ' }) -replace '^TOAST .*', 'TOAST') | Should -Be @('DOWNLOAD epone', 'DOWNLOAD eptwo')
+		$bridge.ToastCount | Should -Be 1
+		$bridge.PendingSeen | Should -BeTrue
+		$bridge.Pending | Should -BeFalse
+	}
+	It 'TVerのURLから番組が分からないときは警告し、ダウンロード先がなければ、理由を表示して終わること' {
+		$output = Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'https://tver.jp/'
+		($output -join "`n") | Should -Match ([Regex]::Escape('https://tver.jp/'))
+		$output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST) ' }).Count | Should -Be 0
+		Remove-Item -LiteralPath (Join-Path $script:sandbox 'down') -Recurse -Force
+		$output = Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'https://tver.jp/episodes/epone'
+		$output.Where({ $_ -cmatch '^DOWNLOAD ' }).Count | Should -Be 0
+		$output.Where({ $_ -cmatch '^ERROR ' }).Count | Should -Be 1
+	}
 	It '実行ログを保存する設定なら、コマンドで実行したときの表示を、logフォルダに保存すること' {
-		Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'https://tver.jp/episodes/epone' -Setting '$script:saveExecLog = $true' | Out-Null
-		$logFiles = @(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'app/log') -Filter 'exec_*.log')
+		Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'https://tver.jp/episodes/epone' -Setting '$script:saveExecLog = $true' -NewProcess | Out-Null
+		$logFiles = @(Get-ChildItem -LiteralPath (Join-Path $script:appDir 'log') -Filter 'exec_*.log')
 		$logFiles.Count | Should -Be 1
 		Get-Content -LiteralPath $logFiles[0].FullName -Raw -Encoding UTF8 | Should -Match 'DOWNLOAD epone'
 	}
@@ -237,5 +289,158 @@ Describe 'download_bulk.ps1' {
 			'function Invoke-EpisodeDownload { Param ($EpisodeID, $KeywordMap, $StartTime, $ToastGroup, [Switch]$MainEpisodeOnly, [String[]]$NonMainKind, [Switch]$SkipRebroadcast) ; Write-Output (''DOWNLOAD {0} {1} {2} [{3}]'' -f ($EpisodeID -join '',''), $MainEpisodeOnly, $SkipRebroadcast, ($NonMainKind -join '','')) }'
 		)
 		$output.Where({ $_ -cmatch '^DOWNLOAD ' }) | Should -Be ('DOWNLOAD epdrama01 {0} {1} [{2}]' -f ($kinds -ne ''), ($value -ne '$false'), $kinds)
+	}
+}
+
+Describe 'validate_video.ps1' {
+	BeforeAll {
+		# 検証と字幕の修復の代わりに、呼び出されたことを表示する
+		$script:validateFunction = @(
+			'function Start-Sleep {}'
+			'function Repair-SubtitleTiming { Param ($VideoPath) ; Write-Host (''TIMING {0}'' -f (Split-Path $VideoPath -Leaf)) ; $true }'
+			'function Repair-SubtitleFile { Param ($VideoPath) ; Write-Host (''SRT {0}'' -f (Split-Path $VideoPath -Leaf)) }'
+			'function Invoke-IntegrityCheck { Param ($VideoHist, $DecodeOption) ; Write-Output (''CHECK {0} [{1}]'' -f $VideoHist.videoPath, $DecodeOption) }'
+		)
+		$script:validateHistory = @(
+			'"videoPage","videoSeriesPage","genre","series","season","title","media","broadcastDate","downloadDate","videoDir","videoName","videoPath","videoValidated","subtitle"'
+			'"https://tver.jp/episodes/epone","https://tver.jp/series/srone","","番組","","1話","局","1/1","{0}","番組","a.mp4","番組/a.mp4","0",""'
+			'"https://tver.jp/episodes/eptwo","https://tver.jp/series/srone","","番組","","2話","局","1/2","{0}","番組","b.mp4","番組/b.mp4","1",""'
+		).ForEach({ $_ -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') })
+	}
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+		foreach ($name in 'a.mp4', 'b.mp4') { New-TestVideo ('down/番組/{0}' -f $name) }
+	}
+	It 'まだ調べていない番組だけを、設定したデコードの方法で調べ、字幕を直す設定なら、調べる前に字幕を直すこと' {
+		$output = Invoke-ScriptInSandbox -Name 'validate_video' -DevFunction $script:validateFunction -DbFile @{ 'history.csv' = $script:validateHistory } -Setting '$script:ffmpegDecodeOption = ''-hwaccel test''', '$script:embedSubtitle = $true', '$script:saveSubtitleFile = $true'
+		$output.Where({ $_ -cmatch '^(CHECK|TIMING|SRT|ERROR) ' }) | Should -Be @('TIMING a.mp4', 'SRT a.mp4', 'CHECK 番組/a.mp4 [-hwaccel test]')
+		($output -join "`n") | Should -Match ([Regex]::Escape('1/1 - 番組/a.mp4'))
+	}
+	It 'ソフトウェアでデコードする設定なら、デコードの方法を付けずに調べること' {
+		$output = Invoke-ScriptInSandbox -Name 'validate_video' -DevFunction $script:validateFunction -DbFile @{ 'history.csv' = $script:validateHistory } -Setting '$script:ffmpegDecodeOption = ''-hwaccel test''', '$script:forceSoftwareDecodeFlag = $true', '$script:embedSubtitle = $false'
+		$output.Where({ $_ -cmatch '^(CHECK|TIMING|SRT|ERROR) ' }) | Should -Be @('CHECK 番組/a.mp4 []')
+	}
+	It '調べない設定なら、履歴の整理だけをして、番組を調べないこと' {
+		$output = Invoke-ScriptInSandbox -Name 'validate_video' -DevFunction $script:validateFunction -DbFile @{ 'history.csv' = $script:validateHistory } -Setting '$script:disableValidation = $true'
+		$output.Where({ $_ -cmatch '^(CHECK|TIMING|SRT|ERROR) ' }).Count | Should -Be 0
+		@(Import-Csv -LiteralPath (Join-Path $script:appDir 'db/history.csv') -Encoding UTF8).Count | Should -Be 2
+	}
+	It '調べる道具(ffmpeg)が使えないときは、警告して、残りの番組を調べずに終わること' {
+		$history = $script:validateHistory + ('"https://tver.jp/episodes/epthree","https://tver.jp/series/srone","","番組","","3話","局","1/3","{0}","番組","c.mp4","番組/c.mp4","0",""' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))
+		New-TestVideo 'down/番組/c.mp4'
+		$output = Invoke-ScriptInSandbox -Name 'validate_video' -DbFile @{ 'history.csv' = $history } -DevFunction ($script:validateFunction + @(
+				'function Invoke-IntegrityCheck { Param ($VideoHist, $DecodeOption) ; Write-Host (''CHECK {0}'' -f $VideoHist.videoPath) ; Write-Error -Message ''道具がありません'' -ErrorId ''TVerRecValidationToolUnavailable'' -Category ResourceUnavailable -ErrorAction Stop }'
+			))
+		@($output.Where({ $_ -cmatch '^(CHECK|ERROR) ' })).Count | Should -Be 1
+		($output -join "`n") | Should -Match '道具がありません'
+	}
+	It 'ダウンロード先がなくなっていたら、理由を表示して終わること' {
+		Remove-Item -LiteralPath (Join-Path $script:sandbox 'down') -Recurse -Force
+		$output = Invoke-ScriptInSandbox -Name 'validate_video' -DevFunction ($script:validateFunction + 'function Update-MissingVideoHistory { Param ($VideoHists) ; $VideoHists }') -DbFile @{ 'history.csv' = $script:validateHistory }
+		$output.Where({ $_ -cmatch '^CHECK ' }).Count | Should -Be 0
+		$output.Where({ $_ -cmatch '^ERROR ' }).Count | Should -Be 1
+	}
+}
+
+Describe 'download_list.ps1' {
+	BeforeAll {
+		$script:listFunction = @(
+			'function Get-Token {}'
+			'function Get-EpisodeIDSortedByEndAt { Param ($EpisodeIDs, $EndAtMap, [Switch]$FetchUnknown) ; $EpisodeIDs }'
+			'function Invoke-EpisodeDownload { Param ($EpisodeID, $Keyword, $StartTime, $ToastTitle, $ToastGroup) ; Write-Output (''DOWNLOAD [{0}]'' -f ($EpisodeID -join '','')) }'
+		)
+		$script:listHeader = 'episodeID,episodePageURL,episodeNo,episodeName,seriesID,seriesPageURL,seriesName,seasonID,seasonName,media,provider,broadcastDate,endTime,keyword,ignoreWord,descriptionText'
+	}
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It 'リストの番組のうち、「#」を付けていない番組だけをダウンロードすること' {
+		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,', '#eptwo,https://tver.jp/episodes/eptwo,,,,,,,,,,,,,,', 'epthree,https://tver.jp/episodes/epthree,,,,,,,,,,,,,,') }
+		$output.Where({ $_ -cmatch '^(DOWNLOAD|ERROR) ' }) | Should -Be @('DOWNLOAD [epone,epthree]')
+	}
+	It 'リストに番組がなければ、何もダウンロードせずに終わること' {
+		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader) }
+		$output.Where({ $_ -cmatch '^(DOWNLOAD|ERROR) ' }) | Should -Be @('DOWNLOAD []')
+	}
+	It 'ダウンロードで失敗したら、理由を表示して終わること' {
+		$output = Invoke-ScriptInSandbox -Name 'download_list' -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,') } -DevFunction ($script:listFunction + 'function Invoke-EpisodeDownload { throw ''失敗しました'' }')
+		$output.Where({ $_ -cmatch '^ERROR ' }) | Should -Be @('ERROR 失敗しました')
+	}
+}
+
+Describe 'generate_list.ps1' {
+	BeforeAll {
+		$script:generateFunction = @(
+			'function Get-Token {}'
+			'function Add-EpisodeFromKeyword { Param ($Keyword, $EpisodeID, $KeywordMap, $MatchFunction, $ToastGroup) ; foreach ($id in ''epone'', ''eptwo'', ''epthree'') { [Void]$EpisodeID.Add($id) ; $KeywordMap[$id] = $Keyword[0] } ; Write-Output (''MATCH {0}'' -f $MatchFunction) }'
+			'function Request-VideoInfoBatch { Param ($EpisodeIDs) ; Write-Output (''BATCH {0}'' -f ($EpisodeIDs -join '','')) }'
+			'function Update-VideoList { Param ($Keyword, $EpisodeID) ; Write-Output (''LIST {0} {1}'' -f $EpisodeID, $Keyword) }'
+		)
+	}
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It 'キーワードに合う番組を、同時にダウンロードする数ずつ先に調べて、リストに足すこと(履歴を確かめる設定: <check>)' -ForEach @(@{ check = '$true' ; match = 'Invoke-HistoryAndListMatchCheck' }, @{ check = '$false' ; match = 'Invoke-ListMatchCheck' }) {
+		$output = Invoke-ScriptInSandbox -Name 'generate_list' -Keyword 'ドラマ' -DevFunction $script:generateFunction -Setting ('$script:listGenHistoryCheck = {0}' -f $check), '$script:parallelDownloadFileNum = 2', '$script:enableMultithread = $true'
+		$output.Where({ $_ -cmatch '^(MATCH|BATCH|LIST|ERROR) ' }) | Should -Be @(('MATCH {0}' -f $match), 'BATCH epone,eptwo', 'LIST epone ドラマ', 'LIST eptwo ドラマ', 'BATCH epthree', 'LIST epthree ドラマ')
+	}
+	It '並列処理が無効なら、先に調べずに、リストに足すこと' {
+		$output = Invoke-ScriptInSandbox -Name 'generate_list' -Keyword 'ドラマ' -DevFunction $script:generateFunction -Setting '$script:enableMultithread = $false'
+		$output.Where({ $_ -cmatch '^(BATCH|LIST|ERROR) ' }) | Should -Be @('LIST epone ドラマ', 'LIST eptwo ドラマ', 'LIST epthree ドラマ')
+	}
+	It 'キーワードが1つもなければ、直し方を表示して終わること' {
+		$output = Invoke-ScriptInSandbox -Name 'generate_list' -Keyword '# コメントだけ' -DevFunction $script:generateFunction
+		$output.Where({ $_ -cmatch '^(MATCH|LIST) ' }).Count | Should -Be 0
+		$output.Where({ $_ -cmatch '^ERROR ' }).Count | Should -Be 1
+	}
+}
+
+Describe 'loop.ps1' {
+	BeforeAll {
+		# 4つの処理の中身は、それぞれのテストで確かめる。ここでは、順番と待ち方を確かめる
+		$script:loopFunction = @(
+			'function Get-Token {}'
+			'function Start-Sleep {}'
+			'function Get-VideoLinksFromKeyword { Param ($Keyword) ; Write-Host ''STEP bulk'' }'
+			'function Remove-UnMovedTempFile { Write-Host ''STEP trash'' }'
+			'function Optimize-HistoryFile { Write-Host ''STEP validate'' }'
+			'function Test-WorkStopRequested { [Bool](Get-Variable -Name tvTestStop -Scope Global -ValueOnly -ErrorAction SilentlyContinue) }'
+			'function Wait-SaveRequest { Param ($Seconds) ; Write-Host (''WAIT {0}'' -f $Seconds) ; if ($Seconds -lt 100) { $global:tvTestStop = $true } }'
+			'function Set-WorkProgress { Param ($Text, $WaitSec) ; if ($WaitSec) { Write-Host (''PROGRESS {0}'' -f $WaitSec) } }'
+		)
+	}
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work', 'save') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	AfterEach { Remove-Variable -Name tvTestStop -Scope Global -ErrorAction SilentlyContinue }
+	It 'ダウンロード、不要なファイルの削除、検証、移動の順に実行し、設定した秒数を100秒ずつに分けて待ってから、次の周回に進むこと' {
+		$output = Invoke-ScriptInSandbox -Name 'loop' -Keyword 'ドラマ' -DevFunction $script:loopFunction -Setting '$script:loopCycle = 250', ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^(STEP|WAIT|PROGRESS|ERROR) ' }) | Should -Be @('STEP bulk', 'STEP trash', 'STEP validate', 'PROGRESS 250', 'WAIT 100', 'WAIT 100', 'WAIT 50')
+	}
+	It '終わったら止める指示があれば、1周で終わり、待たないこと' {
+		$global:tvTestStop = $true
+		$output = Invoke-ScriptInSandbox -Name 'loop' -Keyword 'ドラマ' -DevFunction $script:loopFunction -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^(STEP|WAIT|PROGRESS|ERROR) ' }) | Should -Be @('STEP bulk', 'STEP trash', 'STEP validate')
+	}
+}
+
+Describe 'debug_console.ps1 と gui_find_expiring.ps1' {
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It 'デバッグ用のコンソールは、設定と使えるコマンドを表示して、関数を使える状態にすること' {
+		$output = Invoke-ScriptInSandbox -Name 'debug_console' -Argument @() -DevFunction 'function Get-Token { Write-Output ''TOKEN'' }', 'function Start-Sleep {}'
+		$output.Where({ $_ -cmatch '^ERROR ' }).Count | Should -Be 0
+		$output | Should -Contain 'TOKEN'
+		($output -join "`n") | Should -Match 'Invoke-VideoDownload -episodeID'
+	}
+	It '配信終了が近い番組を探すスクリプトは、14日以内に終わる番組を探すこと' {
+		$output = Invoke-ScriptInSandbox -Name 'gui/gui_find_expiring' -Argument @() -DevFunction 'function Get-Token {}', 'function Find-ExpiringEpisode { Param ($Days) ; Write-Output (''EXPIRING {0}'' -f $Days) }'
+		$output.Where({ $_ -cmatch '^(EXPIRING|ERROR) ' }) | Should -Be @('EXPIRING 14')
 	}
 }

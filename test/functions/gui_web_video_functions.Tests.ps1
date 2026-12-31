@@ -760,3 +760,155 @@ Describe 'ConvertTo-WebRemoteHead' -Skip:$IsWindows {
 		@{ Head = "GET / HTTP/1.1`r`nHost: a`nX-TVerRec-Gate: x`r`n`r`n" }
 	) { ConvertTo-WebRemoteHead -Head $Head -TargetPort 1 -Gate 'g' | Should -BeExactly '' }
 }
+
+Describe 'Invoke-WebRemoteRelay (ほかの端末からの要求の中継)' -Skip:$IsWindows {
+	It '届いた要求を書き換えてGUIに渡して、GUIの応答を返し、正しくない要求と、先頭が届かない接続は切ること' {
+		$relayListener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+		$relayListener.Start()
+		$guiListener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+		$guiListener.Start()
+		$shared = [Hashtable]::Synchronized(@{ Stop = $false ; Received = '' ; Answer = '' ; BadClosed = $false ; SilentClosed = $false })
+		# GUIの代わりと、ほかの端末の代わりを、別のスレッドで動かす(中継は、テストと同じスレッドで動かす)
+		$peer = Start-ThreadJob -ArgumentList $relayListener.LocalEndpoint.Port, $guiListener, $shared -ScriptBlock {
+			Param ($relayPort, $guiListener, $shared)
+			$latin1 = [System.Text.Encoding]::GetEncoding(28591)
+			function Read-ToEnd {
+				Param ($Stream)
+				$buffer = [Byte[]]::new(65536)
+				$text = ''
+				while (($count = $Stream.Read($buffer, 0, $buffer.Length)) -gt 0) { $text += $latin1.GetString($buffer, 0, $count) }
+				return $text
+			}
+			try {
+				# 正しい要求(本文の始まりも、先頭と一緒に送る)
+				$client = [System.Net.Sockets.TcpClient]::new('127.0.0.1', $relayPort)
+				$client.ReceiveTimeout = 10000
+				$bytes = $latin1.GetBytes("POST /abc/api/x HTTP/1.1`r`nHost: mini.example`r`nX-Forwarded-For: 100.64.0.2`r`nContent-Length: 4`r`n`r`nBODY")
+				$client.GetStream().Write($bytes, 0, $bytes.Length)
+				$gui = $guiListener.AcceptTcpClient()
+				$gui.ReceiveTimeout = 10000
+				$buffer = [Byte[]]::new(65536)
+				$count = $gui.GetStream().Read($buffer, 0, $buffer.Length)
+				$shared.Received = $latin1.GetString($buffer, 0, $count)
+				$bytes = $latin1.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nOK")
+				$gui.GetStream().Write($bytes, 0, $bytes.Length)
+				$gui.Close()
+				$shared.Answer = Read-ToEnd -Stream $client.GetStream()
+				$client.Close()
+				# 正しくない要求(宛先がない)
+				$client = [System.Net.Sockets.TcpClient]::new('127.0.0.1', $relayPort)
+				$client.ReceiveTimeout = 10000
+				$bytes = $latin1.GetBytes("GET /abc/ HTTP/1.1`r`n`r`n")
+				$client.GetStream().Write($bytes, 0, $bytes.Length)
+				$shared.BadClosed = ((Read-ToEnd -Stream $client.GetStream()) -eq '')
+				$client.Close()
+				# 何も送らない接続(待つ時間を過ぎたら切られる)
+				$client = [System.Net.Sockets.TcpClient]::new('127.0.0.1', $relayPort)
+				$client.ReceiveTimeout = 10000
+				$shared.SilentClosed = ((Read-ToEnd -Stream $client.GetStream()) -eq '')
+				$client.Close()
+			} catch { $shared.Error = [String]$_ }
+			finally { $shared.Stop = $true }
+		}
+		# 相手のスレッドが止まっても、テストが終わるようにする
+		$watchdog = Start-ThreadJob -ArgumentList $shared -ScriptBlock { Param ($shared) ; for ($i = 0 ; ($i -lt 300) -and !$shared.Stop ; $i++) { Start-Sleep -Milliseconds 100 } ; $shared.Stop = $true }
+		try { Invoke-WebRemoteRelay -Listener $relayListener -TargetPort $guiListener.LocalEndpoint.Port -Gate 'gate' -Secret 'abc' -Shared $shared -HeadSec 1 }
+		finally {
+			$guiListener.Stop()
+			$peer, $watchdog | Wait-Job -Timeout 10 | Out-Null
+			$peer, $watchdog | Remove-Job -Force
+		}
+		$shared['Error'] | Should -BeNullOrEmpty
+		$shared.Received | Should -Match '(?s)^POST /api/x HTTP/1\.1\r\n.*X-TVerRec-Peer: 100\.64\.0\.2\r\n.*X-TVerRec-Host: mini\.example\r\n.*X-TVerRec-Gate: gate\r\n.*\r\n\r\nBODY$'
+		$shared.Answer | Should -Match '(?s)^HTTP/1\.1 200 OK.*\r\n\r\nOK$'
+		$shared.BadClosed | Should -BeTrue
+		$shared.SilentClosed | Should -BeTrue
+	}
+}
+
+Describe 'Update-WebVideoDetail (番組の長さと説明文を調べる処理)' {
+	BeforeEach {
+		$script:detailDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $script:detailDir | Out-Null
+		$script:detailPath = Join-Path $script:detailDir 'video_detail.tsv'
+		$script:detailOldPath = Join-Path $script:detailDir 'old_detail.tsv'
+		$root = Join-Path $script:detailDir '番組'
+		$script:detailIndex = [PSCustomObject]@{
+			Order = @(0, 1, 2, 3, 4)
+			Paths = @((Join-Path $root 'a.mp4'), (Join-Path $root 'b.mp4'), (Join-Path $root 'c.mkv'), (Join-Path $root 'd.mp4'), (Join-Path $root 'e.mp4'))
+			Sizes = @(10, 20, 30, 40, 50)
+		}
+		Mock Resolve-WebVideoPath { $Path }
+		Mock Read-WebVideoDetail { if ($Path -like '*e.mp4') { throw '開けません' } ; , @(30, 2026, "説明`n  D") }
+	}
+	It '前に調べた結果と、前の版がこのPCに残した結果を使い、まだの番組(mp4)だけを調べて、結果をファイルに書き足すこと' {
+		[System.IO.File]::WriteAllText($script:detailPath, "10`ta.mp4`t60`t2025`t説明A`t`n書きかけの行")
+		[System.IO.File]::WriteAllText($script:detailOldPath, "20`tb.mp4`t120`t2024`t説明B`t`n")
+		$known = @{}
+		$found = @{}
+		$shared = @{ Checked = 0 ; IsDone = $false ; Stop = $false }
+		Update-WebVideoDetail -Index $script:detailIndex -Path $script:detailPath -OldPath $script:detailOldPath -Known $known -Found $found -Shared $shared
+		$shared.IsDone | Should -BeTrue
+		$shared.Checked | Should -Be 5
+		$found[0][0..2] | Should -Be @(60, 2025, '説明A')
+		$found[0][3] | Should -Be '番組 a 説明a'
+		$found[1][0..2] | Should -Be @(120, 2024, '説明B')
+		# mp4ではない番組と、開けなかった番組は、長さなしにする
+		$found[2][0..2] | Should -Be @(0, 0, '')
+		$found[4][0..2] | Should -Be @(0, 0, '')
+		# 説明文の改行と続いた空白は、1つの空白にする
+		$found[3][0..2] | Should -Be @(30, 2026, '説明 D')
+		Should -Invoke Read-WebVideoDetail -Times 2 -Exactly
+		# 前の版のファイルの結果は、共有のファイルに移して、消す
+		Test-Path -LiteralPath $script:detailOldPath | Should -BeFalse
+		$lines = @([System.IO.File]::ReadAllLines($script:detailPath))
+		$lines | Should -Contain "20`tb.mp4`t120`t2024`t説明B`t"
+		$lines | Should -Contain "40`td.mp4`t30`t2026`t説明 D`t"
+		$lines.Where({ $_ -like "50`t*" }).Count | Should -Be 0
+		# 書きかけの行とは、つなげない
+		$lines | Should -Contain '書きかけの行'
+	}
+	It '止める合図があれば、調べずに終わること' {
+		$found = @{}
+		$shared = @{ Checked = 0 ; IsDone = $false ; Stop = $true }
+		Update-WebVideoDetail -Index $script:detailIndex -Path $script:detailPath -Known @{} -Found $found -Shared $shared
+		$shared.Checked | Should -Be 0
+		$shared.IsDone | Should -BeFalse
+		Should -Invoke Read-WebVideoDetail -Times 0 -Exactly
+	}
+}
+
+Describe 'Invoke-WebStreamPump (番組を少しずつ送る処理)' {
+	It '渡されたファイルを、指定した大きさずつ読んで最後まで送り、途中で短くなったファイルと、受け取られないままの送信は打ち切ること' {
+		$shared = [Hashtable]::Synchronized(@{ Queue = [System.Collections.Concurrent.ConcurrentQueue[Object]]::new() ; Signal = [System.Threading.SemaphoreSlim]::new(0) ; Stop = $false ; Done = 0 })
+		# ブラウザーへの応答の代わり。閉じたか、打ち切ったかを覚える
+		function New-FakeContext {
+			Param ($Shared, $OutputStream)
+			$response = [PSCustomObject]@{ OutputStream = $OutputStream ; State = '' ; Shared = $Shared }
+			$response | Add-Member -MemberType ScriptMethod -Name Close -Value { $this.State = 'closed' ; $this.Shared.Done++ ; if ($this.Shared.Done -ge 3) { $this.Shared.Stop = $true } }
+			$response | Add-Member -MemberType ScriptMethod -Name Abort -Value { if ($this.State -eq '') { $this.State = 'aborted' ; $this.Shared.Done++ ; if ($this.Shared.Done -ge 3) { $this.Shared.Stop = $true } } }
+			return [PSCustomObject]@{ Response = $response }
+		}
+		$whole = New-FakeContext -Shared $shared -OutputStream ([System.IO.MemoryStream]::new())
+		$short = New-FakeContext -Shared $shared -OutputStream ([System.IO.MemoryStream]::new())
+		# 受け取らないブラウザーの代わりに、書き込みが終わらない出力先を使う
+		$stuckTask = [System.Threading.Tasks.TaskCompletionSource[Object]]::new()
+		$stuckStream = [PSCustomObject]@{ Task = $stuckTask.Task }
+		$stuckStream | Add-Member -MemberType ScriptMethod -Name WriteAsync -Value { $this.Task }
+		$stuck = New-FakeContext -Shared $shared -OutputStream $stuckStream
+		$shared.Queue.Enqueue(@{ Context = $whole ; Stream = [System.IO.MemoryStream]::new([Byte[]](1..10)) ; Length = 10 })
+		$shared.Queue.Enqueue(@{ Context = $short ; Stream = [System.IO.MemoryStream]::new([Byte[]](1..3)) ; Length = 10 })
+		$shared.Queue.Enqueue(@{ Context = $stuck ; Stream = [System.IO.MemoryStream]::new([Byte[]](1..4)) ; Length = 4 })
+		$shared.Signal.Release() | Out-Null
+		# 止まらなくなっても、テストが終わるようにする
+		$watchdog = Start-ThreadJob -ArgumentList $shared -ScriptBlock { Param ($shared) ; for ($i = 0 ; ($i -lt 200) -and !$shared.Stop ; $i++) { Start-Sleep -Milliseconds 100 } ; $shared.Stop = $true ; $shared.Signal.Release() | Out-Null }
+		Invoke-WebStreamPump -Shared $shared -ChunkBytes 4 -IdleSec 1
+		$watchdog | Wait-Job -Timeout 5 | Out-Null
+		$watchdog | Remove-Job -Force
+		$whole.Response.State | Should -Be 'closed'
+		$whole.Response.OutputStream.ToArray() | Should -Be ([Byte[]](1..10))
+		$short.Response.State | Should -Be 'aborted'
+		$short.Response.OutputStream.ToArray() | Should -Be ([Byte[]](1..3))
+		$stuck.Response.State | Should -Be 'aborted'
+	}
+}

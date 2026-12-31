@@ -339,6 +339,11 @@ Describe 'update_youtube-dl.ps1をスクリプトとして実行したとき' {
 	BeforeEach {
 		# * 本物のbin・confに触れないよう、スクリプト・メッセージ・設定を一時ディレクトリにまとめて実行する
 		$script:sbRoot = Join-Path $TestDrive ('sb{0}' -f [Guid]::NewGuid().ToString('N'))
+		# 計測用の写し(test/run_coverage.ps1 が作る)があれば、その中のスクリプトを実行する
+		if ($env:TVERREC_COVERAGE_APP -and (Test-Path -LiteralPath (Join-Path $env:TVERREC_COVERAGE_APP 'src'))) {
+			$script:sbRoot = $env:TVERREC_COVERAGE_APP
+			foreach ($dir in 'conf', 'bin') { if (Test-Path -LiteralPath (Join-Path $script:sbRoot $dir)) { Remove-Item -LiteralPath (Join-Path $script:sbRoot $dir) -Recurse -Force } }
+		}
 		New-Item -ItemType Directory -Path (Join-Path $script:sbRoot 'src/functions'), (Join-Path $script:sbRoot 'resources/lang'), (Join-Path $script:sbRoot 'conf'), (Join-Path $script:sbRoot 'bin') -Force | Out-Null
 		Copy-Item -LiteralPath $targetFile -Destination (Join-Path $script:sbRoot 'src/functions/update_youtube-dl.ps1')
 		# * 単体で実行したときは、yt-dlpの配置先を決める関数をcommon_system_functions.ps1から読み込む
