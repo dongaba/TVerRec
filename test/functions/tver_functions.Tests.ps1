@@ -229,6 +229,13 @@ Describe 'Get-SearchResult' {
 	Context 'モックチェック' {
 		BeforeEach { Mock Get-LinkFromKeyword {} ; Mock Write-Warning {} }
 
+		It '番組のシリーズを覚えること' {
+			Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = @([PSCustomObject]@{ Type = 'episode' ; Content = [PSCustomObject]@{ Id = 'ep1' ; EndAt = 100 ; SeriesID = 'sr1' } }, (New-Item 'episode' 'ep2' 100)) } } }
+			$script:episodeSeriesMap = $null
+			Get-SearchResult -baseURL 'https://example/api' -LinkCollection ([Ref](New-TestLinkCollection))
+			$script:episodeSeriesMap['ep1'] | Should -Be 'sr1'
+			$script:episodeSeriesMap.ContainsKey('ep2') | Should -Be $false
+		}
 		It '通常の検索結果を種類別に振り分けること(live/bannerは除外)' {
 			Mock Invoke-RestMethod {
 				[PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = @(
@@ -709,6 +716,7 @@ Describe 'Get-VideoInfo(新世代API)' {
 						is_subtitle           = $true
 						end_at                = '2027-01-22T12:59:59Z'
 						view_status           = [PSCustomObject]@{ end_at = 1800622799 }
+						duration              = 1384
 						genres                = @([PSCustomObject]@{ id = 'anime' ; name = 'アニメ／ヒーロー' }, [PSCustomObject]@{ id = 'drama' ; name = 'ドラマ' })
 					}
 					season  = [PSCustomObject]@{ id = 's1' ; title = '本編' }
@@ -744,6 +752,7 @@ Describe 'Get-VideoInfo(新世代API)' {
 			$info.descriptionText | Should -BeExactly 'D & E'
 			$info.isSubtitle | Should -BeTrue
 			$info.genre | Should -BeExactly 'anime／アニメ／ヒーロー／drama／ドラマ'
+			$info.duration | Should -Be 1384
 			$info.versionNum | Should -BeNullOrEmpty
 			$info.endTime.ToString('yyyy-MM-dd HH:mm:ss') | Should -Be '2027-01-22 21:59:59'
 			Should -Invoke Invoke-RestMethod -Times 1 -Exactly

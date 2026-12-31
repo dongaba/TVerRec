@@ -201,6 +201,10 @@ $script:statsLockFilePath = Join-Path $script:lockDir 'stats.lock'
 $script:genreFilePath = Join-Path $script:dbDir 'series_genre.csv'
 $script:genreLockFilePath = Join-Path $script:lockDir 'genre.lock'
 
+# 保存した番組の一覧のパス(再配信された同じ話を飛ばすために使う)
+$script:savedEpisodeFilePath = Join-Path $script:dbDir 'saved_episode.csv'
+$script:savedEpisodeLockFilePath = Join-Path $script:lockDir 'saved_episode.lock'
+
 # 番組を見た記録のパス(ブラウザー版のGUIで使う)
 $script:watchFilePath = Join-Path $script:dbDir 'watch_history.csv'
 $script:watchLockFilePath = Join-Path $script:lockDir 'watch.lock'

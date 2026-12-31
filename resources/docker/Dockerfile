@@ -74,6 +74,7 @@ RUN sed -i -e "s|'TVerRec'|'TVerRecContainer'|g" ./conf/system_setting.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'history.csv'|\$script:containerDir 'history.csv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'download_stats.csv'|\$script:containerDir 'download_stats.csv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'series_genre.csv'|\$script:containerDir 'series_genre.csv'|g" ./src/functions/*.ps1 \
+	&& sed -i -e "s|\$script:dbDir 'saved_episode.csv'|\$script:containerDir 'saved_episode.csv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'watch_history.csv'|\$script:containerDir 'watch_history.csv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'video_index.json.gz'|\$script:containerDir 'video_index.json.gz'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'video_detail.tsv'|\$script:containerDir 'video_detail.tsv'|g" ./src/functions/*.ps1 \

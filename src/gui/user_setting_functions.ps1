@@ -47,7 +47,7 @@ function Get-UserSettingAttribute {
 		'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'execLogRetentionDays', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
 		'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'preferredYoutubedl', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg',
 		'disableCheckTVerRecUpdate', 'disableCheckPowerShellUpdate', 'forceSoftwareDecodeFlag', 'simplifiedValidation', 'disableValidation', 'sitemapParseEpisodeOnly',
-		'downloadWhenEpisodeIdChanged', 'skipNonMainEpisode', 'detailedProgress', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
+		'downloadWhenEpisodeIdChanged', 'skipNonMainEpisode', 'skipRebroadcastEpisode', 'detailedProgress', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 		'windowShowStyle', 'ffmpegDecodeOption', 'ytdlOption', 'ytdlNonTVerFileName', 'forceSingleDownload', 'extractDescTextToList',
 		'listGenHistoryCheck', 'skipEndedEpisodeInList', 'updateChannel', 'videoContainerFormat', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir',
 		'deleteUnrenamedFile', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove', 'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs',

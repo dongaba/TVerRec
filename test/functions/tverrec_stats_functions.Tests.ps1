@@ -10,6 +10,8 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_history_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_stats_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_integrity_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_rebroadcast_functions.ps1')
+	$script:skipRebroadcastEpisode = $false
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	function script:New-TestHist {

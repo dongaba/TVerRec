@@ -467,7 +467,7 @@ function Build-VideoInfoObject {
 			[PSCustomObject]
 			seriesName、seriesID、seriesPageURL、seasonName、seasonID、episodeNum、episodeID、episodePageURL、
 			episodeName、mediaName、providerName、broadcastDate、endTime、versionNum、isSubtitle、
-			videoInfoURL、descriptionText、genre を持つオブジェクト。
+			videoInfoURL、descriptionText、genre、duration(秒。取得できなければ$null) を持つオブジェクト。
 	#>
 	[OutputType([PSCustomObject])]
 	Param (
@@ -486,7 +486,8 @@ function Build-VideoInfoObject {
 		[Parameter(Mandatory = $true)][AllowNull()]$IsSubtitle,
 		[Parameter(Mandatory = $true)][String]$VideoInfoURL,
 		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$DescriptionText,
-		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyString()][String]$Genre = ''
+		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyString()][String]$Genre = '',
+		[Parameter(Mandatory = $false)][AllowNull()]$Duration = $null
 	)
 	# 「《」と「》」で挟まれた文字の除去、シーズン名・エピソード番号・放送日の整形
 	$formatted = Format-VideoInfoText -SeriesName $SeriesName -SeasonName $SeasonName -EpisodeName $EpisodeName -EpisodeNum $EpisodeNum -BroadcastDate $BroadcastDate
@@ -509,5 +510,6 @@ function Build-VideoInfoObject {
 		videoInfoURL    = $VideoInfoURL
 		descriptionText = $DescriptionText
 		genre           = $Genre
+		duration        = $Duration
 	}
 }

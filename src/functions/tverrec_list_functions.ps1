@@ -219,6 +219,7 @@ function Update-VideoList {
 			指定されたキーワードでTVer番組を検索し、ダウンロードリストを作成します。
 			無視リストに登録されている番組は除外されます。
 			$script:skipNonMainEpisodeが有効なときは、本編ではない番組(予告、解説放送版など)も除外されます。
+			$script:skipRebroadcastEpisodeが有効なときは、再配信された保存済みの話も除外されます。
 
 		.PARAMETER Keyword
 			検索キーワードを指定します。
@@ -268,6 +269,12 @@ function Update-VideoList {
 			$ignore = $true
 			$videoInfo.episodeID = ('#{0}' -f $videoInfo.episodeID)
 		}
+	}
+	# 再配信された同じ話を飛ばす設定なら、保存済みの話の再配信も対象外にする
+	if (!$ignore -and $script:skipRebroadcastEpisode -and (Find-SavedBroadcast -VideoInfo $videoInfo)) {
+		$ignoreWord = $script:msg.RebroadcastTag
+		$ignore = $true
+		$videoInfo.episodeID = ('#{0}' -f $videoInfo.episodeID)
 	}
 	$videoInfo | Add-Member -MemberType NoteProperty -Name 'ignoreWord' -Value $ignoreWord
 	# 番組情報のコンソール出力

@@ -245,6 +245,31 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 			@(Import-Csv -LiteralPath $script:statsFilePath -Encoding UTF8).Count | Should -Be 0
 		}
 	}
+	Context '再配信された同じ話を飛ばす設定(skipRebroadcastEpisode)' {
+		BeforeEach {
+			$script:skipRebroadcastEpisode = $true
+			$script:savedEpisodes = $null
+			$script:savedEpisodeFilePath = Join-Path $script:vbDir ('saved{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+			$script:savedEpisodeLockFilePath = Join-Path $script:vbDir 'saved.lock'
+			$script:vbRerun = New-VbVideoInfo 'ep00000002'
+			$script:vbRerun.broadcastDate = '2026年12月01日放送'
+		}
+		AfterEach { $script:skipRebroadcastEpisode = $false ; $script:savedEpisodes = $null ; $script:savedEpisodeFilePath = '' }
+		It '一括ダウンロードでは、保存済みの話の再配信をダウンロードせず、対象外として履歴に記録すること' {
+			Invoke-VideoDownload -Keyword 'k' -EpisodeID 'ep00000001' -Force $false -SkipRebroadcast 6>$null | Out-Null
+			$script:videoInfoToReturn = $script:vbRerun
+			Invoke-VideoDownload -Keyword 'k' -EpisodeID 'ep00000002' -Force $false -SkipRebroadcast 6>$null | Out-Null
+			$script:ytdlCalls | Should -Be 1
+			(Import-Csv -LiteralPath $script:histFilePath)[-1].videoName | Should -Be '-- IGNORED --'
+			@(Import-Csv -LiteralPath $script:savedEpisodeFilePath).episodeID | Should -Be @('ep00000001')
+		}
+		It '個別ダウンロードでは、再配信でもダウンロードすること' {
+			Invoke-VideoDownload -Keyword 'k' -EpisodeID 'ep00000001' -Force $true 6>$null | Out-Null
+			$script:videoInfoToReturn = $script:vbRerun
+			Invoke-VideoDownload -Keyword 'k' -EpisodeID 'ep00000002' -Force $true 6>$null | Out-Null
+			$script:ytdlCalls | Should -Be 2
+		}
+	}
 	Context 'エピソードIDが変わったときもダウンロードする設定(downloadWhenEpisodeIdChanged)' {
 		It '同名の番組が履歴にあっても、ダウンロード対象外リストに合致すれば、ダウンロードせず対象外として履歴に記録すること' {
 			Add-VbHistoryRow -Id 'ep_old' -RelPath $script:vbRelPath
@@ -620,6 +645,15 @@ Describe 'Register-IgnoredVideo(本編だけをダウンロードする設定)' 
 		Register-IgnoredVideo -VideoInfo $script:rivInfo -Result ([Ref]$result) -MainEpisodeOnly
 		$result.videoName | Should -BeExactly '-- IGNORED --'
 	}
+	It '指定したときだけ、再配信された保存済みの話を対象外として記録すること' {
+		Mock Find-SavedBroadcast { [PSCustomObject]@{ episodeID = 'epOld' ; title = '第1話' ; broadcastDate = '2026年07月01日' } }
+		$result = $null
+		Register-IgnoredVideo -VideoInfo $script:rivInfo -Result ([Ref]$result)
+		$result | Should -BeNullOrEmpty
+		Register-IgnoredVideo -VideoInfo $script:rivInfo -Result ([Ref]$result) -SkipRebroadcast
+		$result.videoName | Should -BeExactly '-- IGNORED --'
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -match '再配信.*2026年07月01日|rebroadcast.*2026年07月01日' }
+	}
 	It '本編は、指定しても対象外にしないこと' {
 		$script:rivInfo.episodeName = '第1話 殺人予告'
 		$result = $null
@@ -796,6 +830,10 @@ Describe 'Invoke-EpisodeDownload' {
 		$output | Should -Contain '2/2 - ep1'
 		Should -Invoke Invoke-VideoDownload -Times 2 -Exactly -ParameterFilter { ($force -eq $false) -and $skipIfRegistered }
 		Should -Invoke Update-ProgressToast -Times 1 -Exactly -ParameterFilter { ($Title -eq 'ep2') -and ($Group -eq 'Bulk') }
+	}
+	It '再配信を飛ばす指定を、番組ごとの処理に渡すこと' {
+		Invoke-EpisodeDownload -EpisodeID @('ep1') -StartTime (Get-Date) -ToastGroup 'Bulk' -SkipRebroadcast | Out-Null
+		Should -Invoke Invoke-VideoDownload -Times 1 -Exactly -ParameterFilter { $SkipRebroadcast }
 	}
 	It 'トースト通知のタイトルを指定できること' {
 		Invoke-EpisodeDownload -EpisodeID @('ep1') -StartTime (Get-Date) -ToastTitle 'リスト' -ToastGroup 'List' | Out-Null

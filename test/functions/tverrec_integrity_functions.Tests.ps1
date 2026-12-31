@@ -368,10 +368,13 @@ Describe 'Invoke-IntegrityCheck' {
 	}
 	It '終了コードが0以外なら、チェック失敗(3)を記録し、警告を出し、ファイルを削除すること' {
 		$script:icExit = 1
+		Mock Remove-SavedEpisode {}
 		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
 		(& $script:icGetExported) | Should -Be @('2', '3')
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.ValidationNG }
 		Test-Path -LiteralPath $script:icVideo | Should -BeFalse
+		# 再配信されたときにダウンロードできるように、保存した番組の一覧から外す
+		Should -Invoke Remove-SavedEpisode -Times 1 -Exactly -ParameterFilter { $VideoPage -eq $script:icVideoHist.videoPage }
 	}
 	It 'ffprobe/ffmpegを起動できなければ(終了コードが$null)、ファイルを削除せず、未チェック(0)に戻して、検証の中断を知らせる例外にすること' {
 		$script:icExit = $null
@@ -581,9 +584,11 @@ Describe 'Update-MissingVideoHistory' {
 	}
 	It 'ファイルが存在しない番組は、チェック失敗(3)として、まとめて1回で履歴に追記すること' {
 		$hists = @((& $script:umMake 'missing1'), (& $script:umMake 'exists1'), (& $script:umMake 'missing2'))
+		Mock Remove-SavedEpisode {}
 		Update-MissingVideoHistory -VideoHists $hists | Out-Null
 		$exported = @(& $script:umGetExported)
 		$exported.Count | Should -Be 2
+		Should -Invoke Remove-SavedEpisode -Times 1 -Exactly -ParameterFilter { ($VideoPage -join ',') -eq (@($hists[0], $hists[2]).videoPage -join ',') }
 		$exported.videoPath | Should -Be @('sub/missing1.mp4', 'sub/missing2.mp4')
 		$exported.videoValidated | Should -Be @('3', '3')
 		$exported[0].downloadDate | Should -Not -Be '2026-01-01 00:00:00'

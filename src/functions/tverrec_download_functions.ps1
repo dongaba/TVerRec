@@ -41,6 +41,9 @@ function Register-IgnoredVideo {
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)も対象外にします。
 
+		.PARAMETER SkipRebroadcast
+			保存済みの話が、放送日を変えてもう一度配信されたものも対象外にします。
+
 		.PARAMETER Result
 			合致した場合に、履歴用のレコードを格納する変数を参照で指定します。
 
@@ -55,7 +58,8 @@ function Register-IgnoredVideo {
 	Param (
 		[Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo,
 		[Parameter(Mandatory = $true)][Ref]$Result,
-		[Switch]$MainEpisodeOnly
+		[Switch]$MainEpisodeOnly,
+		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$isIgnored = $false
@@ -69,6 +73,10 @@ function Register-IgnoredVideo {
 	if (!$isIgnored -and $MainEpisodeOnly) {
 		$nonMainTag = Get-NonMainEpisodeTag -Name @($VideoInfo.episodeName, $VideoInfo.seriesName)
 		if ($nonMainTag) { Write-Warning ($script:msg.NonMainEpisodeIgnored -f $nonMainTag) ; $isIgnored = $true }
+	}
+	if (!$isIgnored -and $SkipRebroadcast) {
+		$savedEpisode = Find-SavedBroadcast -VideoInfo $VideoInfo
+		if ($savedEpisode) { Write-Warning ($script:msg.RebroadcastIgnored -f $savedEpisode.broadcastDate, $savedEpisode.title) ; $isIgnored = $true }
 	}
 	if (!$isIgnored) { return }
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '0'
@@ -156,6 +164,9 @@ function Resolve-DownloadDecision {
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)を、ダウンロード対象外にします。
 
+		.PARAMETER SkipRebroadcast
+			再配信された保存済みの話を、ダウンロード対象外にします。
+
 		.PARAMETER Result
 			判定結果を受け取る変数を参照で指定します。Stop、NewVideo、SkipDownloadを持つオブジェクトが入ります。
 			画面への出力と戻り値が混ざらないよう、結果は参照で返します。
@@ -169,7 +180,8 @@ function Resolve-DownloadDecision {
 		[Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo,
 		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][Object[]]$HistFileData,
 		[Parameter(Mandatory = $true)][Ref]$Result,
-		[Switch]$MainEpisodeOnly
+		[Switch]$MainEpisodeOnly,
+		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$newVideo = $null
@@ -213,7 +225,7 @@ function Resolve-DownloadDecision {
 	if ($checkIgnoreAndDownload) {
 		# ダウンロード対象外リストと合致	→無視する
 		$ignoredVideo = $null
-		Register-IgnoredVideo -VideoInfo $VideoInfo -Result ([Ref]$ignoredVideo) -MainEpisodeOnly:$MainEpisodeOnly
+		Register-IgnoredVideo -VideoInfo $VideoInfo -Result ([Ref]$ignoredVideo) -MainEpisodeOnly:$MainEpisodeOnly -SkipRebroadcast:$SkipRebroadcast
 		if ($ignoredVideo) { $newVideo = $ignoredVideo ; $skipDownload = $true }
 		else {
 			# ダウンロード対象外リストとも合致しない	→ダウンロードする
@@ -360,6 +372,9 @@ function Invoke-VideoDownload {
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)をダウンロードしません。一括ダウンロードで、skipNonMainEpisodeを有効にしたときに指定します。
 
+		.PARAMETER SkipRebroadcast
+			再配信された保存済みの話をダウンロードしません。一括ダウンロードで、skipRebroadcastEpisodeが有効なときに指定します。
+
 		.OUTPUTS
 			[Void]
 			この関数は値を返しません。
@@ -390,7 +405,8 @@ function Invoke-VideoDownload {
 		[Parameter(Mandatory = $true)][String]$EpisodeID,
 		[Parameter(Mandatory = $false)][Boolean]$Force = $false,
 		[Switch]$SkipIfRegistered,
-		[Switch]$MainEpisodeOnly
+		[Switch]$MainEpisodeOnly,
+		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$newVideo = $null
@@ -440,7 +456,7 @@ function Invoke-VideoDownload {
 		#ダウンロード履歴ファイルのデータを読み込み(字幕の判定で読み込み済みの場合は再利用)
 		if (($null -eq $histFileData) -and !(Test-LatestHistoryCacheActive)) { $histFileData = @(Get-LatestHistoryCached) }
 		$decision = $null
-		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision) -MainEpisodeOnly:$MainEpisodeOnly
+		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision) -MainEpisodeOnly:$MainEpisodeOnly -SkipRebroadcast:$SkipRebroadcast
 		if ($decision.Stop) { return }
 		$newVideo = $decision.NewVideo ; $skipDownload = $decision.SkipDownload
 	}
@@ -462,6 +478,7 @@ function Invoke-VideoDownload {
 	# スキップ対象やダウンロード対象外は飛ばして次のファイルへ
 	if ($skipDownload) { return }
 	Add-DownloadStats -Hist @($newVideo) -EventName 'download'
+	Add-SavedEpisode -VideoInfo $videoInfo
 	# 番組ディレクトリの作成とyoutube-dlの起動
 	Start-VideoDownloadProcess -VideoInfo $videoInfo
 	Remove-Variable -Name newVideo, skipDownload, histFileData, subtitleTracking, subtitleCheck, subtitleStatus, decision, historySaved -ErrorAction SilentlyContinue
@@ -716,6 +733,9 @@ function Invoke-EpisodeDownload {
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)をダウンロードしません。
 
+		.PARAMETER SkipRebroadcast
+			再配信された保存済みの話をダウンロードしません。
+
 		.OUTPUTS
 			[String]
 			画面に表示する、ダウンロードの進み具合。
@@ -728,7 +748,8 @@ function Invoke-EpisodeDownload {
 		[Parameter(Mandatory = $true)][DateTime]$StartTime,
 		[String]$ToastTitle = '',
 		[Parameter(Mandatory = $true)][String]$ToastGroup,
-		[Switch]$MainEpisodeOnly
+		[Switch]$MainEpisodeOnly,
+		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$recheckIDs = Get-SubtitleRecheckIDSet
@@ -779,7 +800,7 @@ function Invoke-EpisodeDownload {
 
 		# ビデオのダウンロード
 		$videoKeyword = if ($KeywordMap.ContainsKey($id)) { $KeywordMap[$id] } else { $Keyword }
-		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly
+		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly -SkipRebroadcast:$SkipRebroadcast
 	}
 
 	Invoke-SaveRequest

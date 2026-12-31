@@ -9,6 +9,7 @@ Invoke-Pester ./test/functions/tverrec_download_functions.Tests.ps1 -Output Deta
 Invoke-Pester ./test/functions/tverrec_integrity_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_ignore_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_move_functions.Tests.ps1 -Output Detailed
+Invoke-Pester ./test/functions/tverrec_rebroadcast_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_ytdl_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_environment_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_history_functions.Tests.ps1 -Output Detailed

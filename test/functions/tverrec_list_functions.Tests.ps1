@@ -91,6 +91,15 @@ Describe 'Update-VideoList' {
 		$rows.episodeID | Should -Be @('epLIST0001', '#epLIST0001')
 		$rows.ignoreWord | Should -Be @('', '【予告】')
 	}
+	It '再配信された同じ話を飛ばす設定では、保存済みの話の再配信を対象外にして、理由を記録すること' {
+		Mock Find-SavedBroadcast { [PSCustomObject]@{ episodeID = 'epOld' ; title = '第3話' ; broadcastDate = '2026年07月01日' } }
+		Update-VideoList -Keyword 'k' -EpisodeID 'epLIST0001' | Out-Null
+		$script:skipRebroadcastEpisode = $true
+		try { Update-VideoList -Keyword 'k' -EpisodeID 'epLIST0001' 3>$null | Out-Null } finally { $script:skipRebroadcastEpisode = $false }
+		$rows = @(Import-Csv -LiteralPath $script:listFilePath -Encoding UTF8)
+		$rows.episodeID | Should -Be @('epLIST0001', '#epLIST0001')
+		$rows[1].ignoreWord | Should -Be $script:msg.RebroadcastTag
+	}
 	It 'エピソード名だけに合致する場合も対象外として扱うこと' {
 		Mock Read-IgnoreList { @('第3話') }
 		Update-VideoList -keyword 'k' -episodeID 'epLIST0001' 3>$null | Out-Null

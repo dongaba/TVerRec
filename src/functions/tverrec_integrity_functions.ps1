@@ -449,7 +449,7 @@ function Invoke-IntegrityCheck {
 			$targetHist.videoValidated = if ($isDeleted) { '3' } else { '0' }
 			Add-HistoryRecord -Record $targetHist | Out-Null
 			# 削除できなかった番組は、次回もう一度チェックするので、まだ記録しない
-			if ($isDeleted) { Add-DownloadStats -Hist @($targetHist) -EventName 'ng' }
+			if ($isDeleted) { Add-DownloadStats -Hist @($targetHist) -EventName 'ng' ; Remove-SavedEpisode -VideoPage $targetHist.videoPage }
 		} else {
 			# 終了コードが0のときはダウンロード履歴にチェック済フラグを立てる
 			# * 出力が多い場合は、原因調査のために警告と先頭の数行を残す(ファイルは削除しない)
@@ -551,6 +551,7 @@ function Update-MissingVideoHistory {
 		catch { throw ($script:msg.UpdateFailed -f $script:msg.HistFile) }
 		finally { Unlock-File $script:histLockFilePath | Out-Null }
 		Add-DownloadStats -Hist $missingHists.ToArray() -EventName 'missing'
+		Remove-SavedEpisode -VideoPage $missingHists.ToArray().videoPage
 	}
 	return $existingHists.ToArray()
 }

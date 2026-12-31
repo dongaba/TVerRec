@@ -51,6 +51,7 @@
 		- tverrec_list_functions.ps1 ........... ダウンロードリスト・キーワード
 		- tverrec_ignore_functions.ps1 ......... ダウンロード対象外リスト
 		- tverrec_match_functions.ps1 .......... ダウンロード済み・登録済みの除外
+		- tverrec_rebroadcast_functions.ps1 .... 再配信された番組の判定
 		- tverrec_ytdl_functions.ps1 ........... youtube-dlの起動・プロセス管理
 		- tverrec_download_functions.ps1 ....... ダウンロード処理
 		- tverrec_schedule_functions.ps1 ....... 停止時間帯の待機
@@ -77,6 +78,7 @@ Add-Type -AssemblyName 'System.Globalization' | Out-Null
 . (Join-Path $PSScriptRoot 'tverrec_list_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_ignore_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_match_functions.ps1')
+. (Join-Path $PSScriptRoot 'tverrec_rebroadcast_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_ytdl_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_download_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_schedule_functions.ps1')
