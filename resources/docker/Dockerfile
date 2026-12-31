@@ -34,16 +34,19 @@ RUN	apt-get update \
 	&& rm -rf /var/lib/apt/lists/*
 
 #Powershellのダウンロードと配置
+# * 最新版の番号は、releases/latestの転送先のURLから調べる(GitHubのAPIは、回数の制限で失敗することがあるため)
 RUN /bin/bash -c ' \
-	arch=$(arch | sed s/aarch64/arm64/ | sed s/x86_64/x64/ | sed s/amd64/x64/) && \
-	release=$(curl -sL https://api.github.com/repos/PowerShell/PowerShell/releases/latest) && \
-	package=$(echo $release | jq -r ".assets[].browser_download_url" | grep "linux-${arch}.tar.gz") && \
-	wget $package && \
-	mkdir -p /opt/microsoft/powershell && \
-	tar -xvf "./${package##*/}" -C /opt/microsoft/powershell && \
-	ln -s /opt/microsoft/powershell/pwsh /usr/bin/pwsh && \
-	chmod a+x /opt/microsoft/powershell/pwsh && \
-	rm -rf "./${package##*/}" \
+	set -euo pipefail ; \
+	arch=$(arch | sed s/aarch64/arm64/ | sed s/x86_64/x64/ | sed s/amd64/x64/) ; \
+	repo=https://github.com/PowerShell/PowerShell/releases ; \
+	latest=$(curl -fsSL --retry 5 --retry-all-errors -o /dev/null -w "%{url_effective}" "${repo}/latest") ; \
+	version=${latest##*/v} ; \
+	curl -fsSL --retry 5 --retry-all-errors -o /tmp/powershell.tar.gz "${repo}/download/v${version}/powershell-${version}-linux-${arch}.tar.gz" ; \
+	mkdir -p /opt/microsoft/powershell ; \
+	tar -xf /tmp/powershell.tar.gz -C /opt/microsoft/powershell ; \
+	ln -s /opt/microsoft/powershell/pwsh /usr/bin/pwsh ; \
+	chmod a+x /opt/microsoft/powershell/pwsh ; \
+	rm -f /tmp/powershell.tar.gz \
 	'
 
 #ディレクトリ準備
@@ -60,9 +63,12 @@ USER 1000
 
 #TVerRecのインストール
 # * beta・devのイメージを作るときは、--build-arg TVERREC_BRANCH=beta のように、ブランチを指定する
+# * TVERREC_COMMITを指定すると、ブランチの先頭ではなく、そのコミットを使う(テストしたものと同じ内容にするため)
 ARG TVERREC_BRANCH=master
+ARG TVERREC_COMMIT=
 WORKDIR /app
-RUN git clone -b "${TVERREC_BRANCH}" https://github.com/dongaba/TVerRec.git
+RUN git clone -b "${TVERREC_BRANCH}" https://github.com/dongaba/TVerRec.git \
+	&& git -C TVerRec reset --hard "${TVERREC_COMMIT:-HEAD}"
 
 #コンテナ用修正
 WORKDIR /app/TVerRec

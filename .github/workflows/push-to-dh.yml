@@ -4,6 +4,14 @@ on:
   push:
     branches: [dev, beta, master]
 
+# 続けてプッシュしたときは、ブランチごとに順番に送る(古いコミットのイメージが、新しいものを後から上書きしないようにするため)
+concurrency:
+  group: push-to-dh-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 env:
   # Use docker.io for Docker Hub if empty
   REGISTRY: docker.io
@@ -11,9 +19,38 @@ env:
   IMAGE_NAME: dongaba/tverrec
 
 jobs:
+  # 同じコミットのPesterが成功するまで待つ。失敗したときは、イメージを送らない
+  # * macOSは、GitHubの都合で打ち切られることが多いため、条件に入れない
+  wait_for_pester:
+    name: Wait for Pester
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      checks: read
+    steps:
+      - name: Wait for Pester on Ubuntu and Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for target in 'Pester (ubuntu-latest)' 'Pester (windows-latest)' ; do
+            echo "Waiting for ${target}"
+            while true ; do
+              # * 通信エラーのときは、次の回でもう一度調べる
+              result="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs" \
+                -f check_name="${target}" --jq '.check_runs[0] | select(.status == "completed") | .conclusion')" || result=''
+              case "${result}" in
+                success) echo "${target}: success" ; break ;;
+                '') sleep 20 ;;
+                *) echo "::error::${target}: ${result}. The Docker image was not pushed." ; exit 1 ;;
+              esac
+            done
+          done
+
   push_to_dockerhub:
     name: Push Docker image to Docker Hub (${{ github.ref_name }})
+    needs: wait_for_pester
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     #runs-on: self-hosted
     steps:
       #Set Tag Name per branch
@@ -69,7 +106,9 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./resources/docker
-          build-args: TVERREC_BRANCH=${{ github.ref_name }}
+          build-args: |
+            TVERREC_BRANCH=${{ github.ref_name }}
+            TVERREC_COMMIT=${{ github.sha }}
           platforms: linux/amd64,linux/arm64
           push: true
           provenance: mode=max
