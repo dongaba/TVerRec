@@ -46,6 +46,7 @@ function Start-WebJob {
 	if (!$definition.Contains($Name)) { return 'unknown' }
 	if ($script:webRunning) { return 'busy' }
 	$script:webRunning = $Name
+	$script:webActiveAt = [DateTime]::UtcNow
 	# 画面から先に始めたときは、自動開始の予定を取り消す
 	if ($Name -eq 'btnLoop') { $script:webLoopStartAt = $null }
 	$script:webForceStopRequested = $false
@@ -90,6 +91,7 @@ function Update-WebJobState {
 		# 例外で終了した処理では、Receive-Jobが、呼び出すたびに、終了の理由(同じ例外)をエラーとして返す。
 		# 実行中と確かめた直後に処理が終了した回の分は入れずに、終了を確かめた回の分だけを入れる(同じエラーを、実行ログに2回入れない)
 		if (!$isJobFinished -and ($record -is [System.Management.Automation.ErrorRecord]) -and ($null -ne $job.JobStateInfo.Reason) -and [Object]::ReferenceEquals($record.Exception, $job.JobStateInfo.Reason)) { continue }
+		$script:webActiveAt = [DateTime]::UtcNow
 		Add-WebLog -Text ([String]$record) -Type (Get-WebLogType -Record $record)
 		# コンテナでは、docker logs でも見られるように、標準出力にも出す
 		if ($script:webContainer) { Write-WebConsoleLog -Record $record }

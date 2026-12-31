@@ -260,7 +260,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 		It '「AIとつなぐ」だけの端末は、AI専用の窓口だけを使えて、画面・操作・ファイルには届かないこと' {
 			Invoke-TestPeer @script:tsMcp | Out-Null
 			(Set-TestRight -Body '{"id":"nPad","ai":true}').Data.devices[0].ai | Should -BeTrue
-			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 9
+			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 13
 			$page = Invoke-TestPeer
 			$page.Status | Should -Be 401
 			$page.Text | Should -Match '「AIとつなぐ」だけ'

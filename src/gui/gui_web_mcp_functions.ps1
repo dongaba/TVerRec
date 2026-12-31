@@ -300,21 +300,25 @@ function Get-WebMcpTool {
 	$text = { Param ($Key) [Ordered]@{ type = 'string' ; description = [String]$script:msg.$Key } }
 	$number = { Param ($Key, $Min, $Max, $Default) [Ordered]@{ type = 'integer' ; description = [String]$script:msg.$Key ; minimum = $Min ; maximum = $Max ; default = $Default } }
 	$choice = { Param ($Key, $Values) [Ordered]@{ type = 'string' ; description = [String]$script:msg.$Key ; enum = $Values ; default = $Values[0] } }
-	# Writeは、内容を変える操作。Openは、TVerに問い合わせる操作
+	# Writeは、内容を変える操作。Destructiveは、途中のものが失われる操作。Openは、TVerに問い合わせる操作
 	$definitions = @(
+		@{ Name = 'check_health' ; Key = 'McpHealth' ; Properties = [Ordered]@{} }
 		@{ Name = 'get_status' ; Key = 'McpStatus' ; Properties = [Ordered]@{ log_lines = (& $number 'McpArgLogLines' 0 100 20) } }
-		@{ Name = 'search_saved_videos' ; Key = 'McpVideos' ; Properties = [Ordered]@{ query = (& $text 'McpArgVideoQuery') ; limit = (& $number 'McpArgLimit' 1 50 20) ; offset = (& $number 'McpArgOffset' 0 1000000 0) } }
+		@{ Name = 'search_saved_videos' ; Key = 'McpVideos' ; Properties = [Ordered]@{ query = (& $text 'McpArgVideoQuery') ; watched = (& $choice 'McpArgWatched' @('any', 'no', 'partly', 'yes')) ; limit = (& $number 'McpArgLimit' 1 50 20) ; offset = (& $number 'McpArgOffset' 0 1000000 0) } }
 		@{ Name = 'list_downloads' ; Key = 'McpDownloads' ; Properties = [Ordered]@{
 				from = (& $text 'McpArgFrom') ; to = (& $text 'McpArgTo') ; result = (& $choice 'McpArgResult' @('any', 'failed')) ; query = (& $text 'McpArgDownloadQuery')
 				limit = (& $number 'McpArgLimit' 1 100 50) ; offset = (& $number 'McpArgOffset' 0 1000000 0)
 			}
 		}
 		@{ Name = 'get_statistics' ; Key = 'McpStats' ; Properties = [Ordered]@{ period = (& $choice 'McpArgPeriod' @('12w', '1y', 'all')) } }
+		@{ Name = 'get_problems' ; Key = 'McpProblems' ; Properties = [Ordered]@{ days = (& $number 'McpArgDays' 1 30 3) } }
 		@{ Name = 'run_diagnosis' ; Key = 'McpDiagnosis' ; Properties = [Ordered]@{} }
 		@{ Name = 'search_tver' ; Key = 'McpSearch' ; Properties = [Ordered]@{ query = (& $text 'McpArgSearchQuery') } ; Required = @('query') ; Open = $true }
 		@{ Name = 'list_keywords' ; Key = 'McpKeywords' ; Properties = [Ordered]@{} }
 		@{ Name = 'enable_keyword' ; Key = 'McpKeywordOn' ; Properties = [Ordered]@{ keyword = (& $text 'McpArgKeywordOn') } ; Required = @('keyword') ; Write = $true ; Open = $true }
 		@{ Name = 'disable_keyword' ; Key = 'McpKeywordOff' ; Properties = [Ordered]@{ keyword = (& $text 'McpArgKeywordOff') } ; Required = @('keyword') ; Write = $true }
+		@{ Name = 'start_download' ; Key = 'McpStart' ; Properties = [Ordered]@{ mode = (& $choice 'McpArgMode' @('loop', 'once')) } ; Write = $true ; Open = $true }
+		@{ Name = 'stop_download' ; Key = 'McpStop' ; Properties = [Ordered]@{} ; Write = $true ; Destructive = $true }
 	)
 	return @($definitions.ForEach({
 				$title = [String]$script:msg.('{0}Title' -f $_.Key)
@@ -322,7 +326,7 @@ function Get-WebMcpTool {
 				if ($_.ContainsKey('Required')) { $schema.required = $_.Required }
 				[Ordered]@{
 					name = $_.Name ; title = $title ; description = [String]$script:msg.('{0}Text' -f $_.Key) ; inputSchema = $schema
-					annotations = [Ordered]@{ title = $title ; readOnlyHint = !$_.ContainsKey('Write') ; destructiveHint = $false ; idempotentHint = $true ; openWorldHint = $_.ContainsKey('Open') }
+					annotations = [Ordered]@{ title = $title ; readOnlyHint = !$_.ContainsKey('Write') ; destructiveHint = $_.ContainsKey('Destructive') ; idempotentHint = $true ; openWorldHint = $_.ContainsKey('Open') }
 				}
 			}))
 }
@@ -355,8 +359,9 @@ function Invoke-WebMcpTool {
 	$script:webMcpCalls.Enqueue($now)
 	try {
 		$result = switch -CaseSensitive ($Name) {
+			'check_health' { Get-WebMcpHealth }
 			'get_status' { Get-WebMcpStatus -LogLines (Get-WebMcpNumber -Value $Arguments['log_lines'] -Min 0 -Max 100 -Default 20) }
-			'search_saved_videos' { Find-WebMcpVideo -Text (Get-WebMcpText -Value $Arguments['query']) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 50 -Default 20) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0) }
+			'search_saved_videos' { Find-WebMcpVideo -Text (Get-WebMcpText -Value $Arguments['query']) -Watched (Get-WebMcpText -Value $Arguments['watched']) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 50 -Default 20) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0) }
 			'list_downloads' {
 				Get-WebMcpDownload -From (Get-WebMcpText -Value $Arguments['from']) -To (Get-WebMcpText -Value $Arguments['to']) -FailedOnly:($Arguments['result'] -ceq 'failed') -Text (Get-WebMcpText -Value $Arguments['query']) `
 					-Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 100 -Default 50) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0)
@@ -365,11 +370,14 @@ function Invoke-WebMcpTool {
 				Initialize-DownloadStats
 				Get-WebStats -Period (Get-WebMcpText -Value $Arguments['period'])
 			}
+			'get_problems' { Get-WebMcpProblem -Days (Get-WebMcpNumber -Value $Arguments['days'] -Min 1 -Max 30 -Default 3) }
 			'run_diagnosis' { Get-WebMcpDiagnosis }
 			'search_tver' { Search-WebMcpTver -Text (Get-WebMcpText -Value $Arguments['query']) }
 			'list_keywords' { Get-WebMcpKeyword }
 			'enable_keyword' { Set-WebMcpKeyword -Text (Get-WebMcpText -Value $Arguments['keyword']) -Enable }
 			'disable_keyword' { Set-WebMcpKeyword -Text (Get-WebMcpText -Value $Arguments['keyword']) }
+			'start_download' { Start-WebMcpDownload -Mode (Get-WebMcpText -Value $Arguments['mode']) }
+			'stop_download' { Stop-WebMcpDownload }
 		}
 		# 文字列は、操作できなかった理由
 		return (New-WebMcpToolResult -Data $result -IsError:($result -is [String]))
@@ -464,6 +472,127 @@ function Protect-WebMcpText {
 }
 
 #----------------------------------------------------------------------
+# 進み具合
+#----------------------------------------------------------------------
+function Get-WebMcpProgress {
+	<#
+		.SYNOPSIS
+			画面に渡す進み具合を、AIに返す形にします。進み具合がなければ、$nullを返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()]$Progress)
+	if ($null -eq $Progress) { return $null }
+	$result = [Ordered]@{ step = (Protect-WebMcpText -Text $Progress.text) ; count = $Progress.count ; percent = [Int]($Progress.rate * 100) ; waiting_for_next_run = $Progress.waiting }
+	if ($null -ne $Progress.endAt) { $result.expected_end = [DateTimeOffset]::FromUnixTimeMilliseconds($Progress.endAt).ToLocalTime().ToString('yyyy-MM-dd HH:mm') }
+	return $result
+}
+
+#----------------------------------------------------------------------
+# フォルダの空き容量
+#----------------------------------------------------------------------
+function Get-WebMcpDisk {
+	<#
+		.SYNOPSIS
+			作業用・ダウンロード先・移動先のフォルダの空き容量を、フォルダの場所を含めずに返します。
+
+		.DESCRIPTION
+			空き容量は、ダウンロードを止めるかどうかの判断と同じ方法で調べます。
+			繰り返し聞かれても調べ直しすぎないよう、1分間は、前の結果を返します。
+
+		.OUTPUTS
+			[Object[]]
+			フォルダごとの name(work、download、save1～)、state(ok、low、full、unavailable、unknown)、free_gb、stops_below_gb(これを下回ると、ダウンロードを止める)。
+	#>
+	[OutputType([Object[]])]
+	Param ()
+	if (($null -ne $script:webMcpDisk) -and (([DateTime]::UtcNow - $script:webMcpDisk.At).TotalSeconds -lt 60)) { return $script:webMcpDisk.Data }
+	$targets = [System.Collections.Generic.List[Object]]::new()
+	$targets.Add(@{ Name = 'work' ; Path = [String]$script:downloadWorkDir ; Limit = [Int64]$script:minDownloadWorkDirCapacity })
+	$targets.Add(@{ Name = 'download' ; Path = [String]$script:downloadBaseDir ; Limit = [Int64]$script:minDownloadBaseDirCapacity })
+	$number = 0
+	foreach ($path in @(([String]$script:saveBaseDir).Split(';').Trim().Where({ $_ }))) { $number++ ; $targets.Add(@{ Name = 'save{0}' -f $number ; Path = $path ; Limit = [Int64]0 }) }
+	# 止まる容量まで、この容量(MB)を切ったら、残りが少ないとみなす
+	$margin = 10240
+	$data = @(foreach ($target in $targets.Where({ $_.Path })) {
+			$item = [Ordered]@{ name = $target.Name ; state = 'unavailable' }
+			if (Test-Path -LiteralPath $target.Path -PathType Container) {
+				# 調べられないときは、大きな値と一緒に、メッセージが返る
+				$notice = $null
+				$free = Get-RemainingCapacity -TargetDir $target.Path -InformationVariable notice -InformationAction SilentlyContinue
+				if ($notice) { $item.state = 'unknown' }
+				else {
+					$item.state = if ($free -lt $target.Limit) { 'full' } elseif ($free -lt ($target.Limit + $margin)) { 'low' } else { 'ok' }
+					$item.free_gb = [Math]::Round($free / 1024, 1)
+				}
+			}
+			if ($target.Limit -gt 0) { $item.stops_below_gb = [Math]::Round($target.Limit / 1024, 1) }
+			$item
+		})
+	$script:webMcpDisk = @{ At = [DateTime]::UtcNow ; Data = $data }
+	return $data
+}
+
+#----------------------------------------------------------------------
+# 見守り
+#----------------------------------------------------------------------
+function Get-WebMcpHealth {
+	<#
+		.SYNOPSIS
+			ダウンロードが止まっていないか、空き容量が足りているかを、短くまとめて返します。
+
+		.DESCRIPTION
+			AIが、定期的に確かめたり、ウィジェットに表示したりするためのものです。
+			resultは、problem(止まっているか、止まるおそれが大きい)、attention(念のため確かめたほうがよい)、okのどれかで、reasonsに理由が入ります。
+			処理が動いていないのは、わざと止めているときもあるので、attentionにします。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$state = Get-WebStateData -Since $script:webLogSeq -Generation $script:webLogGeneration
+	$isRunning = [Boolean]$state.running
+	$disks = @(Get-WebMcpDisk)
+	Initialize-DownloadStats
+	$downloads = @(Import-WebStatsRecord)
+	$dayAgo = [DateTime]::Now.AddDays(-1)
+	$recent = @($downloads.Where({ $_.Time -ge $dayAgo }))
+	$failed = @($recent.Where({ $_.Result -cin 'ng', 'missing' })).Count
+	$last = if ($downloads.Count -gt 0) { ($downloads | Measure-Object -Property Time -Maximum).Maximum } else { $null }
+	$quietMinutes = if ($isRunning -and ($null -ne $script:webActiveAt)) { [Int][Math]::Floor(([DateTime]::UtcNow - $script:webActiveAt).TotalMinutes) } else { $null }
+	$problems = @(
+		if (!$isRunning -and ($script:webStatusKind -eq 'failed')) { 'process_failed' }
+		# 停止する時間帯の間は、1時間に1回だけ出力するので、それより長く待つ
+		if (($null -ne $quietMinutes) -and ($quietMinutes -ge 90)) { 'no_output_for_90_minutes' }
+		foreach ($disk in $disks) { if ($disk.state -in 'full', 'unavailable') { 'disk_{0}:{1}' -f $disk.state, $disk.name } }
+	)
+	$attentions = @(
+		# 強制停止は、利用者が止めたとき。止まっていても、異常ではない
+		if (!$isRunning -and ($script:webStatusKind -eq 'stopped')) { 'stopped_on_request' }
+		elseif (!$isRunning -and ($script:webStatusKind -ne 'failed')) { 'not_running' }
+		foreach ($disk in $disks) { if ($disk.state -in 'low', 'unknown') { 'disk_{0}:{1}' -f $disk.state, $disk.name } }
+		if ($failed -gt 0) { 'validation_failed_in_24h' }
+	)
+	return [Ordered]@{
+		now                   = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
+		result                = if ($problems.Count -gt 0) { 'problem' } elseif ($attentions.Count -gt 0) { 'attention' } else { 'ok' }
+		reasons               = @($problems + $attentions)
+		running               = $isRunning
+		status                = Protect-WebMcpText -Text $state.status
+		progress              = Get-WebMcpProgress -Progress $state.progress
+		minutes_since_output  = $quietMinutes
+		next_start            = if ($null -ne $script:webLoopStartAt) { $script:webLoopStartAt.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } else { $null }
+		last_download         = if ($null -ne $last) { ([DateTime]$last).ToString('yyyy-MM-dd HH:mm') } else { $null }
+		downloads_24h         = $recent.Count
+		validation_failed_24h = $failed
+		disks                 = $disks
+	}
+}
+
+#----------------------------------------------------------------------
 # 状況
 #----------------------------------------------------------------------
 function Get-WebMcpStatus {
@@ -477,17 +606,12 @@ function Get-WebMcpStatus {
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ([Parameter(Mandatory = $true)][Int]$LogLines)
 	$state = Get-WebStateData -Since ([Math]::Max(0, $script:webLogSeq - $LogLines)) -Generation $script:webLogGeneration
-	$progress = $null
-	if ($null -ne $state.progress) {
-		$progress = [Ordered]@{ step = (Protect-WebMcpText -Text $state.progress.text) ; count = $state.progress.count ; percent = [Int]($state.progress.rate * 100) ; waiting_for_next_run = $state.progress.waiting }
-		if ($null -ne $state.progress.endAt) { $progress.expected_end = [DateTimeOffset]::FromUnixTimeMilliseconds($state.progress.endAt).ToLocalTime().ToString('yyyy-MM-dd HH:mm') }
-	}
 	return [Ordered]@{
 		version   = [String]$script:appVersion
-		now       = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
-		running   = [Boolean]$state.running
-		status    = Protect-WebMcpText -Text $state.status
-		progress  = $progress
+		now                   = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
+		running               = [Boolean]$state.running
+		status                = Protect-WebMcpText -Text $state.status
+		progress  = Get-WebMcpProgress -Progress $state.progress
 		processes = @((Get-WebProcessData).processes.ForEach({ [Ordered]@{ name = $_.name ; target = (Protect-WebMcpText -Text $_.target) ; minutes = [Math]::Round($_.seconds / 60, 1) } }))
 		log       = @(if ($LogLines -gt 0) { $state.logs.ForEach({ Protect-WebMcpText -Text $_.m }) })
 	}
@@ -510,6 +634,8 @@ function Find-WebMcpVideo {
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
+		# 見た記録で絞り込む(no、partly、yes)。ほかの値なら、絞り込まない
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Watched,
 		[Parameter(Mandatory = $true)][Int]$Limit,
 		[Parameter(Mandatory = $true)][Int]$Offset
 	)
@@ -529,7 +655,9 @@ function Find-WebMcpVideo {
 				if ($words.Where({ !$name.Contains($_) }).Count -eq 0) { $id }
 			})
 	}
-	$watched = Get-WebWatchRecord
+	$records = Get-WebWatchRecord
+	$getWatched = { Param ($Name) if (!$records.ContainsKey($Name)) { 'no' } elseif ($records[$Name].done) { 'yes' } else { 'partly' } }
+	if ($Watched -cin 'no', 'partly', 'yes') { $ids = @(foreach ($id in $ids) { if ((& $getWatched ([System.IO.Path]::GetFileNameWithoutExtension([String]$index.Paths[$id]))) -ceq $Watched) { $id } }) }
 	$roots = @($script:webVideoRoots.ForEach({ [System.IO.Path]::TrimEndingDirectorySeparator($_) }))
 	$items = @(foreach ($id in ($ids | Select-Object -Skip $Offset -First $Limit)) {
 			$path = [String]$index.Paths[$id]
@@ -544,7 +672,7 @@ function Find-WebMcpVideo {
 				$description = [String]$found[$id][2]
 				$item.description = if (($Limit -gt 5) -and ($description.Length -gt 200)) { $description.Substring(0, 200) + '…' } else { $description }
 			}
-			$item.watched = if (!$watched.ContainsKey($name)) { 'no' } elseif ($watched[$name].done) { 'yes' } else { 'partly' }
+			$item.watched = & $getWatched $name
 			$item
 		})
 	$result = [Ordered]@{ total = $ids.Count ; offset = $Offset ; videos = $items }
@@ -598,6 +726,67 @@ function Get-WebMcpDownload {
 		downloads = @($records | Sort-Object -Property Time -Descending -Stable | Select-Object -Skip $Offset -First $Limit | ForEach-Object {
 				[Ordered]@{ time = $_.Time.ToString('yyyy-MM-dd HH:mm') ; series = $_.Series ; title = $_.Title ; media = $_.Media ; keyword = $_.Keyword ; result = $(if ($_.Result) { $_.Result } else { 'not_checked' }) }
 			})
+	}
+}
+
+#----------------------------------------------------------------------
+# 警告とエラー
+#----------------------------------------------------------------------
+function Hide-WebMcpUrl {
+	<#
+		.SYNOPSIS
+			ツールのエラーなどの文字から、認証情報が入ることのある、URLの細かい部分やヘッダーの値を取り除きます。
+
+		.DESCRIPTION
+			TVerとTVerRecのページ以外のURLは、サーバーの名前だけを残します(動画のURLには、場所の部分にも、署名が入ることがあるため)。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$Text = $Text -replace '(?i)(\b(?:proxy-)?authorization|\b(?:set-)?cookie)\b.*', '$1 ***'
+	$Text = $Text -replace '(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@', '$1***@'
+	$Text = $Text -replace '(?i)\b(https?://(?:[a-z0-9-]+\.)*tver\.jp(?::\d+)?(?:/[^\s?#"''<>]*)?)[?#][^\s"''<>]*', '$1'
+	$Text = $Text -replace '(?i)\b(https?://(?!(?:[a-z0-9-]+\.)*tver\.jp(?:[:/\s"''<>]|$)|github\.com/dongaba/TVerRec/)[^/\s?#"''<>]+)[/?#][^\s"''<>]*', '$1/…'
+	return ($Text -replace '(?i)([a-z0-9_.-]*(?:token|secret|password|passwd|signature|session|api_?key|_uid|_sid)["'']?\s*[=:]\s*)("[^"]*"|''[^'']*''|[^\s&,;]+)', '$1***')
+}
+
+function Get-WebMcpProblem {
+	<#
+		.SYNOPSIS
+			原因を調べるために、実行ログの警告とエラー、yt-dlpとffmpegが残したエラーの最後の部分を返します。
+
+		.DESCRIPTION
+			ツールのエラーのファイルは、同じフォルダを使うほかのPCの分も混ざります。
+			返す量を増やしすぎないように、実行ログは新しいほうから50件、ファイルは新しいほうから5つ、それぞれ最後の10行だけを返します。
+
+		.PARAMETER Days
+			ツールのエラーを、何日前までさかのぼるか。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Parameter(Mandatory = $true)][Int]$Days)
+	$clean = {
+		Param ($Line)
+		$safe = (Hide-WebMcpUrl -Text (Protect-WebMcpText -Text ([String]$Line))).Trim()
+		$safe.Substring(0, [Math]::Min($safe.Length, 500))
+	}
+	$oldest = [DateTime]::Now.AddDays(-$Days)
+	$files = @(Get-ChildItem -Path (Join-Path $script:logDir '*') -Include 'ytdl_err_*.log', 'ffmpeg_err_*.log' -File -ErrorAction SilentlyContinue |
+			Where-Object { ($_.Length -gt 0) -and ($_.LastWriteTime -ge $oldest) } | Sort-Object -Property LastWriteTime -Descending)
+	return [Ordered]@{
+		log              = @($script:webLog.Where({ $_.t -in 'Warning', 'Error' }) | Select-Object -Last 50 | ForEach-Object { [Ordered]@{ type = $_.t.ToLowerInvariant() ; text = (& $clean $_.m) } })
+		tool_errors      = @(foreach ($file in ($files | Select-Object -First 5)) {
+				# ツールが書いている途中や、消したあとのファイルは、読めないことがある
+				$lines = @(Get-Content -LiteralPath $file.FullName -Tail 10 -Encoding UTF8 -ErrorAction SilentlyContinue).Where({ ![String]::IsNullOrWhiteSpace($_) })
+				if ($lines.Count -eq 0) { continue }
+				[Ordered]@{ tool = $(if ($file.Name.StartsWith('ytdl')) { 'yt-dlp' } else { 'ffmpeg' }) ; time = $file.LastWriteTime.ToString('yyyy-MM-dd HH:mm') ; lines = @($lines.ForEach({ & $clean $_ })) }
+			})
+		tool_error_files = $files.Count
+		wiki             = 'https://github.com/dongaba/TVerRec/wiki'
 	}
 }
 
@@ -731,6 +920,58 @@ function Set-WebMcpKeyword {
 
 #----------------------------------------------------------------------
 # AIとつなぐ方法
+#----------------------------------------------------------------------
+function Start-WebMcpDownload {
+	<#
+		.SYNOPSIS
+			画面のボタンと同じように、無限一括ダウンロードか、1回だけの一括ダウンロードを始めます。
+
+		.DESCRIPTION
+			始められるのは、この2つだけです。削除や移動だけの処理は、AIからは始められません。
+
+		.PARAMETER Mode
+			loop(無限一括ダウンロード)か、once(1回だけの一括ダウンロード)。空文字列なら、loop。
+
+		.OUTPUTS
+			[Object]
+			始めたら結果、始められなければ理由の文字列。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'AIから頼まれたときにのみ呼び出す')]
+	[OutputType([Object])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Mode)
+	if (!$Mode) { $Mode = 'loop' }
+	if ($Mode -cnotin 'loop', 'once') { return [String]$script:msg.McpModeInvalid }
+	if ((Start-WebJob -Name $(if ($Mode -ceq 'loop') { 'btnLoop' } else { 'btnBulk' })) -ne 'started') { return [String]$script:msg.McpStartBusy }
+	Add-WebLog -Text ([String]$script:msg.McpStartLog) -Type 'Information'
+	return [Ordered]@{ result = 'started' ; mode = $Mode }
+}
+
+#----------------------------------------------------------------------
+# ダウンロードの停止
+#----------------------------------------------------------------------
+function Stop-WebMcpDownload {
+	<#
+		.SYNOPSIS
+			画面の強制停止と同じように、実行中のダウンロードを止めます。ダウンロード以外の処理は止めません。
+
+		.OUTPUTS
+			[Object]
+			止めたら結果、止められなければ理由の文字列。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'AIから頼まれたときにのみ呼び出す')]
+	[OutputType([Object])]
+	Param ()
+	# 始め直しの予定があれば、取り消す
+	$hasSchedule = $null -ne $script:webLoopStartAt
+	if ($script:webRunning -and ($script:webRunning -notin 'btnLoop', 'btnBulk', 'btnSingle', 'btnList')) { return [String]$script:msg.McpStopOther }
+	$script:webLoopStartAt = $null
+	if (!(Stop-WebJob) -and !$hasSchedule) { return [String]$script:msg.McpStopNone }
+	Add-WebLog -Text ([String]$script:msg.McpStopLog) -Type 'Information'
+	return [Ordered]@{ result = 'stopping' }
+}
+
+#----------------------------------------------------------------------
+# 「AIとつなぐ」の画面に表示する内容
 #----------------------------------------------------------------------
 function Get-WebMcpState {
 	<#

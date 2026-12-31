@@ -122,7 +122,7 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 			$data.supportedVersions[0] | Should -Be '2026-07-28'
 			$data.resultType | Should -Be 'complete'
 			$list = (Invoke-TestMcp -Method 'tools/list' -Modern).Data.result
-			$list.tools.Count | Should -Be 9
+			$list.tools.Count | Should -Be 13
 			$list.cacheScope | Should -Be 'private'
 			$list._meta.'io.modelcontextprotocol/serverInfo'.name | Should -Be 'tverrec'
 		}
@@ -169,9 +169,10 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 			$script:msg = $all.'ja-JP'
 		}
 
-		It '内容を変える操作は、キーワードの2つだけであること' {
+		It '内容を変える操作は、キーワードの2つと、ダウンロードの開始・停止だけであること' {
 			$tools = (Invoke-TestMcp -Method 'tools/list').Data.result.tools
-			$tools.Where({ !$_.annotations.readOnlyHint }).name | Should -Be @('enable_keyword', 'disable_keyword')
+			$tools.Where({ !$_.annotations.readOnlyHint }).name | Should -Be @('enable_keyword', 'disable_keyword', 'start_download', 'stop_download')
+			$tools.Where({ $_.annotations.destructiveHint }).name | Should -Be 'stop_download'
 		}
 	}
 
@@ -210,7 +211,123 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 		}
 	}
 
+	Context '見守り' {
+		BeforeEach {
+			$script:minDownloadWorkDirCapacity = 1000
+			$script:minDownloadBaseDirCapacity = 1000
+			$script:testFree = 50 * 1024
+			Mock Get-RemainingCapacity { $script:testFree }
+		}
+
+		It '動いていて、空き容量が足りていれば、okを返し、フォルダの場所を含めないこと' {
+			$script:webRunning = 'btnLoop'
+			$script:webActiveAt = [DateTime]::UtcNow.AddMinutes(-5)
+			$answer = Invoke-TestTool -Name 'check_health'
+			$answer.Data.result | Should -Be 'ok'
+			$answer.Data.reasons | Should -BeNullOrEmpty
+			$answer.Data.minutes_since_output | Should -Be 5
+			$answer.Data.disks.name | Should -Be @('work', 'download', 'save1')
+			$answer.Data.disks[0].free_gb | Should -Be 50
+			$answer.Text | Should -Not -Match ([Regex]::Escape($script:mcpRoot))
+		}
+
+		It '<Case>とき、<Result>と、理由(<Reason>)を返すこと' -ForEach @(
+			@{ Case = '動いていない' ; Change = { $script:webRunning = '' } ; Result = 'attention' ; Reason = 'not_running' }
+			@{ Case = '利用者が止めた' ; Change = { $script:webRunning = '' ; $script:webStatusKind = 'stopped' } ; Result = 'attention' ; Reason = 'stopped_on_request' }
+			@{ Case = 'エラーで終わった' ; Change = { $script:webRunning = '' ; $script:webStatusKind = 'failed' } ; Result = 'problem' ; Reason = 'process_failed' }
+			@{ Case = '90分の間、出力がない' ; Change = { $script:webActiveAt = [DateTime]::UtcNow.AddMinutes(-91) } ; Result = 'problem' ; Reason = 'no_output_for_90_minutes' }
+			@{ Case = '空き容量が、止まる容量より少ない' ; Change = { $script:testFree = 999 } ; Result = 'problem' ; Reason = 'disk_full:work' }
+			@{ Case = '空き容量が、残り少ない' ; Change = { $script:testFree = 11000 } ; Result = 'attention' ; Reason = 'disk_low:download' }
+			@{ Case = 'フォルダが見つからない' ; Change = { Remove-Item -LiteralPath $script:saveBaseDir -Recurse } ; Result = 'problem' ; Reason = 'disk_unavailable:save1' }
+			@{ Case = '空き容量を調べられない' ; Change = { Mock Get-RemainingCapacity { [CmdletBinding()] Param ($TargetDir) Write-Information 'unknown' ; 9536 } } ; Result = 'attention' ; Reason = 'disk_unknown:work' }
+		) {
+			$script:webRunning = 'btnLoop'
+			$script:webActiveAt = [DateTime]::UtcNow
+			. $Change
+			$data = (Invoke-TestTool -Name 'check_health').Data
+			$data.result | Should -Be $Result
+			$data.reasons | Should -Contain $Reason
+		}
+
+		It '24時間の間の本数と、検証に失敗した本数を数えること' {
+			$line = { Param ($Hours, $Kind, $Id) '"{0}","{1}","https://tver.jp/episodes/{2}","k","番組A","第1話","局","1","60"' -f [DateTime]::Now.AddHours(-$Hours).ToString('yyyy-MM-dd HH:mm:ss'), $Kind, $Id }
+			[System.IO.File]::WriteAllText($script:statsFilePath, ((@('"time","event","videoPage","keyword","series","title","media","size","duration"', (& $line 30 'download' 'e1'), (& $line 3 'download' 'e2'), (& $line 2 'download' 'e3'), (& $line 1 'ng' 'e2')) -join "`n") + "`n"))
+			$script:webRunning = 'btnLoop'
+			$script:webActiveAt = [DateTime]::UtcNow
+			$data = (Invoke-TestTool -Name 'check_health').Data
+			$data.downloads_24h | Should -Be 2
+			$data.validation_failed_24h | Should -Be 1
+			$data.last_download | Should -Be ([DateTime]::Now.AddHours(-2).ToString('yyyy-MM-dd HH:mm'))
+			$data.reasons | Should -Be 'validation_failed_in_24h'
+		}
+	}
+
+	Context '警告とエラー' {
+		It '警告とエラーだけを、認証情報を取り除いて返すこと' {
+			$script:logDir = Join-Path $script:mcpRoot 'log'
+			New-Item -ItemType Directory -Path $script:logDir | Out-Null
+			Add-WebLog -Text 'ふつうの出力'
+			Add-WebLog -Type 'Warning' -Text ('警告 {0}' -f (Join-Path $script:saveBaseDir 'a.mp4'))
+			[System.IO.File]::WriteAllText((Join-Path $script:logDir 'ytdl_err_1.log'), "WARNING: x`n`nERROR: HTTP Error 403 https://cdn.example/SECRET1/a.m3u8?hdnts=SECRET2`nAuthorization: Bearer SECRET3`nproxy http://me:SECRET4@proxy.example:8080 platform_token=SECRET5 `"member_sid`": `"SECRET6`"`nhttps://tver.jp/episodes/ep1?x=SECRET7`nhttps://cdn.example?k=SECRET8`nhttps://github.com/dongaba/TVerRec/wiki/x`n")
+			[System.IO.File]::WriteAllText((Join-Path $script:logDir 'ffmpeg_err_1.log'), '')
+			[System.IO.File]::WriteAllText((Join-Path $script:logDir 'ytdl_err_2.log'), 'ERROR: old')
+			(Get-Item -LiteralPath (Join-Path $script:logDir 'ytdl_err_2.log')).LastWriteTime = [DateTime]::Now.AddDays(-5)
+			$answer = Invoke-TestTool -Name 'get_problems'
+			$answer.Data.log.text | Should -Be '警告 …/a.mp4'
+			$answer.Data.tool_error_files | Should -Be 1
+			$answer.Data.tool_errors[0].lines | Should -Contain 'ERROR: HTTP Error 403 https://cdn.example/…'
+			$answer.Data.tool_errors[0].lines | Should -Contain 'https://tver.jp/episodes/ep1'
+			$answer.Data.tool_errors[0].lines | Should -Contain 'https://github.com/dongaba/TVerRec/wiki/x'
+			$answer.Text | Should -Not -MatchExactly 'SECRET'
+			(Invoke-TestTool -Name 'get_problems' -Arguments @{ days = 30 }).Data.tool_error_files | Should -Be 2
+		}
+	}
+
+	Context '開始と停止' {
+		BeforeEach {
+			$script:testStarted = [System.Collections.Generic.List[String]]::new()
+			Mock Start-WebJob { if ($script:webRunning) { return 'busy' } ; $script:testStarted.Add($Name) ; $script:webRunning = $Name ; 'started' }
+			Mock Stop-WebJob { [Boolean]$script:webRunning }
+		}
+
+		It '始められるのは、無限一括ダウンロードと、1回だけの一括ダウンロードだけであること' {
+			(Invoke-TestTool -Name 'start_download').Data.mode | Should -Be 'loop'
+			$script:webLog[-1].m | Should -Be $script:msg.McpStartLog
+			(Invoke-TestTool -Name 'start_download').Text | Should -Be $script:msg.McpStartBusy
+			$script:webRunning = ''
+			(Invoke-TestTool -Name 'start_download' -Arguments @{ mode = 'once' }).Data.mode | Should -Be 'once'
+			$script:webRunning = ''
+			(Invoke-TestTool -Name 'start_download' -Arguments @{ mode = 'btnDelete' }).IsError | Should -BeTrue
+			$script:testStarted | Should -Be @('btnLoop', 'btnBulk')
+		}
+
+		It 'ダウンロードと、始め直しの予定だけを止めること' {
+			(Invoke-TestTool -Name 'stop_download').Text | Should -Be $script:msg.McpStopNone
+			$script:webRunning = 'btnMove'
+			(Invoke-TestTool -Name 'stop_download').Text | Should -Be $script:msg.McpStopOther
+			Should -Invoke Stop-WebJob -Times 1 -Exactly
+			$script:webRunning = 'btnLoop'
+			(Invoke-TestTool -Name 'stop_download').Data.result | Should -Be 'stopping'
+			$script:webRunning = ''
+			$script:webLoopStartAt = [DateTime]::UtcNow.AddMinutes(1)
+			(Invoke-TestTool -Name 'stop_download').Data.result | Should -Be 'stopping'
+			$script:webLoopStartAt | Should -BeNullOrEmpty
+		}
+	}
+
 	Context '保存した番組' {
+		It '見た記録で絞り込むこと' {
+			foreach ($name in 'a', 'b', 'c') { [System.IO.File]::WriteAllText((Join-Path $script:saveBaseDir ('{0}.mp4' -f $name)), 'x') }
+			foreach ($i in 1..200) { if (!(Get-WebVideoState).scanning) { break } ; Start-Sleep -Milliseconds 50 }
+			Mock Get-WebWatchRecord { @{ a = @{ at = 60 ; of = 60 ; done = $true } ; b = @{ at = 5 ; of = 60 ; done = $false } } }
+			foreach ($pair in @('no', 'c'), @('partly', 'b'), @('yes', 'a')) {
+				$data = (Invoke-TestTool -Name 'search_saved_videos' -Arguments @{ watched = $pair[0] }).Data
+				$data.total | Should -Be 1
+				$data.videos.title | Should -Be $pair[1]
+			}
+			(Invoke-TestTool -Name 'search_saved_videos' -Arguments @{ watched = 'any' }).Data.total | Should -Be 3
+		}
+
 		It '名前で探して、場所を含めずに返すこと' {
 			[System.IO.File]::WriteAllText((Join-Path $script:saveBaseDir '番組A/番組A 第1話.mp4'), 'x')
 			[System.IO.File]::WriteAllText((Join-Path $script:saveBaseDir '別の番組.mp4'), 'x')
@@ -354,7 +471,7 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 				$lines.Count | Should -Be 3
 				$lines[0].result.serverInfo.version | Should -Not -BeNullOrEmpty
 				$lines[1].id | Should -Be 'b'
-				$lines[1].result.tools.Count | Should -Be 9
+				$lines[1].result.tools.Count | Should -Be 13
 				$lines[2].result.isError | Should -BeTrue
 			} finally { if (!$process.HasExited) { $process.Kill() } ; $process.Dispose() }
 		}

@@ -147,6 +147,9 @@ function Initialize-WebGuiState {
 	# AI専用の窓口(gui_web_mcp_functions.ps1)。Callsは、最近の操作の時刻、Diagnosingは、AIが診断の結果を待っているかどうか
 	$script:webMcpCalls = [System.Collections.Generic.Queue[DateTime]]::new()
 	$script:webMcpDiagnosing = $false
+	# 実行中の処理が、最後に何かを出力した時刻と、フォルダの空き容量を調べた結果(少しの間、使い回す)
+	$script:webActiveAt = $null
+	$script:webMcpDisk = $null
 	# 個別ダウンロードのURL入力を、処理(スレッドジョブ)と画面の間で受け渡すための入れ物(同じプロセスの中で共有する)
 	$script:webBridge = [Hashtable]::Synchronized(@{
 			Pending = $false
