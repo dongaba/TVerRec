@@ -301,6 +301,7 @@ function Add-EpisodeFromKeyword {
 		.DESCRIPTION
 			一括ダウンロードと、ダウンロードリストの作成で使います。
 			集めた結果は、EpisodeIDとKeywordMapに追加します(画面に表示する内容が出力になるため、結果は出力しません)。
+			番組が1つも見つからなかったキーワードは、GUIのキーワードの画面で整理できるように記録します。
 
 		.PARAMETER Keyword
 			キーワードの一覧を指定します。
@@ -338,6 +339,8 @@ function Add-EpisodeFromKeyword {
 	$startTime = Get-Date
 	$keywordTotal = $Keyword.Count
 	$keywordNum = 0
+	$foundKeywords = [System.Collections.Generic.List[String]]::new()
+	$missingKeywords = [System.Collections.Generic.List[String]]::new()
 	Set-WorkProgress -Text $script:msg.WebProgressSearch
 	foreach ($keywordLine in $Keyword) {
 		$keywordNum++
@@ -360,7 +363,11 @@ function Add-EpisodeFromKeyword {
 
 		# キーワードの正規化とビデオリンク取得
 		$searchKeyword = Get-ContentWoComment($keywordLine.Replace('https://tver.jp/', '').Trim())
-		$resultLinks = @(Get-VideoLinksFromKeyword $searchKeyword)
+		$searchWarnings = $null
+		$resultLinks = @(Get-VideoLinksFromKeyword $searchKeyword -WarningVariable searchWarnings)
+		# * 警告が出たときは、通信の失敗などで、本当に番組がないかどうかが分からないため、記録しない
+		if ($resultLinks.Count -ne 0) { $foundKeywords.Add($searchKeyword) }
+		elseif ($searchKeyword -and !$searchWarnings) { $missingKeywords.Add($searchKeyword) }
 
 		# 処理済みの番組と重複を除く
 		if ($resultLinks.Count -ne 0) { $newEpisodeIDs, $processedCount = & $MatchFunction $resultLinks }
@@ -369,4 +376,57 @@ function Add-EpisodeFromKeyword {
 
 		Write-Output (Get-VideoCountMessage -EpisodeIDs $newEpisodeIDs -ProcessedCount $processedCount)
 	}
+	Update-MissingKeyword -Found $foundKeywords -Missing $missingKeywords
+}
+
+#----------------------------------------------------------------------
+# 番組が見つからないキーワードの記録
+#----------------------------------------------------------------------
+function Update-MissingKeyword {
+	<#
+		.SYNOPSIS
+			番組が見つからなかったキーワードと、いつから見つからないかを記録します。
+
+		.DESCRIPTION
+			見つかったキーワードと、キーワードファイルからなくなったキーワード(今回検索しなかったもの)の記録は消します。
+			通信の失敗などで分からなかったキーワードは、FoundにもMissingにも入れずに呼び出してください。その場合も記録は消えますが、次に見つからなかったときに、また記録します。
+			マイページ(mypage/)は、お気に入りの中身で結果が変わるため、記録しません。
+			記録できなくても、処理は続けます。
+
+		.PARAMETER Found
+			番組が見つかったキーワード。
+
+		.PARAMETER Missing
+			番組が1つも見つからなかったキーワード。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '検索の結果を記録するだけの内部関数のため')]
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$Found,
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$Missing
+	)
+	$filePath = [String](Get-Variable -Name keywordMissingFilePath -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+	if (!$filePath) { return }
+	$lockPath = $script:keywordMissingLockFilePath
+	try {
+		if (!(Test-Path -LiteralPath $lockPath -PathType Leaf)) { New-Item -ItemType File -Path $lockPath -ErrorAction SilentlyContinue | Out-Null }
+		Wait-FileLock $lockPath
+		$since = [Collections.Generic.Dictionary[String, String]]::new([StringComparer]::Ordinal)
+		if (Test-Path -LiteralPath $filePath -PathType Leaf) { foreach ($row in @(Import-Csv -LiteralPath $filePath -Encoding UTF8)) { $since[[String]$row.keyword] = [String]$row.since } }
+		$today = [DateTime]::Now.ToString('yyyy-MM-dd', [CultureInfo]::InvariantCulture)
+		$lines = [Collections.Generic.List[String]]::new()
+		$lines.Add('"keyword","since"')
+		foreach ($word in @($Missing | Select-Object -Unique)) {
+			if (($word -like 'mypage/*') -or ($Found -ccontains $word)) { continue }
+			$lines.Add(('"{0}","{1}"' -f $word.Replace('"', '""'), $(if ($since.ContainsKey($word)) { $since[$word] } else { $today })))
+		}
+		# 途中で止まっても、半端なファイルを残さないように、別名で書いてから置き換える
+		$tempPath = '{0}.{1}.tmp' -f $filePath, $PID
+		[IO.File]::WriteAllLines($tempPath, $lines)
+		[IO.File]::Move($tempPath, $filePath, $true)
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	finally { Unlock-File $lockPath | Out-Null }
 }

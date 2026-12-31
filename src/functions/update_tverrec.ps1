@@ -266,6 +266,80 @@ function Move-IfExist {
 }
 
 #----------------------------------------------------------------------
+# 設定と履歴のバックアップ
+#----------------------------------------------------------------------
+function New-SettingBackup {
+	<#
+		.SYNOPSIS
+			更新の前に、設定(conf)と、ダウンロードリスト・履歴(db)を、1つのZipファイルに保存します。
+
+		.DESCRIPTION
+			TVerRecのフォルダの中のbackupフォルダに、日時とバージョンを付けた名前で保存します。新しいほうから指定した数だけを残し、古いものは削除します。
+			Dockerで使うcontainer-dataフォルダがあれば、それも保存します。番組の一覧の控えなど、なくなっても自動で作り直されるファイルは含めません。
+			使用中のファイルも読めるように、ほかの処理の書き込みを許したまま読みます。
+			設定ファイルにはTVerのログイン情報が入っていることがあるため、macOS・Linuxでは、自分だけが読めるようにします。
+
+		.PARAMETER RootDir
+			TVerRecのフォルダを指定します。
+
+		.PARAMETER Version
+			使用中のバージョンを指定します。ファイル名に使います。
+
+		.PARAMETER KeepCount
+			残すバックアップの数を指定します。
+
+		.OUTPUTS
+			[String]
+			保存したZipファイルのパス。保存するファイルがなければ空文字。
+
+		.NOTES
+			保存できなかった場合は、例外を発生させます。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '更新処理からのみ呼び出す内部関数のため')]
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$RootDir,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Version,
+		[Parameter(Mandatory = $false)][Int]$KeepCount = 5
+	)
+	$RootDir = Convert-Path -LiteralPath $RootDir
+	$files = @(
+		Get-ChildItem -LiteralPath (Join-Path $RootDir 'conf') -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.conf', '.ps1' }
+		foreach ($name in 'db', 'container-data') { Get-ChildItem -LiteralPath (Join-Path $RootDir $name) -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin 'video_index.json.gz', 'video_detail.tsv' } }
+	)
+	if ($files.Count -eq 0) { return '' }
+	$backupDir = Join-Path $RootDir 'backup'
+	if (!(Test-Path -LiteralPath $backupDir -PathType Container)) { New-Item -ItemType Directory -Path $backupDir -ErrorAction Stop | Out-Null }
+	$versionText = ($Version.Trim() -replace '^v' -replace '[^0-9A-Za-z._-]', '_')
+	$zipPath = Join-Path $backupDir ('tverrec-backup_{0}{1}.zip' -f [DateTime]::Now.ToString('yyyyMMdd-HHmmss', [CultureInfo]::InvariantCulture), $(if ($versionText) { '_v{0}' -f $versionText }))
+	$isSaved = $false
+	try {
+		$zipStream = [IO.File]::Open($zipPath, [IO.FileMode]::Create)
+		try {
+			if (!$IsWindows) { & chmod 600 $zipPath }
+			$zip = [IO.Compression.ZipArchive]::new($zipStream, [IO.Compression.ZipArchiveMode]::Create, $true)
+			try {
+				foreach ($file in $files) {
+					$entry = $zip.CreateEntry([IO.Path]::GetRelativePath($RootDir, $file.FullName).Replace('\', '/'))
+					$entry.LastWriteTime = [DateTimeOffset]$file.LastWriteTime
+					$source = [IO.File]::Open($file.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+					try {
+						$target = $entry.Open()
+						try { $source.CopyTo($target) } finally { $target.Dispose() }
+					} finally { $source.Dispose() }
+				}
+			} finally { $zip.Dispose() }
+		} finally { $zipStream.Dispose() }
+		$isSaved = $true
+	} finally {
+		# 途中で失敗したときは、作りかけのファイルを残さない
+		if (!$isSaved) { Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue }
+	}
+	Get-ChildItem -LiteralPath $backupDir -Filter 'tverrec-backup_*.zip' -File | Sort-Object -Property Name -Descending | Select-Object -Skip $KeepCount | Remove-Item -Force -ErrorAction SilentlyContinue
+	return $zipPath
+}
+
+#----------------------------------------------------------------------
 # VERSIONファイルのメジャーバージョン
 #----------------------------------------------------------------------
 Function Get-MajorVersion {
@@ -344,7 +418,8 @@ Function Confirm-MajorUpdate {
 		'コマンドで使う起動ファイル(start_tverrec、a.download_bulkなど)を、cuiフォルダに移動します。ショートカット、タスクスケジューラ、cronなどに登録しているときは、更新後に、新しい場所に変えてください'
 		'設定、キーワード、ダウンロードリスト、ダウンロード履歴は、そのまま引き継ぎます'
 		'使わなくなった古いファイルは、更新の最後に、自動で削除します'
-		'元のバージョンに自動で戻す機能はありません。戻せるようにしておきたいときは、更新する前に、TVerRecのフォルダをコピーしてください'
+		'更新する前に、設定、キーワード、ダウンロードリスト、ダウンロード履歴を、backupフォルダに自動で保存します'
+		'元のバージョンに自動で戻す機能はありません。TVerRec全体を戻せるようにしておきたいときは、更新する前に、TVerRecのフォルダをコピーしてください'
 		'TVerRecを使用中のときは、更新する前に終了してください'
 	)
 	foreach ($note in $notes) { Write-Warning ('　・{0}' -f $note) }
@@ -426,6 +501,18 @@ if (((Get-MajorVersion -Path $versionPath) -lt 4) -and ((Get-MajorVersion -Path 
 		Write-Output ('💡 更新しませんでした。TVerRecは、今のバージョンのまま使えます。更新するときは、画面からupdate_tverrecを実行して「yes」と入力してください。')
 		exit 0
 	}
+}
+
+# ファイルを配置する前に、設定と履歴を保存する。保存できなければ、何も変えずに中止する
+Write-Output ('')
+Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
+Write-Output ('設定と履歴をバックアップします')
+try {
+	$backupPath = New-SettingBackup -RootDir (Join-Path $script:scriptRoot '..') -Version $(if (Test-Path -LiteralPath $versionPath -PathType Leaf) { [IO.File]::ReadAllText($versionPath) } else { '' })
+	if ($backupPath) { Write-Output ('　{0}' -f $backupPath) }
+} catch {
+	Remove-Item -LiteralPath $updateTemp -Force -Recurse -ErrorAction SilentlyContinue
+	throw ('❌️ 設定と履歴のバックアップに失敗したため、更新を中止しました。空き容量と、TVerRecのフォルダに書き込めることを確認してください: {0}' -f $_.Exception.Message)
 }
 
 # ディレクトリは上書きできないので独自関数で以下のディレクトリをループ

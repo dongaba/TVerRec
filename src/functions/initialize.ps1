@@ -143,6 +143,14 @@ try {
 } catch { throw ($script:msg.LoadDevFilesFailed) }
 
 #----------------------------------------------------------------------
+# コンソールで実行したときの、実行ログの保存とスリープの防止
+# * ブラウザー版GUIでは、処理を始めるとき(Start-WebJob)に行う
+if (($launchMode -ne 'webgui') -and !(Test-GuiScriptPath -ScriptPath $myInvocation.ScriptName) -and !$script:guiMode) {
+	if ($script:saveExecLog) { Start-ExecLog }
+	if ($script:preventSleep) { Start-SleepPrevention }
+}
+
+#----------------------------------------------------------------------
 # 連続実行時は以降の処理は不要なのでexit
 # 不要な理由はloop.ps1は「.」ではなく「&」で各処理を呼び出ししているので各種変数が不要なため
 if ($launchMode -eq 'loop') { Remove-Variable -Name launchMode -ErrorAction SilentlyContinue ; exit 0 }
@@ -171,6 +179,9 @@ if (!$?) { Write-Warning ($script:msg.TVerRecVersionCheckFailed) }
 # ダウンロード対象キーワードのパス
 $script:keywordFileSamplePath = Join-Path $script:sampleDir 'keyword.sample.conf'
 $script:keywordFilePath = Join-Path $script:confDir 'keyword.conf'
+# 番組が見つからないキーワードの記録のパス
+$script:keywordMissingFilePath = Join-Path $script:dbDir 'keyword_missing.csv'
+$script:keywordMissingLockFilePath = Join-Path $script:lockDir 'keyword.lock'
 
 # ダウンロード対象外番組のパス
 $script:ignoreFileSamplePath = Join-Path $script:sampleDir 'ignore.sample.conf'

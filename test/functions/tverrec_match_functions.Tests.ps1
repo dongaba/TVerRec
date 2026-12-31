@@ -186,7 +186,7 @@ Describe 'Get-VideoCountMessage' {
 #----------------------------------------------------------------------
 Describe 'Add-EpisodeFromKeyword' {
 	# TVerの関数(tver_functions.ps1)は、このテストでは読み込まないため、代わりを用意する
-	BeforeAll { function Get-VideoLinksFromKeyword { Param ($keyword) } }
+	BeforeAll { function Get-VideoLinksFromKeyword { [CmdletBinding()] Param ($keyword) } }
 	BeforeEach {
 		$script:akIDs = [System.Collections.Generic.HashSet[String]]::new()
 		$script:akMap = @{}
@@ -212,5 +212,38 @@ Describe 'Add-EpisodeFromKeyword' {
 		Add-EpisodeFromKeyword -Keyword @('series/a') -EpisodeID $script:akIDs -KeywordMap $script:akMap -MatchFunction 'Invoke-ListMatchCheck' -ToastGroup 'ListGen' | Out-Null
 		@($script:akIDs) | Should -Be @('ep1')
 		Should -Invoke Invoke-HistoryMatchCheck -Times 0 -Exactly
+	}
+	It '番組が見つからなかったキーワードを記録し、見つかったものと、警告が出たものは記録しないこと' {
+		Mock Update-MissingKeyword {}
+		Mock Get-VideoLinksFromKeyword {
+			if ($keyword -eq 'series/a') { return @('ep1') }
+			if ($keyword -eq 'series/error') { Write-Warning 'timeout' }
+			return @()
+		}
+		Add-EpisodeFromKeyword -Keyword @('series/a', 'series/gone #終わった番組', 'series/error') -EpisodeID $script:akIDs -KeywordMap $script:akMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk' 3>$null | Out-Null
+		Should -Invoke Update-MissingKeyword -Times 1 -Exactly -ParameterFilter { (($Found -join ',') -eq 'series/a') -and (($Missing -join ',') -eq 'series/gone') }
+	}
+}
+
+Describe 'Update-MissingKeyword' {
+	BeforeEach {
+		$script:keywordMissingFilePath = Join-Path $TestDrive ('{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+		$script:keywordMissingLockFilePath = Join-Path $TestDrive 'keyword.lock'
+		Mock Wait-FileLock {}
+		Mock Unlock-File {}
+	}
+	AfterEach { $script:keywordMissingFilePath = '' }
+	It '初めて見つからなかった日を残し、見つかったものと、検索しなくなったものは消すこと' {
+		Set-Content -LiteralPath $script:keywordMissingFilePath -Encoding UTF8 -Value '"keyword","since"', '"series/a","2026-01-02"', '"series/b","2026-01-03"', '"series/c","2026-01-04"'
+		Update-MissingKeyword -Found 'series/b' -Missing 'series/a', 'フリー"ワード', 'mypage/fav'
+		$rows = @(Import-Csv -LiteralPath $script:keywordMissingFilePath -Encoding UTF8)
+		$rows.keyword | Should -Be @('series/a', 'フリー"ワード')
+		$rows[0].since | Should -Be '2026-01-02'
+		$rows[1].since | Should -Be ([DateTime]::Now.ToString('yyyy-MM-dd'))
+	}
+	It '記録するファイルのパスがなければ、何もしないこと' {
+		$script:keywordMissingFilePath = ''
+		{ Update-MissingKeyword -Found @() -Missing 'a' } | Should -Not -Throw
+		Should -Invoke Wait-FileLock -Times 0 -Exactly
 	}
 }

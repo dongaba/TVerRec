@@ -94,7 +94,8 @@ function Get-WebKeyword {
 			[System.Collections.Specialized.OrderedDictionary]
 			stamp(保存するときに渡す目印)、favorite(TVerのお気に入り)、connected(お気に入りを読むための認証情報があるか)、
 			groups(選択肢。on は有効かどうか)、
-			others(選択肢にない、番組やフリーワードなど。無効にした番組も含む)。
+			others(選択肢にない、番組やフリーワードなど。無効にした番組も含む)、
+			missing(有効なもののうち、最後に検索したときに番組が見つからなかったもの。since は、いつから見つからないか)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
@@ -135,7 +136,36 @@ function Get-WebKeyword {
 		name    = [String]$script:msg.WebKeywordFavorite
 		on      = $entries.Contains($script:webKeywordFavorite) -and $entries[$script:webKeywordFavorite].Enabled
 	}
-	return [Ordered]@{ stamp = $file.stamp ; favorite = $favorite ; connected = (Test-WebMyPageSetting) ; groups = $groups ; others = $others }
+	return [Ordered]@{ stamp = $file.stamp ; favorite = $favorite ; connected = (Test-WebMyPageSetting) ; groups = $groups ; others = $others ; missing = @(Get-WebMissingKeyword -Entry $entries) }
+}
+
+#----------------------------------------------------------------------
+# 番組が見つからないキーワード
+#----------------------------------------------------------------------
+function Get-WebMissingKeyword {
+	<#
+		.SYNOPSIS
+			有効なキーワードのうち、最後に検索したときに番組が見つからなかったものを返します。
+
+		.PARAMETER Entry
+			キーワードファイルの内容(キーワードごとに、ConvertFrom-WebKeywordLineの結果)。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary[]] keyword、name、since(yyyy-MM-dd)。見つからない期間の長い順。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary[]])]
+	Param ([Parameter(Mandatory = $true)][System.Collections.IDictionary]$Entry)
+	$filePath = [String](Get-Variable -Name keywordMissingFilePath -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+	if (!$filePath -or !(Test-Path -LiteralPath $filePath -PathType Leaf)) { return @() }
+	try { $rows = @(Import-Csv -LiteralPath $filePath -Encoding UTF8 -ErrorAction Stop) }
+	catch { Write-Debug $_.Exception.Message ; return @() }
+	$items = foreach ($row in $rows) {
+		# 書き方(URLか「種類/ID」か)が違っても同じキーワードだと分かるように、形をそろえて比べる
+		$parsed = ConvertFrom-WebKeywordLine -Line ([String]$row.keyword)
+		if (($null -eq $parsed) -or !$Entry.Contains($parsed.Keyword) -or !$Entry[$parsed.Keyword].Enabled -or ($row.since -notmatch '^\d{4}-\d\d-\d\d$')) { continue }
+		[Ordered]@{ keyword = $parsed.Keyword ; name = $Entry[$parsed.Keyword].Name ; since = [String]$row.since }
+	}
+	return @($items | Sort-Object -Property { $_.since } -Stable)
 }
 
 #----------------------------------------------------------------------

@@ -122,6 +122,43 @@ function Get-YtdlMp4Argument {
 }
 
 #----------------------------------------------------------------------
+# youtube-dlの字幕ファイル保存用引数の生成
+#----------------------------------------------------------------------
+function Get-YtdlSubtitleFileArgument {
+	<#
+		.SYNOPSIS
+			字幕ファイル(.srt)を番組ファイルと同じフォルダに保存する引数を生成します。
+
+		.DESCRIPTION
+			字幕ファイルの名前は「番組ファイル名.言語.srt」になります。
+			番組ファイルと違って、はじめから最終的な名前で保存するため、ダウンロード後の名前の変更は不要です。
+
+		.PARAMETER SaveDir
+			番組ファイルを保存するフォルダを指定します。
+
+		.PARAMETER FileName
+			番組ファイルの、最終的な名前を指定します。
+
+		.OUTPUTS
+			[String[]]
+			youtube-dlの引数の配列。字幕ファイルを保存しない設定なら、空の配列。
+	#>
+	[OutputType([String[]])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$SaveDir,
+		[Parameter(Mandatory = $true)][String]$FileName
+	)
+	if (!$script:saveSubtitleFile) { return @() }
+	# * 「%」は、youtube-dlのファイル名の書式で特別な意味を持つため、二重にする
+	$baseName = [IO.Path]::GetFileNameWithoutExtension($FileName).Replace('%', '%%')
+	return @(
+		'--write-subs --sub-langs all --convert-subs srt'
+		('--paths "subtitle:{0}"' -f (Format-YtdlDirPath -Path $SaveDir))
+		('--output "subtitle:{0}.%(ext)s"' -f $baseName)
+	)
+}
+
+#----------------------------------------------------------------------
 # スクリプト終了時にバックグラウンドジョブを停止する処理の登録
 #----------------------------------------------------------------------
 function Register-JobCleanup {
@@ -299,6 +336,8 @@ function Invoke-Ytdl {
 
 	$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs $script:ytdlBaseArgs -SaveDir $saveDir -TempDir $tmpDir)
 	if ($script:videoContainerFormat -eq 'mp4') { $ytdlArgs += Get-YtdlMp4Argument }
+	# * 同じ種類の指定は、後ろのものが優先されるため、Get-YtdlMp4Argumentより後に付ける
+	$ytdlArgs += Get-YtdlSubtitleFileArgument -SaveDir $fileDir -FileName $VideoInfo.fileName
 
 	$pwshRemoveIfExists = 'Remove-Item -LiteralPath ''{0}'' -Force -ErrorAction SilentlyContinue' -f $filePath.Replace("'", "''")
 	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir.Replace("'", "''"), $VideoInfo.episodeID, $script:videoContainerFormat)

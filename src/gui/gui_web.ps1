@@ -175,6 +175,8 @@ try {
 		Update-WebJobState
 		# 無限一括ダウンロードを自動で始める予定があれば、始める
 		Start-WebLoopIfDue
+		# 「終わったらPCの電源を切る」が選ばれていて、時間になっていれば、電源を切る
+		Invoke-WebPowerOffIfDue
 		# 届いている要求を処理する(届いていなければ、少しだけ待つ)
 		if ($null -ne $webGui) { Invoke-WebPendingRequest -Listener $webGui.Listener | Out-Null }
 		else { Start-Sleep -Milliseconds 500 }
@@ -191,6 +193,7 @@ try {
 	# 終了処理(画面の終了ボタン・Ctrl+C・ターミナルを閉じたとき、のどれでも実行する)
 	# * 先に、待ち受けの情報を消す(終了の途中で、もう一度起動されたときに、終了するほうの画面を開こうとしないため)
 	Remove-WebInstanceInfo -Token $script:webToken
+	Stop-SleepPrevention
 	Stop-WebGui -Listener $(if ($null -ne $webGui) { $webGui.Listener })
 	# エラーで止まったときは、内容を読めるように、ウィンドウを元に戻す
 	# macOSのターミナルは、終了してもウィンドウが残るので、Dockに溜まらないように、いつも元に戻す

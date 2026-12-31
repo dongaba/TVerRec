@@ -293,4 +293,51 @@ function Find-IgnoreMatchedIndex {
 		UsedTitle = [String[]]$usedTitles.ToArray()
 	}
 }
+#----------------------------------------------------------------------
+# 予告や解説放送版など、本編ではない番組の判定
+#----------------------------------------------------------------------
+function Get-NonMainEpisodeTag {
+	<#
+		.SYNOPSIS
+			番組の名前から、本編ではないことを表すかっこ書き(【予告】、【解説放送版】など)を探します。
+
+		.DESCRIPTION
+			かっこの中の文字全体が、次のどれかに当てはまるときだけ、本編ではないと判定します。
+			- 予告(次回予告、本予告、1話予告、30秒予告など)、PR、スポット、番宣、ダイジェスト
+			- 解説放送版、手話付き、スマホ用
+			かっこの外の文字は見ません(「予告」「ダイジェスト」などが、本編の題名に使われることがあるため)。
+			「解説」だけのものは、ニュースの解説などにも使われるため、対象にしません。
+
+		.PARAMETER Name
+			調べる名前(エピソード名、シリーズ名など)を指定します。
+
+		.OUTPUTS
+			[String]
+			見つかったかっこ書き(かっこを含む)。本編なら空文字。
+
+		.EXAMPLE
+			Get-NonMainEpisodeTag -Name 'ドラマ', '【1話予告】新しい日々'
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][AllowEmptyCollection()][String[]]$Name)
+	$episodeNumber = '#?\d+話?|第\d+話'
+	$nonMainPattern = '^(?:' + (@(
+			('(?:本|次回|次週|最新|新|特別|最終回|最終話|スペシャル|メイン|特報|WEB|ロング|ショート|番組|\d+秒|{0})*予告(?:編|篇|動画|映像|[A-Z]|\d+)?' -f $episodeNumber)
+			'(?:\d+秒|番組)?(?:PR|スポット|SPOT|CM)(?:動画|映像|[A-Z]|\d+)?'
+			'番宣(?:動画|映像)?'
+			'ダイジェスト(?:版|動画|映像)?'
+			'解説放送(?:版|付き|つき|あり)?'
+			'手話(?:通訳|放送|付き|つき|入り|版|あり)*'
+			'スマホ(?:用|版)|縦型(?:動画|版)?'
+		) -join '|') + ')$'
+	foreach ($text in $Name) {
+		if ([String]::IsNullOrEmpty($text)) { continue }
+		# 全角と半角の違いをそろえてから調べる
+		foreach ($match in [Regex]::Matches($text.Normalize([Text.NormalizationForm]::FormKC), '[【\[<(〈《](?<tag>[^【】\[\]<>()〈〉《》]+)[】\]>)〉》]')) {
+			if (($match.Groups['tag'].Value -replace '[\s・_-]') -match $nonMainPattern) { return $match.Value }
+		}
+	}
+	return ''
+}
+
 #endregion ダウンロード対象外リスト関連

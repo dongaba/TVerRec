@@ -82,6 +82,15 @@ Describe 'Update-VideoList' {
 		Should -Invoke Update-IgnoreList -Times 1 -Exactly -ParameterFilter { $ignoreTitle -eq 'テスト番組' }
 		Should -Invoke Write-Warning -Times 1 -Exactly
 	}
+	It '本編だけをダウンロードする設定では、予告を対象外にして、理由を記録すること' {
+		Mock Get-VideoInfo { $info = New-TestListVideoInfo ; $info.episodeName = '【予告】第3話' ; $info }
+		Update-VideoList -Keyword 'k' -EpisodeID 'epLIST0001' | Out-Null
+		$script:skipNonMainEpisode = $true
+		try { Update-VideoList -Keyword 'k' -EpisodeID 'epLIST0001' 3>$null | Out-Null } finally { $script:skipNonMainEpisode = $false }
+		$rows = @(Import-Csv -LiteralPath $script:listFilePath -Encoding UTF8)
+		$rows.episodeID | Should -Be @('epLIST0001', '#epLIST0001')
+		$rows.ignoreWord | Should -Be @('', '【予告】')
+	}
 	It 'エピソード名だけに合致する場合も対象外として扱うこと' {
 		Mock Read-IgnoreList { @('第3話') }
 		Update-VideoList -keyword 'k' -episodeID 'epLIST0001' 3>$null | Out-Null

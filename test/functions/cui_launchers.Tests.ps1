@@ -30,6 +30,7 @@ Describe 'cuiフォルダの起動ファイル' {
 		@{ name = 'b.delete_trash' }
 		@{ name = 'c.validate_video' }
 		@{ name = 'd.move_video' }
+		@{ name = 'e.repair_subtitle' }
 		@{ name = 'x.generate_list' }
 		@{ name = 'y.download_list' }
 		@{ name = 'z.download_single' }
@@ -70,7 +71,7 @@ Describe 'cuiフォルダの起動ファイル' {
 	It 'winとunixに、同じ名前の起動ファイルがそろっていて、元の場所には残っていないこと' {
 		$win = @(Get-ChildItem -LiteralPath (Join-Path $script:repoRoot 'win/cui') -File).BaseName | Sort-Object
 		$unix = @(Get-ChildItem -LiteralPath (Join-Path $script:repoRoot 'unix/cui') -File).BaseName | Sort-Object
-		$win.Count | Should -Be 9
+		$win.Count | Should -Be 10
 		$unix | Should -Be $win
 		foreach ($name in $win) {
 			Join-Path $script:repoRoot ('win/{0}.cmd' -f $name) | Should -Not -Exist
@@ -94,7 +95,7 @@ Describe 'win/common.cmd(Windowsの起動ファイルの共通処理)' {
 
 	It '呼び出している処理が、すべて common.cmd にあること' {
 		$calls = @($script:winText.Values).ForEach({ [Regex]::Matches($_, '(?m)^call \.\\common\.cmd (\w+)').ForEach({ $_.Groups[1].Value }) })
-		$calls.Count | Should -Be 10
+		$calls.Count | Should -Be 11
 		foreach ($name in $calls | Sort-Object -Unique) {
 			$script:winText['common.cmd'] | Should -Match ('(?m)^if "%~1"=="{0}" goto :{0}\r?$' -f $name)
 			$script:winText['common.cmd'] | Should -Match ('(?m)^:{0}\r?$' -f $name)
@@ -109,6 +110,6 @@ Describe 'win/common.cmd(Windowsの起動ファイルの共通処理)' {
 	}
 
 	It 'スクリプトの実行と、呼び出し元に戻る処理が、同じ行にあること(実行中に更新されても、置き換わったファイルの続きを読まない)' {
-		@(($script:winText['common.cmd'] -split "`r`n") -match '%~2').Trim() | Should -Be @('pwsh -NoProfile -ExecutionPolicy Unrestricted "%~2" & exit /b')
+		@(($script:winText['common.cmd'] -split "`r`n") -match '%~2').Trim() | Should -Be @('pwsh -NoProfile -ExecutionPolicy Unrestricted "%~2" %3 %4 %5 %6 %7 %8 %9 & exit /b')
 	}
 }

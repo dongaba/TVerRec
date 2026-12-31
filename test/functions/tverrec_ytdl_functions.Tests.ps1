@@ -402,6 +402,25 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 		$script:spParams['ArgumentList'] | Should -Not -Match '--merge-output-format'
 		$script:spParams['ArgumentList'] | Should -Not -Match '--embed-'
 	}
+	It 'Invoke-Ytdl: 字幕ファイルを残す設定では、番組ファイルと同じ場所・同じ名前で保存する引数を、最後に付けること(<_>)' -ForEach @('mp4', 'ts') {
+		$script:videoContainerFormat = $_
+		$script:saveSubtitleFile = $true
+		try { Invoke-YtdlVariant -Name 'Invoke-Ytdl' 6>$null } finally { $script:saveSubtitleFile = $false }
+		$arguments = $script:spParams['ArgumentList']
+		$arguments | Should -Match '--write-subs --sub-langs all --convert-subs srt'
+		$arguments | Should -Match '--output "subtitle:番組\.%\(ext\)s"'
+		[Regex]::Matches($arguments, '--paths "subtitle:([^"]+)"')[-1].Groups[1].Value | Should -BeLike '*download'
+	}
+	It 'Invoke-Ytdl: 字幕ファイルを残さない設定では、字幕ファイルの引数を付けないこと' {
+		$script:videoContainerFormat = 'ts'
+		$script:saveSubtitleFile = $false
+		Invoke-YtdlVariant -Name 'Invoke-Ytdl' 6>$null
+		$script:spParams['ArgumentList'] | Should -Not -Match 'subtitle:|--write-subs'
+	}
+	It 'Get-YtdlSubtitleFileArgument: 番組名の「%」を二重にすること' {
+		$script:saveSubtitleFile = $true
+		try { Get-YtdlSubtitleFileArgument -SaveDir '/tmp' -FileName '100%.mp4' | Should -Contain '--output "subtitle:100%%.%(ext)s"' } finally { $script:saveSubtitleFile = $false }
+	}
 	Context 'デバッグモード' {
 		BeforeEach {
 			$script:debugMode = $true

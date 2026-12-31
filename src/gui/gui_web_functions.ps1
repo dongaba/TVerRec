@@ -68,6 +68,7 @@ function Get-WebJobDefinition {
 		btnDelete   = @{ Script = 'delete_trash.ps1' ; Message = 'ProcessDelete' }
 		btnValidate = @{ Script = 'validate_video.ps1' ; Message = 'ProcessValidate' }
 		btnMove     = @{ Script = 'move_video.ps1' ; Message = 'ProcessMove' }
+		btnRepair   = @{ Script = 'repair_subtitle.ps1' ; Message = 'ProcessRepair' }
 	}
 }
 
@@ -108,6 +109,9 @@ function Initialize-WebGuiState {
 	$script:webRunning = ''
 	$script:webJob = $null
 	$script:webForceStopRequested = $false
+	# 終わったらPCの電源を切るかどうかと、電源を切る時刻(処理が終わってから決まる)。保存はせず、1回だけ有効
+	$script:webPowerOff = $false
+	$script:webPowerOffAt = $null
 	$script:webExitRequested = $false
 	$script:webContextTask = $null
 	# このPCのブラウザーに、画面が表示されたかどうか
@@ -368,6 +372,7 @@ function Get-WebInitData {
 		# 「ほかの端末で開く」の画面を使えるかどうか(合言葉で開いた端末からは、使えない)
 		canRemote   = !$script:webContainer -and !$VideoOnly -and (!$Remote -or $Device)
 		videoOnly   = [Boolean]$VideoOnly
+		canPowerOff = !$script:webContainer -and !$VideoOnly
 		isRemote    = [Boolean]$Remote
 		hostName    = [System.Net.Dns]::GetHostName()
 		logLimit    = if ((Test-Path Variable:Script:guiMaxExecLogLines) -and ([Int]$script:guiMaxExecLogLines -gt 0)) { [Int]$script:guiMaxExecLogLines } else { 0 }
@@ -394,7 +399,7 @@ function Get-WebStateData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input。
+			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -426,6 +431,7 @@ function Get-WebStateData {
 		statusKind = [String]$script:webStatusKind
 		progress   = Get-WebProgressData
 		input      = [Boolean]$script:webBridge.Pending
+		powerOff   = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
 	}
 }
 
@@ -439,12 +445,12 @@ function New-WebProgressHolder {
 
 		.OUTPUTS
 			[Hashtable]
-			Current(進み具合。なければ$null)と、Titles(ダウンロードを始めた番組の、エピソードIDとファイル名)。
+			Current(進み具合。なければ$null)、StopAfterRound(連続実行を、1周の終わりで止めるかどうか)、Titles(ダウンロードを始めた番組の、エピソードIDとファイル名)。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '入れ物を作るだけ')]
 	[OutputType([Hashtable])]
 	Param ()
-	return [Hashtable]::Synchronized(@{ Current = $null ; Titles = [System.Collections.Concurrent.ConcurrentDictionary[String, String]]::new() })
+	return [Hashtable]::Synchronized(@{ Current = $null ; StopAfterRound = $false ; Titles = [System.Collections.Concurrent.ConcurrentDictionary[String, String]]::new() })
 }
 
 #----------------------------------------------------------------------

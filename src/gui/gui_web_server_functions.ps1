@@ -407,7 +407,10 @@ function Invoke-WebRequestHandler {
 		}
 		'GET /api/processes' { return (New-WebJsonResponse -Data (Get-WebProcessData) -HideSecret:$isRemote) }
 		'POST /api/run' {
-			switch (Start-WebJob -Name ([String]$body['name'])) {
+			# URLを付けた個別ダウンロード(TVerのページから番組を追加したときに使う)。TVerのエピソードのURLだけを受け付ける
+			$urls = @(@($body['urls']).Where({ $null -ne $_ }).ForEach({ [String]$_ }))
+			if (($urls.Count -ne 0) -and (([String]$body['name'] -ne 'btnSingle') -or ($urls.Count -gt 20) -or ($urls -cnotmatch '\Ahttps://tver\.jp/episodes/[a-z0-9]{8,16}\z'))) { return (New-WebJsonResponse -Status 400 -Data @{ error = 'bad url' }) }
+			switch (Start-WebJob -Name ([String]$body['name']) -Url $urls) {
 				'unknown' { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown job' }) }
 				'busy' { return (New-WebJsonResponse -Status 409 -Data @{ error = 'busy' }) }
 			}
@@ -415,6 +418,11 @@ function Invoke-WebRequestHandler {
 		}
 		'POST /api/stop' {
 			Stop-WebJob | Out-Null
+			return (New-WebJsonResponse -Data @{ ok = $true })
+		}
+		'POST /api/poweroff' {
+			$reason = Set-WebPowerOff -Enabled ([Boolean]$body['on'])
+			if ($reason) { return (New-WebJsonResponse -Status 409 -Data @{ error = $reason }) }
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'POST /api/input' {

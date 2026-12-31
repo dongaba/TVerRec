@@ -44,10 +44,10 @@ function Get-UserSettingAttribute {
 		'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'ytdlTimeoutSec',
 		'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopCycle', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
 		'enableMultithread', 'multithreadNum', 'disableToastNotification', 'rateLimit', 'timeoutSec',
-		'guiMaxExecLogLines', 'guiMinimizeWindow', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
+		'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'execLogRetentionDays', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
 		'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'preferredYoutubedl', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg',
 		'disableCheckPowerShellUpdate', 'forceSoftwareDecodeFlag', 'simplifiedValidation', 'disableValidation', 'sitemapParseEpisodeOnly',
-		'downloadWhenEpisodeIdChanged', 'detailedProgress', 'embedSubtitle', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
+		'downloadWhenEpisodeIdChanged', 'skipNonMainEpisode', 'detailedProgress', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 		'windowShowStyle', 'ffmpegDecodeOption', 'ytdlOption', 'ytdlNonTVerFileName', 'forceSingleDownload', 'extractDescTextToList',
 		'listGenHistoryCheck', 'skipEndedEpisodeInList', 'updateChannel', 'videoContainerFormat', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir',
 		'deleteUnrenamedFile', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove', 'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs',
@@ -325,7 +325,7 @@ function ConvertTo-UserSettingLine {
 	# * 文字列の設定項目まで数値として書き出すと、先頭の0が失われ、文字列としての処理(TrimEndなど)もエラーになる
 	$numericAttributes = @(
 		'$script:parallelDownloadFileNum', '$script:parallelDownloadNumPerFile', '$script:ytdlTimeoutSec',
-		'$script:minDownloadWorkDirCapacity', '$script:minDownloadBaseDirCapacity', '$script:loopCycle',
+		'$script:minDownloadWorkDirCapacity', '$script:minDownloadBaseDirCapacity', '$script:loopCycle', '$script:execLogRetentionDays',
 		'$script:multithreadNum', '$script:rateLimit', '$script:timeoutSec',
 		'$script:guiMaxExecLogLines', '$script:histRetentionPeriod', '$script:fileNameLengthMax'
 	)

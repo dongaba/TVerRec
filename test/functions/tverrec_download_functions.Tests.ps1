@@ -596,6 +596,29 @@ Describe 'Resolve-DownloadDecision' {
 	}
 }
 
+Describe 'Register-IgnoredVideo(本編だけをダウンロードする設定)' {
+	BeforeEach {
+		Mock Write-Warning {}
+		Mock Get-IgnoreListCached { @() }
+		Mock Format-HistoryRecord { [PSCustomObject]@{ videoName = $VideoInfo.fileName } }
+		$script:rivInfo = [PSCustomObject]@{ fileRelPath = 'a/a.mp4' ; fileName = 'a.mp4' ; seriesName = 'ドラマ' ; episodeName = '【予告】第1話' }
+	}
+	It '指定したときだけ、予告を対象外として記録すること' {
+		$result = $null
+		Register-IgnoredVideo -VideoInfo $script:rivInfo -Result ([Ref]$result)
+		$result | Should -BeNullOrEmpty
+		Register-IgnoredVideo -VideoInfo $script:rivInfo -Result ([Ref]$result) -MainEpisodeOnly
+		$result.videoName | Should -BeExactly '-- IGNORED --'
+	}
+	It '本編は、指定しても対象外にしないこと' {
+		$script:rivInfo.episodeName = '第1話 殺人予告'
+		$result = $null
+		Register-IgnoredVideo -VideoInfo $script:rivInfo -Result ([Ref]$result) -MainEpisodeOnly
+		$result | Should -BeNullOrEmpty
+		$script:rivInfo.fileName | Should -BeExactly 'a.mp4'
+	}
+}
+
 Describe 'Save-VideoHistory' {
 	BeforeEach {
 		$script:svhHist = Join-Path $TestDrive ('h{0}.csv' -f [Guid]::NewGuid().ToString('N'))

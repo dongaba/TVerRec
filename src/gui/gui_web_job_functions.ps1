@@ -35,13 +35,16 @@ function Start-WebJob {
 		.PARAMETER Name
 			処理ボタンの名前(btnLoopなど)。
 
+		.PARAMETER Url
+			個別ダウンロードで、入力を待たずにダウンロードする番組のURL。指定すると、その番組だけをダウンロードして終わります。
+
 		.OUTPUTS
 			[String]
 			起動したら'started'、知らない名前なら'unknown'、他の処理が実行中なら'busy'。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面の処理ボタンからのみ呼び出す')]
 	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name)
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name, [Parameter(Mandatory = $false)][String[]]$Url = @())
 	$definition = Get-WebJobDefinition
 	if (!$definition.Contains($Name)) { return 'unknown' }
 	if ($script:webRunning) { return 'busy' }
@@ -52,8 +55,18 @@ function Start-WebJob {
 	$script:webForceStopRequested = $false
 	$script:webBridge.Pending = $false
 	$script:webBridge.Queue.Clear()
+	if ($Url.Count -ne 0) {
+		# 続けて空の入力を渡して、1回で終わらせる
+		$script:webBridge.Queue.Enqueue($Url -join "`n")
+		$script:webBridge.Queue.Enqueue('')
+	}
+	# 電源を切るまでの待ち時間に、次の処理を始めたときは、その処理が終わってから切る
+	$script:webPowerOffAt = $null
+	if ($script:saveExecLog) { Remove-OldExecLog }
+	if ($script:preventSleep) { Start-SleepPrevention }
 	# 止めた処理が、あとから進み具合を書き込んでも混ざらないように、入れ物ごと新しくする
 	$script:webProgress = New-WebProgressHolder
+	$script:webProgress.StopAfterRound = $script:webPowerOff
 	$script:webStatusKey = $definition[$Name].Message
 	$script:webStatusKind = 'running'
 	$scriptPath = Join-Path $script:scriptRoot $definition[$Name].Script
@@ -87,18 +100,21 @@ function Update-WebJobState {
 	if ($null -eq $job) { return }
 	$jobState = [String]$job.State
 	$isJobFinished = $jobState -in 'Completed', 'Failed', 'Stopped'
+	$logLines = [System.Collections.Generic.List[String]]::new()
 	foreach ($record in @(Receive-Job -Job $job *>&1)) {
 		# 例外で終了した処理では、Receive-Jobが、呼び出すたびに、終了の理由(同じ例外)をエラーとして返す。
 		# 実行中と確かめた直後に処理が終了した回の分は入れずに、終了を確かめた回の分だけを入れる(同じエラーを、実行ログに2回入れない)
 		if (!$isJobFinished -and ($record -is [System.Management.Automation.ErrorRecord]) -and ($null -ne $job.JobStateInfo.Reason) -and [Object]::ReferenceEquals($record.Exception, $job.JobStateInfo.Reason)) { continue }
 		$script:webActiveAt = [DateTime]::UtcNow
 		Add-WebLog -Text ([String]$record) -Type (Get-WebLogType -Record $record)
+		$logLines.Add([String]$record)
 		# コンテナでは、docker logs でも見られるように、標準出力にも出す
 		if ($script:webContainer) { Write-WebConsoleLog -Record $record }
 	}
+	if ($script:saveExecLog) { Add-ExecLog -Line $logLines }
 	if (!$isJobFinished) { return }
 	# 自動で始めた無限一括ダウンロードが、強制停止していないのに止まったら、少し待って始め直す
-	if ($script:webKeepLoop -and ($script:webRunning -eq 'btnLoop') -and !$script:webForceStopRequested) {
+	if ($script:webKeepLoop -and ($script:webRunning -eq 'btnLoop') -and !$script:webForceStopRequested -and !$script:webPowerOff) {
 		$waitSec = 60
 		$script:webLoopStartAt = [DateTime]::UtcNow.AddSeconds($waitSec)
 		$retryMessage = [String]$script:msg.WebGuiLoopRetry -f $waitSec
@@ -112,6 +128,16 @@ function Update-WebJobState {
 	if ($script:webForceStopRequested) { $script:webStatusKey = 'ProcessForceStopped' ; $script:webStatusKind = 'stopped' }
 	elseif ($jobState -eq 'Failed') { $script:webStatusKey = 'WebProcessFailed' ; $script:webStatusKind = 'failed' }
 	else { $script:webStatusKey = 'ProcessCompleted' ; $script:webStatusKind = 'completed' }
+	Stop-SleepPrevention
+	if ($script:webPowerOff) {
+		# 強制停止したときは、続けてPCを使うとみなして、電源を切らない
+		if ($script:webForceStopRequested) { Set-WebPowerOff -Enabled $false | Out-Null }
+		else {
+			$waitSec = 60
+			$script:webPowerOffAt = [DateTime]::UtcNow.AddSeconds($waitSec)
+			Add-WebLog -Text ([String]$script:msg.WebPowerOffSoon -f $waitSec) -Type 'Warning'
+		}
+	}
 	$script:webForceStopRequested = $false
 	Invoke-GarbageCollection
 }
@@ -136,6 +162,74 @@ function Start-WebLoopIfDue {
 	Param ()
 	if (($null -eq $script:webLoopStartAt) -or ([DateTime]::UtcNow -lt $script:webLoopStartAt) -or $script:webRunning) { return }
 	Start-WebJob -Name 'btnLoop' | Out-Null
+}
+
+#----------------------------------------------------------------------
+# 終わったらPCの電源を切る
+#----------------------------------------------------------------------
+function Set-WebPowerOff {
+	<#
+		.SYNOPSIS
+			実行中の処理が終わったらPCの電源を切るかどうかを切り替えます。
+
+		.DESCRIPTION
+			保存する設定ではなく、選んだときに実行している処理にだけ有効です。
+			連続実行は、1周の終わりで止めます。処理が終わってから、電源を切るまでの待ち時間の間も、取り消せます。
+
+		.PARAMETER Enabled
+			電源を切るなら$true、取り消すなら$false。
+
+		.OUTPUTS
+			[String]
+			切り替えたら空文字。切り替えられないときは、画面に表示する理由。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面の切り替えと、強制停止からのみ呼び出す')]
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][Boolean]$Enabled)
+	if ($Enabled) {
+		if (!$script:webRunning -or $script:webForceStopRequested) { return [String]$script:msg.WebPowerOffNotRunning }
+		if ($script:webContainer -or !(Test-PowerOffAvailable)) { return [String]$script:msg.WebPowerOffUnavailable }
+		Request-PowerOffPermission
+	}
+	$script:webPowerOff = $Enabled
+	$script:webPowerOffAt = $null
+	$script:webProgress.StopAfterRound = $Enabled
+	return ''
+}
+
+function Get-WebPowerOffSecond {
+	<#
+		.SYNOPSIS
+			PCの電源を切るまでの残りの秒数を返します。
+
+		.OUTPUTS
+			[Int]
+			残りの秒数。電源を切る予定がないときと、処理がまだ終わっていないときは$null。
+	#>
+	[OutputType([Int])]
+	Param ()
+	if ($null -eq $script:webPowerOffAt) { return $null }
+	return [Int][Math]::Max(0, [Math]::Ceiling(($script:webPowerOffAt - [DateTime]::UtcNow).TotalSeconds))
+}
+
+function Invoke-WebPowerOffIfDue {
+	<#
+		.SYNOPSIS
+			PCの電源を切る時刻($script:webPowerOffAt)を過ぎていて、処理が動いていなければ、電源を切ります。
+
+		.DESCRIPTION
+			待ち受けのループから、繰り返し呼び出します。失敗したときは、実行ログに理由を表示して、やめます。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param ()
+	if (($null -eq $script:webPowerOffAt) -or ([DateTime]::UtcNow -lt $script:webPowerOffAt) -or $script:webRunning) { return }
+	Set-WebPowerOff -Enabled $false | Out-Null
+	Add-WebLog -Text ([String]$script:msg.WebPowerOffNow)
+	$reason = Invoke-ComputerPowerOff
+	if ($reason) { Add-WebLog -Text ([String]$script:msg.WebPowerOffFailed -f $reason) -Type 'Warning' }
 }
 
 #----------------------------------------------------------------------

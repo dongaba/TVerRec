@@ -218,6 +218,7 @@ function Update-VideoList {
 		.DESCRIPTION
 			指定されたキーワードでTVer番組を検索し、ダウンロードリストを作成します。
 			無視リストに登録されている番組は除外されます。
+			$script:skipNonMainEpisodeが有効なときは、本編ではない番組(予告、解説放送版など)も除外されます。
 
 		.PARAMETER Keyword
 			検索キーワードを指定します。
@@ -258,6 +259,14 @@ function Update-VideoList {
 				$videoInfo.episodeID = ('#{0}' -f $videoInfo.episodeID)
 				break
 			}
+		}
+	}
+	# 本編だけをダウンロードする設定なら、予告や解説放送版なども対象外にする
+	if (!$ignore -and $script:skipNonMainEpisode) {
+		$ignoreWord = Get-NonMainEpisodeTag -Name @($videoInfo.episodeName, $videoInfo.seriesName)
+		if ($ignoreWord) {
+			$ignore = $true
+			$videoInfo.episodeID = ('#{0}' -f $videoInfo.episodeID)
 		}
 	}
 	$videoInfo | Add-Member -MemberType NoteProperty -Name 'ignoreWord' -Value $ignoreWord

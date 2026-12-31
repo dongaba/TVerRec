@@ -290,6 +290,46 @@ function Repair-SubtitleTiming {
 }
 
 #----------------------------------------------------------------------
+# 番組ファイルの隣に保存した字幕ファイルの0秒字幕の修復
+#----------------------------------------------------------------------
+function Repair-SubtitleFile {
+	<#
+		.SYNOPSIS
+			番組ファイルの隣に保存した字幕ファイル(.srt)から0秒字幕を検出し、マージして保存し直します。
+
+		.DESCRIPTION
+			0秒字幕がない字幕ファイルは変更しません。保存し直すときも、更新日時は変えません。
+
+		.PARAMETER VideoPath
+			番組ファイルのパスを指定します。
+
+		.OUTPUTS
+			[Boolean]
+			1つ以上の字幕ファイルを直した場合は$true、それ以外は$falseを返します。
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][String]$VideoPath)
+	$isRepaired = $false
+	foreach ($subtitleFile in @(Get-VideoSubtitleFile -VideoPath $VideoPath)) {
+		$stagedPath = '{0}.tmp' -f $subtitleFile.Path
+		try {
+			$text = [String](Get-Content -LiteralPath $subtitleFile.Path -Raw -Encoding UTF8 -ErrorAction Stop)
+			$result = Merge-ZeroDurationSubtitle -SrtText $text
+			if ($result.MergedCount -eq 0) { continue }
+			[IO.File]::WriteAllText($stagedPath, $result.Content, [Text.UTF8Encoding]::new($false))
+			[IO.File]::SetLastWriteTime($stagedPath, [IO.File]::GetLastWriteTime($subtitleFile.Path))
+			Move-Item -LiteralPath $stagedPath -Destination $subtitleFile.Path -Force -ErrorAction Stop
+			$isRepaired = $true
+		} catch {
+			Write-Warning ($script:msg.SubtitleTimingRepairFailed)
+			Write-Verbose $_.Exception.Message
+			Remove-Item -LiteralPath $stagedPath -Force -ErrorAction SilentlyContinue
+		}
+	}
+	return $isRepaired
+}
+
+#----------------------------------------------------------------------
 # 番組の整合性チェック
 #----------------------------------------------------------------------
 function Invoke-IntegrityCheck {
@@ -433,6 +473,7 @@ function Remove-VideoFileSafely {
 	<#
 		.SYNOPSIS
 			番組ファイルを削除します。失敗した場合は、警告に原因(例外メッセージ)も表示します。
+			番組ファイルの隣に字幕ファイル(.srt)があれば、一緒に削除します。
 
 		.PARAMETER Path
 			削除するファイルのパスを指定します(Resolve-ExistingPathで解決済みのパスを渡してください)。
@@ -443,8 +484,12 @@ function Remove-VideoFileSafely {
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '番組ファイルを削除する内部関数のため')]
 	[OutputType([Boolean])]
 	Param ([Parameter(Mandatory = $true)][String]$Path)
-	try { Remove-Item -LiteralPath $Path -Force -ErrorAction Stop | Out-Null ; return $true }
-	catch {
+	try {
+		$subtitleFiles = @(Get-VideoSubtitleFile -VideoPath $Path)
+		Remove-Item -LiteralPath $Path -Force -ErrorAction Stop | Out-Null
+		foreach ($subtitleFile in $subtitleFiles) { Remove-Item -LiteralPath $subtitleFile.Path -Force -ErrorAction SilentlyContinue }
+		return $true
+	} catch {
 		Write-Warning ($script:msg.DeleteVideoFailed -f $Path)
 		Write-Warning ('　{0}' -f $_.Exception.Message)
 	}

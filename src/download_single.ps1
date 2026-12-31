@@ -20,7 +20,7 @@
 		- 指定なし: CUIモードで実行（コンソールでURL入力）
 		- 'gui': GUIモードで実行（ダイアログでURL入力）
 		- 'web': ブラウザー版GUIから実行（ブラウザーの画面でURL入力。URLの受け渡しに使う入れ物を、2つ目の引数で受け取ります）
-		- その他の値: CUIモードで実行
+		- 番組のURL(複数可): 入力を待たずに、指定した番組をダウンロードして終了
 
 	.NOTES
 		前提条件:
@@ -59,6 +59,9 @@
 		# GUIモードで実行
 		.\download_single.ps1 gui
 
+		# 番組のURLを指定して実行
+		.\download_single.ps1 'https://tver.jp/episodes/epXXXXXXXX' 'https://tver.jp/episodes/epYYYYYYYY'
+
 	.OUTPUTS
 		System.Void
 		このスクリプトは以下の出力を行います：
@@ -70,11 +73,34 @@
 #>
 
 Set-StrictMode -Version Latest
-$script:guiMode = if ($args) { [String]$args[0] } else { '' }
+# 1つ目の引数がguiかwebなら、GUIからの起動。それ以外の引数は、ダウンロードする番組のURL
+$script:guiMode = if ($args -and ([String]$args[0] -in 'gui', 'web')) { [String]$args[0] } else { '' }
+$script:argumentUrls = @(if (!$script:guiMode) { @($args).Where({ ![String]::IsNullOrWhiteSpace([String]$_) }) })
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # 関数定義
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#----------------------------------------------------------------------
+# ダウンロードの完了の通知
+#----------------------------------------------------------------------
+function Show-SingleDownloadToast {
+	<#
+		.SYNOPSIS
+			始めたダウンロードがすべて終わったことを、トースト通知で知らせます。
+
+		.DESCRIPTION
+			前回の通知のあとにダウンロードを始めていなければ($script:isDownloadStartedが$falseなら)、何もしません。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param ()
+	if (!$script:isDownloadStarted) { return }
+	$script:isDownloadStarted = $false
+	Show-GeneralToast -Text1 $script:msg.SingleDownloadToastTitle -Text2 $script:msg.SingleDownloadToastText
+}
+
 #----------------------------------------------------------------------
 # ブラウザー版GUIでのURL入力
 #----------------------------------------------------------------------
@@ -100,12 +126,20 @@ function Read-WebGuiUrlInput {
 
 		.NOTES
 			強制停止を受け付けられるよう、短い間隔で確認しながら待ちます。
+			待っている間に、先に始めたダウンロードがすべて終われば、トースト通知で知らせます(終わったかどうかは、5秒ごとに確かめます)。
 	#>
 	[OutputType([String[]])]
 	Param ([Parameter(Mandatory = $true)]$Bridge)
 	$text = ''
+	# 画面から、URLを付けて始められたときは、入力欄を出さずに、そのURLを使う
+	if ($Bridge.Queue.TryDequeue([Ref]$text)) { return @(([String]$text -split '\s+').Where({ $_ -ne '' })) }
 	$Bridge.Pending = $true
-	while (!$Bridge.Queue.TryDequeue([Ref]$text)) { Start-Sleep -Milliseconds 200 }
+	$waitCount = 0
+	while (!$Bridge.Queue.TryDequeue([Ref]$text)) {
+		Start-Sleep -Milliseconds 200
+		$waitCount++
+		if ((($waitCount % 25) -eq 0) -and $script:isDownloadStarted -and ((Get-YtdlProcessCount) -eq 0)) { Show-SingleDownloadToast }
+	}
 	$Bridge.Pending = $false
 	return @(([String]$text -split '\s+').Where({ $_ -ne '' }))
 }
@@ -200,10 +234,10 @@ try {
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1'))
 
-# 実行モードの設定
-$script:guiMode = if ($args) { [String]$args[0] } else { '' }
 # ブラウザー版GUIとURLの入力を受け渡すための入れ物(ブラウザー版GUIから起動されたときだけ、2つ目の引数で渡される)
-$script:webGuiBridge = if ($args.Count -ge 2) { $args[1] } else { $null }
+$script:webGuiBridge = if ($script:guiMode -and ($args.Count -ge 2)) { $args[1] } else { $null }
+# ダウンロードを始めて、終わったことをまだ知らせていないかどうか
+$script:isDownloadStarted = $false
 
 # ジョブ管理の初期化
 Register-JobCleanup
@@ -243,7 +277,10 @@ try {
 		Suspend-Process
 
 		# URL入力処理
-		if (!$script:guiMode) {
+		if ($script:argumentUrls.Count -ne 0) {
+			# 引数で指定されたURL(1回だけ処理して、入力を待たずに終了する)
+			$script:videoPageList = $script:argumentUrls
+		} elseif (!$script:guiMode) {
 			# CUIモードでの入力
 			$script:videoPageList = @((Read-Host $script:msg.SingleDownloadCUIMessage).Trim().Split())
 		} elseif ($script:guiMode -eq 'web') {
@@ -273,7 +310,7 @@ try {
 					Write-Output ('{0}: {1}' -f $script:msg.SingleDownloadTVerURL, $videoLink)
 					# * 共有URLに付与される「?p=0」「?play=feature」などのクエリ文字列を除いてエピソードIDを抽出 (#301)
 					$episodeID = Get-EpisodeIDFromURL -Url $videoLink
-					if ($episodeID) { Invoke-VideoDownload -Keyword $keyword -EpisodeID $episodeID -Force $script:forceSingleDownload }
+					if ($episodeID) { Invoke-VideoDownload -Keyword $keyword -EpisodeID $episodeID -Force $script:forceSingleDownload ; $script:isDownloadStarted = $true }
 					else { Write-Warning ('{0}: {1}' -f $script:msg.SingleDownloadNotURL, $videoLink) }
 					break
 				}
@@ -283,6 +320,7 @@ try {
 					Write-Output ($script:msg.MediumBoldBorder)
 					Write-Output ('{0}: {1}' -f $script:msg.SingleDownloadNonTVerURL, $videoLink)
 					Invoke-NonTverYtdl $videoLink
+					$script:isDownloadStarted = $true
 					Start-Sleep -Seconds 1
 					break
 				}
@@ -291,6 +329,7 @@ try {
 				}
 			}
 		}
+		if ($script:argumentUrls.Count -ne 0) { break }
 	}
 
 	# ダウンロード完了待機
@@ -301,6 +340,9 @@ try {
 	# リネーム失敗ファイルの削除
 	Write-Output ('')
 	Remove-UnRenamedTempFile
+
+	# 終わったことを、トースト通知で知らせる
+	Show-SingleDownloadToast
 
 } catch {
 	# 直し方つきのエラーは、throwで表示されるメッセージだけで対処できるため、スタックトレースを表示しない

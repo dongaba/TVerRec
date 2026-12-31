@@ -73,7 +73,7 @@ Describe 'move_video.ps1' {
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/saved/same')).Name | Should -Be @('c.mp4')
 	}
 	It '移動先に同じ名前のフォルダが複数あるとき、番組のジャンルで移し分け、ジャンルが分からない番組は残すこと(設定: <setting>)' -ForEach @(@{ setting = 'アニメ=■Anime;ドラマ=★Drama' }, @{ setting = 'アニメ=■Anime' }, @{ setting = '' }) {
-		foreach ($name in 'アニメ版.mp4', 'アニメ版.srt', 'ドラマ版.mp4', '不明.mp4') { New-TestVideo ('down/同名の番組/{0}' -f $name) }
+		foreach ($name in 'アニメ版.mp4', 'アニメ版.srt', 'アニメ版.ja.srt', 'ドラマ版.mp4', '不明.mp4') { New-TestVideo ('down/同名の番組/{0}' -f $name) }
 		foreach ($dir in 'save/★Drama/2023/同名の番組', 'save/■Anime/同名の番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
 		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting '$script:preferredLanguage = ''ja-JP''', ('$script:moveDirByGenre = ''{0}''' -f $setting), ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save')) -DbFile @{
 			'history.csv'      = @('"videoPage","videoSeriesPage","genre","series","season","title","media","broadcastDate","downloadDate","videoDir","videoName","videoPath","videoValidated","subtitle"') +
@@ -82,11 +82,18 @@ Describe 'move_video.ps1' {
 		}
 		$getNames = { Param ($Dir) @(Get-ChildItem -LiteralPath (Join-Path $script:sandbox $Dir) -File -ErrorAction SilentlyContinue).Name | Sort-Object }
 		if ($setting) {
-			& $getNames 'save/■Anime/同名の番組' | Should -Be @('アニメ版.mp4', 'アニメ版.srt')
+			& $getNames 'save/■Anime/同名の番組' | Should -Be @('アニメ版.ja.srt', 'アニメ版.mp4', 'アニメ版.srt')
 			& $getNames 'save/★Drama/2023/同名の番組' | Should -Be @('ドラマ版.mp4')
 			& $getNames 'down/同名の番組' | Should -Be @('不明.mp4')
-		} else { @(& $getNames 'down/同名の番組').Count | Should -Be 4 }
+		} else { @(& $getNames 'down/同名の番組').Count | Should -Be 5 }
 		@($output -match '同名のフォルダが複数').Count | Should -Be 1
+	}
+	It '番組の字幕ファイルを、番組と一緒に移動すること' {
+		foreach ($path in 'down/番組/a.mp4', 'down/番組/a.ja.srt') { New-TestVideo $path }
+		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'save/番組') | Out-Null
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'save/番組')).Name | Sort-Object | Should -Be @('a.ja.srt', 'a.mp4')
+		($output -join "`n") | Should -Not -Match '⚠️'
 	}
 	It '移動先がシンボリックリンクでも移動すること(macOS・Linux)' -Skip:$IsWindows {
 		New-TestVideo 'down/normal/b.mp4'
@@ -94,6 +101,24 @@ Describe 'move_video.ps1' {
 		New-Item -ItemType SymbolicLink -Path (Join-Path $script:sandbox 'link') -Target (Join-Path $script:sandbox 'save') | Out-Null
 		Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'link')) | Out-Null
 		Test-Path -LiteralPath (Join-Path $script:sandbox 'save/normal/b.mp4') | Should -BeTrue
+	}
+}
+
+Describe 'repair_subtitle.ps1' {
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work', 'save') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It 'ダウンロード先と移動先の番組の字幕を直し、ダウンロードの途中のファイルは調べないこと' {
+		$zero = "1`n00:00:01,000 --> 00:00:01,000`n一行目`n`n2`n00:00:01,000 --> 00:00:03,000`n二行目`n"
+		foreach ($path in 'down/番組/a', 'save/番組/b', 'down/番組/epabcdefgh') {
+			New-TestVideo ('{0}.mp4' -f $path)
+			Set-Content -LiteralPath (Join-Path $script:sandbox ('{0}.ja.srt' -f $path)) -Value $zero -Encoding UTF8
+		}
+		$output = Invoke-ScriptInSandbox -Name 'repair_subtitle' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		($output -join "`n") | Should -Match '2本を調べて、2本を直しました|Checked 2, fixed 2'
+		foreach ($path in 'down/番組/a', 'save/番組/b') { Get-Content -LiteralPath (Join-Path $script:sandbox ('{0}.ja.srt' -f $path)) -Raw | Should -Not -Match '00:00:01,000 --> 00:00:01,000' }
+		Get-Content -LiteralPath (Join-Path $script:sandbox 'down/番組/epabcdefgh.ja.srt') -Raw | Should -Match '00:00:01,000 --> 00:00:01,000'
 	}
 }
 
@@ -110,6 +135,11 @@ Describe 'delete_trash.ps1' {
 		($output -join "`n") | Should -Not -Match 'cannot be retrieved'
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Name | Should -Be @('番組')
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'work')).Count | Should -Be 0
+	}
+	It '番組と一緒に保存した字幕ファイルは残し、番組のない字幕ファイルは削除すること' {
+		foreach ($name in 'a.mp4', 'a.ja.srt', 'b.ja.srt') { New-TestVideo ('down/番組/{0}' -f $name) }
+		Invoke-ScriptInSandbox -Name 'delete_trash' -Setting '$script:cleanupDownloadBaseDir = $true' | Out-Null
+		(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/番組')).Name | Sort-Object | Should -Be @('a.ja.srt', 'a.mp4')
 	}
 	It 'ダウンロード対象外の番組のフォルダを削除し、ほかの番組は残すこと(並列処理: <multithread>)' -ForEach @(@{ multithread = '$true' }, @{ multithread = '$false' }) {
 		New-TestVideo 'down/対象外の番組/a.mp4'

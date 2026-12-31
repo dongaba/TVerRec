@@ -162,7 +162,8 @@ if ($script:cleanupDownloadBaseDir) {
 		Recurse     = $true
 		ErrorAction = 'SilentlyContinue'
 	}
-	Get-ChildItem @downloadDirParams -ErrorAction SilentlyContinue | Remove-File -DelPeriod 0
+	# * 番組と一緒に保存した字幕ファイルは、残す
+	Get-ChildItem @downloadDirParams -ErrorAction SilentlyContinue | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-File -DelPeriod 0
 }
 
 # 移動先
@@ -178,7 +179,7 @@ if ($script:cleanupSaveBaseDir -and $script:saveBaseDir) {
 			File    = $true
 			Recurse = $true
 		}
-		Get-ChildItem @saveDirParams | Remove-File -DelPeriod 0
+		Get-ChildItem @saveDirParams | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-File -DelPeriod 0
 	}
 }
 

@@ -49,6 +49,23 @@ Describe 'ブラウザー版GUIのキーワード' {
 		) { ConvertFrom-WebKeywordLine -Line $Line | Should -BeNullOrEmpty }
 	}
 
+	Context 'Get-WebMissingKeyword' {
+		AfterEach { $script:keywordMissingFilePath = '' }
+		It '有効なキーワードだけを、見つからない期間の長い順に返すこと' {
+			$script:keywordMissingFilePath = Join-Path $TestDrive 'missing.csv'
+			Set-Content -LiteralPath $script:keywordMissingFilePath -Encoding UTF8 -Value '"keyword","since"', '"series/a?p=0","2026-03-01"', '"series/b","2026-02-01"', '"series/off","2026-01-01"', '"series/unknown","2026-01-01"', '"series/c","broken"'
+			Set-TestKeywordFile "https://tver.jp/series/a?p=0 #番組A`nseries/b`n#series/off`nseries/c`n"
+			$missing = @((Get-WebKeyword).missing)
+			$missing.keyword | Should -Be @('series/b', 'series/a')
+			$missing[1].name | Should -BeExactly '番組A'
+			$missing[1].since | Should -BeExactly '2026-03-01'
+		}
+		It '記録がなければ、空の一覧を返すこと' {
+			Set-TestKeywordFile "series/b`n"
+			@((Get-WebKeyword).missing).Count | Should -Be 0
+		}
+	}
+
 	Context 'Get-WebKeyword' {
 		It '見本から、ジャンルや放送局の選択肢を作ること。番組・タレントの例やマイページは選択肢にしないこと' {
 			$groups = @(Get-WebKeywordChoice)

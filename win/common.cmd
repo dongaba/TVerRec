@@ -28,7 +28,7 @@ rem ----------------------------------------------------------------------
 	call :check_pwsh
 	rem Remove Zone Identifier
 	pwsh -Command "Get-ChildItem ..\ -Recurse | Unblock-File"
-	pwsh -NoProfile -ExecutionPolicy Unrestricted "%~2" & exit /b
+	pwsh -NoProfile -ExecutionPolicy Unrestricted "%~2" %3 %4 %5 %6 %7 %8 %9 & exit /b
 
 :install_pwsh
 	where /Q winget

@@ -141,6 +141,10 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .work-progress ::-moz-progress-bar { background: var(--brand-strong); }
 .status-row[data-kind="stopped"] .status { color: var(--log-Warning); }
 
+/* 終わったら電源を切る(実行中だけ表示する) */
+.power-off { display: flex; align-items: center; gap: 6px; flex: none; color: var(--selected-ink); font-size: 14px; cursor: pointer; }
+#powerOffCancel { flex: none; min-height: 40px; font-weight: 600; }
+
 /* 強制停止は、実行中だけ表示する */
 #btnKillAll { flex: none; min-height: 40px; background: var(--brand-strong); color: #fff; font-weight: 600; }
 #btnKillAll::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
@@ -319,6 +323,9 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .kw-found span { min-width: 0; overflow-wrap: anywhere; }
 .kw-found small { color: var(--muted); font-size: 12px; }
 .kw-found .btn { flex: none; }
+.kw-missing summary { cursor: pointer; font-weight: 600; }
+.kw-missing .is-off { color: var(--muted); text-decoration: line-through; }
+.kw-bookmark { margin-top: 14px; }
 .kw-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .kw-group summary { cursor: pointer; font-weight: 600; }
 
@@ -524,7 +531,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	body { height: auto; min-height: 100%; }
 	.main { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
 	.work { display: contents; }
-	.status-row { order: 1; position: sticky; top: 8px; z-index: 2; }
+	.status-row { order: 1; position: sticky; top: 8px; z-index: 2; flex-wrap: wrap; }
+	.status-row > :first-child { flex: 1 1 100%; }
 	.controls { order: 2; overflow: visible; padding: 14px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
 	.process-panel { order: 3; }
 	.log-panel { order: 4; flex: none; }

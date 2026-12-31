@@ -140,4 +140,21 @@ function Add-WorkTitle {
 	if (($null -eq $holder) -or !$EpisodeId -or !$Title) { return }
 	$holder.Titles[$EpisodeId] = $Title
 }
+
+#----------------------------------------------------------------------
+# 連続実行を、1周の終わりで止めるかどうか
+#----------------------------------------------------------------------
+function Test-WorkStopRequested {
+	<#
+		.SYNOPSIS
+			ブラウザー版GUIの画面で「終わったらPCの電源を切る」が選ばれていて、連続実行を1周の終わりで止める必要があるかどうかを返します。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param ()
+	$holder = Get-Variable -Name guiProgress -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+	return (($null -ne $holder) -and [Boolean]$holder.StopAfterRound)
+}
 #endregion 進み具合の記録

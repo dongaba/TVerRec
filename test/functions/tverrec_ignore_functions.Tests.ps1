@@ -344,3 +344,21 @@ Describe 'Update-IgnoreList(並べ替えの失敗)' {
 		@(Get-ChildItem -LiteralPath $TestDrive -Filter 'uiignore.conf.*.tmp').Count | Should -Be 0
 	}
 }
+
+Describe 'Get-NonMainEpisodeTag' {
+	It '本編ではないかっこ書きを見つけること: <_>' -ForEach @(
+		'【予告】第3話', '【本予告】新ドラマ', '【1話予告】', '【#5予告】続き', '第1話 （30秒メイン予告）', '(30秒予告A)', '【次回予告】', '＜60秒PR＞',
+		'【ダイジェスト】第2話', '【解説放送版】第1話', '【手話通訳付き】ニュース', '【スマホ用】本編', '［番宣］今夜', '【スポット】'
+	) {
+		Get-NonMainEpisodeTag -Name 'シリーズ名', $_ | Should -Not -BeNullOrEmpty
+	}
+	It '本編を、対象外にしないこと: <_>' -ForEach @(
+		'第3話 殺人予告', '予告犯', 'ダイジェスト', '【過去大会ダイジェスト】決勝', '【専門家解説】株価', '【解説】きょうのニュース', '【決算予告】企業',
+		'【字幕】第1話', '（前編）', '手話のある暮らし', '【PRIDE】', '', $null
+	) {
+		Get-NonMainEpisodeTag -Name 'シリーズ名', $_ | Should -BeExactly ''
+	}
+	It 'シリーズ名のかっこ書きも見ること' {
+		Get-NonMainEpisodeTag -Name '第1話', 'ドラマ【解説放送版】' | Should -BeExactly '【解説放送版】'
+	}
+}

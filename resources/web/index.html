@@ -18,6 +18,7 @@
 	<symbol id="i-list-update" viewBox="0 0 24 24"><path d="M4 5.5h16"/><path d="M4 11h6"/><path d="M4 16.5h4.5"/><path d="M20.3 14.2a4.6 4.6 0 1 0 .2 3"/><path d="M20.8 10.8v3.6h-3.6"/></symbol>
 	<symbol id="i-list-download" viewBox="0 0 24 24"><path d="M4 5.5h16"/><path d="M4 11h7"/><path d="M4 16.5h6"/><path d="M17 10v10"/><path d="M13.3 16.3L17 20l3.7-3.7"/></symbol>
 	<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16"/><path d="M9 6.5V4h6v2.5"/><path d="M6 6.5L7 20h10l1-13.5"/><path d="M10 10.5V16"/><path d="M14 10.5V16"/></symbol>
+	<symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 11h4M14 11h3M7 15h7M17 15h0"/></symbol>
 	<symbol id="i-verify" viewBox="0 0 24 24"><path d="M12 3l7.5 2.8v5.7c0 4.6-3.1 7.9-7.5 9.5-4.4-1.6-7.5-4.9-7.5-9.5V5.8z"/><path d="M8.5 11.8l2.5 2.5 4.5-4.8"/></symbol>
 	<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
 	<symbol id="i-folder-move" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8.5 13.3h7"/><path d="M12.9 10.6l2.7 2.7-2.7 2.7"/></symbol>
@@ -93,6 +94,7 @@
 				<button type="button" class="btn job" data-job="btnDelete"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobDelete"></span></span></button>
 				<button type="button" class="btn job" data-job="btnValidate"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobValidate"></span></span></button>
 				<button type="button" class="btn job" data-job="btnMove"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobMove"></span></span></button>
+				<button type="button" class="btn job" data-job="btnRepair"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobRepair"></span></span></button>
 			</div>
 		</section>
 		<section class="group">
@@ -118,6 +120,8 @@
 					<progress id="workProgressBar" max="1" aria-labelledby="workProgressText"></progress>
 				</div>
 			</div>
+			<label class="power-off" id="powerOff" hidden><input type="checkbox" id="powerOffCheck"> <span data-label="WebPowerOff"></span></label>
+			<button type="button" class="btn" id="powerOffCancel" data-label="WebPowerOffCancel" hidden></button>
 			<button type="button" class="btn" id="btnKillAll" data-label="btnKillAll" data-icon="none" disabled></button>
 		</div>
 		<section class="panel process-panel">
@@ -279,6 +283,11 @@
 				<h2 data-label="WebKeywordTitle"></h2>
 				<p data-label="WebKeywordIntro"></p>
 				<p class="notice" id="kwCount" role="status"></p>
+				<details class="notice kw-missing" id="kwMissingBox" hidden>
+					<summary><span data-label="WebKeywordMissingTitle"></span> <span id="kwMissingCount"></span></summary>
+					<p data-label="WebKeywordMissingText"></p>
+					<ul class="kw-found" id="kwMissing"></ul>
+				</details>
 				<h3 data-label="WebKeywordAddTitle"></h3>
 				<p data-label="WebKeywordAddText"></p>
 				<form id="kwAddForm" class="field">
@@ -290,7 +299,20 @@
 					<p id="kwFoundText" role="status"></p>
 					<ul class="kw-found" id="kwFound"></ul>
 				</div>
+				<div class="notice" id="kwEpisodeBox" hidden>
+					<p data-label="WebKeywordEpisodeText"></p>
+					<button type="button" class="btn" id="kwEpisode" data-label="WebKeywordEpisodeButton"></button>
+				</div>
 				<ul class="kw-list" id="kwOthers"></ul>
+				<details class="kw-bookmark connect" id="kwBookmarkBox">
+					<summary data-label="WebAddTitle"></summary>
+					<ol>
+						<li><p data-label="WebAddStep1"></p><a class="btn btn-primary" id="kwBookmark" data-label="WebAddBookmark"></a></li>
+						<li><p data-label="WebAddStep2"></p></li>
+					</ol>
+					<p class="desc" data-label="WebConnectCopyText"></p>
+					<button type="button" class="btn" id="kwBookmarkCopy" data-label="WebConnectCopy"></button>
+				</details>
 				<h3 data-label="WebKeywordFavoriteTitle"></h3>
 				<p data-label="WebKeywordFavoriteText"></p>
 				<ul class="kw-list" id="kwFavorite"></ul>

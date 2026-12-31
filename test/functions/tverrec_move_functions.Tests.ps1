@@ -294,3 +294,56 @@ Describe 'Get-VideoFileGenre' {
 		Should -Invoke Get-VideoInfo -Times 1 -Exactly
 	}
 }
+
+Describe '番組の隣に保存した字幕ファイル(.srt)' {
+	BeforeEach {
+		$script:subDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		$script:subDest = Join-Path $script:subDir 'dest'
+		New-Item -ItemType Directory -Path $script:subDest -Force | Out-Null
+		$script:ffprobePath = Join-Path $TestDrive 'ffprobe-not-exist'
+		foreach ($name in '番組[1].mp4', '番組[1].ja.srt', '番組[1].srt', '番組[1] 続き.mp4', '番組[1] 続き.ja.srt', '残り.ja.srt') {
+			Set-Content -LiteralPath (Join-Path $script:subDir $name) -Value $name -NoNewline
+		}
+		$script:subVideo = Join-Path $script:subDir '番組[1].mp4'
+	}
+	It 'その番組の字幕ファイルだけを取得すること' {
+		@(Get-VideoSubtitleFile -VideoPath $script:subVideo).Suffix | Sort-Object | Should -Be @('.ja.srt', '.srt')
+	}
+	It '番組のファイルがある字幕ファイルと、ない字幕ファイルを見分けること' {
+		Test-SubtitleFileHasVideo -Path (Join-Path $script:subDir '番組[1].ja.srt') | Should -BeTrue
+		Test-SubtitleFileHasVideo -Path (Join-Path $script:subDir '番組[1].srt') | Should -BeTrue
+		Test-SubtitleFileHasVideo -Path (Join-Path $script:subDir '残り.ja.srt') | Should -BeFalse
+		Test-SubtitleFileHasVideo -Path $script:subVideo | Should -BeFalse
+	}
+	It '番組と一緒に移動すること' {
+		Move-VideoFileToDestination -Path $script:subVideo -DestinationDir $script:subDest | Out-Null
+		(Get-ChildItem -LiteralPath $script:subDest).Name | Sort-Object | Should -Be @('番組[1].ja.srt', '番組[1].mp4', '番組[1].srt')
+		Test-Path -LiteralPath (Join-Path $script:subDir '番組[1] 続き.ja.srt') | Should -BeTrue
+	}
+	It '別名で移動したときは、字幕ファイルの名前もそろえること' {
+		Set-Content -LiteralPath (Join-Path $script:subDest '番組[1].mp4') -Value 'old'
+		(Move-VideoFileToDestination -Path $script:subVideo -DestinationDir $script:subDest -ConflictAction 'Rename').Result | Should -BeExactly 'Renamed'
+		Get-Content -LiteralPath (Join-Path $script:subDest '番組[1] (1).ja.srt') | Should -BeExactly '番組[1].ja.srt'
+	}
+	It '番組を移動しなかったときは、字幕ファイルも残すこと' {
+		Set-Content -LiteralPath (Join-Path $script:subDest '番組[1].mp4') -Value 'old'
+		Move-VideoFileToDestination -Path $script:subVideo -DestinationDir $script:subDest -ConflictAction 'Skip' | Out-Null
+		Test-Path -LiteralPath (Join-Path $script:subDir '番組[1].ja.srt') | Should -BeTrue
+	}
+	It '番組を削除したときは、字幕ファイルも削除すること' {
+		Remove-VideoFileSafely -Path $script:subVideo | Should -BeTrue
+		(Get-ChildItem -LiteralPath $script:subDir -File).Name | Sort-Object | Should -Be @('残り.ja.srt', '番組[1] 続き.ja.srt', '番組[1] 続き.mp4')
+	}
+	It '0秒字幕があるときだけ直し、更新日時を変えないこと' {
+		$srt = Join-Path $script:subDir '番組[1].ja.srt'
+		Repair-SubtitleFile -VideoPath $script:subVideo | Should -BeFalse
+		Set-Content -LiteralPath $srt -Encoding UTF8 -Value "1`n00:00:01,000 --> 00:00:01,000`n一行目`n`n2`n00:00:01,000 --> 00:00:03,000`n二行目`n"
+		$date = [DateTime]'2026-01-02 03:04:05'
+		[IO.File]::SetLastWriteTime($srt, $date)
+		Repair-SubtitleFile -VideoPath $script:subVideo | Should -BeTrue
+		$text = Get-Content -LiteralPath $srt -Raw -Encoding UTF8
+		$text | Should -Not -Match '00:00:01,000 --> 00:00:01,000'
+		$text | Should -Match '一行目'
+		(Get-Item -LiteralPath $srt).LastWriteTime | Should -Be $date
+	}
+}

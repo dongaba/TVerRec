@@ -28,6 +28,9 @@
 #アップデート作業ディレクトリ
 /tverrec-update-temp
 
+#アップデート前の設定と履歴のバックアップ
+/backup
+
 #yt-dlpエクストラクタ
 !/bin/yt-dlp-plugins/*
 

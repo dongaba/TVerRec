@@ -269,13 +269,77 @@ function Get-MoveFileGroup {
 		[Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][PSCustomObject[]]$Rule
 	)
 	foreach ($source in $SourceDir) {
-		$files = @(Get-ChildItem -LiteralPath $source -File -ErrorAction SilentlyContinue)
+		# 番組と一緒に保存した字幕ファイルは、番組ファイルと一緒に移動するため、ここには含めない
+		$files = @(@(Get-ChildItem -LiteralPath $source -File -ErrorAction SilentlyContinue).Where({ !(Test-SubtitleFileHasVideo -Path $_.FullName) }))
 		if ($DestinationDir.Count -eq 1) { [PSCustomObject]@{ Source = $source ; Destination = $DestinationDir[0] ; Files = $files } ; continue }
 		if (!$Rule) { [PSCustomObject]@{ Source = $source ; Destination = '' ; Files = $files } ; continue }
 		$files |
 			Group-Object -Property { Select-DestinationByGenre -Path $DestinationDir -Genre (Get-VideoFileGenre -Path $_.FullName) -Rule $Rule } |
 			ForEach-Object { [PSCustomObject]@{ Source = $source ; Destination = $_.Name ; Files = @($_.Group) } }
 	}
+}
+
+#----------------------------------------------------------------------
+# 番組ファイルの隣に保存した字幕ファイルの取得
+#----------------------------------------------------------------------
+function Get-VideoSubtitleFile {
+	<#
+		.SYNOPSIS
+			番組ファイルと同じフォルダにある、その番組の字幕ファイル(.srt)を取得します。
+
+		.DESCRIPTION
+			番組ファイルが「番組.mp4」のとき、「番組.srt」と「番組.言語.srt」を、その番組の字幕ファイルとします。
+			番組ファイル自体は、なくてもかまいません(移動や削除のあとにも使えます)。
+
+		.PARAMETER VideoPath
+			番組ファイルのパスを指定します。
+
+		.OUTPUTS
+			[PSCustomObject[]]
+			Path(字幕ファイルのパス)とSuffix(番組ファイルの名前から拡張子を除いた部分に続く文字列。例: .ja.srt)を持つオブジェクト。
+	#>
+	[OutputType([PSCustomObject[]])]
+	Param ([Parameter(Mandatory = $true)][String]$VideoPath)
+	$dir = Split-Path -Parent $VideoPath
+	if (!$dir -or !(Test-Path -LiteralPath $dir -PathType Container)) { return @() }
+	# * macOSの共有フォルダでは、濁点などが分解形式(NFD)の名前になることがあるため、合成形式(NFC)にそろえて比べる
+	$baseName = [IO.Path]::GetFileNameWithoutExtension($VideoPath).Normalize([Text.NormalizationForm]::FormC)
+	$pattern = '^{0}(?<suffix>(\.[A-Za-z0-9_-]{{1,20}})?\.srt)$' -f [Regex]::Escape($baseName)
+	return @(foreach ($file in @(Get-ChildItem -LiteralPath $dir -Filter '*.srt' -File -ErrorAction SilentlyContinue)) {
+			if ($file.Name.Normalize([Text.NormalizationForm]::FormC) -match $pattern) { [PSCustomObject]@{ Path = $file.FullName ; Suffix = $Matches['suffix'] } }
+		})
+}
+
+#----------------------------------------------------------------------
+# 字幕ファイルの隣に、その番組のファイルがあるかの確認
+#----------------------------------------------------------------------
+function Test-SubtitleFileHasVideo {
+	<#
+		.SYNOPSIS
+			字幕ファイル(.srt)と同じフォルダに、その番組のファイル(mp4かts)があるかどうかを確認します。
+
+		.DESCRIPTION
+			ダウンロードが中断して残った字幕ファイルと、番組と一緒に保存した字幕ファイルを見分けるために使います。
+
+		.PARAMETER Path
+			字幕ファイルのパスを指定します。
+
+		.OUTPUTS
+			[Boolean]
+			番組のファイルがあれば$true、なければ$false。字幕ファイル(.srt)でないときも$false。
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	if ([IO.Path]::GetExtension($Path) -ne '.srt') { return $false }
+	$dir = Split-Path -Parent $Path
+	$baseName = [IO.Path]::GetFileNameWithoutExtension($Path)
+	$baseNames = @($baseName ; if ($baseName -match '^(?<video>.+)\.[A-Za-z0-9_-]{1,20}$') { $Matches['video'] })
+	foreach ($name in $baseNames) {
+		foreach ($extension in '.mp4', '.ts') {
+			if (Test-Path -LiteralPath (Resolve-ExistingPath -Path (Join-Path $dir ($name + $extension))) -PathType Leaf) { return $true }
+		}
+	}
+	return $false
 }
 
 #----------------------------------------------------------------------
@@ -295,6 +359,7 @@ function Move-VideoFileToDestination {
 			- Skip     : 移動せず、移動元にファイルを残します
 			- Rename   : 「ファイル名 (1).mp4」のように、重複しない名前を付けて移動します
 			上記以外の値はOverwriteとして扱います。
+			番組ファイルの隣に字幕ファイル(.srt)があれば、番組ファイルと一緒に移動します(名前を変えたときは、字幕ファイルの名前もそろえます)。
 
 		.PARAMETER Path
 			移動するファイルのパスを指定します。
@@ -322,6 +387,7 @@ function Move-VideoFileToDestination {
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$fileName = Split-Path -Leaf $Path
+	$subtitleFiles = @(if ([IO.Path]::GetExtension($fileName) -in '.mp4', '.ts') { Get-VideoSubtitleFile -VideoPath $Path })
 	# 移動先に同名の番組があるかを、名前の正規化形式(NFC/NFD)の違いを吸収して確認するため、実在する名前のパスに解決する
 	$DestinationDir = Resolve-ExistingPath -Path $DestinationDir
 	$destPath = Resolve-ExistingPath -Path (Join-Path $DestinationDir $fileName)
@@ -343,6 +409,7 @@ function Move-VideoFileToDestination {
 				# 削除指定の場合は、移動先に字幕付きのファイルがあるため、字幕なしの移動元のファイルを削除する
 				if ($DeleteSubtitleLess) {
 					Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+					foreach ($subtitleFile in $subtitleFiles) { Remove-Item -LiteralPath $subtitleFile.Path -Force -ErrorAction SilentlyContinue }
 					return [PSCustomObject]@{ Result = 'SubtitleDiscarded' ; Destination = $null }
 				}
 				return [PSCustomObject]@{ Result = 'SubtitleKept' ; Destination = $null }
@@ -351,6 +418,12 @@ function Move-VideoFileToDestination {
 		}
 	}
 	Move-Item -LiteralPath $Path -Destination $destPath -Force -ErrorAction Stop
+	$destBasePath = Join-Path (Split-Path -Parent $destPath) ([IO.Path]::GetFileNameWithoutExtension($destPath))
+	foreach ($subtitleFile in $subtitleFiles) {
+		$destSubtitlePath = Resolve-ExistingPath -Path ($destBasePath + $subtitleFile.Suffix)
+		try { Move-Item -LiteralPath $subtitleFile.Path -Destination $destSubtitlePath -Force -ErrorAction Stop }
+		catch { Write-Warning ($script:msg.MoveFileFailed -f $subtitleFile.Path) }
+	}
 	return [PSCustomObject]@{ Result = $result ; Destination = $destPath }
 }
 #endregion 番組ファイル移動関連

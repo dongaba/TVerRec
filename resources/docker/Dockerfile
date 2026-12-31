@@ -77,6 +77,7 @@ RUN sed -i -e "s|'TVerRec'|'TVerRecContainer'|g" ./conf/system_setting.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'watch_history.csv'|\$script:containerDir 'watch_history.csv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'video_index.json.gz'|\$script:containerDir 'video_index.json.gz'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:dbDir 'video_detail.tsv'|\$script:containerDir 'video_detail.tsv'|g" ./src/functions/*.ps1 \
+	&& sed -i -e "s|\$script:dbDir 'keyword_missing.csv'|\$script:containerDir 'keyword_missing.csv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:listDir 'list.csv'|\$script:containerDir 'list.csv'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:confDir 'keyword.conf'|\$script:containerDir 'keyword.conf'|g" ./src/*.ps1 \
 	&& sed -i -e "s|\$script:confDir 'user_setting.ps1'|\$script:containerDir 'user_setting.ps1'|g" ./src/*.ps1 \

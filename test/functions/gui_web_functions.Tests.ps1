@@ -29,6 +29,9 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_history_functions.ps1')
 	# 強制停止で使う、プロセスを終了する関数
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
+	# 実行ログの保存、スリープの防止、電源を切る関数
+	. (Join-Path $script:repoRoot 'src/functions/common_log_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/common_power_functions.ps1')
 	Write-Host ('　テスト対象の関数を読み込みました')
 	# initialize.ps1が読み込む共通関数の代わり
 	function script:Invoke-GarbageCollection { }
@@ -36,7 +39,7 @@ BeforeAll {
 	# テストごとの設定フォルダを作り、ブラウザー版GUIの状態を初期化する(待ち受けは、ポート8765で開始したものとして扱う)
 	function script:Reset-TestWebGui {
 		$script:twRoot = Join-Path $TestDrive ('web{0}' -f [Guid]::NewGuid().ToString('N'))
-		foreach ($dir in 'conf', 'dev', 'db', 'sample', 'dl', 'work', 'lock') { New-Item -ItemType Directory -Path (Join-Path $script:twRoot $dir) -Force | Out-Null }
+		foreach ($dir in 'conf', 'dev', 'db', 'sample', 'dl', 'work', 'lock', 'log') { New-Item -ItemType Directory -Path (Join-Path $script:twRoot $dir) -Force | Out-Null }
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'conf/system_setting.ps1') -Destination (Join-Path $script:twRoot 'conf')
 		$script:scriptRoot = $script:realScriptRoot
 		$script:confDir = Join-Path $script:twRoot 'conf'
@@ -45,6 +48,10 @@ BeforeAll {
 		$script:uiCulture = 'ja-JP'
 		$script:preferredLanguage = ''
 		$script:guiMaxExecLogLines = 1000
+		$script:saveExecLog = $false
+		$script:execLogRetentionDays = 30
+		$script:preventSleep = $false
+		$script:logDir = Join-Path $script:twRoot 'log'
 		$script:downloadBaseDir = Join-Path $script:twRoot 'dl'
 		$script:downloadWorkDir = Join-Path $script:twRoot 'work'
 		$script:saveBaseDir = ''
@@ -129,7 +136,7 @@ Describe 'Get-WebJobDefinition' -Skip:$IsWindows {
 	It '処理ボタンのそれぞれに、存在するスクリプトと、両言語にあるメッセージ・ラベルが対応していること' {
 		Set-StrictMode -Version Latest
 		$definition = Get-WebJobDefinition
-		$definition.Keys.Count | Should -Be 8
+		$definition.Keys.Count | Should -Be 9
 		foreach ($name in $definition.Keys) {
 			Join-Path $script:repoRoot 'src' $definition[$name].Script | Should -Exist -Because $name
 			foreach ($language in 'ja-JP', 'en-US') {
@@ -385,6 +392,111 @@ Describe '処理の起動・監視・停止' -Skip:$IsWindows {
 		# 次の処理には、前の処理の進み具合を残さない
 		Start-WebJob -Name 'btnSlow' | Should -Be 'started'
 		(Get-WebStateData).progress | Should -BeNullOrEmpty
+	}
+
+	It '実行ログを保存する設定では、表示した行を時刻つきでファイルに追記し、保存しない設定では作らないこと' {
+		Set-StrictMode -Version Latest
+		Start-WebJob -Name 'btnOk' | Out-Null
+		Wait-TestWebJob
+		Test-Path -LiteralPath (Get-ExecLogPath) | Should -BeFalse
+		$script:saveExecLog = $true
+		Start-WebJob -Name 'btnOk' | Out-Null
+		Wait-TestWebJob
+		$lines = @(Get-Content -LiteralPath (Get-ExecLogPath) -Encoding UTF8)
+		$lines.Count | Should -Be 4
+		$lines | Should -Match '^\d\d:\d\d:\d\d '
+		$lines[-1] | Should -Match ' (done|注意)$'
+	}
+
+	It 'スリープを防ぐ設定では、処理の間だけ防ぐこと' {
+		Set-StrictMode -Version Latest
+		Mock Start-SleepPrevention {}
+		Mock Stop-SleepPrevention {}
+		$script:preventSleep = $true
+		Start-WebJob -Name 'btnOk' | Out-Null
+		Should -Invoke Start-SleepPrevention -Times 1 -Exactly
+		Should -Invoke Stop-SleepPrevention -Times 0 -Exactly
+		Wait-TestWebJob
+		Should -Invoke Stop-SleepPrevention -Times 1 -Exactly
+	}
+
+	It 'URLを付けて始めると、URLと、終わりの合図の空の入力を、続けて渡すこと' {
+		Set-StrictMode -Version Latest
+		Start-WebJob -Name 'btnInput' -Url 'https://tver.jp/episodes/epabcdefgh' | Should -Be 'started'
+		Wait-TestWebJob
+		$script:webLog.m | Should -Contain 'got=https://tver.jp/episodes/epabcdefgh'
+		$rest = 'x'
+		$script:webBridge.Queue.TryDequeue([Ref]$rest) | Should -BeTrue
+		$rest | Should -BeExactly ''
+	}
+
+	It 'URLを付けて始めるときは、個別ダウンロードと、TVerのエピソードのURLだけを受け付けること' {
+		Set-StrictMode -Version Latest
+		Mock Start-WebJob { 'started' }
+		$good = 'https://tver.jp/episodes/epabcdefgh'
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/run' -Body @{ name = 'btnSingle' ; urls = @($good) }).Status | Should -Be 200
+		Should -Invoke Start-WebJob -Times 1 -Exactly -ParameterFilter { $Url -eq $good }
+		foreach ($bad in 'https://example.com/episodes/epabcdefgh', 'https://tver.jp/episodes/ep"; rm', 'https://tver.jp/series/srabcdefgh', "$good`nhttps://example.com/") {
+			(Invoke-TestWebApi -Method 'POST' -Path '/api/run' -Body @{ name = 'btnSingle' ; urls = @($good, $bad) }).Status | Should -Be 400
+		}
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/run' -Body @{ name = 'btnBulk' ; urls = @($good) }).Status | Should -Be 400
+		Should -Invoke Start-WebJob -Times 1 -Exactly
+	}
+
+	Context '終わったらPCの電源を切る' {
+		BeforeEach {
+			Mock Test-PowerOffAvailable { $true }
+			Mock Request-PowerOffPermission {}
+			Mock Invoke-ComputerPowerOff { '' }
+		}
+		It '実行中の処理がなければ、理由を返して、有効にしないこと' {
+			(Invoke-TestWebApi -Method 'POST' -Path '/api/poweroff' -Body @{ on = $true }).Status | Should -Be 409
+			$script:webPowerOff | Should -BeFalse
+		}
+		It '電源を切れない環境では、理由を返して、有効にしないこと' {
+			Mock Test-PowerOffAvailable { $false }
+			Start-WebJob -Name 'btnSlow' | Out-Null
+			Set-WebPowerOff -Enabled $true | Should -Be $script:msg.WebPowerOffUnavailable
+			(Get-WebStateData).powerOff.on | Should -BeFalse
+		}
+		It '処理が終わって待ち時間が過ぎたら、1回だけ電源を切ること' {
+			Start-WebJob -Name 'btnGate' | Out-Null
+			$script:webBridge['Gate'] = [System.Threading.ManualResetEventSlim]::new($false)
+			(Invoke-TestWebApi -Method 'POST' -Path '/api/poweroff' -Body @{ on = $true }).Status | Should -Be 200
+			$script:webProgress.StopAfterRound | Should -BeTrue
+			(Get-WebStateData).powerOff.sec | Should -BeNullOrEmpty
+			$script:webBridge.Gate.Set()
+			Wait-TestWebJob
+			(Get-WebStateData).powerOff.sec | Should -BeGreaterThan 50
+			Invoke-WebPowerOffIfDue
+			Should -Invoke Invoke-ComputerPowerOff -Times 0 -Exactly
+			$script:webPowerOffAt = [DateTime]::UtcNow.AddSeconds(-1)
+			Invoke-WebPowerOffIfDue
+			Invoke-WebPowerOffIfDue
+			Should -Invoke Invoke-ComputerPowerOff -Times 1 -Exactly
+		}
+		It '待ち時間の間に取り消したら、電源を切らないこと' {
+			$script:webPowerOff = $true
+			$script:webPowerOffAt = [DateTime]::UtcNow.AddSeconds(-1)
+			(Invoke-TestWebApi -Method 'POST' -Path '/api/poweroff' -Body @{ on = $false }).Status | Should -Be 200
+			Invoke-WebPowerOffIfDue
+			Should -Invoke Invoke-ComputerPowerOff -Times 0 -Exactly
+		}
+		It '強制停止したら、電源を切る予定も取り消すこと' {
+			Start-WebJob -Name 'btnSlow' | Out-Null
+			Set-WebPowerOff -Enabled $true | Should -BeNullOrEmpty
+			Stop-WebJob | Out-Null
+			Wait-TestWebJob
+			$script:webPowerOff | Should -BeFalse
+			$script:webPowerOffAt | Should -BeNullOrEmpty
+		}
+		It '電源を切れなかったら、理由を実行ログに表示すること' {
+			Mock Invoke-ComputerPowerOff { 'テスト用の理由' }
+			$script:webPowerOff = $true
+			$script:webPowerOffAt = [DateTime]::UtcNow.AddSeconds(-1)
+			Invoke-WebPowerOffIfDue
+			$script:webLog.m[-1] | Should -Match 'テスト用の理由'
+		}
 	}
 
 	It '処理が終了したら、片付けて、終了の状態にすること' {
@@ -1112,7 +1224,7 @@ Describe 'Get-WebInitData' -Skip:$IsWindows {
 		$init.lang | Should -Be 'ja-JP'
 		$init.labels.btnLoop | Should -Be $script:langFile.'ja-JP'.btnLoop
 		$init.labels.WebExited | Should -Be $script:langFile.'ja-JP'.WebExited
-		$init.jobs | Should -Be @('btnLoop', 'btnSingle', 'btnBulk', 'btnListGen', 'btnList', 'btnDelete', 'btnValidate', 'btnMove')
+		$init.jobs | Should -Be @('btnLoop', 'btnSingle', 'btnBulk', 'btnListGen', 'btnList', 'btnDelete', 'btnValidate', 'btnMove', 'btnRepair')
 		$init.logLimit | Should -Be 1000
 		$init.os | Should -BeIn @('windows', 'macos', 'linux')
 		$init.needSetting | Should -BeFalse

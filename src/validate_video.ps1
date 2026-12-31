@@ -215,6 +215,8 @@ while ($videoNotValidatedNum -ne 0) {
 			if ($script:embedSubtitle -and ($videoHist.videoPath -like '*.mp4')) {
 				if (Repair-SubtitleTiming -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath))) { Write-Output ($script:msg.SubtitleTimingRepaired) }
 			}
+			# 番組の隣に保存した字幕ファイルの「0秒字幕」も修復
+			if ($script:saveSubtitleFile) { Repair-SubtitleFile -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath)) | Out-Null }
 			# 字幕ありと記録されているが実際には字幕が含まれていない場合(ダウンロードの失敗など)は、字幕なしに訂正して次回以降の再確認の対象にする
 			# * 字幕の追加で再ダウンロード済み(2)の番組は、訂正しない(訂正すると、字幕が入らない番組を、毎回再ダウンロードし続けてしまう)
 			if ((Test-SubtitleTrackingEnabled) -and $videoHist.PSObject.Properties['subtitle'] -and ($videoHist.subtitle -eq '1') -and ($videoHist.videoPath -like '*.mp4')) {

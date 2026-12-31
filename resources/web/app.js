@@ -70,7 +70,7 @@ function showOverlay(text) { $('overlayText').textContent = text; $('overlay').h
 // btnで始まるラベルは、Windowsの専用ウィンドウのGUIと共用で、先頭に絵文字が付いている。この画面では、絵文字を外して、アイコンに置き換える
 const ICONS = {
 	btnLoop: 'loop', btnSingle: 'download', btnBulk: 'download-all', btnListGen: 'list-update', btnList: 'list-download',
-	btnDelete: 'trash', btnValidate: 'verify', btnMove: 'folder-move',
+	btnDelete: 'trash', btnValidate: 'verify', btnMove: 'folder-move', btnRepair: 'captions',
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
@@ -201,6 +201,23 @@ function showStatus(data) {
 	if ($('lblStatus').textContent !== status || $('statusRow').dataset.kind !== data.statusKind) $('lblStatus').replaceChildren(...(data.statusKind === 'failed' ? [buildIcon('error'), ' '] : []), status);
 	$('lblStatus').classList.toggle('is-idle', !data.status);
 	$('statusRow').dataset.kind = data.statusKind;
+}
+
+// 「終わったらPCの電源を切る」。実行中だけ選べる。処理が終わったあとは、電源を切るまでの秒数と、取り消すボタンを出す
+function showPowerOff(data) {
+	const { on, sec } = data.powerOff;
+	const isWaiting = sec !== null;
+	$('powerOff').hidden = !state.canPowerOff || !data.running;
+	if (!state.sendingPowerOff) $('powerOffCheck').checked = on;
+	$('powerOffCancel').hidden = !isWaiting;
+	if (isWaiting) $('lblStatus').textContent = label('WebPowerOffCountdown', sec);
+}
+
+async function setPowerOff(on) {
+	state.sendingPowerOff = true;
+	try { await api('POST', '/api/poweroff', { on }); } catch (error) { showMessage(error.message); }
+	state.sendingPowerOff = false;
+	try { await refresh(); } catch (error) { /* 定期確認に任せる */ }
 }
 
 // 残り時間(「1時間5分」など)と、終わる時刻。日付が変わるときは、日付も付ける
@@ -362,6 +379,7 @@ function applyState(data) {
 	showRunning(data.running);
 	updateNav();
 	showStatus(data);
+	showPowerOff(data);
 	showWorkProgress(data.progress);
 	showInputPanel(data.input);
 	updateTrial();
@@ -1314,6 +1332,35 @@ function updateKeywordCount() {
 	}
 }
 
+// 番組が見つからないキーワード。「外す」を押すと、下の一覧の選択を外す(保存するまでは、戻せる)
+function buildMissingItem(missing) {
+	const item = picker.items.find((other) => other.keyword === missing.keyword);
+	if (!item) return null;
+	const text = el('span', {}, [item.name || missing.name || item.keyword, ' ', el('small', { textContent: `${item.keyword} ${label('WebKeywordMissingSince', longDate(missing.since))}` })]);
+	const button = el('button', { type: 'button', className: 'btn' });
+	const show = () => { setLabel(button, item.on ? 'WebKeywordMissingRemove' : 'WebKeywordMissingUndo'); text.classList.toggle('is-off', !item.on); };
+	button.addEventListener('click', () => { item.on = !item.on; item.box.checked = item.on; updateKeywordCount(); show(); });
+	item.box.addEventListener('change', show);
+	show();
+	return el('li', {}, [text, button]);
+}
+
+// エピソードのアドレスなら、余分な部分を除いて返す。それ以外は空文字
+function toEpisodeUrl(text) {
+	const match = /^https?:\/\/(?:www\.)?tver\.jp\/(?:lp\/)?episodes\/([a-z0-9]{8,16})(?:[/?#]\S*)?$/.exec(text.trim());
+	return match ? `https://tver.jp/episodes/${match[1]}` : '';
+}
+
+async function downloadEpisode() {
+	$('kwEpisode').disabled = true;
+	try {
+		await api('POST', '/api/run', { name: 'btnSingle', urls: [picker.episode] });
+		showView('viewMain');
+		await refresh();
+	} catch (error) { showKeywordError(error.status === 409 ? label('WebKeywordEpisodeBusy') : error.message); }
+	$('kwEpisode').disabled = false;
+}
+
 // hostに画面を移して、いまのキーワードファイルの内容を表示する
 async function loadKeyword(host) {
 	host.append($('keywordPicker'));
@@ -1321,8 +1368,8 @@ async function loadKeyword(host) {
 	$('kwUrl').value = '';
 	updateKeywordButton();
 	picker.data = null;
-	for (const id of ['kwFoundBox', 'kwConnect']) $(id).hidden = true;
-	for (const id of ['kwCount', 'kwFound', 'kwFavorite', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
+	for (const id of ['kwFoundBox', 'kwConnect', 'kwMissingBox', 'kwEpisodeBox']) $(id).hidden = true;
+	for (const id of ['kwCount', 'kwMissing', 'kwFound', 'kwFavorite', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = true;
 	let data;
 	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; }
@@ -1338,6 +1385,10 @@ async function loadKeyword(host) {
 		const open = index === 0 || group.items.some((item) => item.on);
 		$('kwGroups').append(el('details', { className: 'kw-group', open }, [group.summary, el('ul', { className: 'kw-list' }, group.items.map(buildKeywordItem))]));
 	});
+	const missing = data.missing.map(buildMissingItem).filter(Boolean);
+	$('kwMissing').append(...missing);
+	$('kwMissingCount').textContent = `(${missing.length})`;
+	$('kwMissingBox').hidden = !missing.length;
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = false;
 	updateKeywordCount();
 }
@@ -1375,6 +1426,8 @@ async function addKeyword() {
 	showKeywordError('');
 	$('kwAdd').disabled = true;
 	$('kwFoundBox').hidden = true;
+	picker.episode = toEpisodeUrl(text);
+	$('kwEpisodeBox').hidden = !picker.episode;
 	if (text && !isAddress(text)) $('kwAdd').textContent = label('WebKeywordSearching');
 	try {
 		const found = await api('POST', '/api/keyword/find', { text });
@@ -1393,6 +1446,37 @@ async function addKeyword() {
 	} catch (error) { if (picker.data === data) showKeywordError(error.message); }
 	$('kwAdd').disabled = false;
 	updateKeywordButton();
+}
+
+// ---- TVerのページから追加するブックマーク
+const ADD_KEY = 'tverrec.add';
+
+// ブックマークとして登録してもらい、TVerのページの中で動かす関数。この関数の外の変数は使えない
+function addFromTVer(address, text) {
+	if (!/^https:\/\/(www\.)?tver\.jp\/(lp\/)?(series|talents|episodes)\/\w+/.test(location.href)) { alert(text); return; }
+	const target = `${address}#add=${encodeURIComponent(location.origin + location.pathname)}`;
+	// 見ている番組を止めないように、新しいタブで開く。開けないときは、同じタブで開く
+	if (!window.open(target, '_blank')) location.assign(target);
+}
+
+function buildAddBookmarklet() { return `javascript:${encodeURIComponent(`void (${addFromTVer})(${JSON.stringify(`${location.origin}/connect`)}, ${JSON.stringify(label('WebAddNotTVer'))})`)}`; }
+
+// 受け取りページ(connect.js)が置いた、追加する番組のアドレスを取り出す。無ければ空文字
+// ほかのサイトからも送り込めるので、TVerの番組などのアドレスだけを受け付ける。「保存」が押されるまで、キーワードファイルには書かない
+function takeAddUrl() {
+	try {
+		const text = sessionStorage.getItem(ADD_KEY) || '';
+		sessionStorage.removeItem(ADD_KEY);
+		return /^https:\/\/(?:www\.)?tver\.jp\/(?:lp\/)?(?:series|talents|episodes)\/\w+$/.test(text) ? text : '';
+	} catch (error) { return ''; }
+}
+
+async function openKeyword(url = '') {
+	showView('viewKeyword');
+	await loadKeyword($('keywordHost'));
+	if (!url || !picker.data) return;
+	$('kwUrl').value = url;
+	await addKeyword();
 }
 
 // 「TVerと連携」は別のタブで終わることがあるので、画面に戻ってきたときに、連携できたかを確かめ直す
@@ -2107,6 +2191,7 @@ async function loadInit() {
 	$('lblVersion').textContent = `Version ${init.version}`;
 	$('hostName').textContent = init.hostName;
 	$('btnExit').hidden = !init.canExit;
+	state.canPowerOff = init.canPowerOff;
 	$('videoRemote').hidden = !init.canRemote;
 	$('btnMcp').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
@@ -2126,6 +2211,8 @@ function bindMain() {
 	for (const button of document.querySelectorAll('[data-file]')) button.addEventListener('click', () => openFile(button.dataset.file));
 	for (const button of document.querySelectorAll('[data-theme-choice]')) button.addEventListener('click', () => chooseTheme(button.dataset.themeChoice));
 	$('btnKillAll').addEventListener('click', stopJob);
+	$('powerOffCheck').addEventListener('change', () => setPowerOff($('powerOffCheck').checked));
+	$('powerOffCancel').addEventListener('click', () => setPowerOff(false));
 	$('btnMcp').addEventListener('click', openMcp);
 	$('mcpRemote').addEventListener('click', () => { $('dlgMcp').close(); openRemote(); });
 }
@@ -2152,7 +2239,14 @@ function bindTable() {
 
 // キーワードの画面
 function bindKeyword() {
-	$('btnKeywordOpen').addEventListener('click', () => { showView('viewKeyword'); loadKeyword($('keywordHost')); });
+	$('btnKeywordOpen').addEventListener('click', () => openKeyword());
+	$('kwEpisode').addEventListener('click', downloadEpisode);
+	$('kwBookmark').href = buildAddBookmarklet();
+	// この画面の中で押しても動かないので、登録のしかたを案内する
+	$('kwBookmark').addEventListener('click', (event) => { event.preventDefault(); showMessage(label('WebConnectDrag')); });
+	$('kwBookmarkCopy').addEventListener('click', async () => {
+		try { await navigator.clipboard.writeText($('kwBookmark').href); $('kwBookmarkCopy').textContent = label('WebDiagnosisCopied'); } catch (error) { showMessage(error.message); }
+	});
 	$('kwAddForm').addEventListener('submit', (event) => { event.preventDefault(); if (!$('kwAdd').disabled) addKeyword(); });
 	$('kwUrl').addEventListener('input', updateKeywordButton);
 	$('kwConnectOpen').addEventListener('click', () => openSetting(null, $('viewWizard').hidden ? 'viewKeyword' : 'viewWizard'));
@@ -2263,8 +2357,10 @@ async function start() {
 	if (init.videoOnly) { openVideo(); return; }
 	poll();
 	const received = takeConnectValues();
+	const addUrl = takeAddUrl();
 	if (received) await openSetting(received);
 	else if (init.needSetting) await openWizard(false);
+	else if (addUrl) await openKeyword(addUrl);
 }
 
 // 画面の部品を使う処理は、HTMLを読み終えてから始める(このスクリプトは、headで読み込むため)
