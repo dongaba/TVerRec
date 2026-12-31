@@ -60,6 +60,7 @@
 - ダウンロードと整理
   - ダウンロードリストの配信終了日時を過ぎた番組をスキップする設定`$script:skipEndedEpisodeInList`を追加。既定はスキップしない(`$false`) ([Issue #327](https://github.com/dongaba/TVerRec/issues/327))
   - 番組移動で、移動先に字幕付きの同名のファイルがある場合に、字幕のない移動元のファイルを削除する設定`$script:deleteSubtitleLessOnMove`を追加。既定は削除しない(`$false`) ([Issue #312](https://github.com/dongaba/TVerRec/issues/312))
+  - 同じ番組名のドラマとアニメなどで、移動先に同じ名前のフォルダが複数ある場合に、番組のジャンルで移動先を選ぶ設定`$script:moveDirByGenre`を追加(例: `アニメ=Anime;ドラマ=Drama`)。既定は指定なし(従来どおり、移動せずに警告を表示) ([Issue #314](https://github.com/dongaba/TVerRec/issues/314)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13819317))
   - 起動時のPowerShellの新しいバージョンの確認を止める設定(`$script:disableCheckPowerShellUpdate`)を、GUIの設定画面に追加
   - キーワードサンプルファイルに、ニュースのジャンルと放送局のtagを追加
 
