@@ -180,6 +180,19 @@ Describe 'delete_trash.ps1' {
 		Invoke-ScriptInSandbox -Name 'delete_trash' -Setting '$script:cleanupDownloadBaseDir = $true' | Out-Null
 		(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/番組')).Name | Sort-Object | Should -Be @('a.ja.srt', 'a.mp4')
 	}
+	It '残す日数を過ぎた実行ログだけを削除すること。0日なら削除しないこと(残す日数: <days>)' -ForEach @(@{ days = 7 ; expected = @('exec_pc_20260108.log', 'other.log') }, @{ days = 0 ; expected = @('exec_pc_20260101.log', 'exec_pc_20260108.log', 'other.log') }) {
+		# ログのフォルダは、スクリプトの準備で作られるため、起動後に読み込まれるdev_functions.ps1の中で、古いファイルを置く
+		$devFunction = @(
+			'foreach ($item in @(@(''exec_pc_20260101.log'', 8), @(''exec_pc_20260108.log'', 6), @(''other.log'', 8))) {'
+			'	$path = Join-Path $script:logDir $item[0]'
+			'	Set-Content -LiteralPath $path -Value ''log'''
+			'	(Get-Item -LiteralPath $path).LastWriteTime = [DateTime]::Now.AddDays(-$item[1])'
+			'}'
+		)
+		Invoke-ScriptInSandbox -Name 'delete_trash' -DevFunction $devFunction -Setting ('$script:execLogRetentionDays = {0}' -f $days) | Out-Null
+		$logDir = if ($script:coverageApp) { Join-Path $script:coverageApp 'log' } else { Join-Path $script:sandbox 'app/log' }
+		@(Get-ChildItem -LiteralPath $logDir -Filter '*.log' -File).Name | Sort-Object | Should -Be $expected
+	}
 	It 'ダウンロード対象外の番組のフォルダを削除し、ほかの番組は残すこと(並列処理: <multithread>)' -ForEach @(@{ multithread = '$true' }, @{ multithread = '$false' }) {
 		New-TestVideo 'down/対象外の番組/a.mp4'
 		New-TestVideo 'down/番組/b.mp4'
