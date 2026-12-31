@@ -209,7 +209,7 @@ Describe 'AIが保存した番組を調べる機能' {
 			$script:webUserSettingFile = Join-Path $script:tlRoot 'user_setting.ps1'
 			$script:tlSetting = @(
 				'# 自分で書いた行', '##Start Setting Generated from GUI', '$script:downloadBaseDir = ''/secret/folder''', '$script:myPlatformToken = ''secret-token-value''',
-				'$script:loopCycle = 3600', '$script:parallelDownloadFileNum = $(if ($IsMacOS) { 3 } else { 5 })', '$script:embedSubtitle = $true', '##End Setting Generated from GUI', '$script:rateLimit = 5'
+				'$script:loopCycle = 3600', '$script:parallelDownloadFileNum = $(if ($IsMacOS) { 3 } else { 5 })', '$script:embedSubtitle = $true', '$script:guiStartLoop = ''secret-pc''', '##End Setting Generated from GUI', '$script:rateLimit = 5'
 			)
 			[System.IO.File]::WriteAllText($script:webUserSettingFile, ($script:tlSetting -join "`n") + "`n")
 			Mock Update-WebSetting {}
@@ -227,6 +227,7 @@ Describe 'AIが保存した番組を調べる機能' {
 			(& $find 'parallelDownloadFileNum').can_propose | Should -BeFalse
 			(& $find 'rateLimit').can_propose | Should -BeFalse
 			(& $find 'emptyDownloadBaseDir').can_propose | Should -BeFalse
+			$result.not_shown | Should -Contain $script:msg.guiStartLoopHeader
 			(& $find 'ytdlOption').choices.Count | Should -Be 4
 			(& $find 'ytdlOption').choice_labels.Count | Should -Be 4
 		}
@@ -256,7 +257,7 @@ Describe 'AIが保存した番組を調べる機能' {
 		}
 
 		It '<Name>を「<Value>」にする提案は、断ること' -ForEach @(
-			@{ Name = 'myPlatformToken' ; Value = 'x' } ; @{ Name = 'downloadBaseDir' ; Value = '/' } ; @{ Name = 'emptyDownloadBaseDir' ; Value = 'true' } ; @{ Name = 'disableUpdateYoutubedl' ; Value = 'true' }
+			@{ Name = 'myPlatformToken' ; Value = 'x' } ; @{ Name = 'downloadBaseDir' ; Value = '/' } ; @{ Name = 'emptyDownloadBaseDir' ; Value = 'true' } ; @{ Name = 'guiStartLoop' ; Value = 'true' } ; @{ Name = 'disableUpdateYoutubedl' ; Value = 'true' }
 			@{ Name = 'ytdlBaseArgs' ; Value = '--exec x' } ; @{ Name = 'ytdlOption' ; Value = '--exec x' } ; @{ Name = 'loopCycle' ; Value = '1' } ; @{ Name = 'loopCycle' ; Value = "7200`n" } ; @{ Name = 'embedSubtitle' ; Value = '$(x)' }
 			@{ Name = 'parallelDownloadFileNum' ; Value = '2' } ; @{ Name = 'rateLimit' ; Value = '10' } ; @{ Name = 'none' ; Value = '1' }
 		) {

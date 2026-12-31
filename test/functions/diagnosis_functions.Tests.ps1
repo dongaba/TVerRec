@@ -254,6 +254,7 @@ Describe 'Get-SupportReport' {
 			'$script:proxyUrl = ''http://user:pass@proxy.example:8080'''
 			'$script:ytdlHttpHeader = ''Cookie: abc=COOKIEVALUE'''
 			'$script:loopCycle = 7200'
+			'$script:guiStartLoop = ''HOME-PC,LIVING-PC'''
 			'$script:skipNonMainEpisode = ''trailer,sign'''
 			'$script:stopSchedule = @{'
 			'	''Mon'' = @(1, 2)'
@@ -278,7 +279,7 @@ Describe 'Get-SupportReport' {
 	}
 	It '認証情報、プロキシ、フォルダの場所、ヘッダー、知らない項目の値を、載せないこと' {
 		$text = @(Get-SupportReport -DiagnosisReport @('TVerRec 4.0.0') -SettingContent $script:srSetting -LogLine $script:srLog -RootDir $script:repoRoot) -join "`n"
-		foreach ($word in 'UIDVALUE', 'TOKENVALUE', 'OTHERTOKEN', 'SIDVALUE', 'user:pass', 'proxy.example', 'my-nas', 'COOKIEVALUE', 'PRIVATEVALUE', 'myOwnSecretThing') { $text | Should -Not -BeLike ('*{0}*' -f $word) }
+		foreach ($word in 'UIDVALUE', 'TOKENVALUE', 'OTHERTOKEN', 'SIDVALUE', 'user:pass', 'proxy.example', 'my-nas', 'COOKIEVALUE', 'HOME-PC', 'LIVING-PC', 'PRIVATEVALUE', 'myOwnSecretThing') { $text | Should -Not -BeLike ('*{0}*' -f $word) }
 		$text | Should -Match '(?m)^myPlatformToken = <hidden>$'
 		$text | Should -Match '(?m)^proxyUrl = <hidden>$'
 		$text | Should -Match '(?m)^ytdlHttpHeader = <hidden>$'

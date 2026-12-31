@@ -580,7 +580,7 @@ function Get-SupportReport {
 		.DESCRIPTION
 			GitHubのIssueなどに貼るためのものです。自動では、どこにも送りません。
 			設定は、ユーザー設定ファイルに書かれている、TVerRecの設定項目(system_setting.ps1にある項目)だけを載せます。
-			TVerのID・トークン、プロキシ、フォルダの場所、HTTPヘッダーなどの値は「<hidden>」とし、ほかの値とログも、
+			TVerのID・トークン、プロキシ、フォルダの場所、HTTPヘッダー、PCの名前などの値は「<hidden>」とし、ほかの値とログも、
 			ユーザー名、フォルダの場所、認証情報を伏せます(Protect-DiagnosisText)。
 
 		.PARAMETER DiagnosisReport
@@ -616,7 +616,7 @@ function Get-SupportReport {
 	# 設定。TVerRecの設定項目だけを載せる(利用者が自分で足した変数は、何が入っているか分からないので載せない)
 	$systemSettingPath = Join-Path $RootDir 'conf/system_setting.ps1'
 	$knownNames = @(if (Test-Path -LiteralPath $systemSettingPath -PathType Leaf) { @(Get-Content -LiteralPath $systemSettingPath -Encoding UTF8).ForEach({ if ($_ -match '^\$script:(\w+)\s*=') { $Matches[1] } }) })
-	$hiddenPattern = '(?i)^my|token|uid|sid|password|secret|cookie|header|proxy|remotehost|dir$|path$'
+	$hiddenPattern = '(?i)^my|token|uid|sid|password|secret|cookie|header|proxy|remotehost|startloop|dir$|path$'
 	$settingLines = @(foreach ($line in @(if ($null -ne $SettingContent) { $SettingContent })) {
 			if ($line -notmatch '^\s*\$script:(?<name>\w+)\s*=\s*(?<value>.*)$') { continue }
 			$name = $Matches['name'] ; $value = $Matches['value'].Trim()

@@ -42,7 +42,7 @@ function Get-UserSettingAttribute {
 	Param ()
 	return @(
 		'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'ytdlTimeoutSec',
-		'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopCycle', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
+		'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopCycle', 'guiStartLoop', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
 		'enableMultithread', 'multithreadNum', 'disableToastNotification', 'rateLimit', 'timeoutSec',
 		'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'execLogRetentionDays', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
 		'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'preferredYoutubedl', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg',

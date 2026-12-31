@@ -954,6 +954,23 @@ Describe '無限一括ダウンロードの自動開始' {
 		$script:webLoopStartAt | Should -BeNullOrEmpty
 	}
 
+	It '設定(guiStartLoop)が「<value>」のとき、このPCで自動で始めるかどうか: <expected>' -ForEach @(
+		@{ value = '' ; expected = $false }
+		@{ value = $null ; expected = $false }
+		@{ value = $false ; expected = $false }
+		@{ value = $true ; expected = $true }
+		@{ value = '<PC>' ; expected = $true }
+		@{ value = 'other-pc, <PC>' ; expected = $true }
+		@{ value = @('other-pc', '<PC>') ; expected = $true }
+		@{ value = 'other-pc;another-pc' ; expected = $false }
+		@{ value = '<PC>-2' ; expected = $false }
+	) {
+		Set-StrictMode -Version Latest
+		$script:guiStartLoop = if ($value -is [Array]) { @($value.Replace('<PC>', [Environment]::MachineName)) } elseif ($value -is [String]) { $value.Replace('<PC>', [Environment]::MachineName.ToLowerInvariant()) } else { $value }
+		try { Test-WebStartLoop | Should -Be $expected } finally { Remove-Variable -Name guiStartLoop -Scope Script }
+		Test-WebStartLoop | Should -BeFalse -Because '設定がないとき(古い設定のまま)は、始めない'
+	}
+
 	It 'ほかの処理が動いている間は、始めずに待つこと' {
 		Set-StrictMode -Version Latest
 		$script:webRunning = 'btnSingle'
@@ -1302,6 +1319,25 @@ Describe 'Get-WebSettingSchema' {
 		$item = (Get-WebSettingSchema).items.Where({ $_.name -eq 'skipNonMainEpisode' })[0]
 		(@($item.checks.Where({ $_.checked }).ForEach({ $_.value })) -join ',') | Should -Be $checked
 		$item.custom | Should -Be $custom
+	}
+
+	It '起動時に自動で始めるPCは、このPCと、設定に書かれているほかのPCから選べること: <line>' -ForEach @(
+		@{ line = '' ; loaded = '' ; values = '<PC>' ; checked = '' ; custom = $false }
+		@{ line = "`$script:guiStartLoop = 'other-pc,<PC>'" ; loaded = 'other-pc,<PC>' ; values = '<PC>,other-pc' ; checked = '<PC>,other-pc' ; custom = $false }
+		@{ line = "`$script:guiStartLoop = 'other-pc'" ; loaded = 'other-pc' ; values = '<PC>,other-pc' ; checked = 'other-pc' ; custom = $false }
+		@{ line = '$script:guiStartLoop = $true' ; loaded = $true ; values = '<PC>' ; checked = '<PC>' ; custom = $false }
+		@{ line = '$script:guiStartLoop = $IsMacOS' ; loaded = $false ; values = '<PC>' ; checked = '' ; custom = $true }
+	) {
+		Set-StrictMode -Version Latest
+		$thisPC = [Environment]::MachineName
+		Set-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 -Value @('##Start Setting Generated from GUI', $line.Replace('<PC>', $thisPC), '##End Setting Generated from GUI')
+		$script:guiStartLoop = if ($loaded -is [String]) { $loaded.Replace('<PC>', $thisPC) } else { $loaded }
+		try { $item = (Get-WebSettingSchema).items.Where({ $_.name -eq 'guiStartLoop' })[0] } finally { Remove-Variable -Name guiStartLoop -Scope Script }
+		(@($item.checks.ForEach({ $_.value })) -join ',') | Should -Be $values.Replace('<PC>', $thisPC)
+		(@($item.checks.Where({ $_.checked }).ForEach({ $_.value })) -join ',') | Should -Be $checked.Replace('<PC>', $thisPC)
+		$item.custom | Should -Be $custom
+		$item.checks[0].label | Should -Be ($script:msg.WebStartLoopThisPC -f $thisPC)
+		$item.checks[0].words | Should -Be ''
 	}
 
 	It '項目の種類に応じて、選択肢・入力例・フォルダを選ぶ印を返すこと' {

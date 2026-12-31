@@ -39,6 +39,7 @@
 		起動したら、無限一括ダウンロードを自動で始めます(PCの起動時に、自動で処理を始めたいときに使います)。
 		エラーで止まったときは、1分後に始め直します。画面で強制停止したときは、始め直しません。
 		ダウンロード先などがまだ設定されていないときと、すでに起動しているときは、始めません。
+		設定画面の「起動時の「ループ実行」の自動開始」($script:guiStartLoop)で、このPCを選んでいるときは、指定しなくても始めます。
 
 	.PARAMETER Container
 		Dockerのコンテナの中で動かすときに指定します(resources/docker/start_container.sh が指定します)。
@@ -141,7 +142,7 @@ catch {
 	Write-Warning $_.Exception.Message
 	$webGui = $null
 }
-if ($StartLoop -or $Container) {
+if ($StartLoop -or $Container -or (Test-WebStartLoop)) {
 	$script:webKeepLoop = $true
 	if (Test-WebSettingRequired) { Write-Warning ($script:msg.WebGuiLoopNotStarted) }
 	else { $script:webLoopStartAt = [DateTime]::UtcNow }

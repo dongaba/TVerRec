@@ -188,7 +188,7 @@ test('本編ではない番組の種類を、チェックで選んで保存で�
 	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
 	const tab = await page.evaluate(() => document.querySelector('[data-setting=skipNonMainEpisode]').closest('section').dataset.tab);
 	await page.click(`#settingTabs [data-tab="${tab}"]`);
-	const field = page.locator('.field.is-checks');
+	const field = page.locator('.field.is-checks', { has: page.locator('[data-setting=skipNonMainEpisode]') });
 	assert.equal(await field.locator('input[type=checkbox]').count(), 7);
 	assert.equal(await field.locator('input[type=checkbox]:checked').count(), 0);
 	// 種類ごとに、どの言葉で判定するかを見せる
@@ -202,6 +202,33 @@ test('本編ではない番組の種類を、チェックで選んで保存で�
 	await page.click('#btnSetting');
 	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
 	assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.field.is-checks input:checked')].map((box) => box.value)), ['trailer', 'sign']);
+	await page.context().close();
+});
+
+test('起動時に自動で始めるPCとして、このPCを設定画面で選んで保存でき、外せること', async () => {
+	const settingFile = path.join(root, 'conf', 'user_setting.ps1');
+	const before = fs.readFileSync(settingFile, 'utf8');
+	const page = await openPage();
+	const open = async () => {
+		await page.click('#btnSetting');
+		await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+		await page.click('#settingTabs [data-tab=tabOperation]');
+		return page.locator('.field.is-checks', { has: page.locator('[data-setting=guiStartLoop]') });
+	};
+	const save = async () => { await page.click('#btnSave'); await page.waitForSelector('#viewMain:not([hidden])'); };
+	let field = await open();
+	assert.equal(await field.locator('input[type=checkbox]').count(), 1);
+	assert.match(await field.locator('label').innerText(), /^このPC \(.+\)/);
+	const name = await field.locator('input[type=checkbox]').getAttribute('value');
+	await field.locator('input[type=checkbox]').check();
+	await save();
+	assert.ok(fs.readFileSync(settingFile, 'utf8').includes(`$script:guiStartLoop = '${name}'`));
+	field = await open();
+	assert.equal(await field.locator('input[type=checkbox]').isChecked(), true);
+	await field.locator('input[type=checkbox]').uncheck();
+	await save();
+	assert.ok(!fs.readFileSync(settingFile, 'utf8').includes('guiStartLoop'));
+	fs.writeFileSync(settingFile, before);
 	await page.context().close();
 });
 

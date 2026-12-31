@@ -53,11 +53,11 @@ BeforeAll {
 	}
 	# GUIを起動し、画面の代わりに、別のスレッドから「終了」を送る。GUIが表示した内容と、スレッドが受け取った応答を返す
 	function Invoke-GuiUntilExit {
-		Param ([Hashtable]$Argument = @{})
+		Param ([Hashtable]$Argument = @{}, [String]$WaitFile = '')
 		$port = Get-FreePort
 		$instanceDir = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData, [Environment+SpecialFolderOption]::DoNotVerify)) 'TVerRec'
-		$client = Start-ThreadJob -ArgumentList $port, $instanceDir -ScriptBlock {
-			Param ($port, $instanceDir)
+		$client = Start-ThreadJob -ArgumentList $port, $instanceDir, $WaitFile -ScriptBlock {
+			Param ($port, $instanceDir, $waitFile)
 			$result = [Ordered]@{ Page = 0 ; Exit = 0 ; InstanceFile = '' }
 			$token = ''
 			# GUIが、開き直すための情報(ポート番号と合言葉)を置くのを待つ
@@ -72,8 +72,15 @@ BeforeAll {
 			$base = 'http://127.0.0.1:{0}' -f $port
 			$page = Invoke-WebRequest -Uri ('{0}/?token={1}' -f $base, $token) -SessionVariable session -NoProxy -SkipHttpErrorCheck -TimeoutSec 20
 			$result.Page = [Int]$page.StatusCode
-			$exit = Invoke-WebRequest -Uri ('{0}/api/exit' -f $base) -Method Post -WebSession $session -Headers @{ 'X-TVerRec' = '1' } -ContentType 'application/json' -Body '{}' -NoProxy -SkipHttpErrorCheck -TimeoutSec 20
-			$result.Exit = [Int]$exit.StatusCode
+			# 指定されたファイルができるまで、終了させずに待つ
+			for ($i = 0 ; $waitFile -and ($i -lt 150) -and !(Test-Path -LiteralPath $waitFile) ; $i++) { Start-Sleep -Milliseconds 200 }
+			# 処理の実行中は、終了を断られる(409)ので、終わるのを待つ
+			for ($i = 0 ; $i -lt 100 ; $i++) {
+				$exit = Invoke-WebRequest -Uri ('{0}/api/exit' -f $base) -Method Post -WebSession $session -Headers @{ 'X-TVerRec' = '1' } -ContentType 'application/json' -Body '{}' -NoProxy -SkipHttpErrorCheck -TimeoutSec 20
+				$result.Exit = [Int]$exit.StatusCode
+				if ($result.Exit -ne 409) { break }
+				Start-Sleep -Milliseconds 200
+			}
 			return [PSCustomObject]$result
 		}
 		$pesterEnv = $env:PESTER
@@ -98,6 +105,22 @@ Describe 'gui_web.ps1' {
 		$r.Client.Exit | Should -Be 200
 		$r.Client.InstanceFile | Should -Not -BeNullOrEmpty
 		Test-Path -LiteralPath $r.Client.InstanceFile | Should -BeFalse
+	}
+	It '設定で選んだPCが<name>なら、起動時に無限一括ダウンロードを<result>こと' -ForEach @(
+		@{ name = 'このPC' ; result = '始める' ; pc = [Environment]::MachineName ; expected = $true }
+		@{ name = 'ほかのPC' ; result = '始めない' ; pc = 'other-pc' ; expected = $false }
+	) {
+		Initialize-GuiSandbox
+		Add-Content -LiteralPath (Join-Path $script:appDir 'conf/user_setting.ps1') -Encoding UTF8 -Value ('$script:guiStartLoop = ''{0}''' -f $pc)
+		# 本物の周回の代わりに、始まったことだけを記録する
+		$mark = Join-Path $script:sandbox 'loop_started.txt'
+		$loopPath = Join-Path $script:appDir 'src/loop.ps1'
+		$loopScript = [System.IO.File]::ReadAllText($loopPath)
+		Set-Content -LiteralPath $loopPath -Encoding UTF8 -Value ('Set-Content -LiteralPath ''{0}'' -Value ''started''' -f $mark)
+		try { $r = Invoke-GuiUntilExit -WaitFile $(if ($expected) { $mark } else { '' }) } finally { [System.IO.File]::WriteAllText($loopPath, $loopScript) }
+		$r.Output.Where({ $_ -cmatch '^ERROR ' }) | Should -BeNullOrEmpty
+		$r.Client.Exit | Should -Be 200
+		Test-Path -LiteralPath $mark | Should -Be $expected
 	}
 	It '設定がまだなら、周回を始める指定(-StartLoop)を付けても始めずに、設定が必要なことを知らせること' {
 		Initialize-GuiSandbox -NoUserSetting

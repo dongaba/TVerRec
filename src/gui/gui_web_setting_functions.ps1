@@ -52,7 +52,7 @@ function Get-WebSettingDefinition {
 			'' = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 			'tabOperation' = @(
 				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog',
-				'execLogRetentionDays', 'histRetentionPeriod', 'loopCycle',
+				'execLogRetentionDays', 'histRetentionPeriod', 'guiStartLoop', 'loopCycle',
 				'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck', 'skipEndedEpisodeInList', 'cleanupDownloadBaseDir',
 				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'trashRetentionDays', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove',
 				'updateChannel'
@@ -101,6 +101,7 @@ function Get-WebSettingDefinition {
 		# いくつでも選べる項目と、その選択肢。値は、選んだものをカンマで区切った文字
 		CheckItems     = @{
 			skipNonMainEpisode = @((Get-NonMainEpisodeKindDefinition).GetEnumerator().ForEach({ @{ Value = $_.Key ; Label = ('NonMainKind_{0}' -f $_.Key) ; Words = @($_.Value.Words) } }))
+			guiStartLoop       = @(Get-WebStartLoopCheckItem)
 		}
 		Presets        = @{
 			ffmpegDecodeOption = @(
@@ -319,7 +320,7 @@ function Get-WebSettingSchema {
 					$picked = @(if ($current -eq $script:msg.SettingTrue) { $allChecks } elseif ($current -ne $script:msg.SettingFalse) { $current.Split([Char[]]', ;', [StringSplitOptions]::RemoveEmptyEntries).ForEach({ $_.Trim().ToLowerInvariant() }) })
 					$isCustom = [Boolean]($current -and ($current -notin $script:msg.SettingTrue, $script:msg.SettingFalse) -and (@($picked.Where({ $_ -notin $allChecks })).Count -gt 0))
 					$checks = @($definition.CheckItems[$name].ForEach({
-								[Ordered]@{ value = $_.Value ; label = [String]$script:msg.($_.Label) ; words = [String]$script:msg.WebSettingCheckWords -f ($_.Words -join '、') ; checked = [Boolean](!$isCustom -and ($_.Value -in $picked)) }
+								[Ordered]@{ value = $_.Value ; label = if ($_.Contains('Text')) { [String]$_.Text } else { [String]$script:msg.($_.Label) } ; words = if ($_.Contains('Words')) { [String]$script:msg.WebSettingCheckWords -f ($_.Words -join '、') } else { '' } ; checked = [Boolean](!$isCustom -and ($_.Value -in $picked)) }
 							}))
 				}
 				[Ordered]@{

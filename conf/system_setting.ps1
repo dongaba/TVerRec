@@ -83,6 +83,13 @@ $script:minDownloadBaseDirCapacity = 1000
 #　ループ処理の実行間隔を指定します。
 $script:loopCycle = 3600
 
+# 起動時に、「ループ実行」を自動で始めるPC
+#　GUIを起動したら、「ループ実行」(無限一括ダウンロード)を自動で始めるPCの名前を指定します。例えば $script:guiStartLoop = 'my-pc' と設定します。
+#　複数のPCで同じ設定を使う場合は、'my-pc,living-pc' のようにカンマ区切りで複数指定できます。書いていないPCでは、自動で始めません。
+#　$trueに設定すると、この設定を使うすべてのPCで始めます。空のままにすると、自動で始めません。
+#　エラーで止まったときは、1分後に始め直します。画面で強制停止したときは、始め直しません。
+$script:guiStartLoop = ''
+
 # マイページ処理用UIDとToken(TVerを匿名で利用する場合)
 #　TVerIDを登録しない状態で、マイページに登録したお気に入りやあとでみる、続きから再生などを
 #　TVerRecでダウンロードするためのplatform_uidとplatform_tokenを指定します。

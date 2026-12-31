@@ -149,6 +149,56 @@ function Update-WebJobState {
 #----------------------------------------------------------------------
 # 無限一括ダウンロードの自動開始
 #----------------------------------------------------------------------
+function Get-WebStartLoopPC {
+	<#
+		.SYNOPSIS
+			設定($script:guiStartLoop)に書かれた、起動時に無限一括ダウンロードを自動で始めるPCの名前を返します。
+
+		.OUTPUTS
+			[String]
+			PCの名前。設定がないときと、名前ではなく$true・$falseが書かれているときは、何も返しません。
+	#>
+	[OutputType([String])]
+	Param ()
+	$value = Get-Variable -Name guiStartLoop -Scope Script -ValueOnly -ErrorAction Ignore
+	if (($null -eq $value) -or ($value -is [Boolean])) { return }
+	return @($value).ForEach({ ([String]$_).Split([Char[]]', ;', [StringSplitOptions]::RemoveEmptyEntries) })
+}
+
+function Test-WebStartLoop {
+	<#
+		.SYNOPSIS
+			このPCで、起動時に無限一括ダウンロードを自動で始める設定になっているかどうかを返します。
+
+		.DESCRIPTION
+			設定ファイルは、複数のPCで共有することがあるので、設定に、このPCの名前が書かれているときだけ始めます。
+
+		.OUTPUTS
+			[Boolean]
+			このPCの名前が書かれているときと、$true(すべてのPCで始める)のときは$true。
+	#>
+	[OutputType([Boolean])]
+	Param ()
+	if ((Get-Variable -Name guiStartLoop -Scope Script -ValueOnly -ErrorAction Ignore) -is [Boolean]) { return $script:guiStartLoop }
+	return ([Environment]::MachineName -in @(Get-WebStartLoopPC))
+}
+
+function Get-WebStartLoopCheckItem {
+	<#
+		.SYNOPSIS
+			起動時に無限一括ダウンロードを自動で始めるPCを、設定画面で選ぶための選択肢を返します。
+
+		.OUTPUTS
+			[Hashtable]
+			このPCと、すでに設定に書かれているほかのPCの、Value(PCの名前)とText(画面に表示する名前)。
+	#>
+	[OutputType([Hashtable])]
+	Param ()
+	$thisPC = [Environment]::MachineName
+	@{ Value = $thisPC ; Text = [String]$script:msg.WebStartLoopThisPC -f $thisPC }
+	foreach ($name in (Get-WebStartLoopPC | Sort-Object -Unique)) { if ($name -ne $thisPC) { @{ Value = $name ; Text = $name } } }
+}
+
 function Start-WebLoopIfDue {
 	<#
 		.SYNOPSIS
