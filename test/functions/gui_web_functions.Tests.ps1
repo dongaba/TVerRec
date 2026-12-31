@@ -1,7 +1,6 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ブラウザー版GUIは、Windowsでも標準の起動ファイル(win/TVerRec.cmd)から起動するが、Windowsの実機では、まだ動作を確認していない。
-#   このため、このファイルのテストは、Windowsでは実行しない(各Describeの -Skip:$IsWindows)。実機で確認できたら外す
+# * ブラウザー版GUIのテストは、Windowsでも実行する。Windowsにない道具(chmod、sh、ファイルの権限など)を使うテストだけ、個別に -Skip:$IsWindows を付けている
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
@@ -140,7 +139,7 @@ BeforeAll {
 #----------------------------------------------------------------------
 # 処理ボタンの定義
 #----------------------------------------------------------------------
-Describe 'Get-WebJobDefinition' -Skip:$IsWindows {
+Describe 'Get-WebJobDefinition' {
 	It '処理ボタンのそれぞれに、存在するスクリプトと、両言語にあるメッセージ・ラベルが対応していること' {
 		Set-StrictMode -Version Latest
 		$definition = Get-WebJobDefinition
@@ -158,7 +157,7 @@ Describe 'Get-WebJobDefinition' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 設定画面の定義
 #----------------------------------------------------------------------
-Describe 'Get-WebSettingDefinition' -Skip:$IsWindows {
+Describe 'Get-WebSettingDefinition' {
 	BeforeAll {
 		$script:sdDefinition = Get-WebSettingDefinition
 		$script:sdLayoutItems = @($script:sdDefinition.Layout.Values.ForEach({ $_ }))
@@ -188,7 +187,7 @@ Describe 'Get-WebSettingDefinition' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 状態と実行ログ
 #----------------------------------------------------------------------
-Describe '状態と実行ログ' -Skip:$IsWindows {
+Describe '状態と実行ログ' {
 	BeforeEach { Reset-TestWebGui }
 
 	It '起動ごとに、推測できない長さの合言葉を作ること' {
@@ -249,7 +248,7 @@ Describe '状態と実行ログ' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 画面に定期的に返す状態と、新しい実行ログ
 #----------------------------------------------------------------------
-Describe 'Get-WebStateData' -Skip:$IsWindows {
+Describe 'Get-WebStateData' {
 	BeforeEach {
 		Reset-TestWebGui
 		1..5 | ForEach-Object { Add-WebLog -Text ('line{0}' -f $_) }
@@ -307,7 +306,7 @@ Describe 'Get-WebStateData' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 処理(スレッドジョブ)の起動・監視・停止
 #----------------------------------------------------------------------
-Describe '処理の起動・監視・停止' -Skip:$IsWindows {
+Describe '処理の起動・監視・停止' {
 	BeforeAll {
 		# 処理が終了して片付けられるまで、出力の取り込みを繰り返す
 		function script:Wait-TestWebJob {
@@ -630,7 +629,7 @@ Describe '処理の起動・監視・停止' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 処理が起動した子プロセスの強制終了
 #----------------------------------------------------------------------
-Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
+Describe 'Stop-WebJobChildProcess' {
 	BeforeAll {
 		# プロセスの代わりのオブジェクト(終了させられたプロセスのIDと、Killの引数を記録する)
 		function script:New-TestProcess {
@@ -685,7 +684,8 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 		Mock Get-WebProcessCommandLine { @{} }
 		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('tree:104,105', 'tree:101')
+		# * Windowsでは、プロセスごとに、子プロセスも含めて終了する(.NETのKill)
+		$script:wcKilled | Should -Be $(if ($IsWindows) { @('yt-dlp#101:True', 'pwsh#104:True', 'ffprobe#105:True') } else { @('tree:104,105', 'tree:101') })
 	}
 
 	It 'プロセスの名前がインタープリターの名前になるツール(macOSのyt-dlpは「Python」)を、コマンドラインのパスで見分けて終了すること' {
@@ -709,7 +709,7 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 		}
 		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('tree:205', 'tree:201')
+		$script:wcKilled | Should -Be $(if ($IsWindows) { @('Python#201:True', 'ffmpeg#205:True') } else { @('tree:205', 'tree:201') })
 		# コマンドラインを調べるのは、このGUIの子プロセスのうち、名前で見分けられなかったものだけ
 		Should -Invoke Get-WebProcessCommandLine -Times 1 -Exactly -ParameterFilter { (@($Id) -join ',') -eq '201,202,204' }
 	}
@@ -723,10 +723,10 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 		Mock Get-WebProcessCommandLine { @{} }
 		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('tree:302')
+		$script:wcKilled | Should -Be $(if ($IsWindows) { @('yt-dlp#302:True') } else { @('tree:302') })
 	}
 
-	It '実際のプロセスで、スクリプト形式のyt-dlpを終了し、ツールではないスクリプトは終了しないこと' {
+	It '実際のプロセスで、スクリプト形式のyt-dlpを終了し、ツールではないスクリプトは終了しないこと' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		$script:ytdlPath = Join-Path $script:twRoot 'bin/yt-dlp'
 		$tool = Start-TestScriptProcess -Path $script:ytdlPath
@@ -748,10 +748,10 @@ Describe 'Stop-WebJobChildProcess' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # プロセスのコマンドラインの取得と、ツールかどうかの判定
 #----------------------------------------------------------------------
-Describe 'Get-WebProcessCommandLine / Test-WebToolCommandLine' -Skip:$IsWindows {
+Describe 'Get-WebProcessCommandLine / Test-WebToolCommandLine' {
 	BeforeEach { Reset-TestWebGui }
 
-	It '実際のプロセスのコマンドラインを、プロセスIDごとに返すこと' {
+	It '実際のプロセスのコマンドラインを、プロセスIDごとに返すこと' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		$scriptPath = Join-Path $script:twRoot 'bin/sleeper'
 		New-Item -ItemType Directory -Path (Split-Path -Parent $scriptPath) -Force | Out-Null
@@ -775,7 +775,7 @@ Describe 'Get-WebProcessCommandLine / Test-WebToolCommandLine' -Skip:$IsWindows 
 		}
 	}
 
-	It 'プロセスIDの指定がないときと、存在しないプロセスのときは、空の結果を返すこと' {
+	It 'プロセスIDの指定がないときと、存在しないプロセスのときは、空の結果を返すこと' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		(Get-WebProcessCommandLine -Id @()).Count | Should -Be 0
 		# 終了したプロセスのIDを使う(すでに存在しない)
@@ -809,7 +809,7 @@ Describe 'Get-WebProcessCommandLine / Test-WebToolCommandLine' -Skip:$IsWindows 
 #----------------------------------------------------------------------
 # 要求の確認(このGUIの画面から来たものだけを受け付ける)
 #----------------------------------------------------------------------
-Describe '要求の確認' -Skip:$IsWindows {
+Describe '要求の確認' {
 	BeforeEach { Reset-TestWebGui }
 
 	It '合言葉付きのURLを開くと、合言葉をCookieに移して、合言葉のないURLへ移動させること' {
@@ -930,7 +930,7 @@ Describe '要求の確認' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 無限一括ダウンロードの自動開始(-StartLoop、-Container)
 #----------------------------------------------------------------------
-Describe '無限一括ダウンロードの自動開始' -Skip:$IsWindows {
+Describe '無限一括ダウンロードの自動開始' {
 	BeforeEach {
 		Reset-TestWebGui
 		# loop.ps1の代わりに、内容を差し替えたスクリプトを動かす
@@ -985,7 +985,7 @@ Describe '無限一括ダウンロードの自動開始' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # コンテナの中で動かすとき(-Container)
 #----------------------------------------------------------------------
-Describe 'コンテナの中で動かすとき' -Skip:$IsWindows {
+Describe 'コンテナの中で動かすとき' {
 	BeforeEach { Reset-TestWebGui ; $script:webContainer = $true }
 
 	It '宛先 <hostName>、送り元「<origin>」の要求を、許可するかどうか: <expected>' -ForEach @(
@@ -1010,7 +1010,7 @@ Describe 'コンテナの中で動かすとき' -Skip:$IsWindows {
 		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeTrue
 	}
 
-	It '合言葉を保存し、次の起動でも同じ合言葉を使うこと。壊れていれば、作り直すこと' {
+	It '合言葉を保存し、次の起動でも同じ合言葉を使うこと。壊れていれば、作り直すこと' -Skip:$IsWindows {
 		Set-StrictMode -Version Latest
 		$path = Join-Path $script:twRoot 'gui_token.txt'
 		$first = $script:webToken
@@ -1069,7 +1069,7 @@ Describe 'コンテナの中で動かすとき' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 待ち受け(実際にHttpListenerで待ち受けて、要求を送る)
 #----------------------------------------------------------------------
-Describe '待ち受け' -Skip:$IsWindows {
+Describe '待ち受け' {
 	BeforeAll {
 		# 要求を送り、応答が返るまで待ち受け側の処理を繰り返して、応答と、待ち受け側で処理した件数を返す
 		function script:Invoke-TestHttp {
@@ -1222,7 +1222,7 @@ Describe '待ち受け' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 画面の初期表示に必要な情報
 #----------------------------------------------------------------------
-Describe 'Get-WebInitData' -Skip:$IsWindows {
+Describe 'Get-WebInitData' {
 	BeforeEach { Reset-TestWebGui }
 
 	It 'バージョン・言語・ラベル・処理ボタンの名前・実行ログの最大行数を返すこと' {
@@ -1255,7 +1255,7 @@ Describe 'Get-WebInitData' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 設定画面の構成と、現在の設定
 #----------------------------------------------------------------------
-Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
+Describe 'Get-WebSettingSchema' {
 	BeforeEach { Reset-TestWebGui }
 
 	It '設定ファイルが無くても、すべての項目を、未設定として返すこと' {
@@ -1409,7 +1409,7 @@ Describe 'Get-WebSettingSchema' -Skip:$IsWindows {
 	}
 }
 
-Describe 'Get-WebSettingDefaultText' -Skip:$IsWindows {
+Describe 'Get-WebSettingDefaultText' {
 	BeforeEach { Reset-TestWebGui }
 
 	It '<Case>: 「<Expected>」を返すこと' -ForEach @(
@@ -1447,7 +1447,7 @@ Describe 'Get-WebSettingDefaultText' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 設定ファイルの後ろの行に書かれている項目
 #----------------------------------------------------------------------
-Describe '設定ファイルの後ろの行に書かれている項目' -Skip:$IsWindows {
+Describe '設定ファイルの後ろの行に書かれている項目' {
 	BeforeEach {
 		Reset-TestWebGui
 		$script:ovBase = (New-Item -ItemType Directory -Path (Join-Path $script:twRoot 'video') -Force).FullName
@@ -1481,7 +1481,7 @@ Describe '設定ファイルの後ろの行に書かれている項目' -Skip:$I
 #----------------------------------------------------------------------
 # 設定の保存と、読み込み直し
 #----------------------------------------------------------------------
-Describe 'Save-WebUserSetting' -Skip:$IsWindows {
+Describe 'Save-WebUserSetting' {
 	BeforeAll {
 		# 画面が、開いた設定を何も変えずに送ってくる内容
 		function script:Get-TestSettingPost {
@@ -1652,7 +1652,7 @@ Describe 'Save-WebUserSetting' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # キーワード・ダウンロード対象外・ダウンロードリストのファイル
 #----------------------------------------------------------------------
-Describe 'Get-WebFileContent / Save-WebFileContent' -Skip:$IsWindows {
+Describe 'Get-WebFileContent / Save-WebFileContent' {
 	BeforeEach {
 		Reset-TestWebGui
 		[System.IO.File]::WriteAllText($script:keywordFileSamplePath, "#見本`nseries/sample`n")
@@ -1751,7 +1751,7 @@ Describe 'Get-WebFileContent / Save-WebFileContent' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # ダウンロードリスト・ダウンロード履歴(表で開くファイル)
 #----------------------------------------------------------------------
-Describe 'ダウンロードリストとダウンロード履歴のファイル' -Skip:$IsWindows {
+Describe 'ダウンロードリストとダウンロード履歴のファイル' {
 	BeforeEach {
 		Reset-TestWebGui
 		$script:tlHeader = 'episodeID,episodePageURL,episodeName'
@@ -1877,7 +1877,7 @@ Describe 'ダウンロードリストとダウンロード履歴のファイル'
 #----------------------------------------------------------------------
 # ダウンロードリストの番組を、ダウンロード履歴に移す
 #----------------------------------------------------------------------
-Describe 'ダウンロードリストの番組を履歴に移す' -Skip:$IsWindows {
+Describe 'ダウンロードリストの番組を履歴に移す' {
 	BeforeEach {
 		Reset-TestWebGui
 		Mock Start-Sleep {}
@@ -1965,7 +1965,7 @@ Describe 'ダウンロードリストの番組を履歴に移す' -Skip:$IsWindo
 #----------------------------------------------------------------------
 # ユーザー設定ファイル(画面で直接編集する)
 #----------------------------------------------------------------------
-Describe 'ユーザー設定ファイルを画面で編集する' -Skip:$IsWindows {
+Describe 'ユーザー設定ファイルを画面で編集する' {
 	BeforeEach {
 		Reset-TestWebGui
 		$script:tsText = "# 設定`r`n`$script:parallelDownloadFileNum = 3`r`n"
@@ -2023,7 +2023,7 @@ Describe 'ユーザー設定ファイルを画面で編集する' -Skip:$IsWindo
 #----------------------------------------------------------------------
 # キーワードを画面で選ぶ
 #----------------------------------------------------------------------
-Describe 'キーワードを選ぶ画面の要求' -Skip:$IsWindows {
+Describe 'キーワードを選ぶ画面の要求' {
 	BeforeEach {
 		Reset-TestWebGui
 		[System.IO.File]::WriteAllText($script:keywordFileSamplePath, "#-----`n#ジャンル`n#-----`n#tag/anime`t#アニメ`n#tag/drama`t#ドラマ`n")
@@ -2085,7 +2085,7 @@ Describe 'キーワードを選ぶ画面の要求' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # フォルダを開く、フォルダの一覧
 #----------------------------------------------------------------------
-Describe 'Open-WebFolder / Get-WebFolderList' -Skip:$IsWindows {
+Describe 'Open-WebFolder / Get-WebFolderList' {
 	BeforeEach { Reset-TestWebGui }
 
 	It 'このPCに画面があれば、フォルダを開くこと。保存先は、「;」で区切られたすべてを開くこと' {
@@ -2157,7 +2157,7 @@ Describe 'Open-WebFolder / Get-WebFolderList' -Skip:$IsWindows {
 #----------------------------------------------------------------------
 # 画面のファイル(resources/web)と、メッセージの対応
 #----------------------------------------------------------------------
-Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows {
+Describe '画面のファイルと、メッセージの対応' {
 	BeforeAll {
 		$script:pgHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/index.html') -Raw -Encoding UTF8
 		$script:pgScript = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/app.js') -Raw -Encoding UTF8
@@ -2341,7 +2341,7 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 #----------------------------------------------------------------------
 # 初期設定の案内
 #----------------------------------------------------------------------
-Describe '初期設定の案内: フォルダ' -Skip:$IsWindows {
+Describe '初期設定の案内: フォルダ' {
 	BeforeEach {
 		Reset-TestWebGui
 		$script:twSetting = Join-Path $script:confDir 'user_setting.ps1'
@@ -2420,7 +2420,7 @@ Describe '初期設定の案内: フォルダ' -Skip:$IsWindows {
 	}
 }
 
-Describe '初期設定の案内: 診断' -Skip:$IsWindows {
+Describe '初期設定の案内: 診断' {
 	BeforeEach {
 		Reset-TestWebGui
 		$script:scriptRoot = $script:twRoot
@@ -2476,7 +2476,7 @@ function New-R { Param (`$Id, `$Status, `$Detail, `$Wiki) ; [PSCustomObject]@{ I
 	}
 }
 
-Describe '初期設定の案内: 試しに1本ダウンロード' -Skip:$IsWindows {
+Describe '初期設定の案内: 試しに1本ダウンロード' {
 	BeforeEach {
 		Reset-TestWebGui
 		$script:histFilePath = Join-Path $script:twRoot 'db/history.csv'
@@ -2554,7 +2554,7 @@ Describe '初期設定の案内: 試しに1本ダウンロード' -Skip:$IsWindo
 #----------------------------------------------------------------------
 # 個別ダウンロード(download_single.ps1)の、ブラウザー版GUIでのURL入力
 #----------------------------------------------------------------------
-Describe 'Read-WebGuiUrlInput' -Skip:$IsWindows {
+Describe 'Read-WebGuiUrlInput' {
 	BeforeAll {
 		# download_single.ps1は読み込むと処理を開始するスクリプトのため、dot-sourceせず、関数の定義だけを取り出して使う
 		$funcAst = (Get-TestScriptAst 'src/download_single.ps1').Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Read-WebGuiUrlInput' }, $true)
@@ -2624,7 +2624,7 @@ Describe 'Read-WebGuiUrlInput' -Skip:$IsWindows {
 	}
 }
 
-Describe 'GUIを起動したウィンドウの最小化' -Skip:$IsWindows {
+Describe 'GUIを起動したウィンドウの最小化' {
 	BeforeEach {
 		Reset-TestWebGui
 		$script:guiMinimizeWindow = $true
@@ -2659,7 +2659,7 @@ Describe 'GUIを起動したウィンドウの最小化' -Skip:$IsWindows {
 	}
 }
 
-Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
+Describe 'Windowsの起動用のファイル' {
 	BeforeAll {
 		# 改行の種類も確かめるので、行に分けずに読む
 		function script:Get-LauncherText {
@@ -2726,7 +2726,7 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 	}
 }
 
-Describe '運営からのお知らせ' -Skip:$IsWindows {
+Describe '運営からのお知らせ' {
 	BeforeEach {
 		$script:noticeFilePath = Join-Path $TestDrive ('notice-{0}.json' -f [Guid]::NewGuid().ToString('N'))
 		$script:disableCheckNotice = $false

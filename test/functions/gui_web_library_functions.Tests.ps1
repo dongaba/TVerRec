@@ -1,6 +1,6 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ほかのブラウザー版GUIのテストと同じ理由で、Windowsでは実行しない(gui_web_functions.Tests.ps1の先頭を参照)
+# * ブラウザー版GUIのテストは、Windowsでも実行する。Windowsにない道具(chmod、sh、ファイルの権限など)を使うテストだけ、個別に -Skip:$IsWindows を付けている
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
@@ -38,7 +38,7 @@ BeforeAll {
 	}
 }
 
-Describe 'AIが保存した番組を調べる機能' -Skip:$IsWindows {
+Describe 'AIが保存した番組を調べる機能' {
 	BeforeEach {
 		$script:tlRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		$script:saveBaseDir = Join-Path $script:tlRoot 'save'

@@ -1,6 +1,6 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ほかのブラウザー版GUIのテストと同じく、Windowsの実機で確認できるまで、Windowsでは実行しない
+# * ブラウザー版GUIのテストは、Windowsでも実行する。Windowsにない道具(chmod、sh、ファイルの権限など)を使うテストだけ、個別に -Skip:$IsWindows を付けている
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
@@ -22,7 +22,7 @@ BeforeAll {
 	}
 }
 
-Describe 'Get-WebProcessToolName' -Skip:$IsWindows {
+Describe 'Get-WebProcessToolName' {
 	BeforeEach { Reset-TestProcess }
 
 	It 'TVerRecが使うツールから起動されたプロセスだけを、ツールとみなすこと: <Name>' -ForEach @(
@@ -42,12 +42,12 @@ Describe 'Get-WebProcessToolName' -Skip:$IsWindows {
 
 	It '実行ファイルの場所が分かるとき(Windows)は、それで判定すること' {
 		Set-StrictMode -Version Latest
-		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '"x"' -Path '/opt/tverrec/bin/ffmpeg') | Should -Be 'ffmpeg'
-		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '/opt/tverrec/bin/ffmpeg' -Path '/usr/bin/ffmpeg') | Should -Be ''
+		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '"x"' -Path ([System.IO.Path]::GetFullPath($script:ffmpegPath))) | Should -Be 'ffmpeg'
+		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '/opt/tverrec/bin/ffmpeg' -Path ([System.IO.Path]::GetFullPath('/usr/bin/ffmpeg'))) | Should -Be ''
 	}
 }
 
-Describe 'Get-WebProcessTarget' -Skip:$IsWindows {
+Describe 'Get-WebProcessTarget' {
 	BeforeEach { Reset-TestProcess }
 
 	It 'TVerの番組は、記録した名前を返し、記録がなければエピソードIDを返すこと' {
@@ -77,10 +77,14 @@ Describe 'Get-WebProcessTarget' -Skip:$IsWindows {
 	}
 }
 
-Describe 'Get-WebProcessData' -Skip:$IsWindows {
+Describe 'Get-WebProcessData' {
 	BeforeAll {
 		# 開始時刻を調べられるように、実際に動いているプロセスのIDを使う
-		$script:tpSleep = @(1..5 | ForEach-Object { Start-Process -FilePath 'sleep' -ArgumentList '120' -PassThru })
+		# * Windowsにはsleepがないので、何もしないで待つpwshを使う
+		$script:tpSleep = @(1..5 | ForEach-Object {
+				if ($IsWindows) { Start-Process -FilePath ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru }
+				else { Start-Process -FilePath 'sleep' -ArgumentList '120' -PassThru }
+			})
 		$script:tpId = @($script:tpSleep.ForEach({ $_.Id }) | Sort-Object)
 	}
 	AfterAll { foreach ($process in $script:tpSleep) { try { $process.Kill() } catch { Write-Verbose $_.Exception.Message } } }
@@ -107,7 +111,7 @@ Describe 'Get-WebProcessData' -Skip:$IsWindows {
 
 	It '間に別のプロセスが入っていても、親のツールをたどり、終了したプロセスは除くこと' {
 		Set-StrictMode -Version Latest
-		$finished = Start-Process -FilePath 'sh' -ArgumentList '-c', 'exit 0' -PassThru -Wait
+		$finished = if ($IsWindows) { Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 0' -WindowStyle Hidden -PassThru -Wait } else { Start-Process -FilePath 'sh' -ArgumentList '-c', 'exit 0' -PassThru -Wait }
 		Mock Get-WebProcessEntry {
 			New-TestEntry -Id $script:tpId[0] -ParentId $PID -CommandLine 'python3 /opt/tverrec/bin/yt-dlp -v'
 			New-TestEntry -Id $script:tpId[1] -ParentId $script:tpId[0] -CommandLine '/bin/sh -c x'

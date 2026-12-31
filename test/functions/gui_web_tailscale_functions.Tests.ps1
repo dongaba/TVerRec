@@ -1,6 +1,6 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ほかのブラウザー版GUIのテストと同じ理由で、Windowsでは実行しない(gui_web_functions.Tests.ps1の先頭を参照)
+# * 代わりのtailscaleコマンドをシェルスクリプトで作るので、Windowsでは実行しない
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)

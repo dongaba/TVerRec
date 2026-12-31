@@ -1,6 +1,6 @@
 Import-Module Pester -MinimumVersion 6.0
 
-# * ほかのブラウザー版GUIのテストと同じ理由で、Windowsでは実行しない(gui_web_functions.Tests.ps1の先頭を参照)
+# * ブラウザー版GUIのテストは、Windowsでも実行する。Windowsにない道具(chmod、sh、ファイルの権限など)を使うテストだけ、個別に -Skip:$IsWindows を付けている
 
 BeforeAll {
 	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
@@ -48,7 +48,7 @@ BeforeAll {
 	}
 }
 
-Describe 'AI専用の窓口' -Skip:$IsWindows {
+Describe 'AI専用の窓口' {
 	BeforeEach {
 		$script:mcpRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		foreach ($dir in 'save/番組A', 'dl', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:mcpRoot $dir) -Force | Out-Null }
@@ -192,7 +192,7 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 				$answer = Invoke-TestTool -Name 'get_status'
 				$answer.IsError | Should -BeFalse
 				$answer.Data.running | Should -BeFalse
-				$answer.Data.log[-1] | Should -Be 'uid=*** token=*** *** …/番組A/a.mp4'
+				$answer.Data.log[-1] | Should -Be ('uid=*** token=*** *** …{0}番組A{0}a.mp4' -f [System.IO.Path]::DirectorySeparatorChar)
 				$answer.Text | Should -Not -Match ([Regex]::Escape($script:mcpRoot))
 				(Invoke-TestTool -Name 'get_status' -Arguments @{ log_lines = 0 }).Data.log | Should -BeNullOrEmpty
 			} finally { Remove-Variable -Scope Script -Name 'myPlatformUID', 'myPlatformToken' }
@@ -280,7 +280,7 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 			[System.IO.File]::WriteAllText((Join-Path $script:logDir 'ytdl_err_2.log'), 'ERROR: old')
 			(Get-Item -LiteralPath (Join-Path $script:logDir 'ytdl_err_2.log')).LastWriteTime = [DateTime]::Now.AddDays(-5)
 			$answer = Invoke-TestTool -Name 'get_problems'
-			$answer.Data.log.text | Should -Be '警告 …/a.mp4'
+			$answer.Data.log.text | Should -Be ('警告 …{0}a.mp4' -f [System.IO.Path]::DirectorySeparatorChar)
 			$answer.Data.tool_error_files | Should -Be 1
 			$answer.Data.tool_errors[0].lines | Should -Contain 'ERROR: HTTP Error 403 https://cdn.example/…'
 			$answer.Data.tool_errors[0].lines | Should -Contain 'https://tver.jp/episodes/ep1'

@@ -82,7 +82,8 @@ test('未ログインのときは、platform_uidとplatform_tokenを表示し、
 	assert.deepEqual(await page.evaluate(() => window.testCalls.executed), [{ tabId: 7, world: 'MAIN' }]);
 	await page.click('#copy');
 	await page.waitForFunction(() => document.getElementById('copy').textContent === 'コピーしました');
-	assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "$script:myPlatformUID = 'uid-123'\n$script:myPlatformToken = 'token-456'");
+	// Windowsのクリップボードは、改行をCRLFにして返す
+	assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n'), "$script:myPlatformUID = 'uid-123'\n$script:myPlatformToken = 'token-456'");
 	assert.deepEqual(errors, []);
 	await context.close();
 });
