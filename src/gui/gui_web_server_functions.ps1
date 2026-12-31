@@ -128,7 +128,7 @@ function Test-WebRequestAuthorized {
 
 		.DESCRIPTION
 			Cookieの合言葉が、TVerRecの合言葉と一致するかどうかを確かめます。ほかの端末からの要求には、専用の合言葉を使います。
-			Tailscaleが端末を知らせてきた要求(Peerがあるもの)は、合言葉ではなく、許可した端末かどうかで決めます(AI用に許可した端末は、ここでは受け付けません)。
+			Tailscaleが端末を知らせてきた要求(Peerがあるもの)は、合言葉ではなく、画面を開くことを許可した端末かどうかで決めます(「AIとつなぐ」だけを許可した端末は、ここでは受け付けません)。
 
 		.PARAMETER Request
 			ConvertTo-WebRequestが返す要求のオブジェクト。
@@ -138,7 +138,7 @@ function Test-WebRequestAuthorized {
 	#>
 	[OutputType([Boolean])]
 	Param ([Parameter(Mandatory = $true)]$Request)
-	if ($Request.Peer) { return (Test-WebRemoteDevice -Address $Request.Peer) }
+	if ($Request.Peer) { return (Test-WebRemoteDevice -Address $Request.Peer -Right video) }
 	if ([String]::IsNullOrEmpty([String]$Request.Token)) { return $false }
 	return ([String]$Request.Token -ceq $(if ($Request.RemoteHost) { $script:webRemoteToken } else { $script:webToken }))
 }
@@ -301,7 +301,8 @@ function Invoke-WebRequestHandler {
 			次の順に確認します。どれかに当てはまらない要求は、処理を行わずに断ります。
 			1. 宛先と送り元が、このGUIのものであること(Test-WebRequestAllowed)
 			2. 合言葉がCookieに付いているか、許可した端末であること(起動時に表示したURLを開くと、合言葉がCookieに移ります。/connect、/connect.js、/login.css は除きます)
-			3. 表示以外の要求(POST)には、画面が付ける独自のヘッダー(X-TVerRec)があること
+			3. 「番組を見る」だけを許可した端末なら、番組を見るための要求であること
+			4. 表示以外の要求(POST)には、画面が付ける独自のヘッダー(X-TVerRec)があること
 			   (他のサイトのページに置かれたフォームなどからは、このヘッダーを付けられません)
 
 		.PARAMETER Request
@@ -342,11 +343,11 @@ function Invoke-WebRequestHandler {
 		return (New-WebResponse -ContentType $publicFiles[$path][1] -Bytes ([System.IO.File]::ReadAllBytes((Join-Path $script:webDir $publicFiles[$path][0]))))
 	}
 	$isAuthorized = Test-WebRequestAuthorized -Request $Request
-	if ($Request.Peer -and !$isAuthorized -and (Test-WebRemoteDevice -Address $Request.Peer -Mcp)) { return (New-WebTextResponse -Status 403 -Text ('TVerRec: {0}' -f $script:msg.WebRemoteAiOnly)) }
 	if ($Request.Peer -and ($method -eq 'GET') -and ($path -eq '/') -and !$isAuthorized) {
 		$name = Add-WebRemotePending -Address $Request.Peer
 		$html = [System.IO.File]::ReadAllText((Join-Path $script:webDir 'wait.html'))
-		$html = $html.Replace('{text}', [System.Net.WebUtility]::HtmlEncode([String]$(if ($name) { $script:msg.WebRemoteWait } else { $script:msg.WebRemoteUnknown })))
+		$text = if (!$name) { $script:msg.WebRemoteUnknown } elseif (Test-WebRemoteDevice -Address $Request.Peer -Right 'ai') { $script:msg.WebRemoteAiOnly } else { $script:msg.WebRemoteWait }
+		$html = $html.Replace('{text}', [System.Net.WebUtility]::HtmlEncode([String]$text))
 		$html = $html.Replace('{name}', [System.Net.WebUtility]::HtmlEncode($name))
 		return (New-WebResponse -Status 401 -ContentType 'text/html; charset=utf-8' -Bytes ([System.Text.Encoding]::UTF8.GetBytes($html)))
 	}
@@ -374,6 +375,12 @@ function Invoke-WebRequestHandler {
 		return (New-WebResponse -ContentType $staticFiles[$path][1] -Bytes ([System.IO.File]::ReadAllBytes($file)))
 	}
 
+	# 「番組を見る」だけを許可した端末には、番組を見るための要求だけを通す(操作、設定、ファイル、実行ログには届かない)
+	$route = '{0} {1}' -f $method, $path
+	$isVideoOnly = [Boolean]$Request.Peer -and !(Test-WebRemoteDevice -Address $Request.Peer -Right 'all')
+	$videoRoutes = 'GET /api/init', 'GET /api/videos', 'GET /api/videos/list', 'GET /api/videos/details', 'GET /api/videos/search', 'GET /api/videos/detail', 'GET /api/videos/watch', 'POST /api/videos/watch'
+	if ($isVideoOnly -and ($route -cnotin $videoRoutes) -and ($route -cnotmatch '\AGET /api/video/')) { return (New-WebJsonResponse -Status 403 -Data @{ error = [String]$script:msg.WebRemoteVideoOnly }) }
+
 	$body = @{}
 	if ($method -eq 'POST') {
 		$body = Get-WebRequestBody -Request $Request
@@ -382,8 +389,8 @@ function Invoke-WebRequestHandler {
 
 	if (($method -eq 'GET') -and ($path -cmatch '\A/api/video/([0-9a-f]{16})\z')) { return (New-WebVideoResponse -Id $Matches[1] -Range ([String]$Request.Range) -IfRange ([String]$Request.IfRange)) }
 
-	switch -CaseSensitive ('{0} {1}' -f $method, $path) {
-		'GET /api/init' { return (New-WebJsonResponse -Data (Get-WebInitData -Remote:$isRemote -Device:([Boolean]$Request.Peer))) }
+	switch -CaseSensitive ($route) {
+		'GET /api/init' { return (New-WebJsonResponse -Data (Get-WebInitData -Remote:$isRemote -Device:([Boolean]$Request.Peer) -VideoOnly:$isVideoOnly)) }
 		'GET /api/state' {
 			# 画面が動き始めてから送る要求なので、届けば、ブラウザーに画面が表示されている
 			if (!$isRemote) { $script:webPageShown = $true }
@@ -473,7 +480,7 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data $result)
 		}
-		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1') -Rebuild:([String]$Request.Query['rebuild'] -eq '1'))) }
+		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1') -Rebuild:(!$isVideoOnly -and ([String]$Request.Query['rebuild'] -eq '1')))) }
 		'GET /api/videos/list' { return (New-WebVideoListResponse) }
 		'GET /api/videos/details' { return (New-WebVideoDetailResponse) }
 		'GET /api/videos/search' { return (New-WebJsonResponse -Data @{ ids = @(Find-WebVideoText -Text ([String]$Request.Query['text'])) }) }
@@ -506,7 +513,8 @@ function Invoke-WebRequestHandler {
 		}
 		'POST /api/remote/device' {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
-			if (!(Set-WebRemoteDevice -Id ([String]$body['id']) -Allow:($body['allow'] -eq $true) -Mcp:($body['ai'] -eq $true))) { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebRemoteDeviceFailed }) }
+			$right = @(@('video', 'ai', 'all').Where({ $body[$_] -eq $true }))
+			if (!(Set-WebRemoteDevice -Id ([String]$body['id']) -Right $right)) { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebRemoteDeviceFailed }) }
 			return (New-WebJsonResponse -Data (Get-WebRemoteDeviceList))
 		}
 		'GET /api/stats' {

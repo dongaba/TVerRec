@@ -379,6 +379,8 @@ async function poll() {
 		if (state.fails >= 3) $('overlay').hidden = true;
 		state.fails = 0;
 	} catch (error) {
+		// 許可が「番組を見る」だけに変わったときは、開き直して、その画面にする
+		if (error.status === 403) { state.stopped = true; location.reload(); return; }
 		if (error.status === 401) { state.stopped = true; showOverlay(label('WebExpired')); return; }
 		state.fails += 1;
 		if (state.fails === 3) showOverlay(label('WebDisconnected'));
@@ -1939,7 +1941,9 @@ function watchVideo(screen) {
 }
 
 // ---------------------------------------------------------------- ほかの端末で開く
-const remote = { state: null, timer: 0 };
+const remote = { state: null, timer: 0, choices: new Map() };
+// 端末ごとに許可できること
+const DEVICE_RIGHTS = { video: 'WebRemoteRightVideo', ai: 'WebRemoteRightAi', all: 'WebRemoteRightAll' };
 
 // コピーできる文字の欄。改行を含むものは、全部見えるように、複数行の欄にする
 function copyRow(text, name, copyLabel) {
@@ -1954,25 +1958,68 @@ function copyRow(text, name, copyLabel) {
 
 const remoteUrlRow = (url) => copyRow(url, 'URL', 'WebRemoteCopy');
 
+// 「操作と設定」を許可する前に、できるようになることを確かめてもらう
+function confirmRemoteAll(name) {
+	return new Promise((resolve) => {
+		const dialog = $('dlgRemoteAll');
+		$('remoteAllTitle').textContent = label('WebRemoteAllTitle', name);
+		dialog.returnValue = '';
+		dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true });
+		dialog.showModal();
+	});
+}
+
 function remoteDeviceRow(device, isAllowed) {
-	const buttons = [];
-	const addButton = (name, isPrimary, change) => {
-		const button = setLabel(el('button', { type: 'button', className: isPrimary ? 'btn btn-primary' : 'btn' }), name);
-		button.addEventListener('click', async () => {
-			for (const item of buttons) item.disabled = true;
-			try { showRemoteDevices(await api('POST', '/api/remote/device', { id: device.id, ...change })); }
-			catch (error) { for (const item of buttons) item.disabled = false; $('remoteNote').textContent = error.message; }
-		});
-		buttons.push(button);
+	// 待っている端末は、つなぎ方に合う1つだけを選んでおく。選びかけの内容は、一覧を作り直しても残す
+	const saved = isAllowed ? device : remote.choices.get(device.id) || { video: !device.ai, ai: device.ai, all: false };
+	const rights = { video: saved.video, ai: saved.ai, all: saved.all };
+	const checks = {};
+	const allow = setLabel(el('button', { type: 'button', className: 'btn btn-primary', hidden: isAllowed }), 'WebRemoteAllow');
+	const revoke = setLabel(el('button', { type: 'button', className: 'btn', hidden: !isAllowed }), 'WebRemoteRevoke');
+	const update = () => {
+		const count = Object.values(rights).filter(Boolean).length;
+		for (const [key, check] of Object.entries(checks)) {
+			check.checked = rights[key];
+			// 「操作と設定」は、番組を見ることも含む。許可した端末で最後の1つを外すときは、「取り消す」を使ってもらう
+			check.disabled = (key === 'video' && rights.all) || (isAllowed && rights[key] && count === 1);
+		}
+		allow.disabled = !count;
 	};
-	if (isAllowed) addButton('WebRemoteRevoke', false, { allow: false });
-	else {
-		// AI専用の窓口につなぎに来た端末には、AI用の許可を先にすすめる
-		addButton('WebRemoteAllow', !device.ai, { allow: true });
-		addButton('WebRemoteAllowAi', device.ai, { allow: true, ai: true });
-	}
-	const detail = [device.os, isAllowed && device.ai && label('WebRemoteAi'), device.added && label('WebRemoteAdded', device.added)].filter(Boolean).join(' · ');
-	return el('li', {}, [el('span', { textContent: device.name }), el('small', { textContent: detail }), ...buttons]);
+	const send = async (body) => {
+		for (const item of [allow, revoke, ...Object.values(checks)]) item.disabled = true;
+		$('remoteNote').textContent = '';
+		try {
+			const data = await api('POST', '/api/remote/device', { id: device.id, ...body });
+			remote.choices.delete(device.id);
+			remote.key = '';
+			showRemoteDevices(data);
+		} catch (error) {
+			$('remoteNote').textContent = error.message;
+			allow.disabled = revoke.disabled = false;
+			if (isAllowed) for (const key of Object.keys(rights)) rights[key] = device[key];
+			update();
+		}
+	};
+	const change = async (key, isOn) => {
+		if (key === 'all' && isOn && !(await confirmRemoteAll(device.name))) { update(); return; }
+		rights[key] = isOn;
+		if (rights.all) rights.video = true;
+		update();
+		if (isAllowed) send(rights); else remote.choices.set(device.id, rights);
+	};
+	const labels = Object.entries(DEVICE_RIGHTS).map(([key, name]) => {
+		checks[key] = el('input', { type: 'checkbox' });
+		checks[key].addEventListener('change', () => change(key, checks[key].checked));
+		return el('label', {}, [checks[key], el('span', { textContent: label(name) })]);
+	});
+	allow.addEventListener('click', () => send(rights));
+	revoke.addEventListener('click', () => send({}));
+	update();
+	const detail = [device.os, device.added && label('WebRemoteAdded', device.added)].filter(Boolean).join(' · ');
+	const group = el('div', { className: 'remote-rights' }, labels);
+	group.setAttribute('role', 'group');
+	group.setAttribute('aria-label', device.name);
+	return el('li', {}, [el('strong', { textContent: device.name }), el('small', { textContent: detail }), allow, revoke, group]);
 }
 
 function showRemoteDevices({ pending, devices }) {
@@ -1983,7 +2030,8 @@ function showRemoteDevices({ pending, devices }) {
 	const group = (title, list, isAllowed) => (list.length ? [el('h4', { textContent: label(title) }), el('ul', { className: 'remote-devices' }, list.map((device) => remoteDeviceRow(device, isAllowed)))] : []);
 	$('remoteDevices').replaceChildren(
 		...group('WebRemotePending', pending.filter((device) => !allowed.includes(device.id)), false),
-		...group('WebRemoteDevices', devices, true));
+		...group('WebRemoteDevices', devices, true),
+		...(devices.length ? [el('p', { className: 'remote-hint', textContent: label('WebRemoteRightHint') })] : []));
 }
 
 function showRemote(data) {
@@ -2061,6 +2109,9 @@ async function loadInit() {
 	$('btnExit').hidden = !init.canExit;
 	$('videoRemote').hidden = !init.canRemote;
 	$('btnMcp').hidden = !init.canRemote;
+	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
+	document.querySelector('.top-nav').hidden = init.videoOnly;
+	$('videoClose').hidden = $('videoRebuild').hidden = init.videoOnly;
 	applyLabels();
 	return init;
 }
@@ -2209,6 +2260,7 @@ async function start() {
 	bindLayout();
 	bindSetting();
 	bindInput();
+	if (init.videoOnly) { openVideo(); return; }
 	poll();
 	const received = takeConnectValues();
 	if (received) await openSetting(received);

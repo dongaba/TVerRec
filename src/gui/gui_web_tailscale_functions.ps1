@@ -10,7 +10,8 @@
 	.DESCRIPTION
 		- 設定: Tailscaleのコマンドで、このPCの名前を調べ、Tailscaleの中継(tailscale serve)を設定します。
 		  中継先には、秘密のパスを付けます(理由は、gui_web_remote_functions.ps1の説明を参照)。
-		- 許可: 初めて開いた端末は、許可を待つ画面になります。このPCか、許可済みの端末で許可すると、次からそのまま開けます。
+		- 許可: 初めて開いた端末は、許可を待つ画面になります。このPCか、「操作と設定」を許可した端末で許可すると、次からそのまま開けます。
+		  許可することは、端末ごとに、「番組を見る」「AIとつなぐ」「操作と設定」から選べます。あとから変えることもできます。
 		  端末は、Tailscaleが端末ごとに付けた番号で見分けます。名前を変えても、許可は変わりません。
 		  Tailscaleの利用者の名前では見分けません(タグを付けた端末では、利用者の名前が分からないため)。
 
@@ -179,7 +180,7 @@ function Get-WebRemoteSaved {
 		.OUTPUTS
 			[Hashtable]
 			Secret(秘密のパス)、Host(画面から使えるようにしたときの名前。使っていなければ空)、
-			Devices(許可した端末。id、name、os、added、ai(AI専用の窓口だけを使えるか)を持つハッシュテーブルの配列)。
+			Devices(許可した端末。id、name、os、addedと、許可したこと(video、ai、all)を持つハッシュテーブルの配列)。
 	#>
 	[OutputType([Hashtable])]
 	Param ([Parameter(Mandatory = $false)][AllowEmptyString()][String]$Path = (Get-WebRemoteSavedPath))
@@ -191,10 +192,11 @@ function Get-WebRemoteSaved {
 	$saved.Secret = [String]$data['secret']
 	$hosts = @(Get-WebRemoteHost -Text ([String]$data['host']))
 	if ($hosts.Count -gt 0) { $saved.Host = $hosts[0] }
-	# AI用の端末は、別の項目に保存する。AI用を知らない前の版に戻したときに、すべての操作を許可した端末として扱われないようにするため
-	$saved.Devices = @(foreach ($key in 'devices', 'aiDevices') {
+	# 「操作と設定」を許可していない端末は、別の項目に保存する。許可の種類を知らない前の版に戻したときに、すべての操作を許可した端末として扱われないようにするため
+	$saved.Devices = @(foreach ($key in 'devices', 'limitedDevices') {
 			@($data[$key]).Where({ ($_ -is [System.Collections.IDictionary]) -and $_['id'] }).ForEach({
-					@{ id = [String]$_['id'] ; name = [String]$_['name'] ; os = [String]$_['os'] ; added = [String]$_['added'] ; ai = $key -eq 'aiDevices' }
+					$isAll = $key -eq 'devices'
+					@{ id = [String]$_['id'] ; name = [String]$_['name'] ; os = [String]$_['os'] ; added = [String]$_['added'] ; video = $isAll -or ($_['video'] -eq $true) ; ai = $_['ai'] -eq $true ; all = $isAll }
 				})
 		})
 	return $saved
@@ -228,7 +230,7 @@ function Save-WebRemoteSaved {
 			if ($LASTEXITCODE -ne 0) { throw ('chmod failed: {0}' -f $tempPath) }
 		}
 		$saved = $script:webRemoteSaved
-		$content = [Ordered]@{ secret = $saved.Secret ; host = $saved.Host ; devices = @($saved.Devices.Where({ !$_.ai })) ; aiDevices = @($saved.Devices.Where({ $_.ai })) }
+		$content = [Ordered]@{ secret = $saved.Secret ; host = $saved.Host ; devices = @($saved.Devices.Where({ $_.all })) ; limitedDevices = @($saved.Devices.Where({ !$_.all })) }
 		[System.IO.File]::WriteAllText($tempPath, ($content | ConvertTo-Json -Depth 4))
 		[System.IO.File]::Move($tempPath, $Path, $true)
 		return $true
@@ -286,13 +288,13 @@ function Get-WebRemoteDevice {
 function Test-WebRemoteDevice {
 	<#
 		.SYNOPSIS
-			要求を送った端末が、許可した端末かどうかを返します。
+			要求を送った端末に、許可したことかどうかを返します。
 
 		.PARAMETER Address
 			端末のアドレス(要求のPeer)。
 
-		.PARAMETER Mcp
-			AI専用の窓口への要求なら付けます。付けなければ、AI用に許可した端末は、許可していないものとして扱います。
+		.PARAMETER Right
+			確かめる許可。video(番組を見る)、ai(AI専用の窓口につなぐ)、all(操作と設定)。
 
 		.OUTPUTS
 			[Boolean]
@@ -300,10 +302,10 @@ function Test-WebRemoteDevice {
 	[OutputType([Boolean])]
 	Param (
 		[Parameter(Mandatory = $true)][String]$Address,
-		[Switch]$Mcp
+		[Parameter(Mandatory = $true)][ValidateSet('video', 'ai', 'all')][String]$Right
 	)
 	$device = Get-WebRemoteDevice -Address $Address
-	return (($null -ne $device) -and ($device.id -cin @(@($script:webRemoteSaved.Devices).Where({ $Mcp -or !$_.ai }).ForEach({ $_.id }))))
+	return (($null -ne $device) -and ($device.id -cin @(@($script:webRemoteSaved.Devices).Where({ $_[$Right] }).ForEach({ $_.id }))))
 }
 
 #----------------------------------------------------------------------
@@ -318,7 +320,7 @@ function Add-WebRemotePending {
 			端末のアドレス(要求のPeer)。
 
 		.PARAMETER Mcp
-			AI専用の窓口への要求なら付けます。画面で、「AI用に許可」を先にすすめるために使います。
+			AI専用の窓口への要求なら付けます。一覧で、「AIとつなぐ」を先に選んでおくために使います。
 
 		.OUTPUTS
 			[String]
@@ -331,8 +333,11 @@ function Add-WebRemotePending {
 	)
 	$device = Get-WebRemoteDevice -Address $Address
 	if ($null -eq $device) { return '' }
+	# 許可したことがある端末は、許可した端末の一覧で変えられるので、待っている端末には入れない
+	if ($device.id -cin @(@($script:webRemoteSaved.Devices).ForEach({ $_.id }))) { return $device.name }
 	if ($script:webRemotePending.ContainsKey($device.id) -or ($script:webRemotePending.Count -lt 50)) {
-		$script:webRemotePending[$device.id] = @{ Device = @{ id = $device.id ; name = $device.name ; os = $device.os ; ai = [Boolean]$Mcp } ; Seen = [DateTime]::UtcNow }
+		$isAi = $Mcp -or ($script:webRemotePending.ContainsKey($device.id) -and $script:webRemotePending[$device.id].Device.ai)
+		$script:webRemotePending[$device.id] = @{ Device = @{ id = $device.id ; name = $device.name ; os = $device.os ; ai = [Boolean]$isAi } ; Seen = [DateTime]::UtcNow }
 	}
 	return $device.name
 }
@@ -369,16 +374,14 @@ function Get-WebRemoteDeviceList {
 function Set-WebRemoteDevice {
 	<#
 		.SYNOPSIS
-			端末を許可するか、許可を取り消します。
+			端末に許可することを決めます。許可したあとに、変えることもできます。
 
 		.PARAMETER Id
-			端末の番号。許可できるのは、許可を待っている端末だけです。
+			端末の番号。許可を待っている端末か、許可した端末だけを変えられます。
 
-		.PARAMETER Allow
-			許可するなら付けます。付けなければ、取り消します。
-
-		.PARAMETER Mcp
-			AI専用の窓口だけを許可するなら付けます。
+		.PARAMETER Right
+			許可すること。video(番組を見る)、ai(AI専用の窓口につなぐ)、all(操作と設定。番組を見ることも含む)。
+			なければ、許可を取り消します。
 
 		.OUTPUTS
 			[Boolean]
@@ -388,16 +391,21 @@ function Set-WebRemoteDevice {
 	[OutputType([Boolean])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Id,
-		[Switch]$Allow,
-		[Switch]$Mcp
+		[Parameter(Mandatory = $false)][ValidateSet('video', 'ai', 'all')][String[]]$Right = @()
 	)
 	$before = @($script:webRemoteSaved.Devices)
+	$current = @($before.Where({ $_.id -ceq $Id }))
 	$others = @($before.Where({ $_.id -cne $Id }))
-	if ($Allow) {
-		if (!$script:webRemotePending.ContainsKey($Id)) { return $false }
-		$device = $script:webRemotePending[$Id].Device
-		$others += @{ id = $device.id ; name = $device.name ; os = $device.os ; added = [DateTime]::Now.ToString('yyyy-MM-dd') ; ai = [Boolean]$Mcp }
-	} elseif ($others.Count -eq $before.Count) { return $false }
+	if ($Right.Count -gt 0) {
+		if ($current.Count -gt 0) { $device = $current[0] }
+		elseif ($script:webRemotePending.ContainsKey($Id)) { $device = $script:webRemotePending[$Id].Device }
+		else { return $false }
+		$others += @{
+			id = $device.id ; name = $device.name ; os = $device.os
+			added = $(if ($current.Count -gt 0) { $device.added } else { [DateTime]::Now.ToString('yyyy-MM-dd') })
+			video = ('video' -in $Right) -or ('all' -in $Right) ; ai = 'ai' -in $Right ; all = 'all' -in $Right
+		}
+	} elseif ($current.Count -eq 0) { return $false }
 	$script:webRemoteSaved.Devices = $others
 	if (!(Save-WebRemoteSaved)) {
 		$script:webRemoteSaved.Devices = $before

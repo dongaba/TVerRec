@@ -144,7 +144,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 		It 'やめると、中継を止め、許可した端末の一覧は残すこと' {
 			Enable-WebRemote | Out-Null
 			Invoke-TestPeer | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
 			(Disable-WebRemote).Count | Should -Be 0
 			(Get-TestCall)[-2] | Should -Be '1|serve --https=443 off'
 			$script:webRemoteRelay | Should -BeNullOrEmpty
@@ -165,7 +165,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 401
 			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote?devices=1' -Headers $script:tsLocal).Data
 			@($state.pending).name | Should -Be 'ipad'
-			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","allow":true}' -Headers $script:tsLocal).Data
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","all":true}' -Headers $script:tsLocal).Data
 			@($state.devices).id | Should -Be 'nPad'
 			$state.pending | Should -BeNullOrEmpty
 			$page = Invoke-TestPeer
@@ -177,7 +177,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 
 		It '取り消すと、すぐに開けなくなること' {
 			Invoke-TestPeer | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
 			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 200
 			Set-WebRemoteDevice -Id 'nPad' | Should -BeTrue
 			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 401
@@ -185,19 +185,19 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 
 		It '許可済みの端末から、ほかの端末を許可できるが、Tailscaleの設定は変えられないこと' {
 			Invoke-TestPeer | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
 			Invoke-TestPeer -Address '100.64.0.3' | Out-Null
 			$state = (Invoke-TestPeer -Path '/api/remote').Data
 			$state.canChange | Should -BeFalse
 			$state.urls | Should -BeNullOrEmpty
-			(Invoke-TestPeer -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nOther","allow":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nOther","video":true}').Status | Should -Be 200
 			(Invoke-TestPeer -Address '100.64.0.3').Status | Should -Be 200
 			(Invoke-TestPeer -Path '/api/remote' -Method 'POST' -Body '{"enable":false}').Status | Should -Be 403
 		}
 
 		It '待っていない端末は、許可できないこと' {
-			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeFalse
-			Set-WebRemoteDevice -Id '' -Allow | Should -BeFalse
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeFalse
+			Set-WebRemoteDevice -Id '' -Right 'all' | Should -BeFalse
 		}
 
 		It '許可していない端末は、合言葉を知っていても開けないこと' {
@@ -217,7 +217,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			@{ Name = 'GUI' ; UseGui = $true }
 		) {
 			Invoke-TestPeer | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
 			$headers = @{ 'X-Forwarded-For' = '100.64.0.2' ; 'X-TVerRec-Peer' = '100.64.0.2' ; 'Tailscale-User-Login' = 'a@example.com' }
 			if (!$UseGui) { $headers.Host = 'mini.example.ts.net' }
 			(Invoke-TestHttp -Port $(if ($UseGui) { $script:tsGui.Port } else { $script:tsPort }) -Path '/api/init' -Headers $headers).Status | Should -Be 401
@@ -229,53 +229,112 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			@{ Name = '別のサイトに埋め込まれた要求' ; Add = @{ 'Sec-Fetch-Site' = 'cross-site' } }
 		) {
 			Invoke-TestPeer | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
 			(Invoke-TestPeer -Path '/api/init' -Headers $Add).Status | Should -Be 403
 		}
 	}
 
-	Context 'AI用の許可' {
+	Context '端末ごとに選ぶ許可' {
 		BeforeEach {
 			(Enable-WebRemote).Count | Should -Be 0
 			$script:tsMcp = @{ Path = '/mcp' ; Method = 'POST' ; Body = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }
+			$script:tsVideoPaths = '/api/init', '/api/videos', '/api/videos/list', '/api/videos/details', '/api/videos/search?text=a', '/api/videos/detail?id=a', '/api/videos/watch'
+			# このPCの画面から、許可することを決める
+			function script:Set-TestRight {
+				Param ([String]$Body)
+				return (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote/device' -Method 'POST' -Body $Body -Headers $script:tsLocal)
+			}
 		}
 
-		It 'AI専用の窓口につなぎに来た端末は、許可を待つ端末に、AI用の印を付けて出すこと' {
+		It 'AI専用の窓口につなぎに来た端末は、AIの印を付けて待たせ、あとで画面を開いても、印を残すこと' {
 			$answer = Invoke-TestPeer @script:tsMcp
 			$answer.Status | Should -Be 403
 			$answer.Data.error.message | Should -Match 'ipad'
+			Invoke-TestPeer | Out-Null
 			$pending = @((Get-WebRemoteDeviceList).pending)
 			$pending.Count | Should -Be 1
 			$pending[0].ai | Should -BeTrue
 		}
 
-		It 'AI用に許可した端末は、AI専用の窓口だけを使えて、画面・操作・ファイルには届かないこと' {
+		It '「AIとつなぐ」だけの端末は、AI専用の窓口だけを使えて、画面・操作・ファイルには届かないこと' {
 			Invoke-TestPeer @script:tsMcp | Out-Null
-			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","allow":true,"ai":true}' -Headers $script:tsLocal).Data
-			@($state.devices)[0].ai | Should -BeTrue
+			(Set-TestRight -Body '{"id":"nPad","ai":true}').Data.devices[0].ai | Should -BeTrue
 			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 9
-			foreach ($path in '/', '/api/init', '/api/state', '/api/file?name=user_setting', '/api/remote', '/api/videos') { (Invoke-TestPeer -Path $path).Status | Should -Be 403 -Because $path }
-			(Invoke-TestPeer -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","allow":true}').Status | Should -Be 403
+			$page = Invoke-TestPeer
+			$page.Status | Should -Be 401
+			$page.Text | Should -Match '「AIとつなぐ」だけ'
+			foreach ($path in $script:tsVideoPaths + '/api/state', '/api/file?name=user_setting', '/api/remote') { (Invoke-TestPeer -Path $path).Status | Should -Be 401 -Because $path }
+			(Invoke-TestPeer -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","all":true}').Status | Should -Be 401
 			(Get-WebRemoteDeviceList).pending | Should -BeNullOrEmpty
 		}
 
-		It '保存した記録では、AI用の端末を別の項目に分け、読み直しても、AI用のままであること' {
-			Invoke-TestPeer @script:tsMcp | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Allow -Mcp | Should -BeTrue
-			$data = [System.IO.File]::ReadAllText((Get-WebRemoteSavedPath)) | ConvertFrom-Json
-			$data.devices | Should -BeNullOrEmpty
-			$data.aiDevices.id | Should -Be 'nPad'
-			$script:webRemoteSaved = Get-WebRemoteSaved
-			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 403
-			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 200
+		It '「番組を見る」だけの端末は、番組を見るための要求だけが通ること' {
+			Mock Get-WebVideoState { @{ version = '' } }
+			$script:watchFilePath = Join-Path $TestDrive 'watch.json'
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
+			(Invoke-TestPeer).Status | Should -Be 200
+			$init = (Invoke-TestPeer -Path '/api/init').Data
+			$init.videoOnly | Should -BeTrue
+			$init.canRemote | Should -BeFalse
+			# 一覧がまだないときの /api/videos/list は、404
+			foreach ($path in $script:tsVideoPaths) { (Invoke-TestPeer -Path $path).Status | Should -BeIn 200, 404 -Because $path }
+			(Invoke-TestPeer -Path '/api/video/0123456789abcdef').Status | Should -Be 404
+			(Invoke-TestPeer -Path '/api/videos/watch' -Method 'POST').Status | Should -Not -Be 403
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 403
 		}
 
-		It 'すべてを許可した端末は、AI専用の窓口も使えて、取り消すと使えなくなること' {
+		It '「番組を見る」だけの端末からは、ソースにあるほかの要求が、すべて断られること' {
 			Invoke-TestPeer | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
+			$source = [System.IO.File]::ReadAllText((Join-Path $script:repoRoot 'src/gui/gui_web_server_functions.ps1'))
+			$routes = @([Regex]::Matches($source, "(?m)^\t\t'(GET|POST) (/api/[a-z/]+)' \{").Where({ $_.Groups[2].Value -notmatch '\A/api/(init|videos.*)\z' }))
+			$routes.Count | Should -BeGreaterThan 25
+			foreach ($route in $routes) { (Invoke-TestPeer -Path $route.Groups[2].Value -Method $route.Groups[1].Value).Status | Should -Be 403 -Because $route.Value }
+			$script:webExitRequested | Should -BeFalse
+		}
+
+		It '「番組を見る」だけの端末からは、一覧を最初から作り直せないこと' {
+			Mock Get-WebVideoState { @{ rebuild = [Boolean]$Rebuild } }
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos?rebuild=1').Data.rebuild | Should -BeFalse
+			(Set-TestRight -Body '{"id":"nPad","all":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos?rebuild=1').Data.rebuild | Should -BeTrue
+		}
+
+		It '許可したあとも変えられて、すぐに反映され、許可した日は変わらないこと' {
+			Invoke-TestPeer @script:tsMcp | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","ai":true}').Status | Should -Be 200
+			$script:webRemoteSaved.Devices[0].added = '2026-01-02'
+			$device = (Set-TestRight -Body '{"id":"nPad","ai":true,"video":true}').Data.devices[0]
+			$device.added | Should -Be '2026-01-02'
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/state').Status | Should -Be 403
 			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 200
-			Set-WebRemoteDevice -Id 'nPad' | Should -BeTrue
+			# 「操作と設定」は番組を見ることを含み、AIとつなぐことは含まない
+			$device = (Set-TestRight -Body '{"id":"nPad","all":true}').Data.devices[0]
+			$device.video, $device.ai, $device.all | Should -Be @($true, $false, $true)
+			(Invoke-TestPeer -Path '/api/state').Status | Should -Be 200
 			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 403
+			# 何も選ばなければ、取り消し
+			(Set-TestRight -Body '{"id":"nPad"}').Data.devices | Should -BeNullOrEmpty
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 401
+		}
+
+		It '保存した記録では、「操作と設定」のない端末を別の項目に分け、読み直しても、許可が変わらないこと' {
+			Invoke-TestPeer | Out-Null
+			Invoke-TestPeer -Address '100.64.0.3' | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video', 'ai' | Should -BeTrue
+			Set-WebRemoteDevice -Id 'nOther' -Right 'all' | Should -BeTrue
+			$data = [System.IO.File]::ReadAllText((Get-WebRemoteSavedPath)) | ConvertFrom-Json
+			$data.devices.id | Should -Be 'nOther'
+			$data.limitedDevices.id | Should -Be 'nPad'
+			$script:webRemoteSaved = Get-WebRemoteSaved
+			(Invoke-TestPeer -Path '/api/init').Data.videoOnly | Should -BeTrue
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/state').Status | Should -Be 403
+			(Invoke-TestPeer -Path '/api/state' -Address '100.64.0.3').Status | Should -Be 200
 		}
 
 		It 'つなぎ方には、ほかの端末ではURLだけを、このPCでは設定も返すこと' {
@@ -283,7 +342,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$local.url | Should -Be 'https://mini.example.ts.net/mcp'
 			($local.config | ConvertFrom-Json).mcpServers.tverrec.args[-1] | Should -Be (Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')
 			Invoke-TestPeer | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
 			$remote = (Invoke-TestPeer -Path '/api/mcp').Data
 			$remote.url | Should -Be 'https://mini.example.ts.net/mcp'
 			$remote.config | Should -BeNullOrEmpty

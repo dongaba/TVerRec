@@ -340,13 +340,15 @@ function Get-WebInitData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			version、lang、labels、jobs、os、canOpen、canExit、canRemote、isRemote、hostName、logLimit、needSetting。
+			version、lang、labels、jobs、os、canOpen、canExit、canRemote、videoOnly、isRemote、hostName、logLimit、needSetting。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
 		[Switch]$Remote,
 		# Tailscaleで見分けて、許可した端末から開いているとき
-		[Switch]$Device
+		[Switch]$Device,
+		# 「番組を見る」だけを許可した端末から開いているとき
+		[Switch]$VideoOnly
 	)
 	$labels = [Ordered]@{}
 	foreach ($property in $script:msg.PSObject.Properties) { $labels[$property.Name] = [String]$property.Value }
@@ -361,7 +363,8 @@ function Get-WebInitData {
 		# ほかの端末からは、終了すると起動し直せないので、出さない
 		canExit     = !$script:webContainer -and !$Remote
 		# 「ほかの端末で開く」の画面を使えるかどうか(合言葉で開いた端末からは、使えない)
-		canRemote   = !$script:webContainer -and (!$Remote -or $Device)
+		canRemote   = !$script:webContainer -and !$VideoOnly -and (!$Remote -or $Device)
+		videoOnly   = [Boolean]$VideoOnly
 		isRemote    = [Boolean]$Remote
 		hostName    = [System.Net.Dns]::GetHostName()
 		logLimit    = if ((Test-Path Variable:Script:guiMaxExecLogLines) -and ([Int]$script:guiMaxExecLogLines -gt 0)) { [Int]$script:guiMaxExecLogLines } else { 0 }

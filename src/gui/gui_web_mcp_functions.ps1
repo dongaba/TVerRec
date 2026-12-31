@@ -47,7 +47,7 @@ function Invoke-WebMcpRequest {
 
 		.DESCRIPTION
 			宛先と送り元は、Invoke-WebRequestHandlerが、先に確かめています(Test-WebRequestAllowed)。
-			このPCからの要求は、Authorizationヘッダーの合言葉で、ほかの端末からの要求は、許可した端末かどうかで確かめます。
+			このPCからの要求は、Authorizationヘッダーの合言葉で、ほかの端末からの要求は、「AIとつなぐ」を許可した端末かどうかで確かめます。
 			Cookieの合言葉は使いません(ブラウザーで開いた別のページから、操作されないようにするため)。
 
 		.PARAMETER Request
@@ -60,7 +60,7 @@ function Invoke-WebMcpRequest {
 	[OutputType([PSCustomObject])]
 	Param ([Parameter(Mandatory = $true)]$Request)
 	if ($Request.Peer) {
-		if (!(Test-WebRemoteDevice -Address $Request.Peer -Mcp)) {
+		if (!(Test-WebRemoteDevice -Address $Request.Peer -Right 'ai')) {
 			$name = Add-WebRemotePending -Address $Request.Peer -Mcp
 			return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$(if ($name) { $script:msg.McpWait -f $name } else { $script:msg.WebRemoteUnknown })))
 		}
