@@ -71,6 +71,8 @@
   - 番組移動で、移動先に字幕付きの同名のファイルがある場合に、字幕のない移動元のファイルを削除する設定`$script:deleteSubtitleLessOnMove`を追加。既定は削除しない(`$false`) ([Issue #312](https://github.com/dongaba/TVerRec/issues/312))
   - 同じ番組名のドラマとアニメなどで、移動先に同じ名前のフォルダが複数ある場合に、番組のジャンルで移動先を選ぶ設定`$script:moveDirByGenre`を追加(例: `アニメ=Anime;ドラマ=Drama`)。既定は指定なし(従来どおり、移動せずに警告を表示) ([Issue #314](https://github.com/dongaba/TVerRec/issues/314)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13819317))
   - 字幕を、番組ファイルとは別の字幕ファイル(`.srt`)としても保存する設定`$script:saveSubtitleFile`を追加。既定は保存しない(`$false`)。番組移動では、番組ファイルと一緒に移動 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19443202))
+  - 動画の中の題名を、拡張子を除いたファイル名に合わせる設定`$script:embedFileNameAsTitle`を追加。既定は合わせない(`$false`)。長くてファイル名が省略される番組でも、題名は省略しない ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711853)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-11653785))
+  - 動画の中のコメントに、番組ページのURLを書き込まない設定`$script:embedWithoutPageUrl`を追加。既定は書き込む(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711853))
   - 保存済みの番組の、表示時間が0秒で表示されない字幕をまとめて直す処理を追加(GUIのボタンと、`cui/e.repair_subtitle`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19407026))
   - 予告、番宣、ダイジェスト、解説放送版など、本編ではない番組を、一括ダウンロードとリスト作成の対象から外す設定`$script:skipNonMainEpisode`を追加。番組名のかっこの中の言葉で判定。既定は外さない(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-17805556)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-15467649))
   - `z.download_single`に番組のURLを付けて実行すると、入力を待たずにダウンロードする機能を追加(Windowsでは7件まで) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13192330))
