@@ -389,6 +389,17 @@ Describe '番組の一覧' {
 		$item.group | Should -Be 'ドラマ'
 	}
 
+	It '保存先がドライブの一番上(「V:\」)でも、保存先とフォルダが分かること(Windows)' -Skip:(-not $IsWindows) {
+		$drive = [System.IO.Path]::GetPathRoot($script:tvRoot)
+		$key = '{0}/ドラマ/番組D' -f $drive.Replace('\', ':')
+		Mock Find-WebVideoFile { @{ $key = @{ path = (Join-Path $drive 'ドラマ\番組D') ; time = 1 ; folders = @() ; files = @(, @('番組D.mp4', 1, 1)) } } }
+		$index = New-WebVideoIndex -Root $drive -CachePath '' -SharedPath $script:videoIndexFilePath
+		$reader = [System.IO.StreamReader]::new([System.IO.Compression.GZipStream]::new([System.IO.MemoryStream]::new($index.Bytes), [System.IO.Compression.CompressionMode]::Decompress))
+		$item = ($reader.ReadToEnd() | ConvertFrom-Json)[0]
+		$item.place | Should -Be 0
+		$item.group | Should -Be 'ドラマ'
+	}
+
 	It '一覧を残せなくても、一覧は返すこと' {
 		$script:videoIndexFilePath = Join-Path $script:tvRoot 'ない/video_index.json.gz'
 		[System.IO.File]::WriteAllText((Join-Path $script:tvRoot 'private'), 'フォルダを作れないようにする')

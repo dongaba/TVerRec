@@ -677,17 +677,18 @@ Describe 'Stop-WebJobChildProcess' {
 		}
 	}
 
-	It 'GUIのプロセスから起動された、youtube-dl・ffmpeg・ffprobe・pwshだけを、プロセスツリーごと終了すること' -Skip:$IsWindows {
+	It 'GUIのプロセスから起動された、youtube-dl・ffmpeg・ffprobe・pwshだけを、プロセスツリーごと終了すること' {
 		Set-StrictMode -Version Latest
 		# * 親プロセスがすでに終了しているプロセスは、Parentが$nullになる
 		Mock Get-Process { Select-TestProcess -Name $Name -Process @((New-TestProcess 'yt-dlp' $PID 101), (New-TestProcess 'ffmpeg' 1 102), (New-TestProcess 'pwsh' $null 103), (New-TestProcess 'pwsh' $PID 104), (New-TestProcess 'ffprobe' $PID 105)) }
 		Mock Get-WebProcessCommandLine { @{} }
 		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('tree:104,105', 'tree:101')
+		# * Windowsでは、プロセスごとに、子プロセスも含めて終了する(.NETのKill)
+		$script:wcKilled | Should -Be $(if ($IsWindows) { @('yt-dlp#101:True', 'pwsh#104:True', 'ffprobe#105:True') } else { @('tree:104,105', 'tree:101') })
 	}
 
-	It 'プロセスの名前がインタープリターの名前になるツール(macOSのyt-dlpは「Python」)を、コマンドラインのパスで見分けて終了すること' -Skip:$IsWindows {
+	It 'プロセスの名前がインタープリターの名前になるツール(macOSのyt-dlpは「Python」)を、コマンドラインのパスで見分けて終了すること' {
 		Set-StrictMode -Version Latest
 		Mock Get-Process {
 			Select-TestProcess -Name $Name -Process @(
@@ -708,12 +709,12 @@ Describe 'Stop-WebJobChildProcess' {
 		}
 		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('tree:205', 'tree:201')
+		$script:wcKilled | Should -Be $(if ($IsWindows) { @('Python#201:True', 'ffmpeg#205:True') } else { @('tree:205', 'tree:201') })
 		# コマンドラインを調べるのは、このGUIの子プロセスのうち、名前で見分けられなかったものだけ
 		Should -Invoke Get-WebProcessCommandLine -Times 1 -Exactly -ParameterFilter { (@($Id) -join ',') -eq '201,202,204' }
 	}
 
-	It '親プロセスを調べられないプロセスがあっても、止まらずに、ほかの子プロセスを終了すること' -Skip:$IsWindows {
+	It '親プロセスを調べられないプロセスがあっても、止まらずに、ほかの子プロセスを終了すること' {
 		Set-StrictMode -Version Latest
 		$unreadable = [PSCustomObject]@{ Name = 'yt-dlp' ; Id = 301 }
 		$unreadable | Add-Member -MemberType ScriptProperty -Name Parent -Value { throw 'access denied' }
@@ -722,7 +723,7 @@ Describe 'Stop-WebJobChildProcess' {
 		Mock Get-WebProcessCommandLine { @{} }
 		Mock Stop-ProcessTree { $script:wcKilled.Add('tree:' + ($Id -join ',')) }
 		{ Stop-WebJobChildProcess } | Should -Not -Throw
-		$script:wcKilled | Should -Be @('tree:302')
+		$script:wcKilled | Should -Be $(if ($IsWindows) { @('yt-dlp#302:True') } else { @('tree:302') })
 	}
 
 	It '実際のプロセスで、スクリプト形式のyt-dlpを終了し、ツールではないスクリプトは終了しないこと' -Skip:$IsWindows {

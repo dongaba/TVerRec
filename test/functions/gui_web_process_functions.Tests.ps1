@@ -40,10 +40,10 @@ Describe 'Get-WebProcessToolName' {
 		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine $Line) | Should -Be $Expected
 	}
 
-	It '実行ファイルの場所が分かるとき(Windows)は、それで判定すること' -Skip:$IsWindows {
+	It '実行ファイルの場所が分かるとき(Windows)は、それで判定すること' {
 		Set-StrictMode -Version Latest
-		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '"x"' -Path '/opt/tverrec/bin/ffmpeg') | Should -Be 'ffmpeg'
-		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '/opt/tverrec/bin/ffmpeg' -Path '/usr/bin/ffmpeg') | Should -Be ''
+		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '"x"' -Path ([System.IO.Path]::GetFullPath($script:ffmpegPath))) | Should -Be 'ffmpeg'
+		Get-WebProcessToolName -Entry (New-TestEntry -Id 1 -ParentId 0 -CommandLine '/opt/tverrec/bin/ffmpeg' -Path ([System.IO.Path]::GetFullPath('/usr/bin/ffmpeg'))) | Should -Be ''
 	}
 }
 
@@ -80,7 +80,11 @@ Describe 'Get-WebProcessTarget' {
 Describe 'Get-WebProcessData' {
 	BeforeAll {
 		# 開始時刻を調べられるように、実際に動いているプロセスのIDを使う
-		$script:tpSleep = @(1..5 | ForEach-Object { Start-Process -FilePath 'sleep' -ArgumentList '120' -PassThru })
+		# * Windowsにはsleepがないので、何もしないで待つpwshを使う
+		$script:tpSleep = @(1..5 | ForEach-Object {
+				if ($IsWindows) { Start-Process -FilePath ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 120' -WindowStyle Hidden -PassThru }
+				else { Start-Process -FilePath 'sleep' -ArgumentList '120' -PassThru }
+			})
 		$script:tpId = @($script:tpSleep.ForEach({ $_.Id }) | Sort-Object)
 	}
 	AfterAll { foreach ($process in $script:tpSleep) { try { $process.Kill() } catch { Write-Verbose $_.Exception.Message } } }
@@ -107,7 +111,7 @@ Describe 'Get-WebProcessData' {
 
 	It '間に別のプロセスが入っていても、親のツールをたどり、終了したプロセスは除くこと' {
 		Set-StrictMode -Version Latest
-		$finished = Start-Process -FilePath 'sh' -ArgumentList '-c', 'exit 0' -PassThru -Wait
+		$finished = if ($IsWindows) { Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 0' -WindowStyle Hidden -PassThru -Wait } else { Start-Process -FilePath 'sh' -ArgumentList '-c', 'exit 0' -PassThru -Wait }
 		Mock Get-WebProcessEntry {
 			New-TestEntry -Id $script:tpId[0] -ParentId $PID -CommandLine 'python3 /opt/tverrec/bin/yt-dlp -v'
 			New-TestEntry -Id $script:tpId[1] -ParentId $script:tpId[0] -CommandLine '/bin/sh -c x'
