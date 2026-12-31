@@ -309,17 +309,19 @@ function Find-ExpiringEpisode {
 	# シリーズ・シーズン・タレントのAPI結果は、キーワードをまたいで使い回す
 	$script:searchCache = @{}
 	$keywordMap = [Ordered]@{}
-	foreach ($line in @(Read-KeywordList)) {
-		$keyword = Get-ContentWoComment((Remove-TabSpace $line).Replace('https://tver.jp/', '').Trim())
-		foreach ($id in @(Get-VideoLinksFromKeyword $keyword)) { if ($id -and !$keywordMap.Contains($id)) { $keywordMap[$id] = $keyword } }
-	}
-	if ($keywordMap.Count -eq 0) { return [PSCustomObject]@{ Episodes = @() } }
 	# 字幕の再確認の対象も、保存してあるので除く
 	$saved = [System.Collections.Generic.HashSet[String]]::new([String[]]@((Get-LatestHistory).Where({ $_ -and $_.videoPage }).ForEach({ $_.videoPage.Replace('https://tver.jp/episodes/', '') })), [StringComparer]::OrdinalIgnoreCase)
+	foreach ($line in @(Read-KeywordList)) {
+		$genreRule = Split-KeywordGenre -Keyword (Remove-TabSpace $line).Replace('https://tver.jp/', '').Trim()
+		$keyword = Get-ContentWoComment($genreRule.Keyword)
+		$ids = @(@(Get-VideoLinksFromKeyword $keyword).Where({ $_ -and !$saved.Contains($_) }))
+		if (($genreRule.Include.Count -or $genreRule.Exclude.Count) -and $ids.Count) { $ids = @((Select-EpisodeByGenre -EpisodeID $ids -Include $genreRule.Include -Exclude $genreRule.Exclude).EpisodeID) }
+		foreach ($id in $ids) { if (!$keywordMap.Contains($id)) { $keywordMap[$id] = $keyword } }
+	}
+	if ($keywordMap.Count -eq 0) { return [PSCustomObject]@{ Episodes = @() } }
 	$now = [DateTimeOffset]::UtcNow
 	$limit = $now.AddDays($Days).ToUnixTimeSeconds()
 	$targets = @(foreach ($id in $keywordMap.Keys) {
-			if ($saved.Contains($id)) { continue }
 			$endAt = [Int64]$script:videoEndAtMap[$id]
 			# 終わる日時が分からないもの(0)は、番組情報で確かめる
 			if (($endAt -eq 0) -or (($endAt -gt $now.ToUnixTimeSeconds()) -and ($endAt -le $limit))) { [PSCustomObject]@{ ID = $id ; EndAt = $endAt } }
@@ -352,6 +354,129 @@ function Find-ExpiringEpisode {
 #endregion ダウンロード対象判定処理
 
 #----------------------------------------------------------------------
+# キーワードに付けたジャンルの条件
+#----------------------------------------------------------------------
+# TVerの番組のジャンル(contents-apiのgenresのIDと名前)
+$script:tverGenreName = [Ordered]@{ drama = 'ドラマ' ; variety = 'バラエティ' ; news_documentary = '報道', 'ドキュメンタリー' ; anime = 'アニメ', 'ヒーロー' ; sports = 'スポーツ' ; other = 'その他' }
+# TVerのジャンルの名前とは違うが、使われそうな書き方
+$script:tverGenreAlias = @{ 'ニュース' = '報道' ; 'バラエティー' = 'バラエティ' ; '特撮' = 'ヒーロー' }
+
+function Split-KeywordGenre {
+	<#
+		.SYNOPSIS
+			キーワードの行を、キーワードと、ジャンルの条件に分けます。
+
+		.DESCRIPTION
+			キーワードの後に空白を入れて「genre:ドラマ」と書くと、そのジャンルの番組だけ、「-genre:報道」と書くと、そのジャンルを除いた番組だけが対象になります。
+			ジャンルは「,」「、」「／」で区切って、いくつも書けます。コメント(「#」の後)に書いたものは、条件とみなしません。
+			TVerにないジャンルの名前があるときは、使える名前を警告として表示します。
+
+		.PARAMETER Keyword
+			キーワードの行を指定します。
+
+		.OUTPUTS
+			[PSCustomObject]
+			Keyword(ジャンルの条件を除いた行)、Include(対象にするジャンル)、Exclude(除くジャンル)。
+
+		.EXAMPLE
+			Split-KeywordGenre -Keyword '刑事 genre:ドラマ'
+	#>
+	[CmdletBinding()]
+	[OutputType([PSCustomObject])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Keyword)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$pattern = '(?<=\S)\s+([-－]?)genre[:：]([^\s#]*)'
+	$body, $comment = $Keyword -split '(?=#)', 2
+	$include = [System.Collections.Generic.List[String]]::new()
+	$exclude = [System.Collections.Generic.List[String]]::new()
+	$knownNames = @($script:tverGenreName.Keys) + @($script:tverGenreName.Values.ForEach({ $_ }))
+	foreach ($match in [Regex]::Matches($body, $pattern, 'IgnoreCase')) {
+		foreach ($genre in ($match.Groups[2].Value -split '[,，、／/]')) {
+			if (!$genre) { continue }
+			if ($script:tverGenreAlias.ContainsKey($genre)) { $genre = $script:tverGenreAlias[$genre] }
+			if ($genre -notin $knownNames) { Write-Warning ($script:msg.KeywordGenreUnknown -f $genre, ($script:tverGenreName.Values.ForEach({ $_ }) -join '、')) }
+			if ($match.Groups[1].Value) { $exclude.Add($genre) } else { $include.Add($genre) }
+		}
+	}
+	return [PSCustomObject]@{ Keyword = [Regex]::Replace($body, $pattern, '', 'IgnoreCase') + $comment ; Include = $include.ToArray() ; Exclude = $exclude.ToArray() }
+}
+
+function Select-EpisodeByGenre {
+	<#
+		.SYNOPSIS
+			番組を、ジャンルで絞り込みます。
+
+		.DESCRIPTION
+			ジャンルはTVerの検索結果に含まれないため、番組情報を取得して調べます。
+			ジャンルはシリーズごとに決まっているので、シリーズごとに1つの番組だけを調べ、結果をファイル(db/series_genre.csv)に記録して、次からは調べません。
+			ジャンルを取得できなかった番組は、残しません(次に検索したときに、もう一度調べます)。
+
+		.PARAMETER EpisodeID
+			番組のエピソードIDを指定します。
+
+		.PARAMETER Include
+			対象にするジャンルを指定します。指定すると、どれにも合わない番組と、ジャンルのない番組を除きます。
+
+		.PARAMETER Exclude
+			除くジャンルを指定します。ジャンルのない番組は残します。
+
+		.OUTPUTS
+			[PSCustomObject]
+			EpisodeID(残った番組)、Excluded(ジャンルが合わず除いた番組の数)、Unknown(ジャンルを取得できなかった番組の数)。
+	#>
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$EpisodeID,
+		[Parameter(Mandatory = $false)][AllowEmptyCollection()][String[]]$Include = @(),
+		[Parameter(Mandatory = $false)][AllowEmptyCollection()][String[]]$Exclude = @()
+	)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	if (!(Test-Path Variable:Script:episodeSeriesMap) -or ($null -eq $script:episodeSeriesMap)) { $script:episodeSeriesMap = @{} }
+	if (!(Test-Path Variable:Script:seriesGenreSaved) -or ($null -eq $script:seriesGenreSaved)) {
+		try { $script:seriesGenreSaved = Import-SeriesGenre } catch { Write-Debug $_.Exception.Message ; $script:seriesGenreSaved = @{} }
+	}
+	# 調べる番組を選ぶ(ジャンルの分からないシリーズごとに1つ。シリーズの分からない番組は、すべて)
+	$genres = @{}
+	$lookupIDs = [System.Collections.Generic.List[String]]::new()
+	$lookupSeries = [System.Collections.Generic.HashSet[String]]::new()
+	foreach ($id in $EpisodeID) {
+		$seriesID = [String]$script:episodeSeriesMap[$id]
+		if ($seriesID -and $script:seriesGenreSaved.ContainsKey($seriesID)) { continue }
+		if (!$seriesID -or $lookupSeries.Add($seriesID)) { $lookupIDs.Add($id) }
+	}
+	$chunkSize = 20
+	for ($i = 0 ; $i -lt $lookupIDs.Count ; $i += $chunkSize) {
+		$chunk = @($lookupIDs.GetRange($i, [Math]::Min($chunkSize, $lookupIDs.Count - $i)))
+		Request-VideoInfoBatch -EpisodeIDs $chunk
+		foreach ($id in $chunk) {
+			$response = $script:videoInfoPrefetch[$id]
+			if ($null -eq $response) { continue }
+			# * 残しておくと、ダウンロードするときに、時間がたって古くなった番組情報が使われてしまう
+			$script:videoInfoPrefetch.Remove($id)
+			$genre = Format-GenreText -Genre (Get-JsonProperty $response @('episode', 'genres'))
+			$seriesID = [String](Get-JsonProperty $response @('series', 'id'))
+			$genres[$id] = $genre
+			if (!$seriesID) { continue }
+			$script:episodeSeriesMap[$id] = $seriesID
+			$genres[$seriesID] = $genre
+			Save-SeriesGenre -VideoInfo ([PSCustomObject]@{ seriesID = $seriesID ; genre = $genre })
+		}
+	}
+	$selected = [System.Collections.Generic.List[String]]::new()
+	$excludedCount = 0
+	$unknownCount = 0
+	foreach ($id in $EpisodeID) {
+		$seriesID = [String]$script:episodeSeriesMap[$id]
+		$genre = if ($genres.ContainsKey($id)) { $genres[$id] } elseif ($genres.ContainsKey($seriesID)) { $genres[$seriesID] } else { $script:seriesGenreSaved[$seriesID] }
+		if ($null -eq $genre) { $unknownCount++ ; continue }
+		$words = $genre.Split('／')
+		if (($Include.Count -and !$Include.Where({ $_ -in $words })) -or $Exclude.Where({ $_ -in $words })) { $excludedCount++ ; continue }
+		$selected.Add($id)
+	}
+	return [PSCustomObject]@{ EpisodeID = $selected.ToArray() ; Excluded = $excludedCount ; Unknown = $unknownCount }
+}
+
+#----------------------------------------------------------------------
 # キーワードリストから、処理する番組を集める
 #----------------------------------------------------------------------
 function Add-EpisodeFromKeyword {
@@ -361,6 +486,7 @@ function Add-EpisodeFromKeyword {
 
 		.DESCRIPTION
 			一括ダウンロードと、ダウンロードリストの作成で使います。
+			キーワードにジャンルの条件(Split-KeywordGenreを参照)があれば、合う番組だけを集めます。
 			集めた結果は、EpisodeIDとKeywordMapに追加します(画面に表示する内容が出力になるため、結果は出力しません)。
 			番組が1つも見つからなかったキーワードは、GUIのキーワードの画面で整理できるように記録します。
 
@@ -425,7 +551,8 @@ function Add-EpisodeFromKeyword {
 		Update-ProgressToast @toastUpdateParams
 
 		# キーワードの正規化とビデオリンク取得
-		$searchKeyword = Get-ContentWoComment($keywordLine.Replace('https://tver.jp/', '').Trim())
+		$genreRule = Split-KeywordGenre -Keyword $keywordLine.Replace('https://tver.jp/', '').Trim()
+		$searchKeyword = Get-ContentWoComment($genreRule.Keyword)
 		$searchWarnings = $null
 		$resultLinks = @(Get-VideoLinksFromKeyword $searchKeyword -WarningVariable searchWarnings)
 		# * 警告が出たときは、通信の失敗などで、本当に番組がないかどうかが分からないため、記録しない
@@ -435,6 +562,13 @@ function Add-EpisodeFromKeyword {
 		# 処理済みの番組と重複を除く
 		if ($resultLinks.Count -ne 0) { $newEpisodeIDs, $processedCount = & $MatchFunction $resultLinks }
 		else { $newEpisodeIDs = @() ; $processedCount = 0 }
+		# ジャンルの条件があれば、まだ処理していない番組だけを調べて絞り込む
+		if (($genreRule.Include.Count -or $genreRule.Exclude.Count) -and @($newEpisodeIDs).Count) {
+			$genreResult = Select-EpisodeByGenre -EpisodeID @($newEpisodeIDs) -Include $genreRule.Include -Exclude $genreRule.Exclude
+			$newEpisodeIDs = $genreResult.EpisodeID
+			if ($genreResult.Excluded) { Write-Output ($script:msg.KeywordGenreExcluded -f $genreResult.Excluded) }
+			if ($genreResult.Unknown) { Write-Warning ($script:msg.KeywordGenreUnavailable -f $genreResult.Unknown) }
+		}
 		foreach ($newEpisodeID in $newEpisodeIDs) { if ($EpisodeID.Add($newEpisodeID)) { $KeywordMap[$newEpisodeID] = $searchKeyword } }
 
 		Write-Output (Get-VideoCountMessage -EpisodeIDs $newEpisodeIDs -ProcessedCount $processedCount)

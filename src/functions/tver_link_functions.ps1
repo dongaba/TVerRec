@@ -342,10 +342,17 @@ function Get-SearchResult {
 	# searchResultsを並び替え
 	$order = @('specialMain', 'special', 'talent', 'series', 'season', 'episode')
 	$sortedSearchResults = $searchResults | Sort-Object { $order.IndexOf($_.Type) }
+	if (!(Test-Path Variable:Script:episodeSeriesMap) -or ($null -eq $script:episodeSeriesMap)) { $script:episodeSeriesMap = @{} }
 	# タイプ別に再帰呼び出し
 	foreach ($searchResult in $sortedSearchResults) {
 		switch ($searchResult.Type) {
-			'episode' { $LinkCollection.episodeLinks[$searchResult.Content.Id] = Get-JsonProperty $searchResult @('Content', 'EndAt') ; break }
+			'episode' {
+				$LinkCollection.episodeLinks[$searchResult.Content.Id] = Get-JsonProperty $searchResult @('Content', 'EndAt')
+				# キーワードにジャンルの条件があるとき、同じシリーズの番組のジャンルを何度も調べずに済むように、シリーズを覚えておく
+				$seriesID = [String](Get-JsonProperty $searchResult @('Content', 'SeriesID'))
+				if ($seriesID) { $script:episodeSeriesMap[$searchResult.Content.Id] = $seriesID }
+				break
+			}
 			'season' { $LinkCollection.seasonLinks.Add($searchResult.Content.Id) ; break }
 			'series' { $LinkCollection.seriesLinks.Add($searchResult.Content.Id) ; break }
 			'talent' { $LinkCollection.talentLinks.Add($searchResult.Content.Id) ; break }
@@ -358,7 +365,7 @@ function Get-SearchResult {
 			default { Write-Warning ($script:msg.UnknownContentsType -f $searchResult.Type, (Get-JsonProperty $searchResult @('Content', 'Id'))) }
 		}
 	}
-	Remove-Variable -Name baseURL, type, keyword, requireData, loginRequired, sid, uid, token, callSearchURL, maskedURL, errorDetail, searchResultsRaw, searchResults, order, sortedSearchResults, useSearchCache, searchResult -ErrorAction SilentlyContinue
+	Remove-Variable -Name baseURL, type, keyword, requireData, loginRequired, sid, uid, token, callSearchURL, maskedURL, errorDetail, searchResultsRaw, searchResults, order, sortedSearchResults, useSearchCache, searchResult, seriesID -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------

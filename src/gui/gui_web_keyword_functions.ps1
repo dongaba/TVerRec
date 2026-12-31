@@ -38,9 +38,10 @@ function ConvertFrom-WebKeywordLine {
 	# 有効かどうかの判定は、Read-KeywordListと同じ(先頭が「#」の行と空行は無効)
 	$enabled = $Line -notmatch '^\s*(#.*)?$'
 	$text = if ($enabled) { $Line.Trim() } else { ($Line -replace '^\s*#+\s*', '').Trim() }
-	if ($text -notmatch '^([^\s#]+)\s*(?:#+\s*(.*))?') { return $null }
+	if ($text -notmatch '^([^\s#]+)((?:\s+[-－]?genre[:：][^\s#]*)*)\s*(?:#+\s*(.*))?') { return $null }
 	$keyword = $Matches[1]
-	$name = if ($Matches.ContainsKey(2)) { $Matches[2].Trim() } else { '' }
+	# ジャンルの条件(Split-KeywordGenreを参照)は、キーワードが同じ番組を区別しないように、名前の前に付けて画面に出す
+	$name = (@($Matches[2], $Matches[3]).ForEach({ ([String]$_).Trim() -replace '\s+', ' ' }).Where({ $_ })) -join ' '
 	$keyword = $keyword -replace '^https?://(?:www\.)?tver\.jp/', '' -replace '^lp/(?=(?:episodes|series)/)', ''
 	$isId = $keyword -match '^([a-z]+)/(\w+)(?:[/?].*)?$'
 	if ($isId) { $keyword = '{0}/{1}' -f $Matches[1], $Matches[2] }

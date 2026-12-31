@@ -36,6 +36,8 @@ Describe 'ブラウザー版GUIのキーワード' {
 			@{ Line = 'https://tver.jp/series/srabc?p=0 #番組' ; Keyword = 'series/srabc' ; Name = '番組' ; Enabled = $true }
 			@{ Line = 'https://tver.jp/lp/series/srabc' ; Keyword = 'series/srabc' ; Name = '' ; Enabled = $true }
 			@{ Line = 'スペシャル' ; Keyword = 'スペシャル' ; Name = '' ; Enabled = $true }
+			@{ Line = '刑事 genre:ドラマ -genre:報道 #刑事もの' ; Keyword = '刑事' ; Name = 'genre:ドラマ -genre:報道 刑事もの' ; Enabled = $true }
+			@{ Line = "#tag/detective`tgenre:ドラマ" ; Keyword = 'tag/detective' ; Name = 'genre:ドラマ' ; Enabled = $false }
 		) {
 			$entry = ConvertFrom-WebKeywordLine -Line $Line
 			$entry.Keyword | Should -BeExactly $Keyword

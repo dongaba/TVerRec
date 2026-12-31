@@ -184,6 +184,92 @@ Describe 'Get-VideoCountMessage' {
 #----------------------------------------------------------------------
 # キーワードリストから番組を集める
 #----------------------------------------------------------------------
+#----------------------------------------------------------------------
+# キーワードとジャンルの組み合わせ
+#----------------------------------------------------------------------
+Describe 'Split-KeywordGenre' {
+	It 'キーワード<Line>を、キーワードと、ジャンルの条件に分けること' -ForEach @(
+		@{ Line = '刑事' ; Keyword = '刑事' ; Include = '' ; Exclude = '' }
+		@{ Line = '刑事 genre:ドラマ #コメント genre:アニメ' ; Keyword = '刑事 #コメント genre:アニメ' ; Include = 'ドラマ' ; Exclude = '' }
+		@{ Line = "刑事`tgenre:ドラマ -genre:報道" ; Keyword = '刑事' ; Include = 'ドラマ' ; Exclude = '報道' }
+		@{ Line = 'tag/detective　GENRE：ドラマ、アニメ／ヒーロー' ; Keyword = 'tag/detective' ; Include = 'ドラマ,アニメ,ヒーロー' ; Exclude = '' }
+		@{ Line = '刑事 -genre:ニュース,バラエティー' ; Keyword = '刑事' ; Include = '' ; Exclude = '報道,バラエティ' }
+		@{ Line = '刑事 genre:drama genre:特撮' ; Keyword = '刑事' ; Include = 'drama,ヒーロー' ; Exclude = '' }
+		@{ Line = 'mygenre:ドラマ' ; Keyword = 'mygenre:ドラマ' ; Include = '' ; Exclude = '' }
+		@{ Line = '刑事 genre:' ; Keyword = '刑事' ; Include = '' ; Exclude = '' }
+	) {
+		$result = Split-KeywordGenre -Keyword $Line
+		$result.Keyword | Should -BeExactly $Keyword
+		$result.Include -join ',' | Should -BeExactly $Include
+		$result.Exclude -join ',' | Should -BeExactly $Exclude
+	}
+	It 'TVerにないジャンルの名前を書いた行では、使える名前を警告すること' {
+		Split-KeywordGenre -Keyword '刑事 genre:ドラマア -genre:その他' -WarningVariable warnings 3>$null | Out-Null
+		@($warnings).Count | Should -Be 1
+		$warnings[0].Message | Should -Match 'ドラマア.*ドラマ.*バラエティ'
+	}
+}
+
+Describe 'Select-EpisodeByGenre' {
+	BeforeAll {
+		function Request-VideoInfoBatch { Param ($EpisodeIDs) }
+		function Format-GenreText { Param ($Genre) $Genre }
+		function Get-JsonProperty { Param ($InputObject, $Path) foreach ($name in $Path) { if ($null -eq $InputObject) { return } ; $InputObject = $InputObject.$name } ; $InputObject }
+	}
+	BeforeEach {
+		$script:genreFilePath = Join-Path $TestDrive ('{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+		$script:genreLockFilePath = Join-Path $TestDrive 'genre.lock'
+		$script:seriesGenreSaved = $null
+		Mock Wait-FileLock {}
+		Mock Unlock-File {}
+		$script:episodeSeriesMap = @{ ep1 = 'srDrama' ; ep2 = 'srDrama' ; ep3 = 'srNews' }
+		$script:videoInfoPrefetch = @{}
+		$script:sgInfo = @{ ep1 = 'srDrama', 'drama／ドラマ' ; ep2 = 'srDrama', 'drama／ドラマ' ; ep3 = 'srNews', 'news_documentary／報道／ドキュメンタリー' ; ep4 = 'srAnime', 'anime／アニメ／ヒーロー' ; ep5 = 'srNone', '' }
+		Mock Request-VideoInfoBatch {
+			foreach ($id in $EpisodeIDs) {
+				if ($script:sgInfo.ContainsKey($id)) { $script:videoInfoPrefetch[$id] = [PSCustomObject]@{ episode = [PSCustomObject]@{ genres = $script:sgInfo[$id][1] } ; series = [PSCustomObject]@{ id = $script:sgInfo[$id][0] } } }
+			}
+		}
+	}
+	AfterEach { $script:genreFilePath = '' ; $script:episodeSeriesMap = $null ; $script:videoInfoPrefetch = $null ; $script:seriesGenreSaved = $null }
+	It '指定したジャンルの番組だけを、元の並びで残すこと' {
+		$result = Select-EpisodeByGenre -EpisodeID 'ep4', 'ep3', 'ep2', 'ep1' -Include 'ドラマ', 'ANIME'
+		$result.EpisodeID | Should -Be @('ep4', 'ep2', 'ep1')
+		$result.Excluded | Should -Be 1
+		$result.Unknown | Should -Be 0
+	}
+	It '除くジャンルの番組を除くこと' {
+		(Select-EpisodeByGenre -EpisodeID 'ep1', 'ep3', 'ep4' -Exclude '報道').EpisodeID | Should -Be @('ep1', 'ep4')
+		(Select-EpisodeByGenre -EpisodeID 'ep1', 'ep3', 'ep4' -Include 'ドラマ', '報道' -Exclude 'ドキュメンタリー').EpisodeID | Should -Be @('ep1')
+	}
+	It '同じシリーズの番組は1つだけ調べ、結果を記録して次からは調べないこと' {
+		Select-EpisodeByGenre -EpisodeID 'ep1', 'ep2', 'ep3' -Include 'ドラマ' | Out-Null
+		Should -Invoke Request-VideoInfoBatch -Times 1 -Exactly -ParameterFilter { ($EpisodeIDs -join ',') -eq 'ep1,ep3' }
+		(Import-Csv -LiteralPath $script:genreFilePath).seriesID | Should -Be @('srDrama', 'srNews')
+		$script:seriesGenreSaved = $null
+		Select-EpisodeByGenre -EpisodeID 'ep2', 'ep3' -Include 'ドラマ' | Out-Null
+		Should -Invoke Request-VideoInfoBatch -Times 1 -Exactly
+	}
+	It 'ジャンルを取得できなかった番組は、除いた数とは別に数えること' {
+		$result = Select-EpisodeByGenre -EpisodeID 'ep1', 'epFail' -Exclude '報道'
+		$result.EpisodeID | Should -Be @('ep1')
+		$result.Excluded | Should -Be 0
+		$result.Unknown | Should -Be 1
+	}
+	It 'ジャンルのない番組は、指定したジャンルには合わず、除くジャンルにも合わないものとして扱うこと' {
+		(Select-EpisodeByGenre -EpisodeID 'ep5' -Include 'ドラマ').EpisodeID.Count | Should -Be 0
+		(Select-EpisodeByGenre -EpisodeID 'ep5' -Exclude 'ドラマ').EpisodeID | Should -Be @('ep5')
+	}
+	It '20本ずつに分けて調べ、使い終わった番組情報は残さないこと' {
+		$script:episodeSeriesMap = $null
+		$ids = @(1..45 | ForEach-Object { 'ep{0}' -f (100 + $_) })
+		foreach ($id in $ids) { $script:sgInfo[$id] = "sr$id", 'drama／ドラマ' }
+		(Select-EpisodeByGenre -EpisodeID $ids -Include 'ドラマ').EpisodeID.Count | Should -Be 45
+		Should -Invoke Request-VideoInfoBatch -Times 3 -Exactly
+		$script:videoInfoPrefetch.Count | Should -Be 0
+	}
+}
+
 Describe 'Add-EpisodeFromKeyword' {
 	# TVerの関数(tver_functions.ps1)は、このテストでは読み込まないため、代わりを用意する
 	BeforeAll { function Get-VideoLinksFromKeyword { [CmdletBinding()] Param ($keyword) } }
@@ -222,6 +308,23 @@ Describe 'Add-EpisodeFromKeyword' {
 		}
 		Add-EpisodeFromKeyword -Keyword @('series/a', 'series/gone #終わった番組', 'series/error') -EpisodeID $script:akIDs -KeywordMap $script:akMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk' 3>$null | Out-Null
 		Should -Invoke Update-MissingKeyword -Times 1 -Exactly -ParameterFilter { (($Found -join ',') -eq 'series/a') -and (($Missing -join ',') -eq 'series/gone') }
+	}
+	It 'ジャンルの条件を外したキーワードで検索し、まだ処理していない番組だけをジャンルで絞り込むこと' {
+		Mock Update-MissingKeyword {}
+		Mock Select-EpisodeByGenre { return [PSCustomObject]@{ EpisodeID = @('ep2') ; Excluded = 1 ; Unknown = 0 } }
+		$output = @(Add-EpisodeFromKeyword -Keyword @('series/a genre:ドラマ -genre:報道 #コメント', 'b') -EpisodeID $script:akIDs -KeywordMap $script:akMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk')
+		@($script:akIDs) | Should -Be @('ep2', 'ep3')
+		$script:akMap['ep2'] | Should -Be 'series/a'
+		Should -Invoke Select-EpisodeByGenre -Times 1 -Exactly -ParameterFilter { (($EpisodeID -join ',') -eq 'ep1,ep2') -and (($Include -join ',') -eq 'ドラマ') -and (($Exclude -join ',') -eq '報道') }
+		Should -Invoke Update-MissingKeyword -Times 1 -Exactly -ParameterFilter { ($Found -join ',') -eq 'series/a,b' }
+		@($output | Where-Object { $_ -match '^\d+/\d+$' }) | Should -Be @('1/1', '2/0')
+		@($output | Where-Object { $_ -match 'ジャンル.*1本' }).Count | Should -Be 1
+	}
+	It 'ジャンルを確認できなかった番組があれば、警告すること' {
+		Mock Select-EpisodeByGenre { return [PSCustomObject]@{ EpisodeID = @() ; Excluded = 0 ; Unknown = 2 } }
+		Add-EpisodeFromKeyword -Keyword @('series/a genre:ドラマ') -EpisodeID $script:akIDs -KeywordMap $script:akMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk' -WarningVariable warnings 3>$null | Out-Null
+		$script:akIDs.Count | Should -Be 0
+		@($warnings | Where-Object { $_.Message -match '2本' }).Count | Should -Be 1
 	}
 }
 
@@ -290,6 +393,13 @@ Describe 'Find-ExpiringEpisode' {
 			$script:skipNonMainEpisode = $false
 			(Find-ExpiringEpisode -Days 14).Episodes.Where({ $_.Ignored }).Count | Should -Be 0
 		} finally { $script:skipNonMainEpisode = $saved }
+	}
+	It 'キーワードにジャンルの条件があれば、合う番組だけを返すこと' {
+		Mock Read-KeywordList { 'series/a genre:ドラマ # コメント' }
+		Mock Select-EpisodeByGenre { return [PSCustomObject]@{ EpisodeID = @($EpisodeID | Where-Object { $_ -ne 'epFar' }) ; Excluded = 1 ; Unknown = 0 } }
+		(Find-ExpiringEpisode -Days 60).Episodes.EpisodeID | Should -Be @('epSoon')
+		# 保存してある番組は、ジャンルを調べない
+		Should -Invoke Select-EpisodeByGenre -Times 1 -Exactly -ParameterFilter { (($EpisodeID -join ',') -eq 'epFar,epSoon') -and ($Include -eq 'ドラマ') }
 	}
 	It '合う番組がなければ、空の一覧を返すこと' {
 		Mock Get-VideoLinksFromKeyword {}
