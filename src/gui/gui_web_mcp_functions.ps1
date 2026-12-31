@@ -725,8 +725,10 @@ function Get-WebMcpState {
 	Param ([Switch]$Remote)
 	$data = [Ordered]@{ config = '' ; command = '' ; url = '' }
 	if (!$Remote) {
-		# AIのアプリは、PATHの設定を読まずに起動することがあるので、いま動いているPowerShellの場所をそのまま書く
-		$shell = [Environment]::ProcessPath
+		# AIのアプリは、PATHの設定を読まずに起動することがあるので、PowerShellの場所を書く
+		# 動いているものの場所(ProcessPath)は、版の番号を含むことがあり(HomebrewやMicrosoft Store)、PowerShellを更新すると使えなくなるので、PATHにある場所を優先する
+		$command = Get-Command -Name 'pwsh' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+		$shell = if ($null -ne $command) { [String]$command.Source } else { [Environment]::ProcessPath }
 		$arguments = @('-NoProfile') + @(if ($IsWindows) { '-ExecutionPolicy', 'Bypass' }) + @('-File', [System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')))
 		$data.config = ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = [Ordered]@{ command = $shell ; args = $arguments } } }) -Depth 5
 		$data.command = @(@($shell) + $arguments).ForEach({ if ($_ -match '[^\w./:\\-]') { '"{0}"' -f $_ } else { $_ } }) -join ' '

@@ -305,6 +305,16 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 	}
 
 	Context 'このPCのAIのアプリとの橋渡し' {
+		It '設定には、版の番号を含まない、PATHにあるPowerShellの場所を書き、なければ、動いているものの場所を書くこと' {
+			Mock Get-WebRemoteState { @{ url = '' } }
+			Mock Get-Command { [PSCustomObject]@{ Source = '/opt/homebrew/bin/pwsh' } } -ParameterFilter { $Name -eq 'pwsh' }
+			$state = Get-WebMcpState
+			($state.config | ConvertFrom-Json).mcpServers.tverrec.command | Should -Be '/opt/homebrew/bin/pwsh'
+			$state.command | Should -BeLike '/opt/homebrew/bin/pwsh -NoProfile *'
+			Mock Get-Command {} -ParameterFilter { $Name -eq 'pwsh' }
+			((Get-WebMcpState).config | ConvertFrom-Json).mcpServers.tverrec.command | Should -Be ([Environment]::ProcessPath)
+		}
+
 		It 'GUIが起動していなくても、一覧を返し、操作には起動していないことを知らせること' {
 			$start = [System.Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
 			foreach ($argument in '-NoProfile', '-File', (Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')) { $start.ArgumentList.Add($argument) }
