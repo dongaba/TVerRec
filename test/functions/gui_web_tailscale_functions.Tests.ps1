@@ -14,7 +14,7 @@ BeforeAll {
 	$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
-	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
+	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions', 'gui_web_assist_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	# Tailscaleのコマンドの代わり。serveの設定は、本物と同じ形のJSONで、ファイルに残す
@@ -260,7 +260,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 		It '「AIとつなぐ」だけの端末は、AI専用の窓口だけを使えて、画面・操作・ファイルには届かないこと' {
 			Invoke-TestPeer @script:tsMcp | Out-Null
 			(Set-TestRight -Body '{"id":"nPad","ai":true}').Data.devices[0].ai | Should -BeTrue
-			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 13
+			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 21
 			$page = Invoke-TestPeer
 			$page.Status | Should -Be 401
 			$page.Text | Should -Match '「AIとつなぐ」だけ'

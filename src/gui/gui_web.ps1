@@ -114,6 +114,7 @@ try {
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_process_functions.ps1'))
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_tailscale_functions.ps1'))
 	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_mcp_functions.ps1'))
+	. (Convert-Path (Join-Path $script:scriptRoot '../src/gui/gui_web_assist_functions.ps1'))
 } catch { throw ($script:msg.LoadWebGuiFuncFailed) }
 
 #endregion 環境設定
@@ -175,6 +176,8 @@ try {
 		Update-WebJobState
 		# 無限一括ダウンロードを自動で始める予定があれば、始める
 		Start-WebLoopIfDue
+		# 先に保存するよう頼まれた番組があれば、保存を始める
+		Start-WebSaveIfDue
 		# 「終わったらPCの電源を切る」が選ばれていて、時間になっていれば、電源を切る
 		Invoke-WebPowerOffIfDue
 		# 届いている要求を処理する(届いていなければ、少しだけ待つ)

@@ -608,6 +608,80 @@ function Format-VideoFileInfo {
 #endregion ダウンロード関連
 
 #----------------------------------------------------------------------
+# 先に保存するよう頼まれた番組のダウンロード
+#----------------------------------------------------------------------
+function Invoke-SaveRequest {
+	<#
+		.SYNOPSIS
+			ブラウザー版GUIで、先に保存するよう頼まれた番組があれば、順にダウンロードを始めます。
+
+		.DESCRIPTION
+			GUIは、処理を始めるときに、頼まれた番組のエピソードIDを入れる待ち行列を、グローバル変数guiSaveQueueに置きます。
+			GUIからではない起動のときは、変数がないので、何もしません。
+			利用者が番組を選んで頼んだものなので、ダウンロード対象外リストに合う番組も、ダウンロードします。
+			途中で失敗しても、実行中の処理を止めないように、警告だけを表示します。
+
+		.OUTPUTS
+			[String]
+			画面に表示する、ダウンロードの進み具合。
+	#>
+	[OutputType([String])]
+	Param ()
+	$queue = Get-Variable -Name guiSaveQueue -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+	if ($null -eq $queue) { return }
+	$episodeID = ''
+	while ($queue.TryDequeue([Ref]$episodeID)) {
+		try {
+			Write-Output ('')
+			Write-Output ($script:msg.MediumBoldBorder)
+			Write-Output ($script:msg.SaveRequestStarted -f $episodeID)
+			$fullDir = @(@($script:downloadWorkDir, $script:minDownloadWorkDirCapacity), @($script:downloadBaseDir, $script:minDownloadBaseDirCapacity)).Where({ (Get-RemainingCapacity $_[0]) -lt $_[1] }, 'First')
+			if ($fullDir.Count -gt 0) { Write-Warning ($script:msg.NoEnoughCapacity -f $fullDir[0][0]) ; continue }
+			Wait-YtdlProcess $script:parallelDownloadFileNum
+			Suspend-Process
+			Invoke-VideoDownload -Keyword $script:msg.KeywordForSingleDownload -EpisodeID $episodeID -Force $true -SkipIfRegistered
+		} catch { Write-Warning ($script:msg.SaveRequestFailed -f $episodeID, $_.Exception.Message) }
+	}
+}
+
+#----------------------------------------------------------------------
+# 先に保存するよう頼まれるのを待ちながらの待機
+#----------------------------------------------------------------------
+function Wait-SaveRequest {
+	<#
+		.SYNOPSIS
+			指定した秒数だけ待ちます。待っている間に、先に保存するよう頼まれた番組があれば、個別ダウンロードで保存します。
+
+		.DESCRIPTION
+			loop.ps1の待ち時間に使います。
+			loop.ps1は、ダウンロードに必要な初期化をしていないので、ここではInvoke-SaveRequestを使わず、個別ダウンロードのスクリプトを呼び出します。
+
+		.PARAMETER Seconds
+			待つ秒数。保存にかかった時間も含めます。
+
+		.OUTPUTS
+			[String]
+			画面に表示する、ダウンロードの進み具合。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][Int]$Seconds)
+	$queue = Get-Variable -Name guiSaveQueue -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+	if ($null -eq $queue) { Start-Sleep -Seconds $Seconds ; return }
+	$endAt = [DateTime]::UtcNow.AddSeconds($Seconds)
+	while (($rest = ($endAt - [DateTime]::UtcNow).TotalMilliseconds) -gt 0) {
+		if ($queue.IsEmpty) { Start-Sleep -Milliseconds ([Int][Math]::Min(2000, [Math]::Ceiling($rest))) ; continue }
+		# 空の入力を渡し、頼まれた番組だけで終わらせる
+		$bridge = @{ Pending = $false ; Queue = [System.Collections.Concurrent.ConcurrentQueue[String]]::new() }
+		$bridge.Queue.Enqueue('')
+		$waiting = $queue.Count
+		# 保存に失敗しても、ループ実行を止めない
+		try { & ('{0}/download_single.ps1' -f $script:scriptRoot) 'web' $bridge } catch { Write-Warning ($script:msg.SaveRequestFailed -f '', $_.Exception.Message) }
+		# 始められずに残ったときは、間をあけてからやり直す
+		if ($queue.Count -ge $waiting) { Start-Sleep -Seconds ([Int][Math]::Max(0, [Math]::Min(30, ($endAt - [DateTime]::UtcNow).TotalSeconds))) }
+	}
+}
+
+#----------------------------------------------------------------------
 # 複数の番組を順にダウンロード
 #----------------------------------------------------------------------
 function Invoke-EpisodeDownload {
@@ -664,6 +738,7 @@ function Invoke-EpisodeDownload {
 	$isRechecking = $false
 	Set-WorkProgress -Text $script:msg.WebProgressDownload
 	foreach ($id in @($newVideoIDs) + @($EpisodeID.Where({ $recheckIDs.Contains($_) }))) {
+		Invoke-SaveRequest
 		if (!$isRechecking -and ($videoNum -eq $newVideoIDs.Count)) {
 			# ここから先は、字幕の確認。件数と残り時間は、ダウンロードと分けて数え直す
 			$isRechecking = $true
@@ -705,6 +780,8 @@ function Invoke-EpisodeDownload {
 		$videoKeyword = if ($KeywordMap.ContainsKey($id)) { $KeywordMap[$id] } else { $Keyword }
 		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly
 	}
+
+	Invoke-SaveRequest
 
 	# youtube-dlのプロセスが終わるまで待機
 	if ($isRechecking) { Set-WorkProgress -Text $script:msg.WebProgressDownload }

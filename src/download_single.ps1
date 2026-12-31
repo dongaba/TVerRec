@@ -262,6 +262,11 @@ try {
 	# ジョブ管理の初期化
 	Register-JobCleanup
 
+	# 先に保存するよう頼まれた番組があれば、URLの入力を待たずにダウンロードする
+	$saveQueue = Get-Variable -Name guiSaveQueue -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+	if (($null -ne $saveQueue) -and !$saveQueue.IsEmpty) { $script:isDownloadStarted = $true }
+	Invoke-SaveRequest
+
 	#----------------------------------------------------------------------
 	# 無限ループ
 	while ($true) {

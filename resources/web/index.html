@@ -63,6 +63,7 @@
 		<button type="button" class="btn" id="btnVideo" data-label="WebVideoOpen"></button>
 		<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
 		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
+		<button type="button" class="btn btn-primary" id="btnProposal" hidden></button>
 		<button type="button" class="btn" id="btnMcp" data-label="McpOpen" hidden></button>
 		<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
 		<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
@@ -437,6 +438,21 @@
 		<div class="dialog-buttons">
 			<button type="button" class="btn" id="mcpRemote" data-label="WebRemoteOpen"></button>
 			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgProposal" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebProposalOpen"></h3>
+		<p id="proposalText"></p>
+		<p id="proposalReason" class="file-note"></p>
+		<div id="proposalBody" class="proposal-list"></div>
+		<p id="proposalSum" class="file-note" aria-live="polite"></p>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="WebProposalLater" autofocus></button>
+			<button type="button" class="btn" id="proposalNo" data-label="WebProposalNo"></button>
+			<button type="button" class="btn" id="proposalYes"></button>
 		</div>
 	</form>
 </dialog>

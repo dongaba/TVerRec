@@ -472,6 +472,22 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .dialog .file-note { color: var(--muted); font-size: 12.5px; }
 
+/* AIからの提案を確かめる画面 */
+.proposal-list { max-height: 46vh; overflow: auto; }
+.proposal-item { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: baseline; padding: 7px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.proposal-name { overflow-wrap: anywhere; }
+.proposal-note { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
+#proposalYes.btn-danger { background: var(--brand-strong); color: #fff; font-weight: 600; }
+#proposalYes.btn-danger:hover:not(:disabled) { background: var(--brand-deep); }
+.proposal-line { display: block; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); font: 13px/1.5 var(--mono); }
+.proposal-list ul { padding-left: 1.4em; }
+@media (max-width: 600px) {
+	.proposal-item { grid-template-columns: auto 1fr; gap: 0 10px; }
+	.proposal-note { grid-column: 2; }
+	#dlgProposal .dialog-buttons { flex-wrap: wrap; }
+	#dlgProposal .dialog-buttons .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
+}
+
 /* リスト・履歴を表で開く画面。画面いっぱいに近い大きさで開き、表の中だけをスクロールする */
 .dialog-table { width: min(1800px, calc(100vw - 32px)); max-width: none; height: min(1100px, calc(100vh - 32px)); max-height: none; }
 .dialog-table form { height: 100%; }

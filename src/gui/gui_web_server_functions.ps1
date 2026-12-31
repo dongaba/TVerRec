@@ -517,6 +517,11 @@ function Invoke-WebRequestHandler {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote))
 		}
+		'GET /api/proposals' { return (New-WebJsonResponse -Data @{ items = $script:webProposals.ToArray() }) }
+		'POST /api/proposals' {
+			$result = Complete-WebProposal -Id ([String]$body['id']) -Accept ($body['accept'] -eq $true) -Item @(@($body['items']).Where({ $_ -is [String] }))
+			return (New-WebJsonResponse -Status $(if ($result.ok) { 200 } else { 409 }) -Data $(if ($result.ok) { $result } else { @{ error = $result.message } }))
+		}
 		'GET /api/remote' {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			# 画面を開いている間に、許可を待つ端末を調べ直すときは、Tailscaleの状態を調べない
@@ -885,6 +890,7 @@ function Stop-WebGui {
 		$script:webDiagnosisJob = $null
 	}
 	Stop-WebRemote
+	Stop-WebAssist
 	Stop-WebVideo
 	if ($null -ne $Listener) {
 		try { $Listener.Stop() ; $Listener.Close() } catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }

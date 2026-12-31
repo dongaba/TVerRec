@@ -288,6 +288,67 @@ function Get-VideoCountMessage {
 	}
 	return ($script:msg.VideoCountWithRecheck -f ($total - $recheckCount), $recheckCount, $ProcessedCount)
 }
+#----------------------------------------------------------------------
+# 配信がもうすぐ終わる、まだ保存していない番組を探す
+#----------------------------------------------------------------------
+function Find-ExpiringEpisode {
+	<#
+		.SYNOPSIS
+			有効なキーワードに合う番組のうち、配信がもうすぐ終わり、ダウンロード履歴にないものを、終わる順に返します。何もダウンロードしません。
+
+		.PARAMETER Days
+			何日以内に終わるものを返すか。
+
+		.OUTPUTS
+			[PSCustomObject]
+			Episodes(EpisodeID、Series、Title、Media、Keyword、EndAt(UNIX秒)、Ignored(ダウンロード対象外リストに合うか、保存しない設定にしている、本編ではない番組かどうか))。
+	#>
+	[OutputType([PSCustomObject])]
+	Param ([Parameter(Mandatory = $true)][Int]$Days)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# シリーズ・シーズン・タレントのAPI結果は、キーワードをまたいで使い回す
+	$script:searchCache = @{}
+	$keywordMap = [Ordered]@{}
+	foreach ($line in @(Read-KeywordList)) {
+		$keyword = Get-ContentWoComment((Remove-TabSpace $line).Replace('https://tver.jp/', '').Trim())
+		foreach ($id in @(Get-VideoLinksFromKeyword $keyword)) { if ($id -and !$keywordMap.Contains($id)) { $keywordMap[$id] = $keyword } }
+	}
+	if ($keywordMap.Count -eq 0) { return [PSCustomObject]@{ Episodes = @() } }
+	# 字幕の再確認の対象も、保存してあるので除く
+	$saved = [System.Collections.Generic.HashSet[String]]::new([String[]]@((Get-LatestHistory).Where({ $_ -and $_.videoPage }).ForEach({ $_.videoPage.Replace('https://tver.jp/episodes/', '') })), [StringComparer]::OrdinalIgnoreCase)
+	$now = [DateTimeOffset]::UtcNow
+	$limit = $now.AddDays($Days).ToUnixTimeSeconds()
+	$targets = @(foreach ($id in $keywordMap.Keys) {
+			if ($saved.Contains($id)) { continue }
+			$endAt = [Int64]$script:videoEndAtMap[$id]
+			# 終わる日時が分からないもの(0)は、番組情報で確かめる
+			if (($endAt -eq 0) -or (($endAt -gt $now.ToUnixTimeSeconds()) -and ($endAt -le $limit))) { [PSCustomObject]@{ ID = $id ; EndAt = $endAt } }
+		})
+	$targets = @($targets | Sort-Object -Property EndAt | Select-Object -First 300)
+	$ignoreTitles = @(Read-IgnoreList)
+	$chunkSize = 20
+	$episodes = @(for ($i = 0 ; $i -lt $targets.Count ; $i += $chunkSize) {
+			$chunk = @($targets[$i..([Math]::Min($i + $chunkSize, $targets.Count) - 1)])
+			Request-VideoInfoBatch -EpisodeIDs @($chunk.ID)
+			foreach ($target in $chunk) {
+				$response = $script:videoInfoPrefetch[$target.ID]
+				$endAt = $target.EndAt
+				if ($endAt -eq 0) { $endAt = [Int64](Get-JsonProperty $response @('episode', 'view_status', 'end_at')) }
+				if (($endAt -le $now.ToUnixTimeSeconds()) -or ($endAt -gt $limit)) { continue }
+				$info = Get-VideoInfo -EpisodeID $target.ID
+				if ($null -eq $info) { continue }
+				Format-VideoFileInfo $info
+				# 本編ではない番組を保存しない設定なら、それも、わざと保存していないものとして扱う
+				$isIgnored = [Boolean]($script:skipNonMainEpisode -and (Get-NonMainEpisodeTag -Name @($info.episodeName, $info.seriesName)))
+				foreach ($ignoreTitle in $ignoreTitles) { if (Test-IgnoreMatch -Pattern $ignoreTitle -Target @($info.fileName, $info.seriesName) -Mode Wildcard) { $isIgnored = $true ; break } }
+				[PSCustomObject]@{ EpisodeID = $target.ID ; Series = $info.seriesName ; Title = $info.episodeName ; Media = $info.mediaName ; Keyword = $keywordMap[$target.ID] ; EndAt = $endAt ; Ignored = $isIgnored }
+			}
+		})
+	Clear-VideoInfoPrefetch
+	$script:searchCache = $null
+	return [PSCustomObject]@{ Episodes = @($episodes | Sort-Object -Property EndAt) }
+}
+
 #endregion ダウンロード対象判定処理
 
 #----------------------------------------------------------------------
@@ -343,6 +404,8 @@ function Add-EpisodeFromKeyword {
 	$missingKeywords = [System.Collections.Generic.List[String]]::new()
 	Set-WorkProgress -Text $script:msg.WebProgressSearch
 	foreach ($keywordLine in $Keyword) {
+		# 番組を集めている間も、先に保存するよう頼まれた番組を待たせない
+		Invoke-SaveRequest
 		$keywordNum++
 		$keywordLine = Remove-TabSpace ($keywordLine)
 

@@ -84,7 +84,7 @@ while ($true) {
 	Set-WorkProgress -Text $script:msg.WebProgressWait -WaitSec $script:loopCycle
 	$remainingWaitTime = $script:loopCycle
 	while (($remainingWaitTime -ge 100) -and !(Test-WorkStopRequested)) {
-		Start-Sleep -Second 100
+		Wait-SaveRequest -Seconds 100
 		$remainingWaitTime -= 100
 		$progressRatio = [Int]($remainingWaitTime / $script:loopCycle * 100 / 2 )
 		Write-Output ($script:msg.SecWaitRemaining -f $('█' * $(50 - $progressRatio)), $('▁' * $progressRatio), $remainingWaitTime)
@@ -92,7 +92,7 @@ while ($true) {
 	}
 	# 100秒未満の端数(およびloopCycleが100秒未満の場合)を待機
 	if (Test-WorkStopRequested) { break }
-	if ($remainingWaitTime -gt 0) { Start-Sleep -Seconds $remainingWaitTime }
+	if ($remainingWaitTime -gt 0) { Wait-SaveRequest -Seconds $remainingWaitTime }
 	Set-WorkProgress -Text ''
 	if (Test-WorkStopRequested) { break }
 }

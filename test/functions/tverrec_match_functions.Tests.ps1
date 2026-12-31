@@ -247,3 +247,52 @@ Describe 'Update-MissingKeyword' {
 		Should -Invoke Wait-FileLock -Times 0 -Exactly
 	}
 }
+
+#----------------------------------------------------------------------
+# 配信がもうすぐ終わる番組
+#----------------------------------------------------------------------
+Describe 'Find-ExpiringEpisode' {
+	# TVerの関数(tver_functions.ps1)は、このテストでは読み込まないため、代わりを用意する
+	BeforeAll {
+		function Get-VideoLinksFromKeyword { Param ($keyword) }
+		function Request-VideoInfoBatch { Param ($EpisodeIDs) }
+		function Get-VideoInfo { Param ($EpisodeID) }
+		function Clear-VideoInfoPrefetch { }
+		function Get-JsonProperty { Param ($InputObject, $Path) $InputObject }
+	}
+	BeforeEach {
+		$now = [DateTimeOffset]::UtcNow
+		$script:videoEndAtMap = @{ epFar = $now.AddDays(30).ToUnixTimeSeconds() ; epSoon = $now.AddDays(2).ToUnixTimeSeconds() ; epSaved = $now.AddDays(1).ToUnixTimeSeconds() ; epPast = $now.AddDays(-1).ToUnixTimeSeconds() ; epIgnored = $now.AddDays(3).ToUnixTimeSeconds() }
+		$script:videoInfoPrefetch = @{ epUnknown = $now.AddDays(1).ToUnixTimeSeconds() }
+		Mock Read-KeywordList { 'series/a # コメント', 'series/b' }
+		Mock Get-VideoLinksFromKeyword { if ($keyword -eq 'series/a') { 'epFar', 'epSoon', 'epSaved' } else { 'epSoon', 'epPast', 'epIgnored', 'epUnknown' } }
+		Mock Request-VideoInfoBatch {}
+		Mock Clear-VideoInfoPrefetch {}
+		Mock Get-LatestHistory { [PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/epSaved' } }
+		Mock Read-IgnoreList { 'いらない' }
+		Mock Format-VideoFileInfo { $args[0] | Out-Null }
+		Mock Get-VideoInfo { [PSCustomObject]@{ seriesName = $(if ($EpisodeID -eq 'epIgnored') { 'いらない番組' } else { '番組' }) ; episodeName = $EpisodeID ; mediaName = 'TBS' ; fileName = 'x.mp4' } }
+	}
+
+	It '期限内で、まだ保存していない番組だけを、終わる順に返し、対象外リストに合うものには印を付けること' {
+		$result = Find-ExpiringEpisode -Days 14
+		$result.Episodes.EpisodeID | Should -Be @('epUnknown', 'epSoon', 'epIgnored')
+		$result.Episodes.Ignored | Should -Be @($false, $false, $true)
+		# 2つのキーワードに合う番組は、最初のキーワードにする
+		$result.Episodes[1].Keyword | Should -Be 'series/a'
+	}
+	It '本編ではない番組を保存しない設定なら、予告などにも印を付けること' {
+		Mock Get-VideoInfo { [PSCustomObject]@{ seriesName = '番組' ; episodeName = $(if ($EpisodeID -eq 'epSoon') { '【予告】第1話' } else { '第1話' }) ; mediaName = 'TBS' ; fileName = 'x.mp4' } }
+		$saved = Get-Variable -Name skipNonMainEpisode -Scope Script -ValueOnly -ErrorAction Ignore
+		try {
+			$script:skipNonMainEpisode = $true
+			(Find-ExpiringEpisode -Days 14).Episodes.Where({ $_.Ignored }).EpisodeID | Should -Be 'epSoon'
+			$script:skipNonMainEpisode = $false
+			(Find-ExpiringEpisode -Days 14).Episodes.Where({ $_.Ignored }).Count | Should -Be 0
+		} finally { $script:skipNonMainEpisode = $saved }
+	}
+	It '合う番組がなければ、空の一覧を返すこと' {
+		Mock Get-VideoLinksFromKeyword {}
+		(Find-ExpiringEpisode -Days 14).Episodes.Count | Should -Be 0
+	}
+}

@@ -70,7 +70,7 @@ function showOverlay(text) { $('overlayText').textContent = text; $('overlay').h
 // btnで始まるラベルは、Windowsの専用ウィンドウのGUIと共用で、先頭に絵文字が付いている。この画面では、絵文字を外して、アイコンに置き換える
 const ICONS = {
 	btnLoop: 'loop', btnSingle: 'download', btnBulk: 'download-all', btnListGen: 'list-update', btnList: 'list-download',
-	btnDelete: 'trash', btnValidate: 'verify', btnMove: 'folder-move', btnRepair: 'captions',
+	btnDelete: 'trash', btnValidate: 'verify', btnMove: 'folder-move', btnRepair: 'captions', WebProposalOpen: 'ai', WebProposalCleanupYes: 'trash', WebProposalIgnoreYes: 'exclude', WebProposalNo: 'close',
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
@@ -382,6 +382,7 @@ function applyState(data) {
 	showPowerOff(data);
 	showWorkProgress(data.progress);
 	showInputPanel(data.input);
+	showProposalCount(data.proposals);
 	updateTrial();
 }
 
@@ -2182,6 +2183,72 @@ async function openMcp() {
 	} catch (error) { showMessage(error.message); }
 }
 
+// ---------------------------------------------------------------- AIからの提案
+// 番組を消すことと、対象外リストに加えることは、AIは提案するだけで、ここで確かめて選んだときに行う
+let proposalNow = null;
+
+function showProposalCount(count) {
+	const button = $('btnProposal');
+	if (Number(button.dataset.count || 0) === count) return;
+	button.dataset.count = count;
+	button.hidden = count === 0;
+	button.replaceChildren(buildIcon('ai'), ` ${label('WebProposalOpen')} (${count})`);
+}
+
+const proposalChosen = () => [...$('proposalBody').querySelectorAll('input:checked')].map((input) => input.value);
+
+function sumProposal() {
+	const ids = new Set(proposalChosen());
+	const size = proposalNow.items.filter((item) => ids.has(item.id)).reduce((total, item) => total + item.size, 0);
+	$('proposalSum').textContent = label('WebProposalSelected', ids.size, (size / 1024 ** 3).toFixed(1));
+	$('proposalYes').disabled = ids.size === 0;
+}
+
+async function openProposal() {
+	try {
+		const { items } = await api('GET', '/api/proposals');
+		showProposalCount(items.length);
+		if (items.length === 0) { $('dlgProposal').close(); showMessage(label('WebProposalNone')); return; }
+		[proposalNow] = items;
+		const isCleanup = proposalNow.type === 'cleanup';
+		$('proposalText').textContent = label(isCleanup ? 'WebProposalCleanupText' : 'WebProposalIgnoreText');
+		$('proposalReason').textContent = proposalNow.reason ? label('WebProposalReason', proposalNow.reason) : '';
+		$('proposalYes').className = `btn ${isCleanup ? 'btn-danger' : 'btn-primary'}`;
+		$('proposalYes').disabled = false;
+		setLabel($('proposalYes'), isCleanup ? 'WebProposalCleanupYes' : 'WebProposalIgnoreYes');
+		if (isCleanup) {
+			const watched = { yes: 'WebProposalSeen', partly: 'WebProposalSeenPartly', no: 'WebProposalNotSeen' };
+			$('proposalBody').replaceChildren(...proposalNow.items.map((item) => el('label', { className: 'proposal-item' }, [
+				el('input', { type: 'checkbox', value: item.id, checked: true, onchange: sumProposal }),
+				el('span', { className: 'proposal-name', textContent: item.title }),
+				el('span', { className: 'proposal-note', textContent: `${label(watched[item.watched])}　${item.saved}　${formatBytes(item.size)}` }),
+			])));
+			sumProposal();
+		} else {
+			$('proposalBody').replaceChildren(
+				el('code', { className: 'proposal-line', textContent: proposalNow.text }),
+				el('p', { textContent: label('WebProposalIgnoreMatched', proposalNow.matched) }),
+				el('ul', {}, proposalNow.programs.map((program) => el('li', { textContent: label('WebProposalSeriesCount', program.series, program.count, program.watched) }))),
+			);
+			$('proposalSum').textContent = '';
+		}
+		if (!$('dlgProposal').open) $('dlgProposal').showModal();
+	} catch (error) { showMessage(error.message); }
+}
+
+async function answerProposal(accept) {
+	const buttons = [$('proposalYes'), $('proposalNo')];
+	for (const button of buttons) button.disabled = true;
+	try {
+		const result = await api('POST', '/api/proposals', { id: proposalNow.id, accept, items: accept && proposalNow.type === 'cleanup' ? proposalChosen() : [] });
+		$('dlgProposal').close();
+		const count = Number($('btnProposal').dataset.count) - 1;
+		showProposalCount(Math.max(0, count));
+		if (result.message) showMessage(result.message);
+		else if (count > 0) openProposal();
+	} catch (error) { $('dlgProposal').close(); showMessage(error.message); } finally { for (const button of buttons) button.disabled = false; }
+}
+
 // ---------------------------------------------------------------- 起動
 async function loadInit() {
 	const init = await api('GET', '/api/init');
@@ -2214,6 +2281,9 @@ function bindMain() {
 	$('powerOffCheck').addEventListener('change', () => setPowerOff($('powerOffCheck').checked));
 	$('powerOffCancel').addEventListener('click', () => setPowerOff(false));
 	$('btnMcp').addEventListener('click', openMcp);
+	$('btnProposal').addEventListener('click', openProposal);
+	$('proposalYes').addEventListener('click', () => answerProposal(true));
+	$('proposalNo').addEventListener('click', () => answerProposal(false));
 	$('mcpRemote').addEventListener('click', () => { $('dlgMcp').close(); openRemote(); });
 }
 

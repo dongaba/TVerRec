@@ -159,6 +159,18 @@ function Initialize-WebGuiState {
 			Pending = $false
 			Queue   = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
 		})
+	# 先に保存するよう頼まれた番組の、エピソードIDの待ち行列(処理と共有する)と、画面とAIに見せるための番組名
+	$script:webSaveQueue = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
+	$script:webSaveTitles = @{}
+	# AIの便利機能(gui_web_assist_functions.ps1)。Expiringは、配信が終わりそうな番組を調べた結果、Proposalsは、確認を待っているAIからの提案、Subtitleは、字幕を調べている処理
+	$script:webExpiring = $null
+	$script:webExpiringJob = $null
+	$script:webProposals = [System.Collections.Generic.List[Object]]::new()
+	$script:webSavedEpisode = $null
+	$script:webVideoItems = $null
+	# AIから聞かれて、番組を探し直した時刻
+	$script:webMcpVideoAt = [DateTime]::MinValue
+	$script:webSubtitle = @{ Version = '' ; Known = [System.Collections.Concurrent.ConcurrentDictionary[String, Object]]::new() ; Found = [System.Collections.Concurrent.ConcurrentDictionary[String, Object]]::new() ; Shared = @{ Checked = 0 ; Total = 0 ; IsDone = $false ; Stop = $false } ; Background = $null }
 	# 処理の進み具合の入れ物(中身は、common_progress_functions.ps1の関数が入れる)
 	$script:webProgress = New-WebProgressHolder
 	# 実行中のプロセスの一覧(gui_web_process_functions.ps1)。少しの間、使い回す
@@ -399,7 +411,7 @@ function Get-WebStateData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff。
+			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff、proposals(確認を待っている、AIからの提案の数)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -432,6 +444,7 @@ function Get-WebStateData {
 		progress   = Get-WebProgressData
 		input      = [Boolean]$script:webBridge.Pending
 		powerOff   = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
+		proposals  = $script:webProposals.Count
 	}
 }
 

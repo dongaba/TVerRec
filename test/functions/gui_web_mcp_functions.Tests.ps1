@@ -12,7 +12,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_stats_functions.ps1')
-	foreach ($name in 'instance', 'server', 'video', 'remote', 'process', 'tailscale', 'keyword', 'stats', 'mcp') {
+	foreach ($name in 'instance', 'server', 'video', 'remote', 'process', 'tailscale', 'keyword', 'stats', 'mcp', 'assist') {
 		$path = Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)
 		if (Test-Path -LiteralPath $path) { . $path }
 	}
@@ -65,6 +65,9 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 		$script:videoDetailFilePath = Join-Path $script:mcpRoot 'video_detail.tsv'
 		$script:statsFilePath = Join-Path $script:mcpRoot 'download_stats.csv'
 		$script:keywordFilePath = Join-Path $script:mcpRoot 'keyword.conf'
+		$script:histFilePath = Join-Path $script:mcpRoot 'history.csv'
+		$script:ignoreFilePath = Join-Path $script:mcpRoot 'ignore.conf'
+		$script:subtitleIndexFilePath = Join-Path $script:mcpRoot 'subtitle_index.tsv'
 		$script:keywordFileSamplePath = Join-Path $script:repoRoot 'resources/sample/keyword.sample.conf'
 		Mock Get-WebInstanceFilePath { Join-Path $script:mcpRoot 'private/TVerRec/gui-0123456789abcdef.json' }
 		Mock Initialize-DownloadStats {}
@@ -122,7 +125,7 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 			$data.supportedVersions[0] | Should -Be '2026-07-28'
 			$data.resultType | Should -Be 'complete'
 			$list = (Invoke-TestMcp -Method 'tools/list' -Modern).Data.result
-			$list.tools.Count | Should -Be 13
+			$list.tools.Count | Should -Be 21
 			$list.cacheScope | Should -Be 'private'
 			$list._meta.'io.modelcontextprotocol/serverInfo'.name | Should -Be 'tverrec'
 		}
@@ -169,9 +172,9 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 			$script:msg = $all.'ja-JP'
 		}
 
-		It '内容を変える操作は、キーワードの2つと、ダウンロードの開始・停止だけであること' {
+		It '内容を変える操作は、キーワードの2つと、ダウンロードの開始・停止、1本だけの保存、2つの提案だけであること' {
 			$tools = (Invoke-TestMcp -Method 'tools/list').Data.result.tools
-			$tools.Where({ !$_.annotations.readOnlyHint }).name | Should -Be @('enable_keyword', 'disable_keyword', 'start_download', 'stop_download')
+			$tools.Where({ !$_.annotations.readOnlyHint }).name | Should -Be @('save_video', 'enable_keyword', 'disable_keyword', 'start_download', 'stop_download', 'propose_cleanup', 'propose_ignore')
 			$tools.Where({ $_.annotations.destructiveHint }).name | Should -Be 'stop_download'
 		}
 	}
@@ -471,7 +474,7 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 				$lines.Count | Should -Be 3
 				$lines[0].result.serverInfo.version | Should -Not -BeNullOrEmpty
 				$lines[1].id | Should -Be 'b'
-				$lines[1].result.tools.Count | Should -Be 13
+				$lines[1].result.tools.Count | Should -Be 21
 				$lines[2].result.isError | Should -BeTrue
 			} finally { if (!$process.HasExited) { $process.Kill() } ; $process.Dispose() }
 		}

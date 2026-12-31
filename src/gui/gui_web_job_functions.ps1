@@ -70,8 +70,12 @@ function Start-WebJob {
 	$script:webStatusKey = $definition[$Name].Message
 	$script:webStatusKind = 'running'
 	$scriptPath = Join-Path $script:scriptRoot $definition[$Name].Script
-	# 引数は、実行するスクリプトのパス、URL入力の受け渡し用の入れ物、進み具合の入れ物
-	$script:webJob = Start-ThreadJob -Name $Name -ArgumentList $scriptPath, $script:webBridge, $script:webProgress -ScriptBlock { Set-Variable -Name guiProgress -Value $args[2] -Scope Global ; & $args[0] 'web' $args[1] }
+	# 引数は、実行するスクリプトのパス、URL入力の受け渡し用の入れ物、進み具合の入れ物、先に保存する番組の待ち行列
+	$script:webJob = Start-ThreadJob -Name $Name -ArgumentList $scriptPath, $script:webBridge, $script:webProgress, $script:webSaveQueue -ScriptBlock {
+		Set-Variable -Name guiProgress -Value $args[2] -Scope Global
+		Set-Variable -Name guiSaveQueue -Value $args[3] -Scope Global
+		& $args[0] 'web' $args[1]
+	}
 	return 'started'
 }
 
@@ -233,6 +237,37 @@ function Invoke-WebPowerOffIfDue {
 }
 
 #----------------------------------------------------------------------
+# 先に保存するよう頼まれた番組のダウンロードの開始
+#----------------------------------------------------------------------
+function Start-WebSaveIfDue {
+	<#
+		.SYNOPSIS
+			先に保存するよう頼まれた番組が残っていて、ほかの処理が動いていなければ、個別ダウンロードで保存し始めます。
+
+		.DESCRIPTION
+			待ち受けのループから、繰り返し呼び出します。
+			ダウンロードの実行中は、その処理が、次の番組に移るときに保存します(Invoke-SaveRequest)。検証や移動などの実行中は、終わるのを待ちます。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '待ち受けのループからのみ呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	if ($script:webSaveQueue.IsEmpty) { return }
+	if ($script:webRunning) {
+		# 個別ダウンロードの、URLの入力待ちの間は、入力されたものとして渡す
+		if (($script:webRunning -eq 'btnSingle') -and $script:webBridge.Pending -and $script:webBridge.Queue.IsEmpty) {
+			$episodeID = ''
+			if ($script:webSaveQueue.TryDequeue([Ref]$episodeID)) { $script:webBridge.Queue.Enqueue(('https://tver.jp/episodes/{0}' -f $episodeID)) }
+		}
+		return
+	}
+	# 空の入力を渡し、頼まれた番組だけで終わらせる
+	if ((Start-WebJob -Name 'btnSingle') -eq 'started') { $script:webBridge.Queue.Enqueue('') }
+}
+
+#----------------------------------------------------------------------
 # 処理の強制停止
 #----------------------------------------------------------------------
 function Stop-WebJob {
@@ -252,6 +287,8 @@ function Stop-WebJob {
 	[OutputType([Boolean])]
 	Param ()
 	if ($null -eq $script:webJob) { return $false }
+	# 止めたのに、頼まれた番組のダウンロードがすぐに始まらないように、予定も取り消す
+	$script:webSaveQueue.Clear()
 	$script:webForceStopRequested = $true
 	$script:webStatusKey = 'ProcessForceStopped'
 	$script:webStatusKind = 'stopped'

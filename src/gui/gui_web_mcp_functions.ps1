@@ -15,7 +15,8 @@
 			ほかの端末のAI → Tailscale → 中継 → GUI(/mcp)
 
 		AIにできるのは、Get-WebMcpToolに並べた操作だけです。画面用の操作(/api/)とは、別に作ってあります。
-		番組の削除・移動・上書き、処理の開始・停止、設定の表示と変更、端末の許可は、できません。
+		番組の移動・上書き、設定の表示と変更、端末の許可は、できません。
+		番組の削除と、ダウンロード対象外リストへの追加は、提案だけができ、利用者が画面で確かめてから行います(gui_web_assist_functions.ps1)。
 		AIに返す文字からは、認証情報と、このPCのフォルダの場所を取り除きます(Protect-WebMcpText)。
 
 		手順には、2026-07-28版(要求ごとに版を伝える)と、それより前の版(最初にinitializeを送る)があり、両方に答えます。
@@ -300,11 +301,13 @@ function Get-WebMcpTool {
 	$text = { Param ($Key) [Ordered]@{ type = 'string' ; description = [String]$script:msg.$Key } }
 	$number = { Param ($Key, $Min, $Max, $Default) [Ordered]@{ type = 'integer' ; description = [String]$script:msg.$Key ; minimum = $Min ; maximum = $Max ; default = $Default } }
 	$choice = { Param ($Key, $Values) [Ordered]@{ type = 'string' ; description = [String]$script:msg.$Key ; enum = $Values ; default = $Values[0] } }
+	$names = { Param ($Key) [Ordered]@{ type = 'array' ; description = [String]$script:msg.$Key ; items = @{ type = 'string' } ; minItems = 1 ; maxItems = 200 } }
 	# Writeは、内容を変える操作。Destructiveは、途中のものが失われる操作。Openは、TVerに問い合わせる操作
 	$definitions = @(
 		@{ Name = 'check_health' ; Key = 'McpHealth' ; Properties = [Ordered]@{} }
 		@{ Name = 'get_status' ; Key = 'McpStatus' ; Properties = [Ordered]@{ log_lines = (& $number 'McpArgLogLines' 0 100 20) } }
 		@{ Name = 'search_saved_videos' ; Key = 'McpVideos' ; Properties = [Ordered]@{ query = (& $text 'McpArgVideoQuery') ; watched = (& $choice 'McpArgWatched' @('any', 'no', 'partly', 'yes')) ; limit = (& $number 'McpArgLimit' 1 50 20) ; offset = (& $number 'McpArgOffset' 0 1000000 0) } }
+		@{ Name = 'search_subtitles' ; Key = 'McpSubtitle' ; Properties = [Ordered]@{ query = (& $text 'McpArgSubtitleQuery') ; title = (& $text 'McpArgSubtitleTitle') ; limit = (& $number 'McpArgLimit' 1 20 10) ; offset = (& $number 'McpArgSubtitleOffset' 0 1000000 0) } ; Required = @('query') }
 		@{ Name = 'list_downloads' ; Key = 'McpDownloads' ; Properties = [Ordered]@{
 				from = (& $text 'McpArgFrom') ; to = (& $text 'McpArgTo') ; result = (& $choice 'McpArgResult' @('any', 'failed')) ; query = (& $text 'McpArgDownloadQuery')
 				limit = (& $number 'McpArgLimit' 1 100 50) ; offset = (& $number 'McpArgOffset' 0 1000000 0)
@@ -314,11 +317,22 @@ function Get-WebMcpTool {
 		@{ Name = 'get_problems' ; Key = 'McpProblems' ; Properties = [Ordered]@{ days = (& $number 'McpArgDays' 1 30 3) } }
 		@{ Name = 'run_diagnosis' ; Key = 'McpDiagnosis' ; Properties = [Ordered]@{} }
 		@{ Name = 'search_tver' ; Key = 'McpSearch' ; Properties = [Ordered]@{ query = (& $text 'McpArgSearchQuery') } ; Required = @('query') ; Open = $true }
+		@{ Name = 'list_episodes' ; Key = 'McpEpisodes' ; Properties = [Ordered]@{ program = (& $text 'McpArgProgram') } ; Required = @('program') ; Open = $true }
+		@{ Name = 'find_expiring' ; Key = 'McpExpiring' ; Properties = [Ordered]@{ days = (& $number 'McpArgExpiringDays' 1 14 3) } ; Open = $true }
+		@{ Name = 'save_video' ; Key = 'McpSave' ; Properties = [Ordered]@{ episode = (& $text 'McpArgEpisode') } ; Required = @('episode') ; Write = $true ; Open = $true }
 		@{ Name = 'list_keywords' ; Key = 'McpKeywords' ; Properties = [Ordered]@{} }
 		@{ Name = 'enable_keyword' ; Key = 'McpKeywordOn' ; Properties = [Ordered]@{ keyword = (& $text 'McpArgKeywordOn') } ; Required = @('keyword') ; Write = $true ; Open = $true }
 		@{ Name = 'disable_keyword' ; Key = 'McpKeywordOff' ; Properties = [Ordered]@{ keyword = (& $text 'McpArgKeywordOff') } ; Required = @('keyword') ; Write = $true }
 		@{ Name = 'start_download' ; Key = 'McpStart' ; Properties = [Ordered]@{ mode = (& $choice 'McpArgMode' @('loop', 'once')) } ; Write = $true ; Open = $true }
 		@{ Name = 'stop_download' ; Key = 'McpStop' ; Properties = [Ordered]@{} ; Write = $true ; Destructive = $true }
+		@{ Name = 'find_cleanup_candidates' ; Key = 'McpCleanup' ; Properties = [Ordered]@{
+				watched = (& $choice 'McpArgWatched' @('yes', 'partly', 'no', 'any')) ; older_than_days = (& $number 'McpArgOlder' 0 3650 0) ; sort = (& $choice 'McpArgSort' @('largest', 'oldest')) ; query = (& $text 'McpArgDownloadQuery')
+				limit = (& $number 'McpArgLimit' 1 100 30) ; offset = (& $number 'McpArgOffset' 0 1000000 0)
+			}
+		}
+		@{ Name = 'propose_cleanup' ; Key = 'McpProposeCleanup' ; Properties = [Ordered]@{ ids = (& $names 'McpArgCleanupIds') ; reason = (& $text 'McpArgReason') } ; Required = @('ids', 'reason') ; Write = $true }
+		@{ Name = 'find_ignore_candidates' ; Key = 'McpIgnore' ; Properties = [Ordered]@{ min_count = (& $number 'McpArgMinCount' 2 100 5) } }
+		@{ Name = 'propose_ignore' ; Key = 'McpProposeIgnore' ; Properties = [Ordered]@{ text = (& $text 'McpArgIgnoreText') ; reason = (& $text 'McpArgReason') } ; Required = @('text', 'reason') ; Write = $true }
 	)
 	return @($definitions.ForEach({
 				$title = [String]$script:msg.('{0}Title' -f $_.Key)
@@ -378,6 +392,20 @@ function Invoke-WebMcpTool {
 			'disable_keyword' { Set-WebMcpKeyword -Text (Get-WebMcpText -Value $Arguments['keyword']) }
 			'start_download' { Start-WebMcpDownload -Mode (Get-WebMcpText -Value $Arguments['mode']) }
 			'stop_download' { Stop-WebMcpDownload }
+			'list_episodes' { Get-WebMcpEpisode -Text (Get-WebMcpText -Value $Arguments['program']) }
+			'find_expiring' { Get-WebMcpExpiring -Days (Get-WebMcpNumber -Value $Arguments['days'] -Min 1 -Max 14 -Default 3) }
+			'save_video' { Add-WebMcpSave -Text (Get-WebMcpText -Value $Arguments['episode']) }
+			'search_subtitles' {
+				Search-WebMcpSubtitle -Text (Get-WebMcpText -Value $Arguments['query']) -Title (Get-WebMcpText -Value $Arguments['title']) `
+					-Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 20 -Default 10) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0)
+			}
+			'find_cleanup_candidates' {
+				Get-WebMcpCleanup -Watched (Get-WebMcpText -Value $Arguments['watched']) -OlderThanDays (Get-WebMcpNumber -Value $Arguments['older_than_days'] -Min 0 -Max 3650 -Default 0) -Sort (Get-WebMcpText -Value $Arguments['sort']) `
+					-Text (Get-WebMcpText -Value $Arguments['query']) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 100 -Default 30) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0)
+			}
+			'propose_cleanup' { Add-WebMcpCleanup -Id @(@($Arguments['ids']).Where({ ($_ -is [String]) -and $_ }) | Select-Object -First 200) -Reason (Get-WebMcpText -Value $Arguments['reason']) }
+			'find_ignore_candidates' { Get-WebMcpIgnoreCandidate -MinCount (Get-WebMcpNumber -Value $Arguments['min_count'] -Min 2 -Max 100 -Default 5) }
+			'propose_ignore' { Add-WebMcpIgnore -Text (Get-WebMcpText -Value $Arguments['text']) -Reason (Get-WebMcpText -Value $Arguments['reason']) }
 		}
 		# 文字列は、操作できなかった理由
 		return (New-WebMcpToolResult -Data $result -IsError:($result -is [String]))
@@ -607,13 +635,14 @@ function Get-WebMcpStatus {
 	Param ([Parameter(Mandatory = $true)][Int]$LogLines)
 	$state = Get-WebStateData -Since ([Math]::Max(0, $script:webLogSeq - $LogLines)) -Generation $script:webLogGeneration
 	return [Ordered]@{
-		version   = [String]$script:appVersion
-		now                   = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
-		running               = [Boolean]$state.running
-		status                = Protect-WebMcpText -Text $state.status
-		progress  = Get-WebMcpProgress -Progress $state.progress
-		processes = @((Get-WebProcessData).processes.ForEach({ [Ordered]@{ name = $_.name ; target = (Protect-WebMcpText -Text $_.target) ; minutes = [Math]::Round($_.seconds / 60, 1) } }))
-		log       = @(if ($LogLines -gt 0) { $state.logs.ForEach({ Protect-WebMcpText -Text $_.m }) })
+		version         = [String]$script:appVersion
+		now             = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
+		running         = [Boolean]$state.running
+		status          = Protect-WebMcpText -Text $state.status
+		progress        = Get-WebMcpProgress -Progress $state.progress
+		waiting_to_save = @(Get-WebMcpWaiting)
+		processes       = @((Get-WebProcessData).processes.ForEach({ [Ordered]@{ name = $_.name ; target = (Protect-WebMcpText -Text $_.target) ; minutes = [Math]::Round($_.seconds / 60, 1) } }))
+		log             = @(if ($LogLines -gt 0) { $state.logs.ForEach({ Protect-WebMcpText -Text $_.m }) })
 	}
 }
 
@@ -639,7 +668,7 @@ function Find-WebMcpVideo {
 		[Parameter(Mandatory = $true)][Int]$Limit,
 		[Parameter(Mandatory = $true)][Int]$Offset
 	)
-	$state = Get-WebVideoState
+	$state = Get-WebMcpVideoState
 	$index = $script:webVideoIndex
 	if ($null -eq $index) { return [String]$(if ($state.scanning) { $script:msg.McpVideosNotReady } else { $script:msg.McpVideosNoFolder }) }
 	$found = $script:webVideoDetail.Found

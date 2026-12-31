@@ -832,4 +832,49 @@ Describe 'Invoke-EpisodeDownload' {
 		{ Invoke-EpisodeDownload -EpisodeID @('ep1') -StartTime (Get-Date) -ToastGroup 'Bulk' } | Should -Throw -ExpectedMessage $script:msg.DownloadDirNotAccessible
 		Should -Invoke Invoke-VideoDownload -Times 0 -Exactly
 	}
+	Context '先に保存するよう頼まれた番組' {
+		BeforeEach {
+			$global:guiSaveQueue = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
+			Mock Write-Warning {}
+		}
+		AfterEach { Remove-Variable -Name guiSaveQueue -Scope Global -ErrorAction SilentlyContinue }
+
+		It '次の番組に移る前に保存し、終わる前にも確かめること。対象外リストに合っても保存すること' {
+			$global:guiSaveQueue.Enqueue('epA')
+			Mock Invoke-VideoDownload { $script:edCalls.Add($episodeID) ; if ($episodeID -eq 'ep2') { $global:guiSaveQueue.Enqueue('epB') } }
+			Invoke-EpisodeDownload -EpisodeID @('ep1', 'ep2') -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+			$script:edCalls | Should -Be @('epA', 'ep1', 'ep2', 'epB', 'wait', 'clear', 'cleanup')
+			Should -Invoke Invoke-VideoDownload -Times 2 -Exactly -ParameterFilter { $force -and $skipIfRegistered }
+		}
+		It '失敗しても警告だけにして、次の番組に進むこと。空き容量が足りなければ、保存しないこと' {
+			foreach ($id in 'epA', 'epB') { $global:guiSaveQueue.Enqueue($id) }
+			Mock Invoke-VideoDownload { if ($episodeID -eq 'epA') { throw 'x' } ; $script:edCalls.Add($episodeID) }
+			Invoke-SaveRequest | Out-Null
+			$script:edCalls | Should -Be 'epB'
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.SaveRequestFailed -f 'epA', 'x') }
+			$global:guiSaveQueue.Enqueue('epC')
+			Mock Get-RemainingCapacity { 10 }
+			Invoke-SaveRequest | Out-Null
+			$script:edCalls | Should -Be 'epB'
+			$global:guiSaveQueue.IsEmpty | Should -BeTrue
+		}
+		It 'GUIからの起動でなければ、何もせず、待つときは、指定した秒数だけ待つこと' {
+			Remove-Variable -Name guiSaveQueue -Scope Global
+			Mock Start-Sleep {}
+			Invoke-SaveRequest | Should -BeNullOrEmpty
+			Wait-SaveRequest -Seconds 7
+			Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 7 }
+		}
+		It 'ループの待ち時間に頼まれたら、個別ダウンロードを呼び出し、失敗しても待ち続けること' {
+			$saved = $script:scriptRoot
+			$script:scriptRoot = Join-Path $TestDrive 'waitsrc'
+			New-Item -ItemType Directory -Path $script:scriptRoot -Force | Out-Null
+			Set-Content -LiteralPath (Join-Path $script:scriptRoot 'download_single.ps1') -Value 'Param ($Mode, $Bridge) $id = "" ; $global:guiSaveQueue.TryDequeue([Ref]$id) | Out-Null ; if ($id -eq "epBad") { throw "x" } ; "$Mode $id $($Bridge.Queue.Count)"'
+			try {
+				foreach ($id in 'epBad', 'epA') { $global:guiSaveQueue.Enqueue($id) }
+				Wait-SaveRequest -Seconds 1 | Should -Be 'web epA 1'
+				Should -Invoke Write-Warning -Times 1 -Exactly
+			} finally { $script:scriptRoot = $saved }
+		}
+	}
 }

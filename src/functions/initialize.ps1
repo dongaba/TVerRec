@@ -208,6 +208,7 @@ $script:watchLockFilePath = Join-Path $script:lockDir 'watch.lock'
 # 番組の一覧と、番組の長さ・説明文の控えのパス(ブラウザー版のGUIで使う。消しても、次に開いたときに作り直される)
 $script:videoIndexFilePath = Join-Path $script:dbDir 'video_index.json.gz'
 $script:videoDetailFilePath = Join-Path $script:dbDir 'video_detail.tsv'
+$script:subtitleIndexFilePath = Join-Path $script:dbDir 'subtitle_index.tsv'
 
 # ダウンロードリストのパス
 $script:listFilePath = Join-Path $script:listDir 'list.csv'
