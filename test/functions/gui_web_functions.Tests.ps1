@@ -2098,6 +2098,14 @@ Describe '画面のファイルと、メッセージの対応' -Skip:$IsWindows 
 		$script:pgScript | Should -Match "querySelectorAll\('\[data-table\]'\)"
 	}
 
+	It '文字のまま編集するファイルのすべてに、コメントの見分け方があること' {
+		Set-StrictMode -Version Latest
+		$block = [RegEx]::Match($script:pgScript, 'const COMMENT_PATTERNS = \{([\s\S]*?)\r?\n\};').Groups[1].Value
+		$names = @([RegEx]::Matches($block, '(?m)^\t(\w+): /').ForEach({ $_.Groups[1].Value }))
+		$names | Should -Be @('btnKeywordOpen', 'btnIgnoreOpen', 'btnUserSettingOpen')
+		foreach ($name in $names) { (Get-WebFileDefinition -Name $name).Kind | Should -BeIn @('text', 'script') -Because $name }
+	}
+
 	It 'リストの表に、表示中の番組をまとめて履歴に移すボタンがあり、移す番組を保存の要求に含めること' {
 		Set-StrictMode -Version Latest
 		$script:pgHtml | Should -Match '<button type="button" class="btn btn-small" data-bulk="move" data-label="WebTableMove"></button>'

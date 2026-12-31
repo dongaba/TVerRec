@@ -402,6 +402,35 @@ async function openFolder(target) {
 	} catch (error) { showMessage(error.message); }
 }
 
+// ファイルごとの、コメントの見分け方(TVerRecがファイルを読むときの決まりに合わせる)。1つめのかっこに入った部分がコメント
+const COMMENT_PATTERNS = {
+	// 「#」から行末まで
+	btnKeywordOpen: /(#.*)/g,
+	// 行頭が「;」の行だけ(行の途中の「;」や「#」は、番組名の一部)
+	btnIgnoreOpen: /^(;.*)/gm,
+	// PowerShellのコメント(<# #> と、# から行末まで)。文字列の中や、単語の途中の「#」はコメントではないので、文字列と単語を先に読み飛ばす
+	btnUserSettingOpen: /(<#[^]*?(?:#>|$(?![^])))|@(['"])[ \t]*\n[^]*?(?:\n\2@|$(?![^]))|'[^']*'?|"(?:[^"`]|`[^])*"?|(#.*)|(?:[^\s'"`#(){}[\];,|&<=]|`[^])(?:[^\s'"`(){}[\];,|&=]|`[^])*/g,
+};
+
+// 編集欄の後ろに重ねた表示を、今の文字に合わせて作り直す
+function paintComments() {
+	const text = $('fileText').value;
+	const parts = [];
+	let last = 0;
+	for (const match of text.matchAll(COMMENT_PATTERNS[$('fileText').dataset.comments] || [])) {
+		const comment = match[1] || match[3];
+		if (!comment) continue;
+		parts.push(text.slice(last, match.index), el('span', { textContent: comment }));
+		last = match.index + comment.length;
+	}
+	$('fileView').firstElementChild.replaceChildren(...parts, text.slice(last));
+	scrollComments();
+}
+
+function scrollComments() {
+	$('fileView').firstElementChild.style.transform = `translate(${-$('fileText').scrollLeft}px, ${-$('fileText').scrollTop}px)`;
+}
+
 // 文字のまま編集するファイル(キーワード、除外リスト、ユーザー設定ファイル)を開く。noteは、場所の下に表示する説明
 function showFile(name, data, note = '') {
 	const isScript = data.kind === 'script';
@@ -412,6 +441,7 @@ function showFile(name, data, note = '') {
 	$('fileNote').hidden = !$('fileNote').textContent;
 	$('fileText').value = data.text;
 	$('fileText').readOnly = !data.editable;
+	$('fileText').dataset.comments = name;
 	$('fileSave').hidden = !data.editable;
 	$('fileSave').onclick = async () => {
 		try {
@@ -422,6 +452,7 @@ function showFile(name, data, note = '') {
 		} catch (error) { showMessage(error.message); }
 	};
 	$('dlgFile').showModal();
+	paintComments();
 }
 
 async function openFile(name) {
@@ -2011,6 +2042,8 @@ async function loadInit() {
 function bindMain() {
 	for (const button of document.querySelectorAll('[data-job]')) button.addEventListener('click', () => runJob(button.dataset.job));
 	for (const button of document.querySelectorAll('[data-open]')) button.addEventListener('click', () => openFolder(button.dataset.open));
+	$('fileText').addEventListener('input', paintComments);
+	$('fileText').addEventListener('scroll', scrollComments);
 	for (const button of document.querySelectorAll('[data-file]')) button.addEventListener('click', () => openFile(button.dataset.file));
 	for (const button of document.querySelectorAll('[data-theme-choice]')) button.addEventListener('click', () => chooseTheme(button.dataset.themeChoice));
 	$('btnKillAll').addEventListener('click', stopJob);

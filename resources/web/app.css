@@ -10,6 +10,7 @@
 	--selected: #fdecea; --selected-ink: #8f2620; --focus: #c93a33;
 	--video: #000; --overlay: rgba(243, 244, 246, 0.94); --backdrop: rgba(0, 0, 0, 0.4);
 	--log-Output: #25313a; --log-Error: #c62828; --log-Warning: #a2500f; --log-Verbose: #5f6b7a; --log-Debug: #2f62c4; --log-Information: #68707b;
+	--comment: var(--brand-ink);
 }
 
 /* ダークの配色。data-themeは、app.jsが、選ばれた配色(「OSに合わせる」ではOSの配色)に合わせて付ける */
@@ -24,6 +25,7 @@
 	--selected: #3a211f; --selected-ink: #ffb4ab; --focus: #ff8a80;
 	--video: #000; --overlay: rgba(23, 25, 28, 0.94); --backdrop: rgba(0, 0, 0, 0.6);
 	--log-Output: #d6dbe1; --log-Error: #ff7b72; --log-Warning: #f0a45d; --log-Verbose: #8b97a6; --log-Debug: #7aa7f7; --log-Information: #9aa3ad;
+	--comment: var(--brand-ink);
 }
 
 :root {
@@ -435,6 +437,18 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 /* ファイルの編集とフォルダ選び。広い画面では、幅と、編集する欄の高さを広げる */
 .dialog-wide { width: min(clamp(760px, 60vw, 1200px), calc(100vw - 40px)); }
 #fileText { height: clamp(20em, 55vh, 60em); }
+
+/* コメントに色を付ける編集欄。入力欄の文字は透明にして、すぐ後ろに重ねた、同じ文字の色付きの表示を見せる(文字の位置がずれないように、書体・余白・枠の幅を、入力欄とそろえる) */
+.code-edit { position: relative; display: flex; border-radius: var(--radius-s); background: var(--field); }
+.code-edit textarea { position: relative; margin: 0; background: transparent; color: transparent; caret-color: var(--ink); tab-size: 8; }
+.code-edit textarea::selection { background: rgba(80, 140, 255, 0.35); color: transparent; }
+.code-view { position: absolute; inset: 0; margin: 0; padding: 8px 10px; overflow: hidden; border: 1px solid transparent; color: var(--ink); font: 13px/1.5 var(--mono); tab-size: 8; white-space: pre; pointer-events: none; }
+.code-view code { display: block; width: max-content; font: inherit; }
+.code-view span { color: var(--comment); }
+/* iPad・iPhoneの入力欄は、左右の余白が、指定より3px広い */
+@supports (-webkit-touch-callout: none) { .code-view { padding-left: 13px; } }
+/* OSのハイコントラストの配色では、文字を透明にできないので、入力欄の文字だけを見せる */
+@media (forced-colors: active) { .code-view { display: none; } }
 .dialog::backdrop { background: var(--backdrop); }
 .dialog form { display: flex; flex-direction: column; gap: 10px; padding: 20px 22px; }
 .dialog h3 .icon { margin-right: 6px; }
@@ -521,4 +535,5 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.btn, .links .btn, .theme-switch button, .setting-tabs button { min-height: 44px; }
 	.btn-small { min-height: 40px; }
 	input[type="text"], input[type="search"], select, textarea, .item input[type="text"], .item select, .wizard .field input, .connect .field input { min-height: 44px; font-size: 16px; }
+	.code-view { font-size: 16px; }
 }

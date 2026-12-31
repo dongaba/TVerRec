@@ -316,7 +316,10 @@
 		<h3 id="fileTitle"></h3>
 		<p class="path" id="filePath"></p>
 		<p class="file-note" id="fileNote" hidden></p>
-		<textarea id="fileText" rows="20" spellcheck="false" wrap="off"></textarea>
+		<div class="code-edit">
+			<pre class="code-view" id="fileView" aria-hidden="true" inert><code></code></pre>
+			<textarea id="fileText" rows="20" spellcheck="false" wrap="off"></textarea>
+		</div>
 		<div class="dialog-buttons">
 			<button type="button" class="btn" id="fileCancel" data-label="btnCancel"></button>
 			<button type="button" class="btn btn-primary" id="fileSave" data-label="btnSave"></button>
