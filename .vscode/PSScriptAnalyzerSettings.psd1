@@ -24,6 +24,14 @@
 		'PSAvoidDefaultValueForMandatoryParameter',
 		'PSPossibleIncorrectUsageOfRedirectionOperator',
 		'PSUseDeclaredVarsMoreThanAssigments',
+		# 危険な書き方の確認
+		'PSAvoidUsingInvokeExpression',
+		'PSAvoidUsingEmptyCatchBlock',
+		'PSAvoidUsingAllowUnencryptedAuthentication',
+		'PSAvoidUsingBrokenHashAlgorithms',
+		'PSAvoidUsingUsernameAndPasswordParams',
+		'PSAvoidUsingComputerNameHardcoded',
+		'PSUsePSCredentialType',
 		# 書き方の確認(設定は、下のRules。引数の名前などは、test/functions/coding_style.Tests.ps1で確認する)
 		'PSPlaceOpenBrace',
 		'PSPlaceCloseBrace',
