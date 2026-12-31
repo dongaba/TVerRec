@@ -271,11 +271,11 @@ function Move-IfExist {
 function New-SettingBackup {
 	<#
 		.SYNOPSIS
-			更新の前に、設定(conf)と、ダウンロードリスト・履歴(db)を、1つのZipファイルに保存します。
+			更新の前に、設定(conf)と、ダウンロードリスト・履歴(db)のフォルダを、まるごと1つのZipファイルに保存します。
 
 		.DESCRIPTION
 			TVerRecのフォルダの中のbackupフォルダに、日時とバージョンを付けた名前で保存します。新しいほうから指定した数だけを残し、古いものは削除します。
-			Dockerで使うcontainer-dataフォルダがあれば、それも保存します。番組の一覧の控えなど、なくなっても自動で作り直されるファイルは含めません。
+			Dockerで使うcontainer-dataフォルダがあれば、それも保存します。処理中だけ使うファイル(*.lock、*.tmp)と、名前が「.」で始まるファイルは含めません。
 			使用中のファイルも読めるように、ほかの処理の書き込みを許したまま読みます。
 			設定ファイルにはTVerのログイン情報が入っていることがあるため、macOS・Linuxでは、自分だけが読めるようにします。
 
@@ -304,8 +304,7 @@ function New-SettingBackup {
 	)
 	$RootDir = Convert-Path -LiteralPath $RootDir
 	$files = @(
-		Get-ChildItem -LiteralPath (Join-Path $RootDir 'conf') -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.conf', '.ps1' }
-		foreach ($name in 'db', 'container-data') { Get-ChildItem -LiteralPath (Join-Path $RootDir $name) -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin 'video_index.json.gz', 'video_detail.tsv' } }
+		foreach ($name in 'conf', 'db', 'container-data') { Get-ChildItem -LiteralPath (Join-Path $RootDir $name) -File -Recurse -ErrorAction SilentlyContinue | Where-Object { ($_.Extension -notin '.lock', '.tmp') -and !$_.Name.StartsWith('.') } }
 	)
 	if ($files.Count -eq 0) { return '' }
 	$backupDir = Join-Path $RootDir 'backup'
@@ -418,7 +417,7 @@ Function Confirm-MajorUpdate {
 		'コマンドで使う起動ファイル(start_tverrec、a.download_bulkなど)を、cuiフォルダに移動します。ショートカット、タスクスケジューラ、cronなどに登録しているときは、更新後に、新しい場所に変えてください'
 		'設定、キーワード、ダウンロードリスト、ダウンロード履歴は、そのまま引き継ぎます'
 		'使わなくなった古いファイルは、更新の最後に、自動で削除します'
-		'更新する前に、設定、キーワード、ダウンロードリスト、ダウンロード履歴を、backupフォルダに自動で保存します'
+		'更新する前に、設定や履歴などの入ったconfフォルダとdbフォルダを、まるごとbackupフォルダに自動で保存します'
 		'元のバージョンに自動で戻す機能はありません。TVerRec全体を戻せるようにしておきたいときは、更新する前に、TVerRecのフォルダをコピーしてください'
 		'TVerRecを使用中のときは、更新する前に終了してください'
 	)

@@ -75,7 +75,7 @@
   - TVerRecを動かす準備ができているかを確認し、問題の直し方を表示する診断(`win/diagnose.cmd`、`unix/diagnose.sh`)を追加。結果は、個人の情報を伏せて、GitHubのIssueなどに貼れる形でも表示
   - Mac・LinuxでGUIを起動するときに、PowerShellの有無を確認し、ない場合に入れ方を表示する機能を追加。HomebrewのあるMacと、Debian・Ubuntu系のLinuxでは、確認後のインストールにも対応
   - リリースに、使うだけなら不要なファイルを除いた配布用のzipを追加
-  - アップデートの前に、設定と履歴を`backup`フォルダのzipに自動で保存する機能を追加(新しい5件を保存。保存できない場合は、アップデートを中止)。zipには認証情報も含まれるため、ほかの人に渡さないよう注意 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/1#discussioncomment-4602010)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/69#discussioncomment-8574945))
+  - アップデートの前に、設定や履歴の入った`conf`フォルダと`db`フォルダを、まるごと`backup`フォルダのzipに自動で保存する機能を追加(新しい5件を保存。保存できない場合は、アップデートを中止)。zipには認証情報も含まれるため、ほかの人に渡さないよう注意 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/1#discussioncomment-4602010)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/69#discussioncomment-8574945))
 - ダウンロードと整理
   - ダウンロードリストの配信終了日時を過ぎた番組をスキップする設定`$script:skipEndedEpisodeInList`を追加。既定はスキップしない(`$false`) ([Issue #327](https://github.com/dongaba/TVerRec/issues/327))
   - 番組移動で、移動先に字幕付きの同名のファイルがある場合に、字幕のない移動元のファイルを削除する設定`$script:deleteSubtitleLessOnMove`を追加。既定は削除しない(`$false`) ([Issue #312](https://github.com/dongaba/TVerRec/issues/312))
