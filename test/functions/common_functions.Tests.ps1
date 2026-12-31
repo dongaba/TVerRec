@@ -137,6 +137,28 @@ Describe 'Get-RemainingTimeText' {
 
 # region 進み具合の記録
 #----------------------------------------------------------------------
+# ダウンロードを始めた番組の名前の記録
+#----------------------------------------------------------------------
+Describe 'Add-WorkTitle' {
+	AfterEach { Remove-Variable -Name guiProgress -Scope Global -ErrorAction SilentlyContinue }
+
+	It '入れ物がないとき(コンソールで実行したとき)は、何もしないこと' {
+		Set-StrictMode -Version Latest
+		{ Add-WorkTitle -EpisodeId 'ep1' -Title '番組' } | Should -Not -Throw
+	}
+	It 'エピソードIDごとに、番組の名前を記録し、空のものは記録しないこと' {
+		Set-StrictMode -Version Latest
+		$holder = @{ Titles = [System.Collections.Concurrent.ConcurrentDictionary[String, String]]::new() }
+		Set-Variable -Name guiProgress -Value $holder -Scope Global
+		Add-WorkTitle -EpisodeId 'ep1' -Title '番組1'
+		Add-WorkTitle -EpisodeId '' -Title '番組2'
+		Add-WorkTitle -EpisodeId 'ep3' -Title ''
+		$holder.Titles.Count | Should -Be 1
+		$holder.Titles['ep1'] | Should -Be '番組1'
+	}
+}
+
+#----------------------------------------------------------------------
 # 進み具合の記録
 #----------------------------------------------------------------------
 Describe 'Set-WorkProgress / Update-WorkProgress' {

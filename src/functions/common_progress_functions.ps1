@@ -110,4 +110,34 @@ function Update-WorkProgress {
 	}
 	$holder.Current = $progress
 }
+
+#----------------------------------------------------------------------
+# ダウンロードを始めた番組の名前の記録
+#----------------------------------------------------------------------
+function Add-WorkTitle {
+	<#
+		.SYNOPSIS
+			ダウンロードを始めた番組の名前を記録し、GUIの実行中のプロセスの一覧に、番組の名前を表示できるようにします。
+
+		.PARAMETER EpisodeId
+			番組のエピソードID。
+
+		.PARAMETER Title
+			画面に表示する、番組の名前。
+
+		.OUTPUTS
+			[Void]
+
+		.EXAMPLE
+			Add-WorkTitle -EpisodeId $VideoInfo.episodeID -Title $VideoInfo.fileName
+	#>
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$EpisodeId,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Title
+	)
+	$holder = Get-Variable -Name guiProgress -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+	if (($null -eq $holder) -or !$EpisodeId -or !$Title) { return }
+	$holder.Titles[$EpisodeId] = $Title
+}
 #endregion 進み具合の記録

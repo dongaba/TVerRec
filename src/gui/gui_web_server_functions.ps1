@@ -367,6 +367,7 @@ function Invoke-WebRequestHandler {
 			[Int]::TryParse([String]$Request.Query['gen'], [Ref]$generation) | Out-Null
 			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation))
 		}
+		'GET /api/processes' { return (New-WebJsonResponse -Data (Get-WebProcessData)) }
 		'POST /api/run' {
 			switch (Start-WebJob -Name ([String]$body['name'])) {
 				'unknown' { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown job' }) }

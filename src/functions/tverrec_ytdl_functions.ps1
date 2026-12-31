@@ -289,6 +289,7 @@ function Invoke-Ytdl {
 	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	Invoke-StatisticsCheck -Operation 'download'
+	Add-WorkTitle -EpisodeId $VideoInfo.episodeID -Title $VideoInfo.fileName
 	$tmpDir = ('temp:{0}' -f (Format-YtdlDirPath -Path $script:downloadWorkDir))
 	# macOSのSMB共有で、ディレクトリが分解形式(NFD)で存在する場合に、実在する名前を使う(使わないとyt-dlpがディレクトリ作成に失敗する)
 	$fileDir = Resolve-ExistingPath -Path $VideoInfo.fileDir

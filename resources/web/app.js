@@ -224,6 +224,67 @@ function showWorkProgress(progress) {
 	$('workProgressBar').value = progress.rate;
 }
 
+// ---------------------------------------------------------------- 実行中のプロセス(yt-dlpとffmpeg)
+// 開いているかどうかは、このブラウザーに覚えさせる
+const PROCESS_KEY = 'tverrec.process';
+const processView = { loading: false };
+
+// 経過時間(「3:05」「1:02:09」の形)
+function formatElapsed(seconds) {
+	const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
+	if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
+	return parts.map((part, index) => (index ? String(part).padStart(2, '0') : part)).join(':');
+}
+
+function buildProcessRow(name, target, id, seconds) {
+	return el('div', { className: 'process-row' }, [
+		el('span', { className: 'process-name', textContent: name }),
+		el('span', { className: 'process-target', textContent: target, title: target }),
+		el('span', { className: 'process-id', textContent: id ? `PID ${id}` : '' }),
+		el('span', { className: 'process-time', textContent: seconds === undefined ? '' : formatElapsed(seconds) }),
+	]);
+}
+
+// 親の下に、そのプロセスが起動したものを、字下げして並べる
+function buildProcessTree(processes, all) {
+	return el('ul', {}, processes.map((item) => {
+		const children = all.filter((child) => child.parent === item.id);
+		return el('li', {}, [buildProcessRow(item.name, item.target, item.id, item.seconds), ...(children.length ? [buildProcessTree(children, all)] : [])]);
+	}));
+}
+
+function showProcesses(data) {
+	const all = data.processes;
+	// 親が一覧にないものは、いちばん上に並べる
+	const tops = all.filter((item) => !all.some((parent) => parent.id === item.parent));
+	const groups = [['WebProcGui', data.id, tops.filter((item) => item.own)], ['WebProcOther', 0, tops.filter((item) => !item.own)]];
+	const lists = groups.filter(([, , items]) => items.length).map(([key, id, items]) => el('ul', {}, el('li', {}, [buildProcessRow(label(key), '', id), buildProcessTree(items, all)])));
+	$('processCount').textContent = all.length || '';
+	$('processTree').replaceChildren(...(lists.length ? lists : [label('WebProcNone')]));
+}
+
+// 開いていて、画面が見えている間だけ、調べる(プロセスを調べるのは、状態の確認より重いため)
+async function updateProcesses() {
+	if (processView.loading || state.stopped || !$('processPanel').open || $('viewMain').hidden || document.hidden) return;
+	processView.loading = true;
+	try { showProcesses(await api('GET', '/api/processes')); }
+	catch (error) { $('processCount').textContent = ''; $('processTree').replaceChildren(label('WebProcError')); }
+	processView.loading = false;
+}
+
+function toggleProcesses() {
+	const isOpen = $('processPanel').open;
+	try { localStorage.setItem(PROCESS_KEY, isOpen ? 'open' : ''); } catch (error) { /* 保存できないブラウザーでは、覚えないだけ */ }
+	if (!isOpen) $('processCount').textContent = '';
+	updateProcesses();
+}
+
+function bindProcess() {
+	$('processPanel').addEventListener('toggle', toggleProcesses);
+	try { $('processPanel').open = localStorage.getItem(PROCESS_KEY) === 'open'; } catch (error) { /* 閉じたままにする */ }
+	setInterval(updateProcesses, 3000);
+}
+
 // 個別ダウンロードのURL入力欄。入力待ちの間だけ、実行ログの上に表示する(実行ログと強制停止ボタンは、そのまま使える)
 function showInputPanel(isInput) {
 	const panel = $('inputPanel');
@@ -1941,6 +2002,7 @@ async function start() {
 	bindStats();
 	bindWizard();
 	bindLog();
+	bindProcess();
 	bindSetting();
 	bindInput();
 	poll();

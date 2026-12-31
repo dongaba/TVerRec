@@ -144,7 +144,9 @@ function Initialize-WebGuiState {
 			Queue   = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
 		})
 	# 処理の進み具合の入れ物(中身は、common_progress_functions.ps1の関数が入れる)
-	$script:webProgress = [Hashtable]::Synchronized(@{ Current = $null })
+	$script:webProgress = New-WebProgressHolder
+	# 実行中のプロセスの一覧(gui_web_process_functions.ps1)。少しの間、使い回す
+	$script:webProcessCache = $null
 }
 
 #----------------------------------------------------------------------
@@ -404,6 +406,24 @@ function Get-WebStateData {
 		progress   = Get-WebProgressData
 		input      = [Boolean]$script:webBridge.Pending
 	}
+}
+
+#----------------------------------------------------------------------
+# 処理の進み具合の入れ物
+#----------------------------------------------------------------------
+function New-WebProgressHolder {
+	<#
+		.SYNOPSIS
+			処理(スレッドジョブ)が進み具合を書き込み、画面に返すときに読む入れ物を作ります。
+
+		.OUTPUTS
+			[Hashtable]
+			Current(進み具合。なければ$null)と、Titles(ダウンロードを始めた番組の、エピソードIDとファイル名)。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '入れ物を作るだけ')]
+	[OutputType([Hashtable])]
+	Param ()
+	return [Hashtable]::Synchronized(@{ Current = $null ; Titles = [System.Collections.Concurrent.ConcurrentDictionary[String, String]]::new() })
 }
 
 #----------------------------------------------------------------------

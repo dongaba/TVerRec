@@ -52,7 +52,7 @@ function Start-WebJob {
 	$script:webBridge.Pending = $false
 	$script:webBridge.Queue.Clear()
 	# 止めた処理が、あとから進み具合を書き込んでも混ざらないように、入れ物ごと新しくする
-	$script:webProgress = [Hashtable]::Synchronized(@{ Current = $null })
+	$script:webProgress = New-WebProgressHolder
 	$script:webStatusKey = $definition[$Name].Message
 	$script:webStatusKind = 'running'
 	$scriptPath = Join-Path $script:scriptRoot $definition[$Name].Script

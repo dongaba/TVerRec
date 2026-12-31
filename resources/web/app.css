@@ -153,6 +153,26 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .log .t-Debug { color: var(--log-Debug); }
 .log .t-Information { color: var(--log-Information); }
 
+/* 実行中のプロセス。親が起動したものを、線でつないで字下げする */
+.process-panel { flex: none; }
+.process-panel summary { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-radius: var(--radius); cursor: pointer; }
+.process-panel summary::-webkit-details-marker { display: none; }
+.process-panel summary::before { content: "›"; transition: transform 0.12s; }
+.process-panel[open] summary::before { transform: rotate(90deg); }
+.process-panel summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+#processCount { color: var(--muted); font-variant-numeric: tabular-nums; }
+.process-tree { max-height: 32vh; padding: 0 18px 12px; overflow-y: auto; color: var(--muted); font-size: 13px; }
+.process-tree ul { margin: 0; padding: 0; list-style: none; }
+.process-tree ul ul { margin-left: 6px; }
+.process-tree ul ul li { position: relative; padding-left: 20px; }
+.process-tree ul ul li::before { content: ""; position: absolute; top: 0; left: 0; width: 13px; height: 14px; border: solid var(--line-strong); border-width: 0 0 1px 1px; }
+.process-tree ul ul li:not(:last-child)::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; border-left: 1px solid var(--line-strong); }
+.process-row { display: flex; gap: 12px; align-items: baseline; min-height: 28px; padding: 3px 0; }
+.process-name { flex: none; color: var(--ink); font-weight: 600; }
+.process-target { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.process-id, .process-time { flex: none; font-variant-numeric: tabular-nums; }
+.process-time { min-width: 4.5em; text-align: right; }
+
 /* 個別ダウンロードのURL入力欄 */
 .input-panel { display: flex; flex-direction: column; gap: 8px; margin: 0 14px 12px; padding: 12px 14px 14px; border: 1.5px solid var(--brand-strong); border-radius: var(--radius-s); }
 .input-panel label { font-weight: 600; }
@@ -449,7 +469,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.work { display: contents; }
 	.status-row { order: 1; position: sticky; top: 8px; z-index: 2; }
 	.controls { order: 2; overflow: visible; padding: 14px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
-	.log-panel { order: 3; flex: none; }
+	.process-panel { order: 3; }
+	.log-panel { order: 4; flex: none; }
 	.log { min-height: 50vh; max-height: 70vh; }
 	.setting { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; padding: 14px 14px 0; }
 	.setting-tabs { flex-direction: row; overflow-x: auto; }
