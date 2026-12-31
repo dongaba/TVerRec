@@ -1,7 +1,7 @@
 Import-Module Pester -MinimumVersion 6.0
 
 #----------------------------------------------------------------------
-# move_video.ps1・delete_trash.ps1 を、別のPowerShellで最初から最後まで実行するテスト
+# src のスクリプト(move_video.ps1、delete_trash.ps1、download_single.ps1など)を、別のPowerShellで最初から最後まで実行するテスト
 # * 通信・ツールの確認は、dev_functions.ps1で差し替える
 #----------------------------------------------------------------------
 BeforeAll {
@@ -11,17 +11,17 @@ BeforeAll {
 
 	# TVerRecの写しを作ってスクリプトを実行し、画面の出力を返す
 	function Invoke-ScriptInSandbox {
-		Param ([String]$Name, [String[]]$Setting, [String[]]$IgnoreTitle = @(), [Hashtable]$DbFile = @{})
+		Param ([String]$Name, [String[]]$Setting = @(), [String[]]$IgnoreTitle = @(), [Hashtable]$DbFile = @{}, [String[]]$Argument = @('web'), [String[]]$DevFunction = @(), [String[]]$Keyword = @())
 		$appDir = Join-Path $script:sandbox 'app'
 		foreach ($dir in 'src', 'conf', 'resources', 'win', 'unix') { Copy-Item -LiteralPath (Join-Path $script:repoRoot $dir) -Destination (Join-Path $appDir $dir) -Recurse }
 		Copy-Item -LiteralPath (Join-Path $script:repoRoot 'VERSION') -Destination $appDir
 		foreach ($dir in 'bin', 'db', 'log', 'dev') { New-Item -ItemType Directory -Path (Join-Path $appDir $dir) | Out-Null }
-		Set-Content -LiteralPath (Join-Path $appDir 'dev/dev_functions.ps1') -Encoding UTF8 -Value @(
+		Set-Content -LiteralPath (Join-Path $appDir 'dev/dev_functions.ps1') -Encoding UTF8 -Value (@(
 			'function Get-JpIP { ''127.0.0.1'' }'
 			'function Invoke-TVerRecUpdateCheck {}'
 			'function Invoke-StatisticsCheck {}'
 			'function Invoke-TverrecPathCheck {}'
-		)
+		) + $DevFunction)
 		Set-Content -LiteralPath (Join-Path $appDir 'conf/user_setting.ps1') -Encoding UTF8 -Value (@(
 				('$script:downloadBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'down'))
 				('$script:downloadWorkDir = ''{0}''' -f (Join-Path $script:sandbox 'work'))
@@ -33,10 +33,11 @@ BeforeAll {
 		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/ignore.sample.conf') -Destination (Join-Path $appDir 'conf/ignore.conf')
 		Add-Content -LiteralPath (Join-Path $appDir 'conf/ignore.conf') -Encoding UTF8 -Value $IgnoreTitle
 		Copy-Item -LiteralPath (Join-Path $appDir 'resources/sample/history.sample.csv') -Destination (Join-Path $appDir 'db/history.csv')
+		if ($Keyword) { Set-Content -LiteralPath (Join-Path $appDir 'conf/keyword.conf') -Encoding UTF8 -Value $Keyword }
 		foreach ($fileName in $DbFile.Keys) { Set-Content -LiteralPath (Join-Path $appDir ('db/{0}' -f $fileName)) -Encoding UTF8 -Value $DbFile[$fileName] }
 		$pesterEnv = $env:PESTER
 		$env:PESTER = '1'
-		try { return @(& $script:pwshPath -NoProfile -File (Join-Path $appDir ('src/{0}.ps1' -f $Name)) 'web' 2>&1 | ForEach-Object { [String]$_ }) }
+		try { return @(& $script:pwshPath -NoProfile -File (Join-Path $appDir ('src/{0}.ps1' -f $Name)) @Argument 2>&1 | ForEach-Object { [String]$_ }) }
 		finally { $env:PESTER = $pesterEnv }
 	}
 	function New-TestVideo {
@@ -130,6 +131,19 @@ Describe 'repair_subtitle.ps1' {
 		foreach ($path in 'down/番組/a', 'save/番組/b') { Get-Content -LiteralPath (Join-Path $script:sandbox ('{0}.ja.srt' -f $path)) -Raw | Should -Not -Match '00:00:01,000 --> 00:00:01,000' }
 		Get-Content -LiteralPath (Join-Path $script:sandbox 'down/番組/epabcdefgh.ja.srt') -Raw | Should -Match '00:00:01,000 --> 00:00:01,000'
 	}
+	It 'フォルダを指定すると、そのフォルダだけを調べ、直した番組の更新日時を変えないこと' {
+		$zero = "1`n00:00:01,000 --> 00:00:01,000`n一行目`n`n2`n00:00:01,000 --> 00:00:03,000`n二行目`n"
+		foreach ($path in 'down/番組/a', 'other/番組/b') {
+			New-TestVideo ('{0}.mp4' -f $path)
+			Set-Content -LiteralPath (Join-Path $script:sandbox ('{0}.ja.srt' -f $path)) -Value $zero -Encoding UTF8
+		}
+		foreach ($file in Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'other/番組')) { $file.LastWriteTime = [DateTime]'2026-01-02 03:04:05' }
+		$output = Invoke-ScriptInSandbox -Name 'repair_subtitle' -Argument (Join-Path $script:sandbox 'other'), (Join-Path $script:sandbox 'none')
+		($output -join "`n") | Should -Match '1本を調べて、1本を直しました|Checked 1, fixed 1'
+		Get-Content -LiteralPath (Join-Path $script:sandbox 'other/番組/b.ja.srt') -Raw | Should -Not -Match '00:00:01,000 --> 00:00:01,000'
+		Get-Content -LiteralPath (Join-Path $script:sandbox 'down/番組/a.ja.srt') -Raw | Should -Match '00:00:01,000 --> 00:00:01,000'
+		foreach ($file in Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'other/番組')) { $file.LastWriteTime | Should -Be ([DateTime]'2026-01-02 03:04:05') }
+	}
 }
 
 Describe 'delete_trash.ps1' {
@@ -170,5 +184,58 @@ Describe 'delete_trash.ps1' {
 		(Get-ChildItem -LiteralPath $trashDir -Recurse -File -Force).Name | Sort-Object | Should -Be @('a.mp4', 'c.jpg', 'new.jpg')
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Where({ $_.Name -ne '.tverrec_trash' }).Name | Should -Be @('番組')
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'work') -Force).Count | Should -Be 0
+	}
+}
+
+Describe 'download_single.ps1' {
+	BeforeAll {
+		# 通信とダウンロードの代わりに、呼び出されたことを表示する
+		$script:singleFunction = @(
+			'function Get-Token {}'
+			'function Wait-YtdlProcess {}'
+			'function Wait-DownloadCompletion {}'
+			'function Invoke-SaveRequest {}'
+			'function Read-Host { throw ''入力を待ちました'' }'
+			'function Invoke-VideoDownload { Param ($Keyword, $EpisodeID, $Force) ; Write-Output (''DOWNLOAD {0}'' -f $EpisodeID) }'
+			'function Invoke-NonTverYtdl { Param ($Url) ; Write-Output (''OTHER {0}'' -f $Url) }'
+			'function Show-GeneralToast { Param ($Text1, $Text2) ; Write-Output (''TOAST {0}'' -f $Text1) }'
+		)
+	}
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It 'URLを付けて実行すると、入力を待たずに、すべてをダウンロードして、終わったことを1回だけ通知すること' {
+		$output = Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'https://tver.jp/episodes/epone?p=0', 'https://tver.jp/episodes/eptwo', 'https://example.com/a', 'memo'
+		@($output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST) ' }) -replace '^TOAST .*', 'TOAST') | Should -Be @('DOWNLOAD epone', 'DOWNLOAD eptwo', 'OTHER https://example.com/a', 'TOAST')
+		($output -join "`n") | Should -Match 'memo'
+		($output -join "`n") | Should -Not -Match '入力を待ちました'
+	}
+	It 'ダウンロードを始めなければ、通知しないこと' {
+		$output = Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'memo'
+		$output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST) ' }).Count | Should -Be 0
+	}
+	It '実行ログを保存する設定なら、コマンドで実行したときの表示を、logフォルダに保存すること' {
+		Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'https://tver.jp/episodes/epone' -Setting '$script:saveExecLog = $true' | Out-Null
+		$logFiles = @(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'app/log') -Filter 'exec_*.log')
+		$logFiles.Count | Should -Be 1
+		Get-Content -LiteralPath $logFiles[0].FullName -Raw -Encoding UTF8 | Should -Match 'DOWNLOAD epone'
+	}
+}
+
+Describe 'download_bulk.ps1' {
+	BeforeEach {
+		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It 'キーワードのジャンルに合う番組だけを、本編だけにする設定と、再配信を飛ばす設定(<value>)を付けて、ダウンロードすること' -ForEach @(@{ value = '$true' }, @{ value = '$false' }) {
+		$output = Invoke-ScriptInSandbox -Name 'download_bulk' -Keyword '刑事 genre:ドラマ' -Setting ('$script:skipNonMainEpisode = {0}' -f $value), ('$script:skipRebroadcastEpisode = {0}' -f $value) -DevFunction @(
+			'function Get-Token {}'
+			'function Get-VideoLinksFromKeyword { Param ($Keyword) ; if ($Keyword -eq ''刑事'') { ''epdrama01'', ''epnews001'' } }'
+			'function Request-VideoInfoBatch { Param ($EpisodeIDs) ; $script:videoInfoPrefetch = @{} ; foreach ($id in $EpisodeIDs) { $genre = if ($id -eq ''epdrama01'') { [PSCustomObject]@{ id = ''drama'' ; name = ''ドラマ'' } } else { [PSCustomObject]@{ id = ''news_documentary'' ; name = ''報道／ドキュメンタリー'' } } ; $script:videoInfoPrefetch[$id] = [PSCustomObject]@{ series = [PSCustomObject]@{ id = (''sr'' + $id) } ; episode = [PSCustomObject]@{ genres = @($genre) } } } }'
+			'function Get-EpisodeIDSortedByEndAt { Param ($EpisodeIDs, $EndAtMap, [Switch]$FetchUnknown) ; $EpisodeIDs }'
+			'function Invoke-EpisodeDownload { Param ($EpisodeID, $KeywordMap, $StartTime, $ToastGroup, [Switch]$MainEpisodeOnly, [Switch]$SkipRebroadcast) ; Write-Output (''DOWNLOAD {0} {1} {2}'' -f ($EpisodeID -join '',''), $MainEpisodeOnly, $SkipRebroadcast) }'
+		)
+		$output.Where({ $_ -cmatch '^DOWNLOAD ' }) | Should -Be ('DOWNLOAD epdrama01 {0} {0}' -f ($value -eq '$true'))
 	}
 }

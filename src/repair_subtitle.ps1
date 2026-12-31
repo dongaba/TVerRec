@@ -39,7 +39,7 @@
 
 Set-StrictMode -Version Latest
 $script:guiMode = if ($args -and ([String]$args[0] -in 'gui', 'web')) { [String]$args[0] } else { '' }
-$script:argumentDirs = @(if (!$script:guiMode) { @($args).Where({ ![String]::IsNullOrWhiteSpace([String]$_) }).ForEach({ $PSCmdlet.GetUnresolvedProviderPathFromPSPath([String]$_) }) })
+$script:argumentDirs = @(if (!$script:guiMode) { @($args).Where({ ![String]::IsNullOrWhiteSpace([String]$_) }).ForEach({ $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath([String]$_) }) })
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # 環境設定
