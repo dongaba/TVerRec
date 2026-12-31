@@ -2230,6 +2230,205 @@ function watchVideo(screen) {
 	document.addEventListener('visibilitychange', () => { if (document.hidden) saveWatch(); else if (!$('viewVideo').hidden) { loadWatch(); loadWatchList(); watchVideoDetails(); } });
 }
 
+// ---------------------------------------------------------------- Netflixの視聴履歴の取り込み
+// NetflixとTVerに共通の番号はないので、番組名、シーズン、話数、副題で照合する。
+// 視聴履歴は、このブラウザーの中だけで読む。TVerRecには、選んだ番組の番号だけを送る
+const netflix = { saved: [] };
+
+// 比べるための文字。記号、空白、全角と半角、大文字と小文字の違いをなくす
+const matchText = (text) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+const KANJI_NUMBERS = '一二三四五六七八九';
+// 「第十二話」のような漢数字(99まで)を、数字にする
+const kanjiToNumber = (text) => text.replace(/第([一二三四五六七八九]?)(十?)([一二三四五六七八九]?)(?=[話回夜章期])/g, (all, tens, ten, ones) => {
+	if (!tens && !ten && !ones) return all;
+	const digit = (char) => KANJI_NUMBERS.indexOf(char) + 1;
+	return `第${ten ? (tens ? digit(tens) : 1) * 10 + (ones ? digit(ones) : 0) : digit(tens || ones)}`;
+});
+const plainText = (text) => kanjiToNumber(text.normalize('NFKC')).trim();
+
+// シーズンの書き方(第2期、第3シリーズ、2nd SEASON、シーズン2、パート2)
+const SEASON_PATTERN = /(?:第\s*(\d+)\s*(?:期|シリーズ|シーズン|部)|(\d+)(?:st|nd|rd|th)\s*(?:season|シーズン)|(?:season|シーズン|シリーズ|パート|part)\s*(\d+)|リミテッドシリーズ)/i;
+// 話数の書き方(第3話、#3、エピソード3、EPISODE.3、DIG 03、3話)
+const NUMBER_PATTERNS = [/第\s*(\d+)(?!\d|\s*(?:期|シリーズ|シーズン|部))/, /(?:エピソード|episode|page|#)[\s.-]*(\d+)/i, /^[a-z]+[\s.-]+(\d+)(?![a-z\d])/i, /^(\d+)\s*(?:話|回|[.:、]|$)/];
+// 番組名の前に付く、放送枠などの言葉
+const SLOT_PATTERN = /^(?:(?:tv|テレビ)?アニメ|日曜劇場|(?:[月火水木金土日]曜|連続|金曜ナイト|土曜ナイト)?ドラマ\S{0,3}?|映画)\s*(?=[\s『「【])/i;
+// これだけでは、どの回か分からない副題
+const COMMON_TITLES = new Set(['前編', '中編', '後編', '前篇', '中篇', '後篇', '最終回', '最終話', '最終章', '特別編', '総集編', '本編', 'スペシャル', 'プロローグ', 'エピローグ', 'pilot']);
+
+function readSeason(text) {
+	const found = text.match(SEASON_PATTERN);
+	return found ? Number(found[1] || found[2] || found[3] || 1) : 0;
+}
+
+// 話数(分からなければ0)と、話数を除いた副題
+function readEpisode(text) {
+	const source = plainText(text);
+	for (const pattern of NUMBER_PATTERNS) {
+		const found = source.match(pattern);
+		if (found) return { number: Number(found[1]), title: matchText(source.replace(found[0], ' ').replace(/^\s*[話回夜章]/, '')) };
+	}
+	return { number: 0, title: matchText(source) };
+}
+
+// 番組名だけにする(シーズンと、放送枠などの言葉を除く)
+const seriesKey = (text) => matchText(plainText(text).replace(SLOT_PATTERN, '').replace(SEASON_PATTERN, ' ').replace(/\s本編\s*$/, ''));
+
+// CSVを、行と列に分ける(引用符の中のコンマ、改行、2つ重ねた引用符に対応)
+function parseCsv(text) {
+	const rows = [];
+	let row = [];
+	// 引用符で囲んだ値か、囲んでいない値と、その後ろの区切り
+	const pattern = /(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/y;
+	const source = text.replace(/^\uFEFF/, '');
+	while (pattern.lastIndex < source.length) {
+		const found = pattern.exec(source);
+		if (!found) return [];
+		row.push(found[1] === undefined ? found[2] : found[1].replace(/""/g, '"'));
+		if (found[3] !== ',') { rows.push(row); row = []; }
+	}
+	if (row.length) rows.push(row);
+	return rows;
+}
+
+// Netflixの視聴履歴を読む。見出しが「Title,Date」でなければnull。同じ回を何度か見ていれば、最初(いちばん新しい日付)の行を使う
+function readNetflixHistory(text) {
+	const [head = [], ...rows] = parseCsv(text);
+	if (head.length !== 2 || head[0].trim() !== 'Title' || head[1].trim() !== 'Date') return null;
+	const found = new Map();
+	for (const [title = '', date = ''] of rows) if (title.trim() && !found.has(title)) found.set(title, { title, date });
+	return [...found.values()];
+}
+
+// 「番組名: シーズン1: 第1話」を分ける。番組名や副題にも「: 」が入るので、考えられる分け方をすべて返す
+function splitNetflixTitle(title) {
+	const parts = plainText(title).split(/:\s+/);
+	if (parts.length === 1) return [{ series: seriesKey(title), season: 0, isMovie: true }];
+	const at = parts.findIndex((part, index) => index > 0 && SEASON_PATTERN.test(part));
+	if (at > 0 && at < parts.length - 1) return [{ series: seriesKey(parts.slice(0, at).join(' ')), season: readSeason(parts[at]), ...readEpisode(parts.slice(at + 1).join(' ')) }];
+	const ways = [];
+	for (let i = 1; i < parts.length; i++) {
+		const episode = readEpisode(parts.slice(i).join(' '));
+		ways.push({ series: seriesKey(parts.slice(0, i).join(' ')), season: 0, ...episode });
+		// シーズンの場所に、続編の題名が入ることがある(「結婚できない男: まだ結婚できない男: 第10話」)
+		if (i > 1) ways.push({ series: seriesKey(parts[i - 1]), season: 0, ...episode });
+	}
+	return ways;
+}
+
+// 保存した番組の名前「番組名 シーズン名 放送日 Ep番号 副題」を分ける。放送日も番号も付けない設定のときは、フォルダの名前を番組名とみなす
+function splitVideoName(item) {
+	const name = plainText(item.name);
+	const mark = name.match(/\s(?:(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:放送|配信)?|\d{4}-\d{1,2}-\d{1,2}\S*)(?:\s+Ep(\d+))?(?=\s|$)|\sEp(\d+)(?=\s|$)/);
+	const folder = plainText(item.series);
+	let series = folder;
+	let rest = folder && name.startsWith(folder) ? name.slice(folder.length) : name;
+	if (mark) { series = name.slice(0, mark.index); rest = name.slice(mark.index + mark[0].length); }
+	const episode = readEpisode(rest.trim());
+	// 副題に話数がなければ、TVerの番号を使う
+	return { keys: new Set([series, folder].map(seriesKey).filter(Boolean)), season: readSeason(series) || readSeason(folder), title: episode.title, number: episode.number || Number((mark && (mark[1] || mark[2])) || 0) };
+}
+
+const isSameTitle = (a, b) => a.length >= 3 && b.length >= 3 && !COMMON_TITLES.has(a) && !COMMON_TITLES.has(b) && (a === b || (Math.min(a.length, b.length) >= 5 && (a.includes(b) || b.includes(a))));
+
+// 同じ番組名の2つを比べる。2=同じ回、1=同じ回かもしれない、0=違う回
+function compareEpisode(seen, saved) {
+	if (seen.season && saved.season && seen.season !== saved.season) return 0;
+	const isSame = isSameTitle(seen.title, saved.title);
+	const isSameNumber = seen.number > 0 && seen.number === saved.number;
+	if (!isSame && !isSameNumber) return 0;
+	// 片方にだけ2期以降と書いてあるときは、違うシーズンの同じ話数かもしれない
+	const isSeasonClear = seen.season === saved.season || Math.max(seen.season, saved.season) <= 1;
+	if (isSame) return isSeasonClear || isSameNumber ? 2 : 1;
+	return isSeasonClear && !(seen.title && saved.title) ? 2 : 1;
+}
+
+// 視聴履歴と、保存した番組を照合する。まだ見た記録のない番組だけを、確からしい順に返す
+function matchNetflix(history, items) {
+	const bySeries = new Map();
+	for (const item of items) {
+		if (watchOf(item)) continue;
+		const saved = { item, ...splitVideoName(item) };
+		for (const key of saved.keys) { if (!bySeries.has(key)) bySeries.set(key, []); bySeries.get(key).push(saved); }
+	}
+	const found = new Map();
+	const add = (item, seen, level) => { const before = found.get(item.id); if (level && (!before || before.level < level)) found.set(item.id, { item, seen, level }); };
+	for (const seen of history) {
+		for (const way of splitNetflixTitle(seen.title)) {
+			const list = way.series ? bySeries.get(way.series) || [] : [];
+			// 映画など。同じ名前の番組が何本もあるときは、どれを見たか分からない
+			if (way.isMovie) { if (list.length === 1) add(list[0].item, seen, 1); } else for (const saved of list) add(saved.item, seen, compareEpisode(way, saved));
+		}
+	}
+	return [...found.values()].sort((a, b) => b.level - a.level || a.item.name.localeCompare(b.item.name, 'ja', { numeric: true }));
+}
+
+const netflixChosen = () => [...$('netflixBody').querySelectorAll('input[data-id]:checked')].map((input) => input.dataset.id);
+
+function countNetflix() {
+	const count = netflixChosen().length;
+	$('netflixSave').disabled = !count;
+	setLabel($('netflixSave'), 'WebNetflixSave', formatNumber(count));
+}
+
+function buildNetflixGroup(level, matches) {
+	const inputs = matches.map(({ item }) => { const input = el('input', { type: 'checkbox', checked: level === 2, onchange: countNetflix }); input.dataset.id = item.id; return input; });
+	const all = el('input', { type: 'checkbox', checked: level === 2, onchange: () => { for (const input of inputs) input.checked = all.checked; countNetflix(); } });
+	return el('section', {}, [
+		el('label', { className: 'netflix-head' }, [all, label(level === 2 ? 'WebNetflixSure' : 'WebNetflixMaybe', formatNumber(matches.length))]),
+		...matches.map(({ item, seen }, index) => el('label', { className: 'netflix-item' }, [
+			inputs[index],
+			el('span', { className: 'proposal-name', textContent: item.name }),
+			el('span', { className: 'netflix-seen', textContent: label('WebNetflixSeen', seen.title, seen.date) }),
+		])),
+	]);
+}
+
+function showNetflixMatches(history, matches) {
+	$('netflixNote').textContent = label(matches.length ? 'WebNetflixFound' : 'WebNetflixNone', formatNumber(history.length), formatNumber(matches.length));
+	$('netflixBody').replaceChildren(...[2, 1].map((level) => [level, matches.filter((match) => match.level === level)]).filter(([, list]) => list.length).map(([level, list]) => buildNetflixGroup(level, list)));
+	$('netflixSave').hidden = !matches.length;
+	countNetflix();
+}
+
+async function readNetflixFile() {
+	const [file] = $('netflixFile').files;
+	if (!file) return;
+	$('netflixUndo').hidden = $('netflixSave').hidden = true;
+	$('netflixBody').replaceChildren();
+	const history = readNetflixHistory(await file.text());
+	// 同じファイルを、もう一度選べるようにする
+	$('netflixFile').value = '';
+	if (!history) { $('netflixNote').textContent = label('WebNetflixInvalid'); return; }
+	showNetflixMatches(history, matchNetflix(history, video.items));
+}
+
+function openNetflix() {
+	if (!video.loaded) { showMessage(label('WebVideoScanning')); return; }
+	$('netflixNote').textContent = '';
+	$('netflixBody').replaceChildren();
+	$('netflixSave').hidden = $('netflixUndo').hidden = true;
+	$('dlgNetflix').showModal();
+}
+
+// 選んだ番組をまとめて視聴済みにする(watched)か、いま付けた印を消す(none)
+async function saveNetflix(status) {
+	const isUndo = status === 'none';
+	const ids = isUndo ? netflix.saved : netflixChosen();
+	const buttons = [$('netflixSave'), $('netflixUndo')];
+	for (const button of buttons) button.disabled = true;
+	try {
+		const { count } = await api('POST', '/api/videos/watch/import', { ids, status });
+		netflix.saved = isUndo ? [] : ids;
+		$('netflixBody').replaceChildren();
+		$('netflixSave').hidden = true;
+		$('netflixUndo').hidden = isUndo;
+		$('netflixNote').textContent = label(isUndo ? 'WebNetflixUndone' : 'WebNetflixDone', formatNumber(count));
+		await loadWatch();
+	} catch (error) { $('netflixNote').textContent = error.message; }
+	for (const button of buttons) button.disabled = false;
+}
+
 // ---------------------------------------------------------------- ほかの端末で開く
 const remote = { state: null, timer: 0, choices: new Map() };
 // 端末ごとに許可できること
@@ -2518,7 +2717,7 @@ async function loadInit() {
 	$('btnMcp').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
 	document.querySelector('.top-nav').hidden = init.videoOnly;
-	$('videoClose').hidden = $('videoRebuild').hidden = $('videoChapterClear').hidden = $('videoHighlightClear').hidden = $('videoWatchListClear').hidden = init.videoOnly;
+	$('videoClose').hidden = $('videoRebuild').hidden = $('videoChapterClear').hidden = $('videoHighlightClear').hidden = $('videoWatchListClear').hidden = $('videoNetflix').hidden = init.videoOnly;
 	applyLabels();
 	return init;
 }
@@ -2596,6 +2795,11 @@ function bindVideo() {
 	$('videoFilterOpen').addEventListener('click', toggleVideoFilters);
 	$('videoWatched').addEventListener('click', toggleWatched);
 	$('videoRemote').addEventListener('click', openRemote);
+	$('videoNetflix').addEventListener('click', openNetflix);
+	$('netflixChoose').addEventListener('click', () => $('netflixFile').click());
+	$('netflixFile').addEventListener('change', readNetflixFile);
+	$('netflixSave').addEventListener('click', () => saveNetflix('watched'));
+	$('netflixUndo').addEventListener('click', () => saveNetflix('none'));
 	$('remoteOn').addEventListener('click', () => changeRemote(true));
 	$('remoteOff').addEventListener('click', () => changeRemote(false));
 	$('videoFilter').addEventListener('input', () => {

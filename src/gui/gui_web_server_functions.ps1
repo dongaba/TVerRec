@@ -533,6 +533,10 @@ function Invoke-WebRequestHandler {
 			$status = Save-WebWatchRecord -Data $body
 			return (New-WebJsonResponse -Status $status -Data @{ ok = $status -eq 200 })
 		}
+		'POST /api/videos/watch/import' {
+			$result = Save-WebWatchImport -Id @(@($body['ids']).Where({ $_ -is [String] })) -Status ([String]$body['status'])
+			return (New-WebJsonResponse -Status $result.status -Data $(if ($result.status -eq 200) { @{ count = $result.count } } else { @{ error = [String]$(if ($result.status -eq 409) { $script:msg.WebFileBusy } else { 'bad request' }) } }))
+		}
 		'GET /api/mcp' {
 			# このPCのフォルダの場所を含むので、設定に書いた名前(合言葉)で開いた端末には返さない
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }

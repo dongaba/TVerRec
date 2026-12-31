@@ -189,6 +189,7 @@
 	<div class="video-head">
 		<h2 data-label="WebVideoTitle"></h2>
 		<span class="spacer"></span>
+		<button type="button" class="btn" id="videoNetflix" data-label="WebNetflixOpen"></button>
 		<button type="button" class="btn" id="videoRemote" data-label="WebRemoteOpen"></button>
 		<button type="button" class="btn" id="videoClose" data-label="WebWizardClose"></button>
 	</div>
@@ -490,6 +491,25 @@
 			<button type="submit" class="btn" data-label="WebProposalLater" autofocus></button>
 			<button type="button" class="btn" id="proposalNo" data-label="WebProposalNo"></button>
 			<button type="button" class="btn" id="proposalYes"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgNetflix" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebNetflixOpen"></h3>
+		<p data-label="WebNetflixText"></p>
+		<div class="netflix-tools">
+			<a class="btn" href="https://www.netflix.com/viewingactivity" target="_blank" rel="noopener noreferrer" data-label="WebNetflixLink"></a>
+			<button type="button" class="btn" id="netflixChoose" data-label="WebNetflixFile"></button>
+			<input type="file" id="netflixFile" accept=".csv,text/csv" hidden>
+		</div>
+		<p id="netflixNote" role="status"></p>
+		<div id="netflixBody" class="proposal-list"></div>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="WebWizardClose"></button>
+			<button type="button" class="btn" id="netflixUndo" data-label="WebNetflixUndo" hidden></button>
+			<button type="button" class="btn btn-primary" id="netflixSave" hidden></button>
 		</div>
 	</form>
 </dialog>

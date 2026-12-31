@@ -900,6 +900,52 @@ function Save-WebWatchRecord {
 }
 
 #----------------------------------------------------------------------
+# 記録のまとめての追記
+#----------------------------------------------------------------------
+function Save-WebWatchImport {
+	<#
+		.SYNOPSIS
+			選んだ番組を、まとめて視聴済みにします(ほかのサービスの視聴履歴を取り込むときに使います)。
+
+		.PARAMETER Id
+			番組の番号(一覧の番号)。一覧にない番号は、飛ばします。
+
+		.PARAMETER Status
+			watched=視聴済みにする、none=記録を消す(取り込みの取り消し)。
+
+		.OUTPUTS
+			[Hashtable]
+			status(200=保存した、400=内容が正しくない、409=書き込めない)と、count(記録した番組の数)。
+			すでに見た記録がある番組は、続きから再生する位置を消さないように、視聴済みにしません。
+	#>
+	[OutputType([Hashtable])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$Id,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Status
+	)
+	if (($Status -cnotin 'watched', 'none') -or ($Id.Count -eq 0) -or ($null -eq $script:webVideoIndex)) { return @{ status = 400 ; count = 0 } }
+	if (!(Test-Path -LiteralPath $script:watchLockFilePath -PathType Leaf)) { New-Item -ItemType File -Path $script:watchLockFilePath -ErrorAction SilentlyContinue | Out-Null }
+	if (!(Wait-WebFileLock -Path $script:watchLockFilePath -TimeoutSeconds 2)) { return @{ status = 409 ; count = 0 } }
+	try {
+		$records = Get-WebWatchRecord
+		$now = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss', [CultureInfo]::InvariantCulture)
+		$names = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::Ordinal)
+		$rows = @(foreach ($videoId in $Id) {
+				$path = [String]$script:webVideoIndex.Paths[$videoId]
+				if ($path -eq '') { continue }
+				$name = [System.IO.Path]::GetFileNameWithoutExtension($path).Normalize([System.Text.NormalizationForm]::FormC)
+				if (($records.ContainsKey($name) -eq ($Status -ceq 'watched')) -or !$names.Add($name)) { continue }
+				[PSCustomObject]@{ updateDate = $now ; videoName = $name ; position = 0 ; duration = 0 ; status = $Status }
+			})
+		if ($rows.Count -gt 0) { $rows | Add-CsvRecordWithRetry -Path $script:watchFilePath -MaxAttempts 2 -RetryDelaySeconds 0 }
+		return @{ status = 200 ; count = $rows.Count }
+	} catch {
+		Write-Warning ('watch_history.csv: {0}' -f $_.Exception.Message)
+		return @{ status = 409 ; count = 0 }
+	} finally { Unlock-File $script:watchLockFilePath | Out-Null }
+}
+
+#----------------------------------------------------------------------
 # 記録の整理
 #----------------------------------------------------------------------
 function Compress-WebWatchRecord {

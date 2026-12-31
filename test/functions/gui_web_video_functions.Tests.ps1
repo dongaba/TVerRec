@@ -574,6 +574,26 @@ Describe '番組を見た記録' {
 		Test-Path -LiteralPath $script:watchFilePath | Should -BeFalse
 	}
 
+	It 'まとめて視聴済みにでき、取り消せること。見た記録がある番組と、一覧にない番組は、変えないこと' {
+		$other = (Wait-TestVideoList).items.Where({ $_.name -eq '新しい番組' })[0].id
+		Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'watching' ; at = 120 ; of = 300 } | Should -Be 200
+		$result = Save-WebWatchImport -Id $script:tvId, $other, $other, 'ffffffffffffffff' -Status 'watched'
+		$result.status | Should -Be 200
+		$result.count | Should -Be 1
+		(Get-WebWatchRecord)['番組A 第1話'].at | Should -Be 120 -Because '途中まで見た位置を消さない'
+		(Get-WebWatchRecord)['新しい番組'].done | Should -BeTrue
+		(Save-WebWatchImport -Id $other -Status 'none').count | Should -Be 1
+		(Get-WebWatchRecord).ContainsKey('新しい番組') | Should -BeFalse
+	}
+
+	It 'まとめて視聴済みにするとき、正しくない内容は400、書き込み中は409にして、何も書かないこと' {
+		(Save-WebWatchImport -Id @() -Status 'watched').status | Should -Be 400
+		(Save-WebWatchImport -Id $script:tvId -Status 'watching').status | Should -Be 400
+		Mock Wait-WebFileLock { $false }
+		(Save-WebWatchImport -Id $script:tvId -Status 'watched').status | Should -Be 409
+		Test-Path -LiteralPath $script:watchFilePath | Should -BeFalse
+	}
+
 	It '整理すると、番組ごとの最後の行だけが残ること' {
 		foreach ($at in 1..6) { Save-WebWatchRecord -Data @{ id = $script:tvId ; status = 'watching' ; at = $at ; of = 300 } | Out-Null }
 		Compress-WebWatchRecord -MinRows 7

@@ -232,6 +232,52 @@ test('「番組を見る」と「統計」の画面を開けること', async ()
 	await page.context().close();
 });
 
+test('Netflixの視聴履歴から、保存した番組に、視聴済みの印を付けて、取り消せること', async () => {
+	// Netflixの題名の形は、公開されている視聴履歴の例に合わせた。番組は、架空のもの
+	const videos = {
+		'架空の刑事 シーズン1': ['架空の刑事 シーズン1 2026年04月05日放送 Ep01 第1話 はじまりの朝', '架空の刑事 シーズン1 2026年04月12日放送 Ep02 第2話 消えた手紙', '架空の刑事 シーズン1 2026年04月19日放送 Ep03 第3話 別の題名'],
+		'架空の刑事 シーズン2': ['架空の刑事 シーズン2 2026年10月04日放送 Ep01 第1話 帰ってきた男'],
+		'TVアニメ「まぼろし☆学園」 第2期': ['TVアニメ「まぼろし☆学園」 第2期 2026年07月01日放送 Ep13 HOT LINE'],
+		'まだ帰れない男': ['まだ帰れない男 2026年05月01日放送 Ep10 #10'],
+		'まぼろし学園': ['まぼろし学園 2026年01月08日放送 Ep01 第一話'],
+	};
+	for (const [folder, names] of Object.entries(videos)) {
+		fs.mkdirSync(path.join(root, 'save', folder), { recursive: true });
+		for (const name of names) fs.writeFileSync(path.join(root, 'save', folder, `${name}.mp4`), 'x');
+	}
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.click('#videoRefresh');
+	await page.waitForFunction(() => /^8本/.test(document.getElementById('videoCount').textContent) || document.querySelectorAll('.video-item').length >= 7);
+	await page.click('#videoNetflix');
+	const choose = (text) => page.setInputFiles('#netflixFile', { name: 'NetflixViewingHistory.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+	await choose('"Profile Name","Start Time","Title"\n"a","b","c"\n');
+	await page.waitForFunction(() => document.getElementById('netflixNote').textContent.includes('読めませんでした'));
+	await choose(['\uFEFFTitle,Date',
+		'"架空の刑事: シーズン1: 第1話「はじまりの朝」","2026/12/1"',
+		'"架空の刑事: シーズン1: エピソード２","2026/12/2"',
+		'"架空の刑事: シーズン1: 第3話 本当の題名","2026/12/3"',
+		'"まぼろし☆学園: 第2期: HOT LINE","2026/12/4"',
+		'"帰れない男: まだ帰れない男: 第10話","2026/12/5"',
+		'"見ていない ""引用"" の番組, その2: シーズン1: 第1話","2026/12/6"',
+		''].join('\r\n'));
+	await page.waitForSelector('#netflixSave:not([hidden])');
+	const names = (level) => page.locator(`#netflixBody section:nth-child(${level}) .proposal-name`).allTextContents();
+	assert.deepEqual(await names(1), [videos['TVアニメ「まぼろし☆学園」 第2期'][0], videos['まだ帰れない男'][0], videos['架空の刑事 シーズン1'][0], videos['架空の刑事 シーズン1'][1]]);
+	assert.deepEqual(await names(2), [videos['架空の刑事 シーズン1'][2]]);
+	// 確かでないものは、選ぶまで印を付けない
+	assert.match(await page.textContent('#netflixSave'), /4本/);
+	await page.click('#netflixSave');
+	await page.waitForSelector('#netflixUndo:not([hidden])');
+	const saved = () => fs.readFileSync(path.join(root, 'db', 'watch_history.csv'), 'utf8');
+	assert.equal(saved().match(/"watched"/g).length, 4);
+	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 4);
+	await page.click('#netflixUndo');
+	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 0);
+	assert.equal(saved().match(/"none"/g).length, 4);
+	await page.context().close();
+});
+
 test('画面で、スクリプトのエラーが起きていないこと', () => {
 	assert.deepEqual(pageErrors, []);
 });
