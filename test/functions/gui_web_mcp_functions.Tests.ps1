@@ -307,21 +307,26 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 	Context 'このPCのAIのアプリとの橋渡し' {
 		It '設定には、版の番号を含まない、PATHにあるPowerShellの場所を書き、なければ、動いているものの場所を書くこと' {
 			Mock Get-WebRemoteState { @{ url = '' } }
-			Mock Get-Command { [PSCustomObject]@{ Source = '/opt/homebrew/bin/pwsh' } } -ParameterFilter { $Name -eq 'pwsh' }
+			# PowerShellは、自分の場所をPATHの先頭に加えるので、それが先に見つかる
+			Mock Get-Command { foreach ($path in (Join-Path $PSHOME 'pwsh'), '/opt/homebrew/bin/pwsh') { [PSCustomObject]@{ Source = $path } } } -ParameterFilter { $Name -eq 'pwsh' }
 			$state = Get-WebMcpState
 			($state.config | ConvertFrom-Json).mcpServers.tverrec.command | Should -Be '/opt/homebrew/bin/pwsh'
 			$state.command | Should -BeLike '/opt/homebrew/bin/pwsh -NoProfile *'
-			Mock Get-Command {} -ParameterFilter { $Name -eq 'pwsh' }
+			Mock Get-Command { [PSCustomObject]@{ Source = Join-Path $PSHOME 'pwsh' } } -ParameterFilter { $Name -eq 'pwsh' }
 			((Get-WebMcpState).config | ConvertFrom-Json).mcpServers.tverrec.command | Should -Be ([Environment]::ProcessPath)
 		}
 
 		It 'GUIが起動していなくても、一覧を返し、操作には起動していないことを知らせること' {
+			# 起動中の、本当のGUIにつながないように、写しで試す(GUIの情報のファイル名は、TVerRecの場所から決まる)
+			$copy = Join-Path $script:mcpRoot 'TVerRec'
+			foreach ($dir in 'src/gui', 'resources/lang') { New-Item -ItemType Directory -Path (Join-Path $copy $dir) -Force | Out-Null }
+			foreach ($file in 'VERSION', 'resources/lang/messages.json', 'src/gui/mcp_bridge.ps1', 'src/gui/gui_web_instance_functions.ps1', 'src/gui/gui_web_server_functions.ps1', 'src/gui/gui_web_mcp_functions.ps1') {
+				[System.IO.File]::Copy((Join-Path $script:repoRoot $file), (Join-Path $copy $file))
+			}
 			$start = [System.Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
-			foreach ($argument in '-NoProfile', '-File', (Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')) { $start.ArgumentList.Add($argument) }
+			foreach ($argument in '-NoProfile', '-File', (Join-Path $copy 'src/gui/mcp_bridge.ps1')) { $start.ArgumentList.Add($argument) }
 			$start.RedirectStandardInput = $true
 			$start.RedirectStandardOutput = $true
-			# 起動中の、本当のGUIの情報を読まないように、ユーザー専用のフォルダを変える
-			foreach ($name in 'HOME', 'XDG_RUNTIME_DIR', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'TMPDIR') { $start.Environment[$name] = $script:mcpRoot }
 			$process = [System.Diagnostics.Process]::Start($start)
 			try {
 				$process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}')
