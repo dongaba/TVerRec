@@ -170,7 +170,12 @@ function Invoke-WebMcpMessage {
 			$toolName = [String]$params['name']
 			if ($toolName -cnotin @((Get-WebMcpTool).ForEach({ $_.name }))) { return (New-WebMcpError -Code -32602 -Message 'Unknown tool' -Id $id) }
 			$arguments = if ($params['arguments'] -is [System.Collections.IDictionary]) { $params['arguments'] } else { @{} }
-			$result = if ($Offline) { New-WebMcpToolResult -Data ([String]$script:msg.McpNotRunning) -IsError } else { Invoke-WebMcpTool -Name $toolName -Arguments $arguments }
+			if ($Offline) { $result = New-WebMcpToolResult -Data ([String]$script:msg.McpNotRunning) -IsError }
+			else {
+				$result = Invoke-WebMcpTool -Name $toolName -Arguments $arguments
+				# どの操作からも、認証情報が出ないようにする
+				foreach ($content in $result.content) { $content.text = Hide-WebMcpSecret -Text $content.text }
+			}
 		}
 	}
 	if ($null -eq $result) { return (New-WebMcpError -Status $(if ($isModern) { 404 } else { 200 }) -Code -32601 -Message 'Method not found' -Id $id) }
@@ -416,6 +421,26 @@ function Get-WebMcpNumber {
 #----------------------------------------------------------------------
 # AIに見せない文字を除く
 #----------------------------------------------------------------------
+function Hide-WebMcpSecret {
+	<#
+		.SYNOPSIS
+			AIに返す文字から、認証情報と合言葉を取り除きます。操作の結果は、すべて、返す直前にここを通します。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$secrets = @(foreach ($name in 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'platformUID', 'platformToken', 'proxyUrl', 'webToken', 'webRemoteToken') { '{0}' -f (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue) })
+	$secrets += [String]$script:webRemoteSaved.Secret
+	foreach ($value in $secrets) {
+		if (!$value) { continue }
+		# JSONにしたあとの形でも探す
+		foreach ($form in $value, (ConvertTo-Json -InputObject $value -Compress).Trim('"')) { $Text = $Text.Replace($form, '***') }
+	}
+	return $Text
+}
+
 function Protect-WebMcpText {
 	<#
 		.SYNOPSIS
@@ -428,9 +453,7 @@ function Protect-WebMcpText {
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
 	if (!$Text) { return '' }
 	$values = { Param ($Names) foreach ($name in $Names) { ('{0}' -f (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue)).Split(';').Trim() } }
-	foreach ($value in (& $values @('myPlatformUID', 'myPlatformToken', 'myMemberSID', 'platformUID', 'platformToken', 'proxyUrl', 'webToken', 'webRemoteToken'))) {
-		if ($value) { $Text = $Text.Replace($value, '***') }
-	}
+	$Text = Hide-WebMcpSecret -Text $Text
 	# 長いものから順に置き換える(ホームフォルダの中に、保存先などがあるため)
 	$folders = @(& $values @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')) + @([System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot '..')), [Environment]::GetFolderPath('UserProfile'))
 	foreach ($folder in ($folders | Sort-Object -Property Length -Descending)) {

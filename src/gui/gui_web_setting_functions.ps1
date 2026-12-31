@@ -186,6 +186,77 @@ function Get-WebSettingDefaultText {
 }
 
 #----------------------------------------------------------------------
+# ほかの端末に送るときに、認証情報を隠す
+#----------------------------------------------------------------------
+function Get-WebSecretMark {
+	<#
+		.SYNOPSIS
+			user_setting.ps1に書かれている認証情報と、代わりに送る印の組を返します。
+
+		.DESCRIPTION
+			印は、起動ごとに変わる合言葉から作るので、印から認証情報を調べることはできません。
+			PCごとに値を変える式や、使っていない行(コメント)に書かれたものも探します。
+
+		.OUTPUTS
+			[Hashtable]
+			認証情報をキー、印を値にしたもの。
+	#>
+	[OutputType([Hashtable])]
+	Param ()
+	# 大文字と小文字だけが違う値も、別のものとして扱う
+	$marks = [Hashtable]::new([StringComparer]::Ordinal)
+	if (!(Test-Path -LiteralPath $script:webUserSettingFile -PathType Leaf)) { return $marks }
+	$text = Read-WebFileText -Path $script:webUserSettingFile
+	$names = (Get-WebSettingDefinition).SecretItems
+	$values = @(@([Regex]::Matches($text, ('(?m)\b(?:{0})\s*=\s*([''"])(.+?)\1' -f ($names -join '|')))).ForEach({ $_.Groups[2].Value }))
+	$ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [Ref]$null, [Ref]$null)
+	foreach ($assignment in $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+		if (([String]$assignment.Left.Extent.Text -replace '\A\$(script:)?') -notin $names) { continue }
+		$values += @(@($assignment.Right.FindAll({ ($args[0] -is [System.Management.Automation.Language.StringConstantExpressionAst]) -and ($args[0].StringConstantType -ne 'BareWord') }, $true)).ForEach({ $_.Value }))
+	}
+	$hmac = [System.Security.Cryptography.HMACSHA256]::new([System.Text.Encoding]::UTF8.GetBytes([String]$script:webToken))
+	try {
+		foreach ($value in $values) {
+			if ($value.Length -lt 6) { continue }
+			$marks[$value] = '*hidden-{0}*' -f [Convert]::ToHexString($hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($value))).Substring(0, 12).ToLowerInvariant()
+		}
+	} finally { $hmac.Dispose() }
+	return $marks
+}
+
+function Hide-WebSecret {
+	<#
+		.SYNOPSIS
+			文字の中の認証情報を、印に置き換えます。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$marks = Get-WebSecretMark
+	foreach ($value in ($marks.Keys | Sort-Object -Property Length -Descending)) { $Text = $Text.Replace($value, $marks[$value]) }
+	return $Text
+}
+
+function Restore-WebSecret {
+	<#
+		.SYNOPSIS
+			印を、いま保存されている認証情報に戻します。印のまま保存して、認証情報を失わないようにするためです。
+
+		.OUTPUTS
+			[String]
+			戻せない印が残るときは$null(開いたあとに、認証情報かTVerRecの起動が変わったとき)。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$marks = Get-WebSecretMark
+	foreach ($value in $marks.Keys) { $Text = $Text.Replace($marks[$value], $value) }
+	if ($Text -cmatch '\*hidden-[0-9a-f]{12}\*') { return $null }
+	return $Text
+}
+
+#----------------------------------------------------------------------
 # 設定画面の構成と、現在の設定
 #----------------------------------------------------------------------
 function Get-WebSettingSchema {

@@ -13,6 +13,7 @@ BeforeAll {
 	$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
 	$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
@@ -335,6 +336,47 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 200
 			(Invoke-TestPeer -Path '/api/state').Status | Should -Be 403
 			(Invoke-TestPeer -Path '/api/state' -Address '100.64.0.3').Status | Should -Be 200
+		}
+
+		It '「操作と設定」を許可した端末にも、認証情報を隠して送り、そのまま保存しても、認証情報が変わらないこと' {
+			Mock Update-WebSetting {}
+			$script:webUserSettingFile = Join-Path $TestDrive 'user_setting.ps1'
+			$setting = "`$script:myPlatformUID = 'uid-SECRET-1'`n`$script:myPlatformToken = if (`$IsMacOS) { 'token-SECRET-2' } else { 'token-SECRET-3' }`n#`$script:myMemberSID = 'sid-SECRET-4'`n`$script:loopCycle = 60`n"
+			[System.IO.File]::WriteAllText($script:webUserSettingFile, $setting)
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","all":true}').Status | Should -Be 200
+			$local = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/file?name=btnUserSettingOpen' -Headers $script:tsLocal).Data
+			$local.text | Should -Be $setting
+			$file = (Invoke-TestPeer -Path '/api/file?name=btnUserSettingOpen').Data
+			$file.text | Should -Not -MatchExactly 'SECRET'
+			$file.text | Should -Match 'loopCycle = 60'
+			(Invoke-TestPeer -Path '/api/settings').Text | Should -Not -MatchExactly 'SECRET'
+			# 実行ログに紛れたとき
+			$script:myPlatformToken = 'token-SECRET-2'
+			try {
+				Mock Get-WebStateData { @{ logs = @(@{ m = 'x token-SECRET-2 y' }) } }
+				(Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/state' -Headers $script:tsLocal).Text | Should -Match 'SECRET'
+				(Invoke-TestPeer -Path '/api/state').Text | Should -Match 'x \*\*\* y'
+			} finally { Remove-Variable -Scope Script -Name 'myPlatformToken' }
+			# 隠したまま、ほかの行だけを変えて保存する
+			$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = $file.text.Replace('loopCycle = 60', 'loopCycle = 90') } | ConvertTo-Json
+			(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 200
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Be $setting.Replace('loopCycle = 60', 'loopCycle = 90')
+			# 戻せない印があれば、保存しない
+			$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = "`$script:myPlatformUID = '*hidden-000000000000*'" } | ConvertTo-Json
+			(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 409
+			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body '{"values":{"myPlatformUID":"*hidden-000000000000*"}}').Status | Should -Be 409
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Match 'uid-SECRET-1'
+			# 設定画面でも、隠した値のまま保存すると、元の値が残る
+			$items = (Invoke-TestPeer -Path '/api/settings').Data.items
+			$values = @{}
+			foreach ($item in $items) { $values[$item.name] = $item.value }
+			$values.myPlatformUID | Should -Match '\A\*hidden-'
+			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body (@{ values = $values } | ConvertTo-Json)).Status | Should -Be 200
+			$after = [System.IO.File]::ReadAllText($script:webUserSettingFile)
+			$after | Should -Match 'uid-SECRET-1'
+			$after | Should -Match 'token-SECRET-3'
+			$after | Should -Not -Match '\*hidden-'
 		}
 
 		It 'つなぎ方には、ほかの端末ではURLだけを、このPCでは設定も返すこと' {

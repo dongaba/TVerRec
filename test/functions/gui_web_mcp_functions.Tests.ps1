@@ -283,6 +283,22 @@ Describe 'AI専用の窓口' -Skip:$IsWindows {
 			(Invoke-TestTool -Name 'list_keywords').IsError | Should -BeFalse
 		}
 
+		It 'どの操作の結果に紛れていても、認証情報と合言葉を返さないこと' {
+			$script:myPlatformToken = 'token-"SECRET"-1'
+			$before = $script:webRemoteSaved
+			$script:webRemoteSaved = @{ Secret = 'path-SECRET-2' ; Host = '' ; Devices = @() }
+			try {
+				Mock Invoke-WebMcpTool { New-WebMcpToolResult -Data @{ a = $script:myPlatformToken ; b = @($script:webToken, 'path-SECRET-2', '番組A') } }
+				$text = (Invoke-TestTool -Name 'list_keywords').Text
+				$text | Should -Not -Match 'SECRET'
+				$text | Should -Not -Match $script:webToken
+				$text | Should -Match '番組A'
+			} finally {
+				Remove-Variable -Scope Script -Name 'myPlatformToken'
+				$script:webRemoteSaved = $before
+			}
+		}
+
 		It '問題が起きても、例外の内容を返さないこと' {
 			Mock Get-WebKeyword { throw '/secret/path' }
 			$answer = Invoke-TestTool -Name 'list_keywords' 3>$null

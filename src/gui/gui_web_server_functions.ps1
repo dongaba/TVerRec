@@ -54,14 +54,19 @@ function New-WebJsonResponse {
 	<#
 		.SYNOPSIS
 			内容をJSONにした応答のオブジェクトを作ります。
+
+		.PARAMETER HideSecret
+			ほかの端末に送るときに付けます。実行ログなどに認証情報が含まれていれば、取り除きます。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'オブジェクトを作るだけで、システムの状態は変更しない')]
 	[OutputType([PSCustomObject])]
 	Param (
 		[Parameter(Mandatory = $true)]$Data,
-		[Parameter(Mandatory = $false)][Int]$Status = 200
+		[Parameter(Mandatory = $false)][Int]$Status = 200,
+		[Switch]$HideSecret
 	)
 	$json = ConvertTo-Json -InputObject $Data -Depth 8 -Compress
+	if ($HideSecret) { $json = Hide-WebMcpSecret -Text $json }
 	return (New-WebResponse -Status $Status -Bytes ([System.Text.Encoding]::UTF8.GetBytes($json)))
 }
 
@@ -398,9 +403,9 @@ function Invoke-WebRequestHandler {
 			[Int]::TryParse([String]$Request.Query['since'], [Ref]$since) | Out-Null
 			$generation = 0
 			[Int]::TryParse([String]$Request.Query['gen'], [Ref]$generation) | Out-Null
-			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation))
+			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation) -HideSecret:$isRemote)
 		}
-		'GET /api/processes' { return (New-WebJsonResponse -Data (Get-WebProcessData)) }
+		'GET /api/processes' { return (New-WebJsonResponse -Data (Get-WebProcessData) -HideSecret:$isRemote) }
 		'POST /api/run' {
 			switch (Start-WebJob -Name ([String]$body['name'])) {
 				'unknown' { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown job' }) }
@@ -435,11 +440,17 @@ function Invoke-WebRequestHandler {
 			try { $content = Get-WebFileContent -Name ([String]$Request.Query['name']) }
 			catch [System.IO.IOException], [System.UnauthorizedAccessException] { return (New-WebJsonResponse -Status 503 -Data @{ error = [String]$script:msg.WebFileBusy }) }
 			if ($null -eq $content) { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown file' }) }
+			# ほかの端末には、認証情報を隠して送る(保存するときに、元に戻す)
+			if ($isRemote -and ($content.kind -eq 'script')) { $content.text = Hide-WebSecret -Text $content.text }
 			return (New-WebJsonResponse -Data $content)
 		}
 		'POST /api/file' {
 			$fileName = [String]$body['name']
 			$fileText = [String]$body['text']
+			if ($isRemote -and ($fileName -ceq 'btnUserSettingOpen')) {
+				$fileText = Restore-WebSecret -Text $fileText
+				if ($null -eq $fileText) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged ; reason = 'changed' }) }
+			}
 			# reasonは、画面が、開き直してやり直すか(changed)、そのまま待つか(busy)を決めるのに使う
 			switch (Save-WebFileContent -Name $fileName -Text $fileText -Stamp ([String]$body['stamp']) -MovedText ([String]$body['moved'])) {
 				'unknown' { return (New-WebJsonResponse -Status 400 -Data @{ error = 'unknown file' }) }
@@ -522,8 +533,19 @@ function Invoke-WebRequestHandler {
 			Initialize-DownloadStats
 			return (New-WebJsonResponse -Data (Get-WebStats -Period ([String]$Request.Query['period'])))
 		}
-		'GET /api/settings' { return (New-WebJsonResponse -Data (Get-WebSettingSchema)) }
+		'GET /api/settings' {
+			$schema = Get-WebSettingSchema
+			if ($isRemote) { foreach ($item in $schema.items) { if ($item.secret -and $item.value) { $item.value = Hide-WebSecret -Text $item.value } } }
+			return (New-WebJsonResponse -Data $schema)
+		}
 		'POST /api/settings' {
+			if ($isRemote -and ($body['values'] -is [System.Collections.IDictionary])) {
+				foreach ($name in @($body['values'].Keys)) {
+					$value = Restore-WebSecret -Text ([String]$body['values'][$name])
+					if ($null -eq $value) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged }) }
+					$body['values'][$name] = $value
+				}
+			}
 			$reason = Save-WebUserSetting -Values $body['values'] -Schedule $body['schedule']
 			if ($reason) { return (New-WebJsonResponse -Status 400 -Data @{ error = ($script:msg.WebSettingNotSaved -f $reason) }) }
 			# 保存した設定を、このプロセスにも読み込み直す
@@ -538,7 +560,7 @@ function Invoke-WebRequestHandler {
 			if ($result.error) { return (New-WebJsonResponse -Status 400 -Data @{ error = $result.error }) }
 			return (New-WebJsonResponse -Data $result)
 		}
-		'GET /api/diagnosis' { return (New-WebJsonResponse -Data (Get-WebDiagnosis)) }
+		'GET /api/diagnosis' { return (New-WebJsonResponse -Data (Get-WebDiagnosis) -HideSecret:$isRemote) }
 		'POST /api/diagnosis' {
 			Start-WebDiagnosis
 			return (New-WebJsonResponse -Data @{ ok = $true })
