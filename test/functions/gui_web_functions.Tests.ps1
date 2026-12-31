@@ -2499,8 +2499,7 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 		$text = Get-LauncherText -RelativePath 'win/TVerRec.cmd'
 		# cmd.exeが正しく読めるように、改行はすべてCRLF
 		[Regex]::Matches($text, "(?<!`r)`n").Count | Should -Be 0
-		# 2つ目は、PowerShellをインストールした後に、そのまま起動する行
-		@(($text -split "`r`n") -match 'gui_\w+\.ps1').Trim() | Should -Be (@('pwsh -NoProfile -ExecutionPolicy Unrestricted -File "..\src\gui\gui_web.ps1" %*') * 2)
+		@(($text -split "`r`n") -match 'gui_\w+\.ps1') | Should -Be @('pwsh -NoProfile -ExecutionPolicy Unrestricted -File "..\src\gui\gui_web.ps1" %*')
 	}
 
 	It 'ブラウザー版GUIのウィンドウの名前が、start_tverrec.cmd が探す名前(TVerRec)と同じでないこと' {
@@ -2512,7 +2511,7 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 		$titles | Should -Be @('title TVerRec GUI')
 	}
 
-	It '<name> の、文字コードをUTF8にした後の、実行される範囲のコメントに、日本語を書かないこと' -ForEach @(@{ name = 'win/TVerRec.cmd' }, @{ name = 'win/cui/stop_tverrec.cmd' }) {
+	It '<name> の、文字コードをUTF8にした後の、実行される範囲のコメントに、日本語を書かないこと' -ForEach @(@{ name = 'win/TVerRec.cmd' }, @{ name = 'win/cui/stop_tverrec.cmd' }, @{ name = 'win/cui/a.download_bulk.cmd' }, @{ name = 'win/diagnose.cmd' }) {
 		Set-StrictMode -Version Latest
 		# cmd.exeは、UTF8の日本語の行のあとで読む位置を間違えて、コメントの途中からコマンドとして実行することがある(Windowsの実機で発生)。
 		# 日本語の説明は、最後の exit より後ろ(実行されない範囲)に書く
@@ -2526,9 +2525,9 @@ Describe 'Windowsの起動用のファイル' -Skip:$IsWindows {
 		@($lines[($last + 1)..($lines.Count - 1)] -notmatch '^(rem .*)?$') | Should -BeNullOrEmpty
 	}
 
-	It 'win/TVerRec.cmd の案内を、日本語の行の次に英語でも表示すること' {
+	It 'win/common.cmd の案内を、日本語の行の次に英語でも表示すること' {
 		Set-StrictMode -Version Latest
-		$lines = @((Get-LauncherText -RelativePath 'win/TVerRec.cmd') -split "`r`n").Trim()
+		$lines = @((Get-LauncherText -RelativePath 'win/common.cmd') -split "`r`n").Trim()
 		$japanese = @(0..($lines.Count - 1)).Where({ $lines[$_] -match '^echo .*[^\x00-\x7F]' })
 		$japanese.Count | Should -Be 4
 		# 「!」は遅延環境変数の展開で消え、「&」や「|」などは記号として解釈されるので、使わない

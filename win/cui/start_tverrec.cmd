@@ -1,5 +1,5 @@
 @echo off
-rem ########################################################################
+rem ################################################################################################
 rem TVerRec : start the endless bulk download (*1)
 
 chcp 65001 > nul
@@ -7,8 +7,7 @@ setlocal enabledelayedexpansion
 cd /d %~dp0..
 title TVerRec
 
-where /Q pwsh
-if %ERRORLEVEL% neq 0 (goto :INSTALL)
+call .\common.cmd check_pwsh
 
 for /f %%i in ('hostname') do set HostName=%%i
 set PIDFile=..\log\pid-%HostName%.txt
@@ -25,28 +24,6 @@ pwsh -NoProfile -ExecutionPolicy Unrestricted "..\src\loop.ps1"
 
 pause
 exit
-
-:INSTALL
-	where /Q winget
-	if %ERRORLEVEL% neq 0 (goto :NOWINGET)
-	echo.
-	echo PowerShell Coreをインストールします。インストールしたくない場合はこのままウィンドウを閉じてください。
-	echo.
-	pause
-	winget install --id Microsoft.Powershell --source winget
-	echo PowerShell Coreをインストールしました。TVerRecを再実行してください。
-	echo.
-	pause
-	exit
-
-:NOWINGET
-	echo.
-	echo PowerShell Coreを自動インストールするにはアプリインストーラーをインストールする必要があります。
-	echo.
-	echo https://apps.microsoft.com/detail/9NBLGGH4NNS1 に移動してアプリインストーラーをインストールしてください。
-	echo.
-	pause
-	exit
 
 rem ###################################################################################
 rem 補足(ここより後ろは実行されない)
