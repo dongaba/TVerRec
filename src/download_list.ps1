@@ -74,7 +74,6 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1'))
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -83,14 +82,15 @@ if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを�
 try {
 	# 必須ファイルのチェックとトークンの取得
 	Invoke-RequiredFileCheck
+	Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 	Suspend-Process
 	Get-Token
 
 	# ダウンロードリストを読み込み
 	$resultLinks = @(Get-LinkFromDownloadList)
+	if ($script:endedEpisodeCount -gt 0) { Write-Output ($script:msg.EndedEpisodeSkipped -f $script:endedEpisodeCount) }
 	if ($null -eq $resultLinks) { Write-Warning ($script:msg.DownloadListZero) ; exit 0 }
 	$resultLinks = $resultLinks -ne ''
-	$keyword = $script:msg.KeywordForListDownload
 
 	# 履歴チェックと重複排除
 	if ($resultLinks.Count -ne 0) { $episodeIDs, $processedCount = Invoke-HistoryMatchCheck $resultLinks }
@@ -100,9 +100,7 @@ try {
 	if ($videoTotal -eq 0) { Write-Output ($script:msg.VideoCountWhenZero -f $videoTotal, $processedCount) }
 	else { Write-Output ($script:msg.VideoCountNonZero -f $videoTotal, $processedCount) }
 
-	# 処理時間の推計
 	$totalStartTime = Get-Date
-	$secRemaining = -1
 
 	$toastShowParams = @{
 		Text1      = $script:msg.ListDownloading
@@ -115,66 +113,12 @@ try {
 	Show-ProgressToast @toastShowParams
 
 	# ジョブを管理
-	$script:jobList = @()
-
 	# スクリプト終了時にジョブを停止
-	Register-EngineEvent PowerShell.Exiting -Action {
-		foreach ($jobId in $script:jobList) {
-			Stop-Job -Id $jobId -Force -ErrorAction SilentlyContinue
-			Remove-Job -Id $jobId -Force -ErrorAction SilentlyContinue
-		}
-	} | Out-Null
+	Register-JobCleanup
 
-	#----------------------------------------------------------------------
-	# 個々の番組ダウンロードここから
-	$videoNum = 0
-	foreach ($episodeID in $episodeIDs) {
-		$videoNum++
-		# ディレクトリの存在確認
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
-
-		# 空き容量少ないときは中断
-		if ((Get-RemainingCapacity $script:downloadWorkDir) -lt $script:minDownloadWorkDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadWorkDir ) ; break }
-		if ((Get-RemainingCapacity $script:downloadBaseDir) -lt $script:minDownloadBaseDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadBaseDir ) ; break }
-
-		# 進捗率の計算
-		$secElapsed = (Get-Date) - $totalStartTime
-		if ($videoNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $videoNum) * ($videoTotal - $videoNum))
-			$minRemaining = ('{0}分' -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
-
-		# 進捗情報の更新
-		$toastUpdateParams = @{
-			Title     = $script:msg.ListDownloading
-			Rate      = [Float]($videoNum / $videoTotal)
-			LeftText  = ('{0}/{1}' -f $videoNum, $videoTotal)
-			RightText = $minRemaining
-			Tag       = $script:appName
-			Group     = 'List'
-		}
-		Update-ProgressToast @toastUpdateParams
-
-		Write-Output ($script:msg.ShortBoldBorder)
-		Write-Output ('{0}/{1} - {2}' -f $videoNum, $videoTotal, $episodeID)
-
-		# ダウンロードプロセスの制御
-		Wait-YtdlProcess $script:parallelDownloadFileNum
-		Suspend-Process
-
-		# TVer番組ダウンロードのメイン処理
-		Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $false
-	}
-	#----------------------------------------------------------------------
-
-	# youtube-dlのプロセスが終わるまで待機
-	Write-Output ('')
-	Write-Output ($script:msg.WaitingDownloadCompletion)
-	Wait-DownloadCompletion
-
-	# リネームに失敗したファイルを削除
-	Write-Output ('')
-	Remove-UnRenamedTempFile
+	# 配信終了が近いものから順にダウンロード(終了日時はまとめて並列取得し、ダウンロード時にも再利用する)
+	$episodeIDs = @(Get-EpisodeIDSortedByEndAt -EpisodeIDs @($episodeIDs) -FetchUnknown)
+	Invoke-EpisodeDownload -EpisodeID $episodeIDs -Keyword $script:msg.KeywordForListDownload -StartTime $totalStartTime -ToastTitle $script:msg.ListDownloading -ToastGroup 'List'
 
 	$toastUpdateParams = @{
 		Title     = $script:msg.ListDownloading
@@ -189,16 +133,18 @@ try {
 	Write-Output ('')
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.ListDownloadCompleted)
+	Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 	Write-Output ($script:msg.LongBoldBorder)
 } catch {
-	Write-Error "Error occurred: $($_.Exception.Message)"
-	Write-Error "Stack trace: $($_.ScriptStackTrace)"
+	# 直し方つきのエラーは、throwで表示されるメッセージだけで対処できるため、スタックトレースを表示しない
+	if (!(Test-GuidedError $_)) {
+		Write-Error "Error occurred: $($_.Exception.Message)"
+		Write-Error "Stack trace: $($_.ScriptStackTrace)"
+	}
 	throw
 } finally {
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, listLinks, keyword, videoLinks, processedCount, videoTotal,
-	totalStartTime, secRemaining, toastShowParams, videoNum, videoLink, secElapsed,
-	minRemaining, toastUpdateParams -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, resultLinks, episodeIDs, processedCount, videoTotal, totalStartTime, toastShowParams, toastUpdateParams -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

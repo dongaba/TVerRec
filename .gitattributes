@@ -1,0 +1,7 @@
+# 改行コードはLFに統一する(Windows用のバッチなど、CRLFが必要なものだけ例外)
+* text=auto eol=lf
+*.cmd -text
+*.bat -text
+*.wsb -text
+resources/wsb/** -text
+resources/lib/win/core/README.md -text

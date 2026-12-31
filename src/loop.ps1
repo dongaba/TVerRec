@@ -66,7 +66,6 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1')) 'loop'
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -78,16 +77,24 @@ while ($true) {
 	& ('{0}/validate_video.ps1' -f $script:scriptRoot) $script:guiMode
 	& ('{0}/move_video.ps1' -f $script:scriptRoot) $script:guiMode
 	Invoke-GarbageCollection
+	# 画面で「終わったらPCの電源を切る」が選ばれていれば、ここで終わる
+	if (Test-WorkStopRequested) { break }
 	Write-Output ('')
 	Write-Output ($script:msg.SecWaiting -f $script:loopCycle)
+	Set-WorkProgress -Text $script:msg.WebProgressWait -WaitSec $script:loopCycle
 	$remainingWaitTime = $script:loopCycle
-	while ($remainingWaitTime -ge 100) {
-		Start-Sleep -Second 100
+	while (($remainingWaitTime -ge 100) -and !(Test-WorkStopRequested)) {
+		Wait-SaveRequest -Seconds 100
 		$remainingWaitTime -= 100
 		$progressRatio = [Int]($remainingWaitTime / $script:loopCycle * 100 / 2 )
 		Write-Output ($script:msg.SecWaitRemaining -f $('█' * $(50 - $progressRatio)), $('▁' * $progressRatio), $remainingWaitTime)
 		Invoke-GarbageCollection
 	}
+	# 100秒未満の端数(およびloopCycleが100秒未満の場合)を待機
+	if (Test-WorkStopRequested) { break }
+	if ($remainingWaitTime -gt 0) { Wait-SaveRequest -Seconds $remainingWaitTime }
+	Set-WorkProgress -Text ''
+	if (Test-WorkStopRequested) { break }
 }
 #----------------------------------------------------------------------
 

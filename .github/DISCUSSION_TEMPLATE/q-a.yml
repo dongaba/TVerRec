@@ -1,0 +1,29 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先に、Wikiの[うまく動かないとき](https://github.com/dongaba/TVerRec/wiki/%E3%81%86%E3%81%BE%E3%81%8F%E5%8B%95%E3%81%8B%E3%81%AA%E3%81%84%E3%81%A8%E3%81%8D)も見てみてください。
+        English is also welcome.
+
+        **TVerのIDやトークン、パスワードは書かないでください。** この内容は、誰でも読めます。
+  - type: textarea
+    id: question
+    attributes:
+      label: 聞きたいこと / Question
+      description: やりたいことと、試したことを書いてください。エラーが出るときは、そのまま貼ってください。
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: バージョンと環境 / Version and environment
+      placeholder: "例: 4.0.0、Windows 11"
+  - type: textarea
+    id: report
+    attributes:
+      label: 困ったときの情報 / Support report
+      description: |
+        うまく動かないときは、4.0.0以降の「困ったときの情報を集める」の内容を貼ってください。
+        実行ログの右上の「困ったときは」か、`win/diagnose.cmd`・`unix/diagnose.sh` で集められます。
+        IDやトークン、フォルダの場所は自動で伏せられますが、貼る前に、見られて困る内容が残っていないかを確かめてください。
+      render: text

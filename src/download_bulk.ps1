@@ -70,7 +70,6 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1'))
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -79,14 +78,21 @@ if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを�
 try {
 	# 必須ファイルのチェックとトークンの取得
 	Invoke-RequiredFileCheck
+	Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 	Suspend-Process
 	Get-Token
 
 	# キーワードリストの読み込み
 	$keywords = @(Read-KeywordList)
-	if ($keywords.Count -eq 0) { throw 'キーワードリストが空です。処理を中断します。' }
-	else { $keywordTotal = $keywords.Count }
-	$keywordNum = 0
+	if ($keywords.Count -eq 0) { throw (New-GuidedError -Message $script:msg.KeywordListEmpty -Location $script:keywordFilePath -Fix $script:msg.FixKeywordListEmpty -WikiPage 'ダウンロード対象番組の設定') }
+
+	# 履歴ファイルと無視リストは最初に1回だけ読み込んで使い回す(番組ごとの全件読み込みを避けるため)
+	# * 他のPCや別の処理が実行中に履歴ファイルを更新した場合は、更新日時とサイズの変化を検知して読み直す
+	$script:histCacheStamp = Get-HistoryFileStamp
+	$script:histCache = @(Get-LatestHistory)
+	$script:ignoreCache = @(Read-IgnoreList)
+	# シリーズ・シーズン・タレントのAPI結果も実行中だけ使い回す
+	$script:searchCache = @{}
 
 	# 進捗表示の初期化
 	$toastShowParams = @{
@@ -100,126 +106,32 @@ try {
 	Show-ProgressToast @toastShowParams
 
 	# ジョブ管理の初期化
-	$script:jobList = @()
-	Register-EngineEvent PowerShell.Exiting -Action {
-		foreach ($jobId in $script:jobList) {
-			Stop-Job -Id $jobId -Force -ErrorAction SilentlyContinue
-			Remove-Job -Id $jobId -Force -ErrorAction SilentlyContinue
-		}
-	} | Out-Null
+	Register-JobCleanup
 
 	#======================================================================
 	# ビデオリンクの収集
 	#======================================================================
-	$linkCollectionStartTime = Get-Date
-	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[string]]::new()
+	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[String]]::new()
 	$videoKeywordMap = @{}
 
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.ExtractingVideoFromKeywords)
 
-	foreach ($keyword in $keywords) {
-		$keywordNum++
-		$keyword = Remove-TabSpace($keyword)
-
-		Write-Output ('')
-		Write-Output ($script:msg.MediumBoldBorder)
-		Write-Output ('{0}' -f $keyword)
-
-		# 進捗情報の更新
-		$secElapsed = (Get-Date) - $linkCollectionStartTime
-		if ($keywordNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $keywordNum) * ($keywordTotal - $keywordNum))
-			$minRemaining = ('{0}分' -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
-
-		$toastUpdateParams = @{
-			Title     = (Remove-TabSpace ($keyword))
-			Rate      = [Float]($keywordNum / $keywordTotal)
-			LeftText  = ('{0}/{1}' -f $keywordNum, $keywordTotal)
-			RightText = $minRemaining
-			Tag       = $script:appName
-			Group     = 'Bulk'
-		}
-		Update-ProgressToast @toastUpdateParams
-
-		# キーワードの正規化とビデオリンク取得
-		$keyword = Get-ContentWoComment($keyword.Replace('https://tver.jp/', '').Trim())
-		$resultLinks = @(Get-VideoLinksFromKeyword $keyword)
-
-		# 履歴チェックと重複排除
-		if ($resultLinks.Count -ne 0) {
-			$episodeIDs, $processedCount = Invoke-HistoryMatchCheck $resultLinks
-			foreach ($link in $episodeIDs) {if ($uniqueEpisodeIDs.Add($link)) { $videoKeywordMap[$link] = $keyword } }
-		} else { $episodeIDs = @() ; $processedCount = 0 }
-
-		$videoCount = $episodeIDs.Count
-		if ($videoCount -eq 0) { Write-Output ($script:msg.VideoCountWhenZero -f $videoCount, $processedCount) }
-		else { Write-Output ($script:msg.VideoCountNonZero -f $videoCount, $processedCount) }
-	}
+	Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $uniqueEpisodeIDs -KeywordMap $videoKeywordMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk'
 
 	#======================================================================
 	# ビデオのダウンロード
 	#======================================================================
 	$downloadStartTime = Get-Date
-	$videoTotal = $uniqueEpisodeIDs.Count
-	$videoNum = 0
 
 	Write-Output ('')
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.DownloadingVideo)
 
-	foreach ($episodeID in $uniqueEpisodeIDs) {
-		$videoNum++
-		$keyword = $videoKeywordMap[$episodeID]
-
-		# ディレクトリの存在確認
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
-
-		# 空き容量少ないときは中断
-		if ((Get-RemainingCapacity $script:downloadWorkDir) -lt $script:minDownloadWorkDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadWorkDir ) ; break }
-		if ((Get-RemainingCapacity $script:downloadBaseDir) -lt $script:minDownloadBaseDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadBaseDir ) ; break }
-
-		# 進捗率の計算
-		$secElapsed = (Get-Date) - $downloadStartTime
-		if ($videoNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $videoNum) * ($videoTotal - $videoNum))
-			$minRemaining = ('{0}分' -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
-
-		# 進捗情報の更新
-		$toastUpdateParams = @{
-			Title     = $episodeID
-			Rate      = [Float]($videoNum / $videoTotal)
-			LeftText  = ('{0}/{1}' -f $videoNum, $videoTotal)
-			RightText = $minRemaining
-			Tag       = $script:appName
-			Group     = 'Bulk'
-		}
-		Update-ProgressToast @toastUpdateParams
-
-		Write-Output ($script:msg.ShortBoldBorder)
-		Write-Output ('{0}/{1} - {2}' -f $videoNum, $videoTotal, $episodeID)
-
-		# ダウンロードプロセスの制御
-		Wait-YtdlProcess $script:parallelDownloadFileNum
-		Suspend-Process
-
-		# ビデオのダウンロード
-		Invoke-VideoDownload -Keyword $keyword -episodeID $episodeID -Force $false
-	}
-
-	#======================================================================
-	# 後処理
-	#======================================================================
-	# youtube-dlのプロセスが終わるまで待機
-	Write-Output ('')
-	Write-Output ($script:msg.WaitingDownloadCompletion)
-	Wait-DownloadCompletion
-
-	# リネームに失敗したファイルを削除
-	Write-Output ('')
-	Remove-UnRenamedTempFile
+	# 全キーワードを通して、配信終了が近いものから順にダウンロード(終了日時が不明なものは最後、同条件なら収集順)
+	$endAtMap = if (Get-Variable -Name videoEndAtMap -Scope Script -ErrorAction SilentlyContinue) { $script:videoEndAtMap } else { @{} }
+	$sortedEpisodeIDs = @(Get-EpisodeIDSortedByEndAt -EpisodeIDs @($uniqueEpisodeIDs) -EndAtMap $endAtMap -FetchUnknown)
+	Invoke-EpisodeDownload -EpisodeID $sortedEpisodeIDs -KeywordMap $videoKeywordMap -StartTime $downloadStartTime -ToastGroup 'Bulk' -MainEpisodeOnly:(@(Get-NonMainEpisodeKind).Count -gt 0) -NonMainKind @(Get-NonMainEpisodeKind) -SkipRebroadcast:([Boolean]$script:skipRebroadcastEpisode)
 
 	# 最終進捗表示
 	$toastUpdateParams = @{
@@ -236,17 +148,21 @@ try {
 	Write-Output ('')
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.BulkDownloadCompleted)
+	Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 	Write-Output ($script:msg.LongBoldBorder)
 } catch {
-	Write-Error "Error occurred: $($_.Exception.Message)"
-	Write-Error "Stack trace: $($_.ScriptStackTrace)"
+	# 直し方つきのエラーは、throwで表示されるメッセージだけで対処できるため、スタックトレースを表示しない
+	if (!(Test-GuidedError $_)) {
+		Write-Error "Error occurred: $($_.Exception.Message)"
+		Write-Error "Stack trace: $($_.ScriptStackTrace)"
+	}
 	throw
 } finally {
+	# キャッシュの破棄
+	Remove-Variable -Name histCache, histIndex, histCacheStamp, histIdSet, ignoreCache, searchCache -Scope Script -ErrorAction SilentlyContinue
+
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, keywords, keywordTotal, keywordNum, toastShowParams,
-	totalStartTime, keyword, resultLinks, processedCount, videoLinks, videoCount,
-	secElapsed, secRemaining, videoLink, toastUpdateParams, videoProcessed,
-	uniqueVideoLinks, videoKeywordMap, errorCount, maxErrors -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, keywords, toastShowParams, toastUpdateParams, uniqueEpisodeIDs, videoKeywordMap, downloadStartTime, endAtMap, sortedEpisodeIDs -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

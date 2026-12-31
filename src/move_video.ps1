@@ -37,6 +37,7 @@
 		2. ダウンロードディレクトリの処理
 		2.1 動画ファイルを含むディレクトリを特定
 		2.2 移動先ディレクトリと名前が一致するものを抽出
+		2.3 移動先に同名のディレクトリが複数ある場合は、番組のジャンルで移動先を選択
 		3. ファイル移動の処理
 		3.1 同名ディレクトリ間でファイルを移動
 		3.2 エラー発生時は警告を表示
@@ -72,12 +73,12 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1'))
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # メイン処理
 Invoke-RequiredFileCheck
+Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 Suspend-Process
 
 #======================================================================
@@ -108,7 +109,7 @@ function Get-DirectoriesWithPlatformCheck {
 			Windowsでは、PowerShellがジャンクションを展開できないため、cmd.exeのdirコマンドでジャンクションを解決して取得します。
 			Linux/Macでは、findコマンドで取得します。
 
-		.PARAMETER paths
+		.PARAMETER Paths
 			検索するディレクトリのパスを配列で指定します。
 
 		.OUTPUTS
@@ -118,20 +119,20 @@ function Get-DirectoriesWithPlatformCheck {
 		.EXAMPLE
 			$dirs = Get-DirectoriesWithPlatformCheck -Paths @($script:downloadBaseDir)
 	#>
-	Param ([String[]]$paths)
+	Param ([String[]]$Paths)
 	$results = New-Object System.Collections.Generic.List[String]
 	if ($IsWindows) {
 		# PowerShellではジャンクションの展開ができないので、cmd.exeを使ってジャンクションを解決する
-		foreach ($path in $paths) {
+		foreach ($path in $Paths) {
 			$dirCmd = "dir `"$path`" /s /b /a:d"
 			$resultTemp = [String[]](& cmd /c $dirCmd)
 			if ($resultTemp) { $results.AddRange($resultTemp ) }
 		}
 	} else {
 		# 念の為、Linux/Macでもfindを使う
-		foreach ($path in $paths) {
-			$findCmd = "find `"$path`" -type d"
-			$resultTemp = [String[]](& sh -c $findCmd)
+		foreach ($path in $Paths) {
+			# * シェルを通すと、パスの中の「$」などが展開されてしまうため、findを直接呼ぶ。「-H」は、指定したパス自体がシンボリックリンクの場合に、リンク先を調べる指定
+			$resultTemp = [String[]](& find -H $path -type d)
 			if ($resultTemp) { $results.AddRange($resultTemp ) }
 		}
 	}
@@ -143,7 +144,7 @@ function Get-DirectoriesWithPlatformCheck {
 $moveToPathsHash = @{}
 if ($script:saveBaseDir) {
 	$script:saveBaseDirArray = $script:saveBaseDir.Split(';').Trim()
-	$saveBaseDirs = Get-DirectoriesWithPlatformCheck -paths $script:saveBaseDirArray
+	$saveBaseDirs = @(@(Get-DirectoriesWithPlatformCheck -Paths $script:saveBaseDirArray).Where({ !(Test-TrashPath -Path $_) }))
 	$moveToPathsHash = Group-DirectoryPathByLeaf -Path @($saveBaseDirs)
 }
 
@@ -153,7 +154,7 @@ Write-Output ($script:msg.MediumBoldBorder)
 Write-Output ($script:msg.ListUpSourceDirs)
 $moveFromPathsHash = @{}
 if ($script:saveBaseDir) {
-	$moveFromFiles = @(Get-ChildItem -LiteralPath $script:downloadBaseDir -Include @('*.mp4', '*.ts') -Recurse -File -Force -ErrorAction SilentlyContinue)
+	$moveFromFiles = @(Get-ChildItem -LiteralPath $script:downloadBaseDir -Include @('*.mp4', '*.ts') -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { !(Test-TrashPath -Path $_.FullName) })
 	$moveFromPathsHash = Group-DirectoryPathByLeaf -Path @($moveFromFiles.ForEach({ $_.Directory.FullName }))
 }
 
@@ -180,17 +181,13 @@ Show-ProgressToast @toastShowParams
 #----------------------------------------------------------------------
 $totalStartTime = Get-Date
 if ($moveDirs) {
+	$moveGenreRules = @(ConvertFrom-GenreMoveSetting -Setting $script:moveDirByGenre)
 	$dirNum = 0
 	$dirTotal = $moveDirs.Count
 	foreach ($dir in $moveDirs) {
 		# 処理時間の推計
-		$secElapsed = (Get-Date) - $totalStartTime
-		$secRemaining = -1
-		if ($dirNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $dirNum) * ($dirTotal - $dirNum))
-			$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-			$progressRate = [Float]($dirNum / $dirTotal)
-		} else { $minRemaining = '' ; $progressRate = 0 }
+		$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $dirNum -Total $dirTotal
+		$progressRate = [Float]($dirNum / $dirTotal)
 		$dirNum++
 
 		$toastUpdateParams = @{
@@ -203,26 +200,26 @@ if ($moveDirs) {
 		}
 		Update-ProgressToast @toastUpdateParams
 
-		# .Normalize([Text.NormalizationForm]::FormC)
-		$moveFromPaths = @($moveFromPathsHash[$dir] ?? $moveFromPathsHash[$dir.Normalize([Text.NormalizationForm]::FormC)])
-		$moveToPaths = @($moveToPathsHash[$dir] ?? $moveToPathsHash[$dir.Normalize([Text.NormalizationForm]::FormC)])
-
-		# 移動先に同名のフォルダが複数ある場合は、どれに移動すべきか判断できないため移動しない
-		if ($moveToPaths.Count -gt 1) {
-			Write-Warning ($script:msg.MoveDestAmbiguous -f $dir, ($moveToPaths -join ' , '))
-			continue
-		}
-		$moveToPath = $moveToPaths[0]
+		$moveFromPaths = @($moveFromPathsHash[$dir])
+		$moveToPaths = @($moveToPathsHash[$dir])
 
 		# 同名ディレクトリが存在する場合は配下のファイルを移動(移動元に同名のフォルダが複数ある場合はすべて対象)
-		foreach ($moveFromPath in $moveFromPaths) {
+		# * 移動先に同名のフォルダが複数ある場合は、番組のジャンルで移動先を選ぶ。選べない番組は、どれに移動すべきか判断できないため移動しない
+		$moveGroups = @(Get-MoveFileGroup -SourceDir $moveFromPaths -DestinationDir $moveToPaths -Rule $moveGenreRules)
+		if ($moveGroups.Where({ !$_.Destination })) { Write-Warning ($script:msg.MoveDestAmbiguous -f $dir, ($moveToPaths -join ' , ')) }
+		foreach ($moveGroup in $moveGroups.Where({ $_.Destination })) {
+			$moveFromPath = $moveGroup.Source
+			$moveToPath = $moveGroup.Destination
+			# * 移動先がダウンロード先の中にあると、移動済みの番組も移動元として見つかる。同じフォルダへの移動は不要で、「別名で保存」の設定では実行のたびに名前が変わってしまう
+			if ([String]::Equals($moveFromPath, $moveToPath, $(if ($IsLinux) { 'Ordinal' } else { 'OrdinalIgnoreCase' }))) { continue }
 			if ((Test-Path -LiteralPath $moveFromPath) -and (Test-Path -LiteralPath $moveToPath)) {
 				Write-Output ('　{0}\* -> {1}' -f $moveFromPath, $moveToPath)
-				foreach ($moveFile in @(Get-ChildItem -LiteralPath $moveFromPath -File)) {
+				foreach ($moveFile in $moveGroup.Files) {
 					try {
-						$moveResult = Move-VideoFileToDestination -Path $moveFile.FullName -DestinationDir $moveToPath -ConflictAction $script:moveConflictAction
+						$moveResult = Move-VideoFileToDestination -Path $moveFile.FullName -DestinationDir $moveToPath -ConflictAction $script:moveConflictAction -DeleteSubtitleLess:([Boolean]$script:deleteSubtitleLessOnMove)
 						if ($moveResult.Result -eq 'Skipped') { Write-Warning ($script:msg.MoveFileSkipped -f $moveFile.Name) }
 						elseif ($moveResult.Result -eq 'SubtitleKept') { Write-Warning ($script:msg.MoveFileSubtitleKept -f $moveFile.Name) }
+						elseif ($moveResult.Result -eq 'SubtitleDiscarded') { Write-Output ($script:msg.MoveFileSubtitleDiscarded -f $moveFile.Name) }
 						elseif ($moveResult.Result -eq 'Renamed') { Write-Output ($script:msg.MoveFileRenamed -f $moveFile.Name, (Split-Path -Leaf $moveResult.Destination)) }
 					} catch { Write-Warning ($script:msg.MoveFileFailed -f $moveFile.FullName) }
 				}
@@ -241,59 +238,7 @@ Write-Output ($script:msg.DeleteEmptyDirs)
 $toastShowParams.Text2 = $script:msg.MoveVideosStep3
 Show-ProgressToast @toastShowParams
 
-if ($script:emptyDownloadBaseDir) {
-	try {
-		$emptyDirs = New-Object System.Collections.Generic.List[String]
-		foreach ($dir in (Get-ChildItem -Path $script:downloadBaseDir -Directory -Recurse -ErrorAction SilentlyContinue)) {
-			$files = $dir.GetFileSystemInfos()
-			$visibleFiles = @($files | Where-Object { -not $_.Attributes.HasFlag([System.IO.FileAttributes]::Hidden) })
-			if ($visibleFiles.Count -eq 0) { $emptyDirs.Add($dir.FullName) }
-		}
-	} catch { $emptyDirs = @() }
-	$emptyDirTotal = $emptyDirs.Count
-
-	#----------------------------------------------------------------------
-	if ($emptyDirTotal -ne 0) {
-		if ($script:enableMultithread) {
-			Write-Debug ('Multithread Processing Enabled')
-			# 並列化が有効の場合は並列化
-			$emptyDirs | ForEach-Object -Parallel {
-				$emptyDirNum = ([Array]::IndexOf($using:emptyDirs, $_)) + 1
-				$emptyDirTotal = $using:emptyDirs.Count
-				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $_)
-				try { Remove-Item -LiteralPath $_ -Recurse -Force | Out-Null }
-				catch { Write-Warning ($script:msg.DeleteEmptyDirsFailed -f $_) }
-			} -ThrottleLimit $script:multithreadNum
-		} else {
-			# 並列化が無効の場合は従来型処理
-			$emptyDirNum = 0
-			$emptyDirTotal = $emptyDirs.Count
-			$totalStartTime = Get-Date
-			foreach ($dir in $emptyDirs) {
-				$emptyDirNum++
-				# 処理時間の推計
-				$secElapsed = (Get-Date) - $totalStartTime
-				$secRemaining = -1
-				if ($emptyDirNum -ne 1) {
-					$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $emptyDirNum) * ($emptyDirTotal - $emptyDirNum))
-					$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-					$progressRate = [Float]($emptyDirNum / $emptyDirTotal)
-				} else { $minRemaining = '' ; $progressRate = 0 }
-
-				$toastUpdateParams.Title = $dir
-				$toastUpdateParams.Rate = $progressRate
-				$toastUpdateParams.LeftText = ('{0}/{1}' -f $emptyDirNum, $emptyDirTotal)
-				$toastUpdateParams.RightText = $minRemaining
-				Update-ProgressToast @toastUpdateParams
-
-				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $dir)
-				try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue | Out-Null
-				} catch { Write-Warning ($script:msg.DeleteEmptyDirsFailed -f $dir) }
-			}
-		}
-	}
-	#----------------------------------------------------------------------
-}
+if ($script:emptyDownloadBaseDir) { Remove-EmptyDownloadDirectory -ToastGroup 'Move' }
 
 $toastUpdateParams = @{
 	Title     = $script:msg.MoveVideo
@@ -305,11 +250,12 @@ $toastUpdateParams = @{
 }
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, moveToPathsHash, moveFromPathsHash, moveDirs, moveDir, totalStartTime, dirNum, dirTotal, dir, secElapsed, secRemaining, minRemaining, progressRate, toastUpdateParams, targetFolderName, moveFromPath, moveToPath, moveFromPaths, moveToPaths, moveFromFiles, saveBaseDirs, moveFile, moveResult, emptyDirs, emptyDirTotal, emptyDirNum -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, moveToPathsHash, moveFromPathsHash, moveDirs, moveDir, totalStartTime, dirNum, dirTotal, dir, minRemaining, progressRate, toastUpdateParams, targetFolderName, moveFromPath, moveToPath, moveFromPaths, moveToPaths, moveFromFiles, saveBaseDirs, moveGenreRules, moveGroups, moveGroup, moveFile, moveResult -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 
 Write-Output ('')
 Write-Output ($script:msg.LongBoldBorder)
 Write-Output ($script:msg.MoveVideoCompleted)
+Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 Write-Output ($script:msg.LongBoldBorder)

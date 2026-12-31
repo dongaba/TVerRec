@@ -1,0 +1,1100 @@
+###################################################################################
+#
+#		ブラウザー版GUIの、AI専用の窓口(MCP)の関数
+#
+###################################################################################
+<#
+	.SYNOPSIS
+		ClaudeやChatGPTなどのAIから、TVerRecの状況を調べたり、キーワードを変えたりするための窓口(MCP)の関数を定義します。
+
+	.DESCRIPTION
+		MCP(Model Context Protocol)は、AIのアプリが、外のプログラムの操作を呼び出すための、共通の手順です。
+		GUIの待ち受けの中の、/mcp だけで受け付けます(Streamable HTTP。応答は、いつもJSONを1つ返す)。
+
+			このPCのAIのアプリ → mcp_bridge.ps1(標準入出力) → GUI(/mcp)
+			ほかの端末のAI → Tailscale → 中継 → GUI(/mcp)
+
+		AIにできるのは、Get-WebMcpToolに並べた操作だけです。画面用の操作(/api/)とは、別に作ってあります。
+		番組の移動・上書き、端末の許可は、できません。設定は、認証情報やフォルダの場所を除いた一部だけを返します。
+		番組の削除、ダウンロード対象外リストへの追加、設定の変更は、提案だけができ、利用者が画面で確かめてから行います(gui_web_assist_functions.ps1)。
+		AIに返す文字からは、認証情報と、このPCのフォルダの場所を取り除きます(Protect-WebMcpText)。
+
+		手順には、2026-07-28版(要求ごとに版を伝える)と、それより前の版(最初にinitializeを送る)があり、両方に答えます。
+		どちらでも、前の要求を覚えておく必要はないので、セッションは作りません。
+
+	.NOTES
+		このファイルは、gui_web.ps1と、mcp_bridge.ps1から読み込まれます。読み込んだだけでは、何も実行しません。
+		mcp_bridge.ps1は、GUIが起動していないときに、操作の一覧だけを返すために使います。
+#>
+
+Set-StrictMode -Version Latest
+
+$script:webMcpVersion = '2026-07-28'
+$script:webMcpOldVersions = @('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
+$script:webMcpMaxBody = 256KB
+# 1分間に受け付ける操作の数。AIが同じ操作を繰り返しても、画面が使えなくならないようにする
+$script:webMcpMaxCall = 120
+# 1本の番組に付けられる目次の数。操作の一覧にも書くので、mcp_bridge.ps1からも読める、このファイルに置く
+$script:webChapterMax = 60
+# 見どころの場面の数、見るリストの番組の数、1回に保存できる翻訳の行数も、同じ
+$script:webHighlightMax = 30
+$script:webWatchListMax = 50
+$script:webTranslationMax = 300
+
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#region 手順(MCP)
+
+#----------------------------------------------------------------------
+# 要求の受け付け
+#----------------------------------------------------------------------
+function Invoke-WebMcpRequest {
+	<#
+		.SYNOPSIS
+			/mcp に届いた要求を確かめて、処理し、応答のオブジェクトを返します。
+
+		.DESCRIPTION
+			宛先と送り元は、Invoke-WebRequestHandlerが、先に確かめています(Test-WebRequestAllowed)。
+			このPCからの要求は、Authorizationヘッダーの合言葉で、ほかの端末からの要求は、「AIとつなぐ」を許可した端末かどうかで確かめます。
+			Cookieの合言葉は使いません(ブラウザーで開いた別のページから、操作されないようにするため)。
+
+		.PARAMETER Request
+			ConvertTo-WebRequestが返す要求のオブジェクト。
+
+		.OUTPUTS
+			[PSCustomObject]
+			New-WebResponseが返す応答のオブジェクト。
+	#>
+	[OutputType([PSCustomObject])]
+	Param ([Parameter(Mandatory = $true)]$Request)
+	if ($Request.Peer) {
+		if (!(Test-WebRemoteDevice -Address $Request.Peer -Right 'ai')) {
+			$name = Add-WebRemotePending -Address $Request.Peer -Mcp
+			return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$(if ($name) { $script:msg.McpWait -f $name } else { $script:msg.WebRemoteUnknown })))
+		}
+	} elseif ($Request.RemoteHost -or ([String]$Request.Authorization -cne ('Bearer {0}' -f $script:webToken))) {
+		return (New-WebMcpError -Status 403 -Code 403 -Message 'Forbidden')
+	}
+	if ([String]$Request.Method -cne 'POST') { return (New-WebResponse -Status 405 -ContentType 'text/plain; charset=utf-8' -Headers @{ Allow = 'POST' }) }
+	if ([String]$Request.ContentType -notmatch '\Aapplication/json\s*(;|\z)') { return (New-WebMcpError -Status 415 -Code -32600 -Message 'Content-Type must be application/json') }
+	if ($Request.BodyTooLarge -or (([String]$Request.Body).Length -gt $script:webMcpMaxBody)) { return (New-WebMcpError -Status 413 -Code -32600 -Message 'Request is too large') }
+	return (Invoke-WebMcpMessage -Text ([String]$Request.Body) -Version ([String]$Request.McpVersion) -Method ([String]$Request.McpMethod) -Name ([String]$Request.McpName))
+}
+
+#----------------------------------------------------------------------
+# 1件の要求の処理
+#----------------------------------------------------------------------
+function Invoke-WebMcpMessage {
+	<#
+		.SYNOPSIS
+			MCPの要求(JSON-RPC)を1件処理して、応答のオブジェクトを返します。
+
+		.PARAMETER Text
+			要求の本文(JSON)。
+
+		.PARAMETER Version
+			MCP-Protocol-Versionヘッダー。
+
+		.PARAMETER Method
+			Mcp-Methodヘッダー。2026-07-28版では、本文と同じかどうかを確かめます。
+
+		.PARAMETER Name
+			Mcp-Nameヘッダー。2026-07-28版では、本文と同じかどうかを確かめます。
+
+		.PARAMETER Offline
+			GUIが起動していないとき(mcp_bridge.ps1)。操作の一覧だけを返し、操作はしません。
+
+		.OUTPUTS
+			[PSCustomObject]
+			New-WebResponseが返す応答のオブジェクト。
+	#>
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Version = '',
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Method = '',
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Name = '',
+		[Switch]$Offline
+	)
+	$message = $null
+	# 番号(id)は、数字か文字列で、受け取った形のまま返す
+	$id = $null
+	$hasId = $false
+	try {
+		$document = [System.Text.Json.JsonDocument]::Parse($Text)
+		try {
+			$element = [System.Text.Json.JsonElement]::new()
+			if (($document.RootElement.ValueKind -eq 'Object') -and $document.RootElement.TryGetProperty('id', [Ref]$element)) {
+				$hasId = $true
+				if ($element.ValueKind -in 'Number', 'String') { $id = $element.GetRawText() }
+			}
+		} finally { $document.Dispose() }
+		$message = $Text | ConvertFrom-Json -AsHashtable -NoEnumerate -ErrorAction Stop
+	} catch { return (New-WebMcpError -Status 400 -Code -32700 -Message 'Parse error') }
+	if (($message -isnot [System.Collections.IDictionary]) -or ($message['jsonrpc'] -cne '2.0') -or ($message['method'] -isnot [String]) -or ($hasId -and ($null -eq $id))) {
+		return (New-WebMcpError -Status 400 -Code -32600 -Message 'Invalid request' -Id $id)
+	}
+	# 番号のないものは、応答のいらない知らせ
+	if (!$hasId) { return (New-WebResponse -Status 202 -ContentType 'text/plain; charset=utf-8') }
+	$methodName = $message['method']
+	$params = if ($message['params'] -is [System.Collections.IDictionary]) { $message['params'] } else { @{} }
+	$meta = if ($params['_meta'] -is [System.Collections.IDictionary]) { $params['_meta'] } else { @{} }
+
+	$metaVersion = [String]$meta['io.modelcontextprotocol/protocolVersion']
+	$isModern = $metaVersion -or ($Version -and ($Version -cnotin $script:webMcpOldVersions))
+	if ($isModern) {
+		if ($Version -and !$metaVersion -and ($Version -ceq $script:webMcpVersion)) { return (New-WebMcpError -Status 400 -Code -32602 -Message 'Missing io.modelcontextprotocol/protocolVersion in _meta' -Id $id) }
+		if ($metaVersion -and ($Version -cne $metaVersion)) { return (New-WebMcpError -Status 400 -Code -32020 -Message 'Header mismatch: MCP-Protocol-Version' -Id $id) }
+		if ($Version -cne $script:webMcpVersion) {
+			return (New-WebMcpError -Status 400 -Code -32022 -Message 'Unsupported protocol version' -Id $id -Data ([Ordered]@{ supported = @($script:webMcpVersion) + $script:webMcpOldVersions ; requested = $Version }))
+		}
+		if ($Method -cne $methodName) { return (New-WebMcpError -Status 400 -Code -32020 -Message 'Header mismatch: Mcp-Method' -Id $id) }
+		if (($methodName -ceq 'tools/call') -and ((ConvertFrom-WebMcpHeader -Text $Name) -cne [String]$params['name'])) { return (New-WebMcpError -Status 400 -Code -32020 -Message 'Header mismatch: Mcp-Name' -Id $id) }
+		if ($meta['io.modelcontextprotocol/clientCapabilities'] -isnot [System.Collections.IDictionary]) { return (New-WebMcpError -Status 400 -Code -32602 -Message 'Missing io.modelcontextprotocol/clientCapabilities in _meta' -Id $id) }
+	}
+
+	$server = [Ordered]@{ name = 'tverrec' ; title = 'TVerRec' ; version = [String]$script:appVersion }
+	$capabilities = @{ tools = @{} }
+	$result = $null
+	switch -CaseSensitive ($methodName) {
+		'initialize' {
+			if ($isModern) { break }
+			$requested = [String]$params['protocolVersion']
+			$result = [Ordered]@{
+				protocolVersion = if ($requested -cin $script:webMcpOldVersions) { $requested } else { $script:webMcpOldVersions[0] }
+				capabilities    = $capabilities ; serverInfo = $server ; instructions = [String]$script:msg.McpInstructions
+			}
+		}
+		'ping' { if (!$isModern) { $result = [Ordered]@{} } }
+		'server/discover' {
+			if (!$isModern) { break }
+			$result = [Ordered]@{ supportedVersions = @($script:webMcpVersion) + $script:webMcpOldVersions ; capabilities = $capabilities ; instructions = [String]$script:msg.McpInstructions ; ttlMs = 300000 ; cacheScope = 'private' }
+		}
+		'tools/list' {
+			$result = [Ordered]@{ tools = @(Get-WebMcpTool) }
+			if ($isModern) { $result.ttlMs = 300000 ; $result.cacheScope = 'private' }
+		}
+		'tools/call' {
+			$toolName = [String]$params['name']
+			if ($toolName -cnotin @((Get-WebMcpTool).ForEach({ $_.name }))) { return (New-WebMcpError -Code -32602 -Message 'Unknown tool' -Id $id) }
+			$arguments = if ($params['arguments'] -is [System.Collections.IDictionary]) { $params['arguments'] } else { @{} }
+			if ($Offline) { $result = New-WebMcpToolResult -Data ([String]$script:msg.McpNotRunning) -IsError }
+			else {
+				$result = Invoke-WebMcpTool -Name $toolName -Arguments $arguments
+				# どの操作からも、認証情報が出ないようにする
+				foreach ($content in $result.content) { $content.text = Hide-WebMcpSecret -Text $content.text }
+			}
+		}
+	}
+	if ($null -eq $result) { return (New-WebMcpError -Status $(if ($isModern) { 404 } else { 200 }) -Code -32601 -Message 'Method not found' -Id $id) }
+	if ($isModern) {
+		$result.Insert(0, 'resultType', 'complete')
+		$result['_meta'] = @{ 'io.modelcontextprotocol/serverInfo' = $server }
+	}
+	return (New-WebMcpResponse -Id $id -Name 'result' -Data $result)
+}
+
+#----------------------------------------------------------------------
+# ヘッダーの値
+#----------------------------------------------------------------------
+function ConvertFrom-WebMcpHeader {
+	<#
+		.SYNOPSIS
+			Mcp-Nameヘッダーの値を、元の文字列に戻します(英数字以外を含む値は、「=?base64?～?=」の形で届く)。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	if ($Text -cnotmatch '\A=\?base64\?(.*)\?=\z') { return $Text }
+	try { return [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[1])) }
+	catch { return '' }
+}
+
+#----------------------------------------------------------------------
+# 応答の作成
+#----------------------------------------------------------------------
+function New-WebMcpResponse {
+	<#
+		.SYNOPSIS
+			MCPの応答のオブジェクトを作ります。
+
+		.PARAMETER Id
+			要求の番号(JSONのまま)。分からなければ、空文字列。
+
+		.PARAMETER Name
+			resultかerror。
+
+		.OUTPUTS
+			[PSCustomObject]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'オブジェクトを作るだけで、システムの状態は変更しない')]
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Id,
+		[Parameter(Mandatory = $true)][String]$Name,
+		[Parameter(Mandatory = $true)]$Data,
+		[Parameter(Mandatory = $false)][Int]$Status = 200
+	)
+	$json = '{{"jsonrpc":"2.0",{0}"{1}":{2}}}' -f $(if ($Id) { '"id":{0},' -f $Id } else { '' }), $Name, (ConvertTo-Json -InputObject $Data -Depth 12 -Compress)
+	return (New-WebResponse -Status $Status -Bytes ([System.Text.Encoding]::UTF8.GetBytes($json)))
+}
+
+function New-WebMcpError {
+	<#
+		.SYNOPSIS
+			MCPの、エラーの応答のオブジェクトを作ります。
+
+		.OUTPUTS
+			[PSCustomObject]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'オブジェクトを作るだけで、システムの状態は変更しない')]
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][Int]$Code,
+		[Parameter(Mandatory = $true)][String]$Message,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Id = '',
+		[Parameter(Mandatory = $false)]$Data = $null,
+		[Parameter(Mandatory = $false)][Int]$Status = 200
+	)
+	$content = [Ordered]@{ code = $Code ; message = $Message }
+	if ($null -ne $Data) { $content.data = $Data }
+	return (New-WebMcpResponse -Id $Id -Name 'error' -Data $content -Status $Status)
+}
+
+function New-WebMcpToolResult {
+	<#
+		.SYNOPSIS
+			操作の結果を、MCPの形にします。
+
+		.PARAMETER Data
+			結果。文字列ならそのまま、それ以外はJSONにして返します。
+
+		.PARAMETER IsError
+			操作できなかったとき。AIが、理由を読んでやり直せるように、内容を文章で返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'オブジェクトを作るだけで、システムの状態は変更しない')]
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param (
+		[Parameter(Mandatory = $true)]$Data,
+		[Switch]$IsError
+	)
+	$text = if ($Data -is [String]) { $Data } else { ConvertTo-Json -InputObject $Data -Depth 8 -Compress }
+	return [Ordered]@{ content = @([Ordered]@{ type = 'text' ; text = $text }) ; isError = [Boolean]$IsError }
+}
+
+#endregion 手順(MCP)
+
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#region 操作
+
+#----------------------------------------------------------------------
+# 操作の一覧
+#----------------------------------------------------------------------
+function Get-WebMcpTool {
+	<#
+		.SYNOPSIS
+			AIにできる操作の一覧を、MCPの形で返します。ここにない操作は、できません。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary[]]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary[]])]
+	Param ()
+	$text = { Param ($Key) [Ordered]@{ type = 'string' ; description = [String]$script:msg.$Key } }
+	$number = { Param ($Key, $Min, $Max, $Default) [Ordered]@{ type = 'integer' ; description = [String]$script:msg.$Key ; minimum = $Min ; maximum = $Max ; default = $Default } }
+	$choice = { Param ($Key, $Values) [Ordered]@{ type = 'string' ; description = [String]$script:msg.$Key ; enum = $Values ; default = $Values[0] } }
+	$names = { Param ($Key) [Ordered]@{ type = 'array' ; description = [String]$script:msg.$Key ; items = @{ type = 'string' } ; minItems = 1 ; maxItems = 200 } }
+	$chapters = [Ordered]@{
+		type = 'array' ; description = [String]$script:msg.McpArgChapters ; maxItems = $script:webChapterMax
+		items = [Ordered]@{ type = 'object' ; properties = [Ordered]@{ time = (& $text 'McpArgChapterTime') ; title = (& $text 'McpArgChapterTitle') } ; required = @('time', 'title') ; additionalProperties = $false }
+	}
+	$scenes = [Ordered]@{
+		type = 'array' ; description = [String]$script:msg.McpArgScenes ; maxItems = $script:webHighlightMax
+		items = [Ordered]@{ type = 'object' ; properties = [Ordered]@{ start = (& $text 'McpArgSceneStart') ; end = (& $text 'McpArgSceneEnd') ; title = (& $text 'McpArgSceneTitle') } ; required = @('start', 'end', 'title') ; additionalProperties = $false }
+	}
+	$changes = [Ordered]@{
+		type = 'array' ; description = [String]$script:msg.McpArgChanges ; minItems = 1 ; maxItems = 20
+		items = [Ordered]@{ type = 'object' ; properties = [Ordered]@{ name = (& $text 'McpArgSettingName') ; value = (& $text 'McpArgSettingValue') } ; required = @('name', 'value') ; additionalProperties = $false }
+	}
+	# Writeは、内容を変える操作。Destructiveは、途中のものが失われる操作。Openは、TVerに問い合わせる操作
+	$definitions = @(
+		@{ Name = 'check_health' ; Key = 'McpHealth' ; Properties = [Ordered]@{} }
+		@{ Name = 'get_status' ; Key = 'McpStatus' ; Properties = [Ordered]@{ log_lines = (& $number 'McpArgLogLines' 0 100 20) } }
+		@{ Name = 'search_saved_videos' ; Key = 'McpVideos' ; Properties = [Ordered]@{ query = (& $text 'McpArgVideoQuery') ; watched = (& $choice 'McpArgWatched' @('any', 'no', 'partly', 'yes')) ; limit = (& $number 'McpArgLimit' 1 50 20) ; offset = (& $number 'McpArgOffset' 0 1000000 0) } }
+		@{ Name = 'search_subtitles' ; Key = 'McpSubtitle' ; Properties = [Ordered]@{ query = (& $text 'McpArgSubtitleQuery') ; title = (& $text 'McpArgSubtitleTitle') ; limit = (& $number 'McpArgLimit' 1 20 10) ; offset = (& $number 'McpArgSubtitleOffset' 0 1000000 0) } ; Required = @('query') }
+		@{ Name = 'list_series_episodes' ; Key = 'McpSeries' ; Properties = [Ordered]@{ series = (& $text 'McpArgSeries') ; limit = (& $number 'McpArgLimit' 1 100 50) ; offset = (& $number 'McpArgOffset' 0 1000000 0) } ; Required = @('series') }
+		@{ Name = 'read_subtitles' ; Key = 'McpReadSubtitle' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; from_seconds = (& $number 'McpArgFromSeconds' 0 1000000 0) } ; Required = @('id') }
+		@{ Name = 'set_chapters' ; Key = 'McpChapter' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; chapters = $chapters } ; Required = @('id', 'chapters') ; Write = $true }
+		@{ Name = 'get_now_playing' ; Key = 'McpNow' ; Properties = [Ordered]@{ minutes = (& $number 'McpArgNowMinutes' 1 180 10) } }
+		@{ Name = 'set_highlights' ; Key = 'McpHighlight' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; scenes = $scenes } ; Required = @('id', 'scenes') ; Write = $true }
+		@{ Name = 'read_subtitle_lines' ; Key = 'McpSubtitleLine' ; Properties = [Ordered]@{ id = (& $text 'McpArgVideoId') ; from_line = (& $number 'McpArgFromLine' 1 100000 1) } ; Required = @('id') }
+		@{ Name = 'save_translation' ; Key = 'McpTranslation' ; Properties = [Ordered]@{
+				id = (& $text 'McpArgVideoId') ; language = (& $text 'McpArgLanguage')
+				lines = [Ordered]@{ type = 'array' ; description = [String]$script:msg.McpArgTranslationLines ; items = @{ type = 'string' } ; maxItems = $script:webTranslationMax }
+			} ; Required = @('id', 'language', 'lines') ; Write = $true
+		}
+		@{ Name = 'set_watch_list' ; Key = 'McpWatchList' ; Properties = [Ordered]@{
+				title = (& $text 'McpArgWatchListTitle')
+				ids = [Ordered]@{ type = 'array' ; description = [String]$script:msg.McpArgWatchListIds ; items = @{ type = 'string' } ; maxItems = $script:webWatchListMax }
+			} ; Required = @('title', 'ids') ; Write = $true
+		}
+		@{ Name = 'find_missing_episodes' ; Key = 'McpMissing' ; Properties = [Ordered]@{ series = (& $text 'McpArgSeriesFilter') ; days = (& $number 'McpArgMissingDays' 1 3650 60) } }
+		@{ Name = 'suggest_videos' ; Key = 'McpSuggest' ; Properties = [Ordered]@{ max_minutes = (& $number 'McpArgMaxMinutes' 0 1000 0) ; query = (& $text 'McpArgSuggestQuery') ; limit = (& $number 'McpArgLimit' 1 30 12) } }
+		@{ Name = 'get_viewing_habits' ; Key = 'McpHabit' ; Properties = [Ordered]@{} }
+		@{ Name = 'list_downloads' ; Key = 'McpDownloads' ; Properties = [Ordered]@{
+				from = (& $text 'McpArgFrom') ; to = (& $text 'McpArgTo') ; result = (& $choice 'McpArgResult' @('any', 'failed')) ; query = (& $text 'McpArgDownloadQuery')
+				limit = (& $number 'McpArgLimit' 1 100 50) ; offset = (& $number 'McpArgOffset' 0 1000000 0)
+			}
+		}
+		@{ Name = 'get_statistics' ; Key = 'McpStats' ; Properties = [Ordered]@{ period = (& $choice 'McpArgPeriod' @('12w', '1y', 'all')) } }
+		@{ Name = 'get_problems' ; Key = 'McpProblems' ; Properties = [Ordered]@{ days = (& $number 'McpArgDays' 1 30 3) } }
+		@{ Name = 'run_diagnosis' ; Key = 'McpDiagnosis' ; Properties = [Ordered]@{} }
+		@{ Name = 'search_tver' ; Key = 'McpSearch' ; Properties = [Ordered]@{ query = (& $text 'McpArgSearchQuery') } ; Required = @('query') ; Open = $true }
+		@{ Name = 'list_episodes' ; Key = 'McpEpisodes' ; Properties = [Ordered]@{ program = (& $text 'McpArgProgram') } ; Required = @('program') ; Open = $true }
+		@{ Name = 'find_expiring' ; Key = 'McpExpiring' ; Properties = [Ordered]@{ days = (& $number 'McpArgExpiringDays' 1 14 3) } ; Open = $true }
+		@{ Name = 'save_video' ; Key = 'McpSave' ; Properties = [Ordered]@{ episode = (& $text 'McpArgEpisode') } ; Required = @('episode') ; Write = $true ; Open = $true }
+		@{ Name = 'list_keywords' ; Key = 'McpKeywords' ; Properties = [Ordered]@{} }
+		@{ Name = 'enable_keyword' ; Key = 'McpKeywordOn' ; Properties = [Ordered]@{ keyword = (& $text 'McpArgKeywordOn') } ; Required = @('keyword') ; Write = $true ; Open = $true }
+		@{ Name = 'disable_keyword' ; Key = 'McpKeywordOff' ; Properties = [Ordered]@{ keyword = (& $text 'McpArgKeywordOff') } ; Required = @('keyword') ; Write = $true }
+		@{ Name = 'start_download' ; Key = 'McpStart' ; Properties = [Ordered]@{ mode = (& $choice 'McpArgMode' @('loop', 'once')) } ; Write = $true ; Open = $true }
+		@{ Name = 'stop_download' ; Key = 'McpStop' ; Properties = [Ordered]@{} ; Write = $true ; Destructive = $true }
+		@{ Name = 'find_cleanup_candidates' ; Key = 'McpCleanup' ; Properties = [Ordered]@{
+				watched = (& $choice 'McpArgWatched' @('yes', 'partly', 'no', 'any')) ; older_than_days = (& $number 'McpArgOlder' 0 3650 0) ; sort = (& $choice 'McpArgSort' @('largest', 'oldest')) ; query = (& $text 'McpArgDownloadQuery')
+				limit = (& $number 'McpArgLimit' 1 100 30) ; offset = (& $number 'McpArgOffset' 0 1000000 0)
+			}
+		}
+		@{ Name = 'propose_cleanup' ; Key = 'McpProposeCleanup' ; Properties = [Ordered]@{ ids = (& $names 'McpArgCleanupIds') ; reason = (& $text 'McpArgReason') } ; Required = @('ids', 'reason') ; Write = $true }
+		@{ Name = 'find_ignore_candidates' ; Key = 'McpIgnore' ; Properties = [Ordered]@{ min_count = (& $number 'McpArgMinCount' 2 100 5) } }
+		@{ Name = 'propose_ignore' ; Key = 'McpProposeIgnore' ; Properties = [Ordered]@{ text = (& $text 'McpArgIgnoreText') ; reason = (& $text 'McpArgReason') } ; Required = @('text', 'reason') ; Write = $true }
+		@{ Name = 'get_settings' ; Key = 'McpSetting' ; Properties = [Ordered]@{} }
+		@{ Name = 'propose_settings' ; Key = 'McpProposeSetting' ; Properties = [Ordered]@{ changes = $changes ; reason = (& $text 'McpArgReason') } ; Required = @('changes', 'reason') ; Write = $true }
+	)
+	return @($definitions.ForEach({
+				$title = [String]$script:msg.('{0}Title' -f $_.Key)
+				$schema = [Ordered]@{ type = 'object' ; properties = $_.Properties ; additionalProperties = $false }
+				if ($_.ContainsKey('Required')) { $schema.required = $_.Required }
+				[Ordered]@{
+					name = $_.Name ; title = $title ; description = [String]$script:msg.('{0}Text' -f $_.Key) ; inputSchema = $schema
+					annotations = [Ordered]@{ title = $title ; readOnlyHint = !$_.ContainsKey('Write') ; destructiveHint = $_.ContainsKey('Destructive') ; idempotentHint = $true ; openWorldHint = $_.ContainsKey('Open') }
+				}
+			}))
+}
+
+#----------------------------------------------------------------------
+# 操作の実行
+#----------------------------------------------------------------------
+function Invoke-WebMcpTool {
+	<#
+		.SYNOPSIS
+			AIから頼まれた操作を行い、結果をMCPの形で返します。
+
+		.PARAMETER Name
+			操作の名前(Get-WebMcpToolにあるもの)。
+
+		.PARAMETER Arguments
+			AIが指定した値。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Name,
+		[Parameter(Mandatory = $true)][System.Collections.IDictionary]$Arguments
+	)
+	$now = [DateTime]::UtcNow
+	while (($script:webMcpCalls.Count -gt 0) -and (($now - $script:webMcpCalls.Peek()).TotalSeconds -ge 60)) { $script:webMcpCalls.Dequeue() | Out-Null }
+	if ($script:webMcpCalls.Count -ge $script:webMcpMaxCall) { return (New-WebMcpToolResult -Data ([String]$script:msg.McpTooMany) -IsError) }
+	$script:webMcpCalls.Enqueue($now)
+	try {
+		$result = switch -CaseSensitive ($Name) {
+			'check_health' { Get-WebMcpHealth }
+			'get_status' { Get-WebMcpStatus -LogLines (Get-WebMcpNumber -Value $Arguments['log_lines'] -Min 0 -Max 100 -Default 20) }
+			'search_saved_videos' { Find-WebMcpVideo -Text (Get-WebMcpText -Value $Arguments['query']) -Watched (Get-WebMcpText -Value $Arguments['watched']) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 50 -Default 20) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0) }
+			'list_downloads' {
+				Get-WebMcpDownload -From (Get-WebMcpText -Value $Arguments['from']) -To (Get-WebMcpText -Value $Arguments['to']) -FailedOnly:($Arguments['result'] -ceq 'failed') -Text (Get-WebMcpText -Value $Arguments['query']) `
+					-Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 100 -Default 50) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0)
+			}
+			'get_statistics' {
+				Initialize-DownloadStats
+				Get-WebStats -Period (Get-WebMcpText -Value $Arguments['period'])
+			}
+			'get_problems' { Get-WebMcpProblem -Days (Get-WebMcpNumber -Value $Arguments['days'] -Min 1 -Max 30 -Default 3) }
+			'run_diagnosis' { Get-WebMcpDiagnosis }
+			'search_tver' { Search-WebMcpTver -Text (Get-WebMcpText -Value $Arguments['query']) }
+			'list_keywords' { Get-WebMcpKeyword }
+			'enable_keyword' { Set-WebMcpKeyword -Text (Get-WebMcpText -Value $Arguments['keyword']) -Enable }
+			'disable_keyword' { Set-WebMcpKeyword -Text (Get-WebMcpText -Value $Arguments['keyword']) }
+			'start_download' { Start-WebMcpDownload -Mode (Get-WebMcpText -Value $Arguments['mode']) }
+			'stop_download' { Stop-WebMcpDownload }
+			'list_episodes' { Get-WebMcpEpisode -Text (Get-WebMcpText -Value $Arguments['program']) }
+			'find_expiring' { Get-WebMcpExpiring -Days (Get-WebMcpNumber -Value $Arguments['days'] -Min 1 -Max 14 -Default 3) }
+			'save_video' { Add-WebMcpSave -Text (Get-WebMcpText -Value $Arguments['episode']) }
+			'search_subtitles' {
+				Search-WebMcpSubtitle -Text (Get-WebMcpText -Value $Arguments['query']) -Title (Get-WebMcpText -Value $Arguments['title']) `
+					-Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 20 -Default 10) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0)
+			}
+			'list_series_episodes' { Get-WebMcpSeries -Text (Get-WebMcpText -Value $Arguments['series']) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 100 -Default 50) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0) }
+			'read_subtitles' { Get-WebMcpSubtitleText -Id (Get-WebMcpText -Value $Arguments['id']) -From (Get-WebMcpNumber -Value $Arguments['from_seconds'] -Min 0 -Max 1000000 -Default 0) }
+			'set_chapters' {
+				# 指定を忘れたときに、前の目次を消さない
+				if ($Arguments['chapters'] -isnot [System.Collections.IList]) { [String]$script:msg.McpChapterInvalid }
+				else { Set-WebMcpChapter -Id (Get-WebMcpText -Value $Arguments['id']) -Chapter @($Arguments['chapters']) }
+			}
+			'get_now_playing' { Get-WebMcpNowPlaying -Minutes (Get-WebMcpNumber -Value $Arguments['minutes'] -Min 1 -Max 180 -Default 10) }
+			'set_highlights' {
+				if ($Arguments['scenes'] -isnot [System.Collections.IList]) { [String]$script:msg.McpHighlightInvalid }
+				else { Set-WebMcpHighlight -Id (Get-WebMcpText -Value $Arguments['id']) -Scene @($Arguments['scenes']) }
+			}
+			'read_subtitle_lines' { Get-WebMcpSubtitleLine -Id (Get-WebMcpText -Value $Arguments['id']) -From (Get-WebMcpNumber -Value $Arguments['from_line'] -Min 1 -Max 100000 -Default 1) }
+			'save_translation' {
+				if (($Arguments['lines'] -isnot [System.Collections.IList]) -or ($Arguments['lines'].Count -gt $script:webTranslationMax)) { [String]$script:msg.McpTranslationInvalid }
+				else { Add-WebMcpTranslation -Id (Get-WebMcpText -Value $Arguments['id']) -Language (Get-WebMcpText -Value $Arguments['language']) -Line @($Arguments['lines']) }
+			}
+			'set_watch_list' {
+				if (($Arguments['ids'] -isnot [System.Collections.IList]) -or ($Arguments['ids'].Count -gt $script:webWatchListMax)) { [String]$script:msg.McpWatchListInvalid -f $script:webWatchListMax }
+				else { Set-WebMcpWatchList -Title (Get-WebMcpText -Value $Arguments['title']) -Id @($Arguments['ids'].ForEach({ [String]$_ })) }
+			}
+			'find_missing_episodes' { Get-WebMcpMissing -Text (Get-WebMcpText -Value $Arguments['series']) -Days (Get-WebMcpNumber -Value $Arguments['days'] -Min 1 -Max 3650 -Default 60) }
+			'suggest_videos' { Get-WebMcpSuggestion -Text (Get-WebMcpText -Value $Arguments['query']) -MaxMinutes (Get-WebMcpNumber -Value $Arguments['max_minutes'] -Min 0 -Max 1000 -Default 0) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 30 -Default 12) }
+			'get_viewing_habits' { Get-WebMcpHabit }
+			'get_settings' { Get-WebMcpSetting }
+			'propose_settings' { Add-WebMcpSetting -Change @(@($Arguments['changes']).Where({ $_ -is [System.Collections.IDictionary] }) | Select-Object -First 20) -Reason (Get-WebMcpText -Value $Arguments['reason']) }
+			'find_cleanup_candidates' {
+				Get-WebMcpCleanup -Watched (Get-WebMcpText -Value $Arguments['watched']) -OlderThanDays (Get-WebMcpNumber -Value $Arguments['older_than_days'] -Min 0 -Max 3650 -Default 0) -Sort (Get-WebMcpText -Value $Arguments['sort']) `
+					-Text (Get-WebMcpText -Value $Arguments['query']) -Limit (Get-WebMcpNumber -Value $Arguments['limit'] -Min 1 -Max 100 -Default 30) -Offset (Get-WebMcpNumber -Value $Arguments['offset'] -Min 0 -Max 1000000 -Default 0)
+			}
+			'propose_cleanup' { Add-WebMcpCleanup -Id @(@($Arguments['ids']).Where({ ($_ -is [String]) -and $_ }) | Select-Object -First 200) -Reason (Get-WebMcpText -Value $Arguments['reason']) }
+			'find_ignore_candidates' { Get-WebMcpIgnoreCandidate -MinCount (Get-WebMcpNumber -Value $Arguments['min_count'] -Min 2 -Max 100 -Default 5) }
+			'propose_ignore' { Add-WebMcpIgnore -Text (Get-WebMcpText -Value $Arguments['text']) -Reason (Get-WebMcpText -Value $Arguments['reason']) }
+		}
+		# 文字列は、操作できなかった理由
+		return (New-WebMcpToolResult -Data $result -IsError:($result -is [String]))
+	} catch {
+		# 例外の内容には、フォルダの場所などが入ることがあるので、AIには返さず、このPCにだけ表示する
+		Write-Warning ('MCP {0}: {1}' -f $Name, $_.Exception.Message)
+		return (New-WebMcpToolResult -Data ([String]$script:msg.McpFailed) -IsError)
+	}
+}
+
+#----------------------------------------------------------------------
+# AIが指定した値の読み取り
+#----------------------------------------------------------------------
+function Get-WebMcpText {
+	<#
+		.SYNOPSIS
+			AIが指定した値を、1行の文字列にします。長すぎる分は、切り捨てます。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()]$Value)
+	# ConvertFrom-Jsonは、日時の形の文字列を、日時に変える
+	$text = if ($Value -is [DateTime]) { $Value.ToString('yyyy-MM-dd') } else { ([String]$Value -replace '[\s\p{C}]+', ' ').Trim() }
+	return $text.Substring(0, [Math]::Min($text.Length, 200))
+}
+
+function Get-WebMcpNumber {
+	<#
+		.SYNOPSIS
+			AIが指定した値を、範囲の中の整数にします。数字でなければ、Defaultを返します。
+
+		.OUTPUTS
+			[Int]
+	#>
+	[OutputType([Int])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowNull()]$Value,
+		[Parameter(Mandatory = $true)][Int]$Min,
+		[Parameter(Mandatory = $true)][Int]$Max,
+		[Parameter(Mandatory = $true)][Int]$Default
+	)
+	$number = [Double]0
+	if (($null -eq $Value) -or ![Double]::TryParse([String]$Value, [Ref]$number) -or [Double]::IsNaN($number)) { return $Default }
+	return [Int][Math]::Truncate([Math]::Min([Math]::Max($number, $Min), $Max))
+}
+
+#----------------------------------------------------------------------
+# AIに見せない文字を除く
+#----------------------------------------------------------------------
+function Hide-WebMcpSecret {
+	<#
+		.SYNOPSIS
+			AIに返す文字から、認証情報と合言葉を取り除きます。操作の結果は、すべて、返す直前にここを通します。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$secrets = @(foreach ($name in 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'platformUID', 'platformToken', 'proxyUrl', 'webToken', 'webRemoteToken') { '{0}' -f (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue) })
+	$secrets += [String]$script:webRemoteSaved.Secret
+	foreach ($value in $secrets) {
+		if (!$value) { continue }
+		# JSONにしたあとの形でも探す
+		foreach ($form in $value, (ConvertTo-Json -InputObject $value -Compress).Trim('"')) { $Text = $Text.Replace($form, '***') }
+	}
+	return $Text
+}
+
+function Protect-WebMcpText {
+	<#
+		.SYNOPSIS
+			実行ログなどの文字から、認証情報と、このPCのフォルダの場所を取り除きます。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	if (!$Text) { return '' }
+	$values = { Param ($Names) foreach ($name in $Names) { ('{0}' -f (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue)).Split(';').Trim() } }
+	$Text = Hide-WebMcpSecret -Text $Text
+	# 長いものから順に置き換える(ホームフォルダの中に、保存先などがあるため)
+	$folders = @(& $values @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')) + @([System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot '..')), [Environment]::GetFolderPath('UserProfile'))
+	foreach ($folder in ($folders | Sort-Object -Property Length -Descending)) {
+		$folder = $folder.TrimEnd('/', '\')
+		if ($folder.Length -gt 2) { $Text = $Text.Replace($folder, '…', [StringComparison]::OrdinalIgnoreCase) }
+	}
+	return $Text
+}
+
+#----------------------------------------------------------------------
+# 進み具合
+#----------------------------------------------------------------------
+function Get-WebMcpProgress {
+	<#
+		.SYNOPSIS
+			画面に渡す進み具合を、AIに返す形にします。進み具合がなければ、$nullを返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()]$Progress)
+	if ($null -eq $Progress) { return $null }
+	$result = [Ordered]@{ step = (Protect-WebMcpText -Text $Progress.text) ; count = $Progress.count ; percent = [Int]($Progress.rate * 100) ; waiting_for_next_run = $Progress.waiting }
+	if ($null -ne $Progress.endAt) { $result.expected_end = [DateTimeOffset]::FromUnixTimeMilliseconds($Progress.endAt).ToLocalTime().ToString('yyyy-MM-dd HH:mm') }
+	return $result
+}
+
+#----------------------------------------------------------------------
+# フォルダの空き容量
+#----------------------------------------------------------------------
+function Get-WebMcpDisk {
+	<#
+		.SYNOPSIS
+			作業用・ダウンロード先・移動先のフォルダの空き容量を、フォルダの場所を含めずに返します。
+
+		.DESCRIPTION
+			空き容量は、ダウンロードを止めるかどうかの判断と同じ方法で調べます。
+			繰り返し聞かれても調べ直しすぎないよう、1分間は、前の結果を返します。
+
+		.OUTPUTS
+			[Object[]]
+			フォルダごとの name(work、download、save1～)、state(ok、low、full、unavailable、unknown)、free_gb、stops_below_gb(これを下回ると、ダウンロードを止める)。
+	#>
+	[OutputType([Object[]])]
+	Param ()
+	if (($null -ne $script:webMcpDisk) -and (([DateTime]::UtcNow - $script:webMcpDisk.At).TotalSeconds -lt 60)) { return $script:webMcpDisk.Data }
+	$targets = [System.Collections.Generic.List[Object]]::new()
+	$targets.Add(@{ Name = 'work' ; Path = [String]$script:downloadWorkDir ; Limit = [Int64]$script:minDownloadWorkDirCapacity })
+	$targets.Add(@{ Name = 'download' ; Path = [String]$script:downloadBaseDir ; Limit = [Int64]$script:minDownloadBaseDirCapacity })
+	$number = 0
+	foreach ($path in @(([String]$script:saveBaseDir).Split(';').Trim().Where({ $_ }))) { $number++ ; $targets.Add(@{ Name = 'save{0}' -f $number ; Path = $path ; Limit = [Int64]0 }) }
+	# 止まる容量まで、この容量(MB)を切ったら、残りが少ないとみなす
+	$margin = 10240
+	$data = @(foreach ($target in $targets.Where({ $_.Path })) {
+			$item = [Ordered]@{ name = $target.Name ; state = 'unavailable' }
+			if (Test-Path -LiteralPath $target.Path -PathType Container) {
+				# 調べられないときは、大きな値と一緒に、メッセージが返る
+				$notice = $null
+				$free = Get-RemainingCapacity -TargetDir $target.Path -InformationVariable notice -InformationAction SilentlyContinue
+				if ($notice) { $item.state = 'unknown' }
+				else {
+					$item.state = if ($free -lt $target.Limit) { 'full' } elseif ($free -lt ($target.Limit + $margin)) { 'low' } else { 'ok' }
+					$item.free_gb = [Math]::Round($free / 1024, 1)
+				}
+			}
+			if ($target.Limit -gt 0) { $item.stops_below_gb = [Math]::Round($target.Limit / 1024, 1) }
+			$item
+		})
+	$script:webMcpDisk = @{ At = [DateTime]::UtcNow ; Data = $data }
+	return $data
+}
+
+#----------------------------------------------------------------------
+# 見守り
+#----------------------------------------------------------------------
+function Get-WebMcpHealth {
+	<#
+		.SYNOPSIS
+			ダウンロードが止まっていないか、空き容量が足りているかを、短くまとめて返します。
+
+		.DESCRIPTION
+			AIが、定期的に確かめたり、ウィジェットに表示したりするためのものです。
+			resultは、problem(止まっているか、止まるおそれが大きい)、attention(念のため確かめたほうがよい)、okのどれかで、reasonsに理由が入ります。
+			処理が動いていないのは、わざと止めているときもあるので、attentionにします。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$state = Get-WebStateData -Since $script:webLogSeq -Generation $script:webLogGeneration
+	$isRunning = [Boolean]$state.running
+	$disks = @(Get-WebMcpDisk)
+	Initialize-DownloadStats
+	$downloads = @(Import-WebStatsRecord)
+	$dayAgo = [DateTime]::Now.AddDays(-1)
+	$recent = @($downloads.Where({ $_.Time -ge $dayAgo }))
+	$failed = @($recent.Where({ $_.Result -cin 'ng', 'missing' })).Count
+	$last = if ($downloads.Count -gt 0) { ($downloads | Measure-Object -Property Time -Maximum).Maximum } else { $null }
+	$quietMinutes = if ($isRunning -and ($null -ne $script:webActiveAt)) { [Int][Math]::Floor(([DateTime]::UtcNow - $script:webActiveAt).TotalMinutes) } else { $null }
+	$problems = @(
+		if (!$isRunning -and ($script:webStatusKind -eq 'failed')) { 'process_failed' }
+		# 停止する時間帯の間は、1時間に1回だけ出力するので、それより長く待つ
+		if (($null -ne $quietMinutes) -and ($quietMinutes -ge 90)) { 'no_output_for_90_minutes' }
+		foreach ($disk in $disks) { if ($disk.state -in 'full', 'unavailable') { 'disk_{0}:{1}' -f $disk.state, $disk.name } }
+	)
+	$attentions = @(
+		# 強制停止は、利用者が止めたとき。止まっていても、異常ではない
+		if (!$isRunning -and ($script:webStatusKind -eq 'stopped')) { 'stopped_on_request' }
+		elseif (!$isRunning -and ($script:webStatusKind -ne 'failed')) { 'not_running' }
+		foreach ($disk in $disks) { if ($disk.state -in 'low', 'unknown') { 'disk_{0}:{1}' -f $disk.state, $disk.name } }
+		if ($failed -gt 0) { 'validation_failed_in_24h' }
+	)
+	return [Ordered]@{
+		now                   = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
+		result                = if ($problems.Count -gt 0) { 'problem' } elseif ($attentions.Count -gt 0) { 'attention' } else { 'ok' }
+		reasons               = @($problems + $attentions)
+		running               = $isRunning
+		status                = Protect-WebMcpText -Text $state.status
+		progress              = Get-WebMcpProgress -Progress $state.progress
+		minutes_since_output  = $quietMinutes
+		next_start            = if ($null -ne $script:webLoopStartAt) { $script:webLoopStartAt.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } else { $null }
+		last_download         = if ($null -ne $last) { ([DateTime]$last).ToString('yyyy-MM-dd HH:mm') } else { $null }
+		downloads_24h         = $recent.Count
+		validation_failed_24h = $failed
+		disks                 = $disks
+	}
+}
+
+#----------------------------------------------------------------------
+# 状況
+#----------------------------------------------------------------------
+function Get-WebMcpStatus {
+	<#
+		.SYNOPSIS
+			実行中の処理、進み具合、実行ログの最後の部分を返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Parameter(Mandatory = $true)][Int]$LogLines)
+	$state = Get-WebStateData -Since ([Math]::Max(0, $script:webLogSeq - $LogLines)) -Generation $script:webLogGeneration
+	return [Ordered]@{
+		version         = [String]$script:appVersion
+		now             = [DateTime]::Now.ToString('yyyy-MM-dd HH:mm')
+		running         = [Boolean]$state.running
+		status          = Protect-WebMcpText -Text $state.status
+		progress        = Get-WebMcpProgress -Progress $state.progress
+		waiting_to_save = @(Get-WebMcpWaiting)
+		processes       = @((Get-WebProcessData).processes.ForEach({ [Ordered]@{ name = $_.name ; target = (Protect-WebMcpText -Text $_.target) ; minutes = [Math]::Round($_.seconds / 60, 1) } }))
+		log             = @(if ($LogLines -gt 0) { $state.logs.ForEach({ Protect-WebMcpText -Text $_.m }) })
+	}
+}
+
+#----------------------------------------------------------------------
+# 保存した番組
+#----------------------------------------------------------------------
+function Find-WebMcpVideo {
+	<#
+		.SYNOPSIS
+			保存した番組を、フォルダの名前、番組の名前、説明文から探し、新しい順に返します。
+
+		.DESCRIPTION
+			番組が多いと、説明文を読み終わるまでに時間がかかります。まだ読んでいない番組は、名前だけで探します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
+		# 見た記録で絞り込む(no、partly、yes)。ほかの値なら、絞り込まない
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Watched,
+		[Parameter(Mandatory = $true)][Int]$Limit,
+		[Parameter(Mandatory = $true)][Int]$Offset
+	)
+	$state = Get-WebMcpVideoState
+	$index = $script:webVideoIndex
+	if ($null -eq $index) { return [String]$(if ($state.scanning) { $script:msg.McpVideosNotReady } else { $script:msg.McpVideosNoFolder }) }
+	$found = $script:webVideoDetail.Found
+	$ids = @($index.Order)
+	if ($Text) {
+		$matched = [System.Collections.Generic.HashSet[String]]::new([String[]]@(Find-WebVideoText -Text $Text))
+		$words = @($Text.Normalize([System.Text.NormalizationForm]::FormKC).ToLowerInvariant().Split([Char[]]$null, [System.StringSplitOptions]::RemoveEmptyEntries))
+		$ids = @(foreach ($id in $ids) {
+				if ($matched.Contains($id)) { $id ; continue }
+				if ($found.ContainsKey($id)) { continue }
+				$path = [String]$index.Paths[$id]
+				$name = ('{0} {1}' -f [System.IO.Path]::GetFileName([System.IO.Path]::GetDirectoryName($path)), [System.IO.Path]::GetFileNameWithoutExtension($path)).Normalize([System.Text.NormalizationForm]::FormKC).ToLowerInvariant()
+				if ($words.Where({ !$name.Contains($_) }).Count -eq 0) { $id }
+			})
+	}
+	$records = Get-WebWatchRecord
+	$getWatched = { Param ($Name) if (!$records.ContainsKey($Name)) { 'no' } elseif ($records[$Name].done) { 'yes' } else { 'partly' } }
+	if ($Watched -cin 'no', 'partly', 'yes') { $ids = @(foreach ($id in $ids) { if ((& $getWatched ([System.IO.Path]::GetFileNameWithoutExtension([String]$index.Paths[$id]))) -ceq $Watched) { $id } }) }
+	$roots = @($script:webVideoRoots.ForEach({ [System.IO.Path]::TrimEndingDirectorySeparator($_) }))
+	$items = @(foreach ($id in ($ids | Select-Object -Skip $Offset -First $Limit)) {
+			$path = [String]$index.Paths[$id]
+			$folder = [System.IO.Path]::GetDirectoryName($path)
+			$name = [System.IO.Path]::GetFileNameWithoutExtension($path)
+			$file = [System.IO.FileInfo]::new((Resolve-WebVideoPath -Path $path))
+			$item = [Ordered]@{ id = $id ; title = $name ; series = $(if ($folder -cin $roots) { '' } else { [System.IO.Path]::GetFileName($folder) }) }
+			if ($file.Exists) { $item.saved = $file.LastWriteTime.ToString('yyyy-MM-dd') ; $item.megabytes = [Int]($file.Length / 1MB) }
+			if ($found.ContainsKey($id)) {
+				if ($found[$id][0] -gt 0) { $item.minutes = [Int][Math]::Round($found[$id][0] / 60) }
+				# 件数を絞ったときだけ、説明文を全部返す(返す量を増やしすぎないため)
+				$description = [String]$found[$id][2]
+				$item.description = if (($Limit -gt 5) -and ($description.Length -gt 200)) { $description.Substring(0, 200) + '…' } else { $description }
+			}
+			$item.watched = & $getWatched $name
+			$item
+		})
+	$result = [Ordered]@{ total = $ids.Count ; offset = $Offset ; videos = $items }
+	if ($state.scanning -or ($state.detailed -ne -1)) { $result.note = [String]$script:msg.McpVideosPartial }
+	return $result
+}
+
+#----------------------------------------------------------------------
+# ダウンロードの記録
+#----------------------------------------------------------------------
+function Get-WebMcpDownload {
+	<#
+		.SYNOPSIS
+			ダウンロードの記録を、日付や検証の結果で絞り込んで、新しい順に返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$From,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$To,
+		[Switch]$FailedOnly,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
+		[Parameter(Mandatory = $true)][Int]$Limit,
+		[Parameter(Mandatory = $true)][Int]$Offset
+	)
+	$start = [DateTime]::MinValue
+	$end = [DateTime]::MaxValue
+	$culture = [Globalization.CultureInfo]::InvariantCulture
+	if ($From -and ![DateTime]::TryParseExact($From, 'yyyy-MM-dd', $culture, 'None', [Ref]$start)) { return [String]$script:msg.McpDateInvalid }
+	if ($To) {
+		if (![DateTime]::TryParseExact($To, 'yyyy-MM-dd', $culture, 'None', [Ref]$end)) { return [String]$script:msg.McpDateInvalid }
+		if ($end.Date -lt [DateTime]::MaxValue.Date) { $end = $end.AddDays(1) }
+	}
+	$simplify = { Param ($Value) ([String]$Value).Normalize([System.Text.NormalizationForm]::FormKC).ToLowerInvariant() }
+	$words = @((& $simplify $Text).Split([Char[]]$null, [System.StringSplitOptions]::RemoveEmptyEntries))
+	Initialize-DownloadStats
+	$records = @(foreach ($record in @(Import-WebStatsRecord)) {
+			if (($record.Time -lt $start) -or ($record.Time -ge $end)) { continue }
+			if ($FailedOnly -and ($record.Result -cnotin 'ng', 'missing')) { continue }
+			if ($words.Count -gt 0) {
+				$name = & $simplify ('{0} {1}' -f $record.Series, $record.Title)
+				if ($words.Where({ !$name.Contains($_) }).Count -gt 0) { continue }
+			}
+			$record
+		})
+	return [Ordered]@{
+		total     = $records.Count
+		offset    = $Offset
+		downloads = @($records | Sort-Object -Property Time -Descending -Stable | Select-Object -Skip $Offset -First $Limit | ForEach-Object {
+				[Ordered]@{ time = $_.Time.ToString('yyyy-MM-dd HH:mm') ; series = $_.Series ; title = $_.Title ; media = $_.Media ; keyword = $_.Keyword ; result = $(if ($_.Result) { $_.Result } else { 'not_checked' }) }
+			})
+	}
+}
+
+#----------------------------------------------------------------------
+# 警告とエラー
+#----------------------------------------------------------------------
+function Hide-WebMcpUrl {
+	<#
+		.SYNOPSIS
+			ツールのエラーなどの文字から、認証情報が入ることのある、URLの細かい部分やヘッダーの値を取り除きます。
+
+		.DESCRIPTION
+			TVerとTVerRecのページ以外のURLは、サーバーの名前だけを残します(動画のURLには、場所の部分にも、署名が入ることがあるため)。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$Text = $Text -replace '(?i)(\b(?:proxy-)?authorization|\b(?:set-)?cookie)\b.*', '$1 ***'
+	$Text = $Text -replace '(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@', '$1***@'
+	$Text = $Text -replace '(?i)\b(https?://(?:[a-z0-9-]+\.)*tver\.jp(?::\d+)?(?:/[^\s?#"''<>]*)?)[?#][^\s"''<>]*', '$1'
+	$Text = $Text -replace '(?i)\b(https?://(?!(?:[a-z0-9-]+\.)*tver\.jp(?:[:/\s"''<>]|$)|github\.com/dongaba/TVerRec/)[^/\s?#"''<>]+)[/?#][^\s"''<>]*', '$1/…'
+	return ($Text -replace '(?i)([a-z0-9_.-]*(?:token|secret|password|passwd|signature|session|api_?key|_uid|_sid)["'']?\s*[=:]\s*)("[^"]*"|''[^'']*''|[^\s&,;]+)', '$1***')
+}
+
+function Get-WebMcpProblem {
+	<#
+		.SYNOPSIS
+			原因を調べるために、実行ログの警告とエラー、yt-dlpとffmpegが残したエラーの最後の部分を返します。
+
+		.DESCRIPTION
+			ツールのエラーのファイルは、同じフォルダを使うほかのPCの分も混ざります。
+			返す量を増やしすぎないように、実行ログは新しいほうから50件、ファイルは新しいほうから5つ、それぞれ最後の10行だけを返します。
+
+		.PARAMETER Days
+			ツールのエラーを、何日前までさかのぼるか。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Parameter(Mandatory = $true)][Int]$Days)
+	$clean = {
+		Param ($Line)
+		$safe = (Hide-WebMcpUrl -Text (Protect-WebMcpText -Text ([String]$Line))).Trim()
+		$safe.Substring(0, [Math]::Min($safe.Length, 500))
+	}
+	$oldest = [DateTime]::Now.AddDays(-$Days)
+	$files = @(Get-ChildItem -Path (Join-Path $script:logDir '*') -Include 'ytdl_err_*.log', 'ffmpeg_err_*.log' -File -ErrorAction SilentlyContinue |
+			Where-Object { ($_.Length -gt 0) -and ($_.LastWriteTime -ge $oldest) } | Sort-Object -Property LastWriteTime -Descending)
+	return [Ordered]@{
+		log              = @($script:webLog.Where({ $_.t -in 'Warning', 'Error' }) | Select-Object -Last 50 | ForEach-Object { [Ordered]@{ type = $_.t.ToLowerInvariant() ; text = (& $clean $_.m) } })
+		tool_errors      = @(foreach ($file in ($files | Select-Object -First 5)) {
+				# ツールが書いている途中や、消したあとのファイルは、読めないことがある
+				$lines = @(Get-Content -LiteralPath $file.FullName -Tail 10 -Encoding UTF8 -ErrorAction SilentlyContinue).Where({ ![String]::IsNullOrWhiteSpace($_) })
+				if ($lines.Count -eq 0) { continue }
+				[Ordered]@{ tool = $(if ($file.Name.StartsWith('ytdl')) { 'yt-dlp' } else { 'ffmpeg' }) ; time = $file.LastWriteTime.ToString('yyyy-MM-dd HH:mm') ; lines = @($lines.ForEach({ & $clean $_ })) }
+			})
+		tool_error_files = $files.Count
+		wiki             = 'https://github.com/dongaba/TVerRec/wiki'
+	}
+}
+
+#----------------------------------------------------------------------
+# 診断
+#----------------------------------------------------------------------
+function Get-WebMcpDiagnosis {
+	<#
+		.SYNOPSIS
+			環境の診断を始めるか、始めてあれば、その結果を返します。
+
+		.DESCRIPTION
+			診断には数秒かかり、待つと画面の応答も止まるので、1回目は始めるだけにし、2回目で結果を返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$data = Get-WebDiagnosis
+	if (!$data.running -and !$script:webMcpDiagnosing) { Start-WebDiagnosis ; $data.running = $true }
+	$script:webMcpDiagnosing = [Boolean]$data.running
+	if ($data.running) { return [Ordered]@{ finished = $false ; note = [String]$script:msg.McpDiagnosisRunning } }
+	if ($data.error) { return (Protect-WebMcpText -Text $data.error) }
+	return [Ordered]@{
+		finished = $true
+		summary  = [String]$data.summary
+		items    = @($data.items.ForEach({ [Ordered]@{ name = $_.name ; status = $_.status ; detail = (Protect-WebMcpText -Text $_.detail) ; fix = (Protect-WebMcpText -Text $_.fix) ; wiki = $_.wiki } }))
+	}
+}
+
+#----------------------------------------------------------------------
+# TVerの番組の検索
+#----------------------------------------------------------------------
+function Search-WebMcpTver {
+	<#
+		.SYNOPSIS
+			TVerで番組を探し、キーワードと、登録してあるかどうかを返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	if (!$Text) { return [String]$script:msg.McpQueryRequired }
+	$search = Search-WebKeyword -Text $Text
+	if ($search.error) { return [String]$script:msg.WebKeywordSearchFailed }
+	$enabled = @((Get-WebMcpKeyword).enabled.ForEach({ $_.keyword }))
+	return [Ordered]@{
+		programs = @($search.items.ForEach({ [Ordered]@{ keyword = $_.keyword ; name = $_.name ; broadcaster = $_.note ; enabled = $_.keyword -cin $enabled } }))
+		more     = [Boolean]$search.more
+	}
+}
+
+#----------------------------------------------------------------------
+# キーワード
+#----------------------------------------------------------------------
+function Get-WebMcpKeyword {
+	<#
+		.SYNOPSIS
+			有効なキーワードと、無効にしてあるキーワード(選べるジャンルや放送局などを含む)を返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$data = Get-WebKeyword
+	$items = @($data.favorite) + @($data.groups.ForEach({ $_.items })) + @($data.others)
+	$simplify = { [Ordered]@{ keyword = $_.keyword ; name = $_.name } }
+	return [Ordered]@{ enabled = @($items.Where({ $_.on }).ForEach($simplify)) ; disabled = @($items.Where({ !$_.on }).ForEach($simplify)) }
+}
+
+function Set-WebMcpKeyword {
+	<#
+		.SYNOPSIS
+			キーワードを、有効か無効にします。無効にしても、行は残るので、元に戻せます。
+
+		.DESCRIPTION
+			新しく足せるのは、番組(series/～)とタレント(talents/～)だけです。名前は、AIの指定ではなく、TVerに問い合わせたものを使います。
+			変えたことが、このPCを使う人に分かるように、実行ログに残します。
+
+		.PARAMETER Text
+			キーワードか、TVerのページのURL。
+
+		.PARAMETER Enable
+			有効にするなら付けます。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			変えられなければ、理由の文字列。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'AIの操作からのみ呼び出し、確認はAIのアプリが行う')]
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text,
+		[Switch]$Enable
+	)
+	$url = if ($Text -match '\A(https?://)?((www\.)?tver\.jp/.+)\z') { 'https://{0}' -f $Matches[2] } elseif ($Enable -and ($Text -cmatch '\A(series|talents)/\w+\z')) { 'https://tver.jp/{0}' -f $Text } else { '' }
+	$keyword = $Text
+	$name = ''
+	if ($url) {
+		$found = Find-WebKeyword -Url $url
+		if ($found.error -eq 'failed') { return [String]$script:msg.WebKeywordLookupFailed }
+		if ($found.error) { return [String]$script:msg.WebKeywordUrlInvalid }
+		$keyword = $found.keyword
+		$name = $found.name
+	}
+	$data = Get-WebKeyword
+	$known = @(@($data.favorite) + @($data.groups.ForEach({ $_.items })) + @($data.others)).Where({ $_.keyword -ceq $keyword }, 'First')
+	if ($known.Count -gt 0) {
+		if (!$name) { $name = [String]$known[0].name }
+		if ($known[0].on -eq [Boolean]$Enable) { return [Ordered]@{ changed = $false ; keyword = $keyword ; name = $name ; enabled = [Boolean]$Enable } }
+	} elseif (!$Enable) { return [String]$script:msg.McpKeywordUnknown }
+	# 実在しない番組の番号を、AIが作って登録しないように、名前を確かめられたものだけを足す
+	elseif (!$url -or !$name) { return [String]$script:msg.McpKeywordNotFound }
+	switch (Set-WebKeyword -Changes @(@{ keyword = $keyword ; on = [Boolean]$Enable ; name = $name }) -Stamp $data.stamp) {
+		'saved' {
+			Add-WebLog -Type 'Information' -Text ([String]$(if ($Enable) { $script:msg.McpKeywordOnLog } else { $script:msg.McpKeywordOffLog }) -f $keyword, $name)
+			return [Ordered]@{ changed = $true ; keyword = $keyword ; name = $name ; enabled = [Boolean]$Enable }
+		}
+		'invalid' { return [String]$script:msg.WebKeywordInvalid }
+	}
+	return [String]$script:msg.WebFileBusy
+}
+
+#endregion 操作
+
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#region 画面に出す内容
+
+#----------------------------------------------------------------------
+# AIとつなぐ方法
+#----------------------------------------------------------------------
+function Start-WebMcpDownload {
+	<#
+		.SYNOPSIS
+			画面のボタンと同じように、無限一括ダウンロードか、1回だけの一括ダウンロードを始めます。
+
+		.DESCRIPTION
+			始められるのは、この2つだけです。削除や移動だけの処理は、AIからは始められません。
+
+		.PARAMETER Mode
+			loop(無限一括ダウンロード)か、once(1回だけの一括ダウンロード)。空文字列なら、loop。
+
+		.OUTPUTS
+			[Object]
+			始めたら結果、始められなければ理由の文字列。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'AIから頼まれたときにのみ呼び出す')]
+	[OutputType([Object])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Mode)
+	if (!$Mode) { $Mode = 'loop' }
+	if ($Mode -cnotin 'loop', 'once') { return [String]$script:msg.McpModeInvalid }
+	if ((Start-WebJob -Name $(if ($Mode -ceq 'loop') { 'btnLoop' } else { 'btnBulk' })) -ne 'started') { return [String]$script:msg.McpStartBusy }
+	Add-WebLog -Text ([String]$script:msg.McpStartLog) -Type 'Information'
+	return [Ordered]@{ result = 'started' ; mode = $Mode }
+}
+
+#----------------------------------------------------------------------
+# ダウンロードの停止
+#----------------------------------------------------------------------
+function Stop-WebMcpDownload {
+	<#
+		.SYNOPSIS
+			画面の強制停止と同じように、実行中のダウンロードを止めます。ダウンロード以外の処理は止めません。
+
+		.OUTPUTS
+			[Object]
+			止めたら結果、止められなければ理由の文字列。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'AIから頼まれたときにのみ呼び出す')]
+	[OutputType([Object])]
+	Param ()
+	# 始め直しの予定があれば、取り消す
+	$hasSchedule = $null -ne $script:webLoopStartAt
+	if ($script:webRunning -and ($script:webRunning -notin 'btnLoop', 'btnBulk', 'btnSingle', 'btnList')) { return [String]$script:msg.McpStopOther }
+	$script:webLoopStartAt = $null
+	if (!(Stop-WebJob) -and !$hasSchedule) { return [String]$script:msg.McpStopNone }
+	Add-WebLog -Text ([String]$script:msg.McpStopLog) -Type 'Information'
+	return [Ordered]@{ result = 'stopping' }
+}
+
+#----------------------------------------------------------------------
+# 「AIとつなぐ」の画面に表示する内容
+#----------------------------------------------------------------------
+function Get-WebMcpState {
+	<#
+		.SYNOPSIS
+			「AIとつなぐ」の画面に出す、つなぎ方を返します。
+
+		.PARAMETER Remote
+			許可済みの端末から開いているとき。このPCのフォルダの場所を含むものは、返しません。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			config(AIのアプリの設定ファイルに書く内容)、command(同じ内容のコマンド)、url(ほかの端末のAIに設定するURL。使えなければ空文字列)。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Switch]$Remote)
+	$data = [Ordered]@{ config = '' ; command = '' ; url = '' }
+	if (!$Remote) {
+		# AIのアプリは、PATHの設定を読まずに起動することがあるので、PowerShellの場所を書く
+		# 動いているものの場所は、版の番号を含むことがあり(HomebrewやMicrosoft Store)、PowerShellを更新すると使えなくなるので、PATHにある場所を優先する
+		# PowerShellは、起動すると、自分の場所($PSHOME)をPATHの先頭に加えるので、それは除いて探す
+		$command = @(Get-Command -Name 'pwsh' -CommandType Application -All -ErrorAction SilentlyContinue).Where({ (Split-Path -Parent -Path $_.Source) -ne $PSHOME }, 'First')
+		$shell = if ($command.Count -gt 0) { [String]$command[0].Source } else { [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName }
+		$arguments = @('-NoProfile') + @(if ($IsWindows) { '-ExecutionPolicy', 'Bypass' }) + @('-File', [System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')))
+		$data.config = ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = [Ordered]@{ command = $shell ; args = $arguments } } }) -Depth 5
+		$data.command = @(@($shell) + $arguments).ForEach({ if ($_ -match '[^\w./:\\-]') { '"{0}"' -f $_ } else { $_ } }) -join ' '
+	}
+	$remoteState = if ($Remote) { Get-WebRemoteState -Remote } else { Get-WebRemoteState }
+	if ($remoteState.url) { $data.url = '{0}mcp' -f $remoteState.url }
+	return $data
+}
+
+#endregion 画面に出す内容

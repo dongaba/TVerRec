@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+  <g id="アイコン">
+    <rect id="地" width="64" height="64" rx="14" fill="#383838"/>
+    <rect id="縁-残り" x="9" y="10" width="46" height="35" rx="7" fill="none" stroke="#777" stroke-width="6"/>
+    <path id="縁-進んだ分" d="M32 10H48A7 7 0 0 1 55 17V38A7 7 0 0 1 48 45H16A7 7 0 0 1 9 38V30" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+    <path id="台" d="M22 54H42" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/>
+    <circle id="録画の丸" cx="32" cy="27.5" r="10" fill="#d9453d"/>
+  </g>
+</svg>

@@ -60,18 +60,18 @@ Set-StrictMode -Version Latest
 Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 try { $launchMode = [String]$args[0] } catch { $launchMode = '' }
 
-# ロゴデータ
+# ロゴデータ({g}から灰色、{r}から赤、{0}から元の色。色はShow-Logoで付ける)
 $script:logoLines = @(
-	'⣴⠟⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠛⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦',
-	'⣿⠀⠀⣿⣿⣿⣿⡿⠟⠛⠛⠛⠛⠳⢦⣄⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿',
-	'⣿⠀⠀⣿⣿⡟⠁⠀⠀⠀⠀⠀⠀⠀⠀⠈⢳⣄⠀⠀⠀⣿⣿⣿⠀⠀⠀⠀⠀⠀⠀⠀⣿⠀⠀⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠀⠀⠀⠀⠀⠀⠙⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿',
-	'⣿⠀⠀⣿⠏⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠹⣆⠀⠀⣿⣿⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠀⠀⣿⣿⣿⣦⠀⠈⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿',
-	'⣿⠀⠀⣿⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣿⠀⠀⣿⣿⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⠀⠀⣿⡟⠁⣀⣀⠈⢻⣿⠀⠋⢀⣀⡀⠙⣿⠀⠀⣿⣿⣿⠟⠀⢀⣿⡟⠁⣀⣀⠈⢻⣿⡟⠁⣀⣀⠈⢻⣿⣿⣿⣿',
-	'⣿⠀⠀⣿⣆⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⣰⠏⠀⠀⣿⣿⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⠀⠀⣿⠀⠾⠿⠿⠷⠀⣿⠀⣾⣿⣿⣿⣿⣿⠀⠀⠀⠀⠀⠀⣠⣿⣿⠀⠾⠿⠿⠷⠀⣿⠀⣾⣿⣿⣿⣿⣿⣿⣿⣿',
-	'⣿⠀⠀⣿⣿⣧⡀⠀⠀⠀⠀⠀⠀⠀⠀⢀⡼⠋⠀⠀⠀⣿⣿⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⣦⡀⠈⠻⠟⠁⢀⣴⣿⠀⢶⣶⣶⣶⣶⣿⠀⣿⣿⣿⣿⣿⣿⠀⠀⣿⣿⣧⠀⠘⣿⣿⠀⢶⣶⣶⣶⣶⣿⠀⢿⣿⣿⣿⣿⣿⣿⣿⣿',
-	'⣿⠀⠀⣿⣿⣿⣿⣷⣦⣤⣤⣤⣤⣴⣾⠋⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿⠀⠀⣿⣿⣿⣿⣿⣿⣦⡀⢀⣴⣿⣿⣿⣧⡀⠉⠉⢀⣼⣿⠀⣿⣿⣿⣿⣿⣿⠀⠀⣿⣿⣿⣧⠀⠘⣿⣧⡀⠉⠉⢀⣼⣿⣧⡀⠉⠉⢀⣼⣿⣿⣿⣿',
-	'⣿⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⠀⠀⠙⢷⣄⠀⠀⠀⠀⠀⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿',
-	'⠻⣦⣤⣿⣿⣿⣿⣿⣿⣿⣿⣤⣤⣤⣤⣽⣷⣤⣤⣤⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟'
+	'{g}⢀⣴⣾⣿⣿⣿⣿⣿⣿{0}⣿⣿⣿⣿⣿⣿⣿⣿⣷⣦⡀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+	'{g}⣾⣿⡟⠉⠉⠉⠉⠉⠉{0}⠉⠉⠉⠉⠉⠉⠉⠉⢻⣿⣷⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+	'{g}⣿⣿⡇{0}⠀⠀⠀⠀{r}⣤⣾⣿⣿⣷⣤{0}⠀⠀⠀⠀⢸⣿⣿⠀⠀⣤⣤⣤⣤⣤⣤⣤⣤⠠⣤⣤⠀⠀⠀⠀⢠⣤⡤⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⢠⣤⣤⣤⣤⣤⣀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+	'{g}⣿⣿⡇{0}⠀⠀⠀{r}⣼⣿⣿⣿⣿⣿⣿⣧{0}⠀⠀⠀⢸⣿⣿⠀⠀⠛⠛⠛⣿⣿⠛⠛⠛⠀⢻⣿⣧⠀⠀⢀⣿⣿⠃⠀⠀⣀⣤⣤⣀⠀⠀⠀⣀⣀⢀⣠⣤⠀⢸⣿⡟⠛⠛⢻⣿⣧⠀⠀⠀⣀⣤⣤⣀⠀⠀⠀⠀⢀⣠⣤⣤⣀⠀',
+	'⣿⣿⡇⠀⠀⠀{r}⢻⣿⣿⣿⣿⣿⣿⡟{0}⠀⠀⠀⢸⣿⣿⠀⠀⠀⠀⠀⣿⣿⠀⠀⠀⠀⠀⢿⣿⡆⠀⣼⣿⠇⠀⢀⣾⣿⠛⠛⢿⣷⡄⠀⣿⣿⡿⠿⠏⠀⢸⣿⣧⣀⣀⣼⣿⡟⠀⢀⣾⣿⠛⠛⢿⣷⡄⠀⣰⣿⡿⠛⠛⠿⠃',
+	'⣿⣿⡇⠀⠀⠀⠀{r}⠙⠿⠿⠿⠿⠋{0}⠀⠀⠀⠀⢸⣿⣿⠀⠀⠀⠀⠀⣿⣿⠀⠀⠀⠀⠀⠈⣿⣿⣼⣿⡏⠀⠀⢸⣿⣿⠿⠿⠿⠿⠇⠀⣿⣿⠁⠀⠀⠀⢸⣿⡿⠛⣿⣿⣏⠀⠀⢸⣿⣿⠿⠿⠿⠿⠇⠀⣿⣿⡀⠀⠀⠀⠀',
+	'⢿⣿⣧⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣀⣼⣿⡿⠀⠀⠀⠀⠀⣿⣿⠀⠀⠀⠀⠀⠀⠘⣿⣿⡟⠀⠀⠀⠈⠻⣿⣶⣶⣶⣧⠀⠀⣿⣿⠀⠀⠀⠀⢸⣿⡇⠀⠈⢿⣿⣆⠀⠈⠻⣿⣶⣶⣶⣧⠀⠀⠙⢿⣷⣶⣶⣿⠄',
+	'⠀⠛⠿⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠿⠛⠀⠀⠀⠀⠀⠀⠉⠉⠀⠀⠀⠀⠀⠀⠀⠉⠉⠁⠀⠀⠀⠀⠀⠈⠉⠉⠉⠀⠀⠀⠉⠉⠀⠀⠀⠀⠈⠉⠁⠀⠀⠈⠉⠉⠀⠀⠀⠈⠉⠉⠉⠀⠀⠀⠀⠀⠉⠉⠉⠁⠀',
+	'⠀⠀⠀⠀⠀⣠⣤⣤⣤⣤⣤⣤⣤⣤⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀',
+	'⠀⠀⠀⠀⠀⠛⠻⠿⠿⠿⠿⠿⠿⠟⠛⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀'
 )
 
 $script:confDir = Convert-Path (Join-Path $script:scriptRoot '../conf')
@@ -86,6 +86,10 @@ $script:langFile = Get-Content -Path (Join-Path $script:langDir 'messages.json')
 $script:msg = if (($script:langFile | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name).Contains($script:uiCulture)) { $script:langFile.$script:uiCulture }
 else { $defaultLang = 'en-US'; $script:langFile.$defaultLang }
 Write-Debug "Message Table Loaded: $script:uiCulture"
+
+#----------------------------------------------------------------------
+# 直し方つきのエラーを出す関数の読み込み
+. (Convert-Path (Join-Path $script:scriptRoot 'functions/common_error_functions.ps1'))
 
 #----------------------------------------------------------------------
 # 設定ファイル読み込み
@@ -105,15 +109,14 @@ if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
 		Write-Error $_.ScriptStackTrace
 		throw ($script:msg.LoadUserSettingFailed)
 	}
-} elseif ($IsWindows) {
-	Write-Output ($script:msg.UserSettingNeedsToBeCreated)
-	try { & 'gui/gui_setting.ps1' }
-	catch { throw ($script:msg.LoadSettingGUIFailed) }
-	if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
-		try { . (Convert-Path (Join-Path $script:confDir 'user_setting.ps1')) }
-		catch { throw ($script:msg.LoadUserSettingFailed) }
-	} else { throw ($script:msg.UserSettingNotCompleted) }
-} else { throw ($script:msg.UserSettingNotCompleted) }
+} elseif ($launchMode -eq 'webgui') {
+	# ブラウザー版GUI(gui_web.ps1)は、ユーザ設定ファイルがなくても起動する(起動後に表示する設定画面で作成する)
+	Write-Debug ('User setting file not found. Continue for web GUI.')
+} else {
+	$userHome = [Environment]::GetFolderPath('UserProfile')
+	$fix = if ($IsWindows) { $script:msg.FixUserSettingWindows } else { $script:msg.FixUserSettingUnix -f (Join-Path $userHome 'TVer'), (Join-Path $userHome 'TVer-work') }
+	throw (New-GuidedError -Message $script:msg.UserSettingNotCompleted -Location (Join-Path $script:confDir 'user_setting.ps1') -Fix $fix -WikiPage '基本的な設定')
+}
 if ($script:preferredLanguage) {
 	$script:msg = if (($script:langFile | Get-Member -MemberType NoteProperty | Select-Object -ExpandProperty Name).Contains($script:preferredLanguage)) { $script:langFile.$script:preferredLanguage }
 	else { $defaultLang = 'en-US'; $script:langFile.$defaultLang }
@@ -130,13 +133,22 @@ catch { throw ($script:msg.LoadTVerRecFuncFailed) }
 
 #----------------------------------------------------------------------
 # 開発環境用に設定上書き
+# 連続実行(loop)では、読み込んだことを表示しない(loop.ps1が呼び出す各処理が、それぞれの読み込みで表示するので、ここでも表示すると、同じメッセージが2回続く)
 try {
 	$devFunctionFile = Join-Path $script:devDir 'dev_functions.ps1'
 	$devConfFile = Join-Path $script:devDir 'dev_setting.ps1'
-	if (Test-Path $devConfFile) { . $devConfFile ; Write-Output ($script:msg.DevConfLoaded) }
-	if (Test-Path $devFunctionFile) { . $devFunctionFile ; Write-Output ($script:msg.DevFuncLoaded) }
+	if (Test-Path $devConfFile) { . $devConfFile ; if ($launchMode -ne 'loop') { Write-Output ($script:msg.DevConfLoaded) } }
+	if (Test-Path $devFunctionFile) { . $devFunctionFile ; if ($launchMode -ne 'loop') { Write-Output ($script:msg.DevFuncLoaded) } }
 	Remove-Variable -Name devFunctionFile, devConfFile -ErrorAction SilentlyContinue
 } catch { throw ($script:msg.LoadDevFilesFailed) }
+
+#----------------------------------------------------------------------
+# コンソールで実行したときの、実行ログの保存とスリープの防止
+# * ブラウザー版GUIでは、処理を始めるとき(Start-WebJob)に行う
+if (($launchMode -ne 'webgui') -and !(Test-GuiScriptPath -ScriptPath $myInvocation.ScriptName) -and !$script:guiMode) {
+	if ($script:saveExecLog) { Start-ExecLog }
+	if ($script:preventSleep) { Start-SleepPrevention }
+}
 
 #----------------------------------------------------------------------
 # 連続実行時は以降の処理は不要なのでexit
@@ -163,10 +175,17 @@ if (Test-Path (Join-Path $script:scriptRoot '../log/updater_update.txt')) {
 Invoke-TVerRecUpdateCheck
 if (!$?) { Write-Warning ($script:msg.TVerRecVersionCheckFailed) }
 
+# 運営からのお知らせ(取得した結果と、閉じたお知らせの控えのパス)
+$script:noticeFilePath = Join-Path $script:dbDir 'notice.json'
+Show-TVerRecNotice
+
 #----------------------------------------------------------------------
 # ダウンロード対象キーワードのパス
 $script:keywordFileSamplePath = Join-Path $script:sampleDir 'keyword.sample.conf'
 $script:keywordFilePath = Join-Path $script:confDir 'keyword.conf'
+# 番組が見つからないキーワードの記録のパス
+$script:keywordMissingFilePath = Join-Path $script:dbDir 'keyword_missing.csv'
+$script:keywordMissingLockFilePath = Join-Path $script:lockDir 'keyword.lock'
 
 # ダウンロード対象外番組のパス
 $script:ignoreFileSamplePath = Join-Path $script:sampleDir 'ignore.sample.conf'
@@ -177,6 +196,34 @@ $script:ignoreLockFilePath = Join-Path $script:lockDir 'ignore.lock'
 $script:histFilePath = Join-Path $script:dbDir 'history.csv'
 $script:histFileSamplePath = Join-Path $script:sampleDir 'history.sample.csv'
 $script:histLockFilePath = Join-Path $script:lockDir 'history.lock'
+
+# ダウンロードの記録(統計)のパス
+$script:statsFilePath = Join-Path $script:dbDir 'download_stats.csv'
+$script:statsLockFilePath = Join-Path $script:lockDir 'stats.lock'
+
+# 番組のジャンルの記録のパス(番組の移動先を選ぶために使う)
+$script:genreFilePath = Join-Path $script:dbDir 'series_genre.csv'
+$script:genreLockFilePath = Join-Path $script:lockDir 'genre.lock'
+
+# 保存した番組の一覧のパス(再配信された同じ話を飛ばすために使う)
+$script:savedEpisodeFilePath = Join-Path $script:dbDir 'saved_episode.csv'
+$script:savedEpisodeLockFilePath = Join-Path $script:lockDir 'saved_episode.lock'
+
+# 番組を見た記録のパス(ブラウザー版のGUIで使う)
+$script:watchFilePath = Join-Path $script:dbDir 'watch_history.csv'
+$script:watchLockFilePath = Join-Path $script:lockDir 'watch.lock'
+
+# 番組の一覧と、番組の長さ・説明文の控えのパス(ブラウザー版のGUIで使う。消しても、次に開いたときに作り直される)
+$script:videoIndexFilePath = Join-Path $script:dbDir 'video_index.json.gz'
+$script:videoDetailFilePath = Join-Path $script:dbDir 'video_detail.tsv'
+$script:subtitleIndexFilePath = Join-Path $script:dbDir 'subtitle_index.tsv'
+
+# 番組の目次のパス(AIに頼んで作ったもの。「番組を見る」の画面に出す)
+$script:chapterFilePath = Join-Path $script:dbDir 'chapters.tsv'
+# 同じように、AIに頼んで作った、見どころの場面、見るリスト、翻訳した字幕のパス
+$script:highlightFilePath = Join-Path $script:dbDir 'highlights.tsv'
+$script:watchListFilePath = Join-Path $script:dbDir 'watch_list.json'
+$script:translationDir = Join-Path $script:dbDir 'translations'
 
 # ダウンロードリストのパス
 $script:listFilePath = Join-Path $script:listDir 'list.csv'
@@ -191,16 +238,21 @@ $script:ytdlStdOutLogPath = Join-Path $script:logDir ('ytdl_out_{0}.log' -f $PID
 $script:ytdlStdErrLogPath = Join-Path $script:logDir ('ytdl_err_{0}.log' -f $PID)
 
 # youtube-dlのパス
-if ($IsWindows) { $script:ytdlPath = Join-Path $script:binDir 'yt-dlp.exe' }
-else { $script:ytdlPath = Join-Path $script:binDir 'yt-dlp' }
+# * ffmpegと同じく、OS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)を使う(旧配置からの引き継ぎは、ffmpegの後でInitialize-YtdlBinDirが行う)
+if ($IsWindows) { $script:ytdlPath = Join-Path (Get-YtdlBinDir) 'yt-dlp.exe' }
+else { $script:ytdlPath = Join-Path (Get-YtdlBinDir) 'yt-dlp' }
 
 # ffmpegのパス
-if ($IsWindows) { $script:ffmpegPath = Join-Path $script:binDir 'ffmpeg.exe' }
-else { $script:ffmpegPath = Join-Path $script:binDir 'ffmpeg' }
+# * macOSとLinuxは同じ名前の実行ファイルを使うため、OS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)を使う
+Initialize-FfmpegBinDir
+Initialize-YtdlBinDir
+$script:ffmpegBinDir = Get-FfmpegBinDir
+if ($IsWindows) { $script:ffmpegPath = Join-Path $script:ffmpegBinDir 'ffmpeg.exe' }
+else { $script:ffmpegPath = Join-Path $script:ffmpegBinDir 'ffmpeg' }
 
 # ffprobeのパス
-if ($IsWindows) { $script:ffprobePath = Join-Path $script:binDir 'ffprobe.exe' }
-else { $script:ffprobePath = Join-Path $script:binDir 'ffprobe' }
+if ($IsWindows) { $script:ffprobePath = Join-Path $script:ffmpegBinDir 'ffprobe.exe' }
+else { $script:ffprobePath = Join-Path $script:ffmpegBinDir 'ffprobe' }
 
 # 進捗表示
 if ($script:detailedProgress) { $InformationPreference = 'Continue' }
@@ -210,14 +262,20 @@ else { $InformationPreference = 'SilentlyContinue' }
 $script:jpIPList = Join-Path $script:geoIPDir 'jp.csv'
 
 # GUI起動を判定
-if ( $myInvocation.ScriptName.Contains('gui')) {
+# * スクリプトのファイル名で判定する(パスのどこかに「gui」を含むだけで判定すると、フォルダ名やユーザー名に「gui」を含む環境で、以下の確認がすべて行われなくなる)
+if (Test-GuiScriptPath -ScriptPath $myInvocation.ScriptName) {
 } else {
 	# Logo表示
 	if (!$script:guiMode) { Show-Logo }
 	# youtube-dl/ffmpegの最新化チェック
-	try { if (!$script:disableUpdateYoutubedl) { Invoke-ToolUpdateCheck -scriptName 'update_youtube-dl.ps1' -targetName $script:preferredYoutubedl } }
+	# * サポートをやめたytdl-patchedが設定されていれば、yt-dlpに切り替える(自動アップデートが無効のときは、入っているytdl-patchedをそのまま使うので、切り替えない)
+	if (!$script:disableUpdateYoutubedl -and (Get-YtdlKind -Kind $script:preferredYoutubedl) -ne $script:preferredYoutubedl) {
+		Write-Warning ($script:msg.YtdlKindUnsupported -f $script:preferredYoutubedl)
+		$script:preferredYoutubedl = Get-YtdlKind -Kind $script:preferredYoutubedl
+	}
+	try { if (!$script:disableUpdateYoutubedl) { Invoke-ToolUpdateCheck -ScriptName 'update_youtube-dl.ps1' -TargetName $script:preferredYoutubedl } }
 	catch { Write-Warning ($script:msg.YoutubeDLVersionCheckFailed) }
-	try { if (!$script:disableUpdateFfmpeg) { Invoke-ToolUpdateCheck -scriptName 'update_ffmpeg.ps1' -targetName 'ffmpeg' } }
+	try { if (!$script:disableUpdateFfmpeg) { Invoke-ToolUpdateCheck -ScriptName 'update_ffmpeg.ps1' -TargetName 'ffmpeg' } }
 	catch { Write-Warning ($script:msg.FfmpegVersionCheckFailed) }
 	# PowerShellの最新化チェック(案内のみ)
 	try { Invoke-PowerShellUpdateCheck }
@@ -226,6 +284,9 @@ if ( $myInvocation.ScriptName.Contains('gui')) {
 	try { Test-YtdlCryptoModule }
 	catch { Write-Debug $_ }
 }
+
+# ffmpegが使う証明書の一覧の指定(macOSのみ)
+if ($IsMacOS) { Initialize-FfmpegCertificate }
 
 # 共通HTTPヘッダ
 $script:jpIP = Get-JpIP

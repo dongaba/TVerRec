@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TVerRec</title>
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js"></script>
+</head>
+<body>
+<!-- アイコンの絵(app.jsのbuildIconが、名前で呼び出す)。色は、使う場所の文字の色になる -->
+<svg class="icon-set" aria-hidden="true" width="0" height="0">
+	<symbol id="i-loop" viewBox="0 0 24 24"><path d="M4 11.5a8 8 0 0 1 14-4.8L20 9"/><path d="M20 4v5h-5"/><path d="M20 12.5a8 8 0 0 1-14 4.8L4 15"/><path d="M4 20v-5h5"/></symbol>
+	<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5V14"/><path d="M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4 16.5v2A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-2"/></symbol>
+	<symbol id="i-download-all" viewBox="0 0 24 24"><path d="M7 3l5 4.5L17 3"/><path d="M7 9l5 4.5L17 9"/><path d="M4 16.5v2A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5v-2"/></symbol>
+	<symbol id="i-list-update" viewBox="0 0 24 24"><path d="M4 5.5h16"/><path d="M4 11h6"/><path d="M4 16.5h4.5"/><path d="M20.3 14.2a4.6 4.6 0 1 0 .2 3"/><path d="M20.8 10.8v3.6h-3.6"/></symbol>
+	<symbol id="i-list-download" viewBox="0 0 24 24"><path d="M4 5.5h16"/><path d="M4 11h7"/><path d="M4 16.5h6"/><path d="M17 10v10"/><path d="M13.3 16.3L17 20l3.7-3.7"/></symbol>
+	<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 6.5h16"/><path d="M9 6.5V4h6v2.5"/><path d="M6 6.5L7 20h10l1-13.5"/><path d="M10 10.5V16"/><path d="M14 10.5V16"/></symbol>
+	<symbol id="i-captions" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 11h4M14 11h3M7 15h7M17 15h0"/></symbol>
+	<symbol id="i-verify" viewBox="0 0 24 24"><path d="M12 3l7.5 2.8v5.7c0 4.6-3.1 7.9-7.5 9.5-4.4-1.6-7.5-4.9-7.5-9.5V5.8z"/><path d="M8.5 11.8l2.5 2.5 4.5-4.8"/></symbol>
+	<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+	<symbol id="i-folder-move" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8.5 13.3h7"/><path d="M12.9 10.6l2.7 2.7-2.7 2.7"/></symbol>
+	<symbol id="i-folder-work" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13.3h.01"/><path d="M12 13.3h.01"/><path d="M16 13.3h.01"/></symbol>
+	<symbol id="i-folder-download" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.2v5.6"/><path d="M9.4 13.4l2.6 2.6 2.6-2.6"/></symbol>
+	<symbol id="i-folder-save" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2.2 2.5H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8.8 13.4l2.3 2.3 4.2-4.5"/></symbol>
+	<symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z"/><path d="M15.3 15.3L20.5 20.5"/></symbol>
+	<symbol id="i-exclude" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M6.2 6.2l11.6 11.6"/></symbol>
+	<symbol id="i-table" viewBox="0 0 24 24"><path d="M4.5 4.5h15a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z"/><path d="M3.5 9.5h17"/><path d="M3.5 14.5h17"/><path d="M9.5 9.5v10"/></symbol>
+	<symbol id="i-history" viewBox="0 0 24 24"><path d="M4.6 8a8.5 8.5 0 1 1-1.1 4"/><path d="M4 3.8V8.3h4.5"/><path d="M12 7.5V12l3.2 2"/></symbol>
+	<symbol id="i-settings-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/><path d="M10 11.5L7.8 14.5l2.2 3"/><path d="M14 11.5l2.2 3-2.2 3"/></symbol>
+	<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9"/><path d="M18 7h2"/><path d="M15.5 4.7a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z"/><path d="M4 17h2"/><path d="M11 17h9"/><path d="M8.5 14.7a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z"/></symbol>
+	<symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.4 3.5 4.7v13.5c3.5-.3 6.5.3 8.5 1.8 2-1.5 5-2.1 8.5-1.8V4.7C17 4.4 14 5 12 6.5z"/><path d="M12 6.5V20"/></symbol>
+	<symbol id="i-guide" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M15.8 8.2l-2.3 5.3-5.3 2.3 2.3-5.3z"/></symbol>
+	<symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12"/><path d="M18 6L6 18"/></symbol>
+	<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5V11.5"/><path d="M7.3 6.6a7.7 7.7 0 1 0 9.4 0"/></symbol>
+	<symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M8 4v4.5h6.5V4"/><path d="M7.5 20v-6.5h9V20"/></symbol>
+	<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V5"/><path d="M6 11l6-6 6 6"/></symbol>
+	<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.7 4.7L19.5 7"/></symbol>
+	<symbol id="i-ok" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M8 12.2l2.8 2.8L16 9.3"/></symbol>
+	<symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4l9 15.5H3z"/><path d="M12 10v4.3"/><path d="M12 16.9h.01"/></symbol>
+	<symbol id="i-error" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M9 9l6 6"/><path d="M15 9l-6 6"/></symbol>
+	<symbol id="i-info" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M12 11v5"/><path d="M12 8h.01"/></symbol>
+	<symbol id="i-skipped" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M8.3 12h7.4"/></symbol>
+	<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16.5V11"/><path d="M12 16.5V5"/><path d="M17 16.5V8.5"/></symbol>
+	<symbol id="i-pending" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M12 7.5V12l3.2 2"/></symbol>
+	<symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 5.5H9v13H7.5z"/><path d="M15 5.5h1.5v13H15z"/></symbol>
+	<symbol id="i-latest" viewBox="0 0 24 24"><path d="M12 3.5V15"/><path d="M7 10.2l5 5 5-5"/><path d="M5 20h14"/></symbol>
+	<symbol id="i-play" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M10 8.5v7l5.5-3.5z"/></symbol>
+	<symbol id="i-devices" viewBox="0 0 24 24"><path d="M13 18H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M16 11h4a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z"/><path d="M8 21h5"/></symbol>
+	<symbol id="i-copy" viewBox="0 0 24 24"><path d="M9.5 8.5h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M15.5 5.5v-1a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></symbol>
+	<symbol id="i-menu" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M9.5 4.5v15"/></symbol>
+	<symbol id="i-side" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M13.5 4.5v15"/></symbol>
+	<symbol id="i-stack" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M3.5 10.5h17"/></symbol>
+	<symbol id="i-ai" viewBox="0 0 24 24"><path d="M7 8h10a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z"/><path d="M12 8V4.2"/><path d="M12 3.6h.01"/><path d="M2.6 12.3v3"/><path d="M21.4 12.3v3"/><path d="M9.3 12.2v.6"/><path d="M14.7 12.2v.6"/><path d="M9.8 16.2h4.4"/></symbol>
+</svg>
+<header class="brand">
+	<img class="logo-light" src="/logo.png" alt="TVerRec" width="151" height="40">
+	<img class="logo-dark" src="/logo-dark.png" alt="TVerRec" width="151" height="40">
+	<div class="brand-meta"><span id="hostName"></span><span id="lblVersion"></span></div>
+	<nav class="top-nav">
+		<button type="button" class="btn" id="btnVideo" data-label="WebVideoOpen"></button>
+		<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
+		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
+		<button type="button" class="btn btn-primary" id="btnProposal" hidden></button>
+		<button type="button" class="btn" id="btnMcp" data-label="McpOpen" hidden></button>
+		<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
+		<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
+		<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
+	</nav>
+	<div class="theme-switch" id="themeSwitch" role="group" data-aria-label="WebTheme">
+		<button type="button" data-theme-choice="auto" data-label="WebThemeAuto"></button>
+		<button type="button" data-theme-choice="light" data-label="WebThemeLight"></button>
+		<button type="button" data-theme-choice="dark" data-label="WebThemeDark"></button>
+	</div>
+</header>
+<section class="news-bar" id="notices" data-aria-label="WebNoticeRegion" hidden></section>
+
+<main id="viewMain" class="main">
+	<div class="controls" id="controls">
+		<button type="button" class="btn btn-small" id="menuFold" aria-controls="controls"></button>
+		<section class="group">
+			<h2 class="group-title" data-label="WebGroupDownload"></h2>
+			<div class="tools">
+				<button type="button" class="btn job job-loop" data-job="btnLoop"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobLoop"></span></span></button>
+				<button type="button" class="btn job" data-job="btnSingle"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobSingle"></span></span></button>
+				<button type="button" class="btn job" data-job="btnBulk"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobBulk"></span></span></button>
+				<button type="button" class="btn job" data-job="btnListGen"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobListGen"></span></span></button>
+				<button type="button" class="btn job" data-job="btnList"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobList"></span></span></button>
+			</div>
+		</section>
+		<section class="group">
+			<h2 class="group-title" data-label="WebGroupTidy"></h2>
+			<div class="tools">
+				<button type="button" class="btn job" data-job="btnDelete"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobDelete"></span></span></button>
+				<button type="button" class="btn job" data-job="btnValidate"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobValidate"></span></span></button>
+				<button type="button" class="btn job" data-job="btnMove"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobMove"></span></span></button>
+				<button type="button" class="btn job" data-job="btnRepair"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobRepair"></span></span></button>
+			</div>
+		</section>
+		<section class="group">
+			<h2 class="group-title" data-label="lblLink"></h2>
+			<div class="links">
+				<button type="button" class="btn" data-open="btnWorkOpen" data-label="btnWorkOpen"></button>
+				<button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button>
+				<button type="button" class="btn" data-open="btnSaveOpen" data-label="btnSaveOpen"></button>
+				<button type="button" class="btn" id="btnKeywordOpen" data-label="btnKeywordOpen"></button>
+				<button type="button" class="btn" data-file="btnIgnoreOpen" data-label="btnIgnoreOpen"></button>
+				<button type="button" class="btn" data-table="btnListOpen" data-label="btnListOpen"></button>
+				<button type="button" class="btn" data-table="btnHistoryOpen" data-label="btnHistoryOpen"></button>
+				<button type="button" class="btn" data-file="btnUserSettingOpen" data-label="btnUserSettingOpen"></button>
+			</div>
+		</section>
+	</div>
+	<div class="work">
+		<div class="status-row" id="statusRow">
+			<div class="status-main">
+				<p id="lblStatus" class="status" role="status" aria-live="polite"></p>
+				<div id="workProgress" class="work-progress" hidden>
+					<p id="workProgressText"></p>
+					<progress id="workProgressBar" max="1" aria-labelledby="workProgressText"></progress>
+				</div>
+			</div>
+			<label class="power-off" id="powerOff" hidden><input type="checkbox" id="powerOffCheck"> <span data-label="WebPowerOff"></span></label>
+			<button type="button" class="btn" id="powerOffCancel" data-label="WebPowerOffCancel" hidden></button>
+			<button type="button" class="btn" id="btnKillAll" data-label="btnKillAll" data-icon="none" disabled></button>
+		</div>
+		<section class="panel process-panel">
+			<details id="processPanel">
+				<summary><h2 data-label="WebProcTitle"></h2><span id="processCount"></span></summary>
+				<div class="process-tree" id="processTree"></div>
+			</details>
+			<div class="theme-switch" id="processLayout" role="group" data-aria-label="WebProcLayout" hidden>
+				<button type="button" data-layout="side"></button>
+				<button type="button" data-layout="stack"></button>
+			</div>
+		</section>
+		<section class="panel log-panel">
+			<div class="bar">
+				<h2 data-label="lblLog"></h2>
+				<div class="log-tools">
+					<button type="button" class="btn btn-small" id="logPause" data-label="WebLogPause" aria-pressed="false"></button>
+					<button type="button" class="btn btn-small" id="logFollow" data-label="WebLogFollow" aria-pressed="true"></button>
+					<button type="button" class="btn btn-small" id="logCopy" data-label="WebLogCopy" disabled></button>
+					<button type="button" class="btn btn-small" id="btnClearLog" data-label="btnClearLog"></button>
+					<button type="button" class="btn btn-small" id="btnSupport" data-label="WebSupportOpen"></button>
+				</div>
+			</div>
+			<p class="notice support-hint" id="supportHint" data-label="WebSupportHint" role="status" hidden></p>
+			<form id="inputPanel" class="input-panel" hidden>
+				<label for="inputUrls" data-label="SingleDownloadGUIMessage"></label>
+				<textarea id="inputUrls" rows="3" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/episodes/..."></textarea>
+				<div class="input-buttons">
+					<button type="button" class="btn" id="inputFinish" data-label="WebInputFinish"></button>
+					<button type="submit" class="btn btn-primary" id="inputOk" data-label="SingleDownloadGUIOkButton"></button>
+				</div>
+			</form>
+			<div id="tbOutText" class="log" tabindex="0" role="log" aria-live="off"></div>
+		</section>
+	</div>
+</main>
+<p id="menuTip" class="menu-tip" aria-hidden="true" hidden></p>
+
+<main id="viewSetting" class="setting" hidden>
+	<nav class="setting-tabs" id="settingTabs" data-aria-label="WebSettingCategory"></nav>
+	<div class="setting-body">
+		<p class="setting-file" id="settingFile"></p>
+		<div class="notice" id="settingOverride" hidden></div>
+		<div id="settingItems"></div>
+	</div>
+	<div class="setting-footer">
+		<span class="spacer"></span>
+		<button type="button" class="btn" id="btnCancel" data-label="btnCancel"></button>
+		<button type="button" class="btn btn-primary" id="btnSave" data-label="btnSave"></button>
+	</div>
+</main>
+
+<main id="viewKeyword" class="wizard" hidden>
+	<div class="wizard-body" id="keywordHost"></div>
+	<div class="setting-footer">
+		<button type="button" class="btn" id="kwCancel" data-label="btnCancel"></button>
+		<span class="spacer"></span>
+		<button type="button" class="btn btn-primary" id="kwSave" data-label="btnSave"></button>
+	</div>
+</main>
+
+<main id="viewVideo" class="video" hidden>
+	<div class="video-head">
+		<h2 data-label="WebVideoTitle"></h2>
+		<span class="spacer"></span>
+		<button type="button" class="btn" id="videoRemote" data-label="WebRemoteOpen"></button>
+		<button type="button" class="btn" id="videoClose" data-label="WebWizardClose"></button>
+	</div>
+	<section class="panel video-player" id="videoPlayer">
+		<video id="videoScreen" controls playsinline preload="metadata" hidden></video>
+		<p class="video-blank" id="videoBlank" data-label="WebVideoChoose"></p>
+		<h3 id="videoName"></h3>
+		<p class="video-note" id="videoNote"></p>
+		<button type="button" class="btn video-watched" id="videoWatched" hidden></button>
+		<label class="video-caption" id="videoCaption" hidden><span data-label="WebVideoCaption"></span><select id="videoCaptionLang"></select></label>
+		<section class="video-chapters" id="videoHighlights" hidden>
+			<div class="video-chapters-head">
+				<h4 data-label="WebHighlightTitle"></h4>
+				<button type="button" class="btn" id="videoHighlightPlay" aria-pressed="false"></button>
+				<button type="button" class="btn btn-small" id="videoHighlightClear" data-label="WebHighlightClear"></button>
+			</div>
+			<p class="file-note" data-label="WebChapterNote"></p>
+			<ol id="videoHighlightList"></ol>
+		</section>
+		<section class="video-chapters" id="videoChapters" hidden>
+			<div class="video-chapters-head">
+				<h4 data-label="WebChapterTitle"></h4>
+				<button type="button" class="btn btn-small" id="videoChapterClear" data-label="WebChapterClear"></button>
+			</div>
+			<p class="file-note" data-label="WebChapterNote"></p>
+			<ol id="videoChapterList"></ol>
+		</section>
+		<p class="video-text" id="videoText"></p>
+	</section>
+	<section class="panel video-library">
+		<div class="video-tools">
+			<input type="search" id="videoFilter" spellcheck="false" autocomplete="off" data-placeholder="WebVideoFilter" data-aria-label="WebVideoFilter">
+			<div class="theme-switch" id="videoSort" role="group" data-aria-label="WebVideoSort">
+				<button type="button" data-sort="new" data-label="WebVideoSortNew" aria-pressed="true"></button>
+				<button type="button" data-sort="series" data-label="WebVideoSortSeries" aria-pressed="false"></button>
+				<button type="button" data-sort="list" data-label="WebWatchList" aria-pressed="false" id="videoSortList" hidden></button>
+			</div>
+			<button type="button" class="btn btn-small" id="videoFilterOpen" aria-expanded="false" aria-controls="videoFilters"></button>
+			<span class="video-count" id="videoCount" role="status"></span>
+			<button type="button" class="btn btn-small" id="videoRefresh" data-label="WebVideoRefresh"></button>
+			<button type="button" class="btn btn-small" id="videoRebuild" data-label="WebVideoRebuild"></button>
+		</div>
+		<div class="video-filters" id="videoFilters" hidden></div>
+		<p class="video-status" id="videoStatus" hidden></p>
+		<div class="video-watchlist" id="videoWatchList" hidden>
+			<div class="video-chapters-head">
+				<h4 id="videoWatchListName"></h4>
+				<button type="button" class="btn btn-small" id="videoWatchListClear" data-label="WebWatchListClear"></button>
+			</div>
+			<p class="file-note" data-label="WebWatchListNote"></p>
+		</div>
+		<div class="video-list" id="videoList"></div>
+	</section>
+</main>
+
+<main id="viewStats" class="stats" hidden>
+	<div class="stats-head">
+		<h2 data-label="WebStatsTitle"></h2>
+		<p id="statsNote" role="status"></p>
+		<div class="theme-switch" id="statsPeriod" role="group" data-aria-label="WebStatsPeriod">
+			<button type="button" data-period="12w" data-label="WebStatsPeriod12w"></button>
+			<button type="button" data-period="1y" data-label="WebStatsPeriod1y"></button>
+			<button type="button" data-period="all" data-label="WebStatsPeriodAll"></button>
+		</div>
+		<button type="button" class="btn" id="statsClose" data-label="WebWizardClose"></button>
+	</div>
+	<div class="stats-body" id="statsBody"></div>
+</main>
+
+<main id="viewWizard" class="wizard" hidden>
+	<nav class="wizard-steps" id="wizardSteps" data-aria-label="WebWizardSteps">
+		<button type="button" data-step="1" data-label="WebWizardStepFolder"></button>
+		<button type="button" data-step="2" data-label="WebWizardStepDiagnosis"></button>
+		<button type="button" data-step="3" data-label="WebWizardStepTrial"></button>
+		<button type="button" data-step="4" data-label="WebWizardStepKeyword"></button>
+	</nav>
+	<div class="wizard-body">
+		<section data-page="1">
+			<h2 data-label="WebWizardFolderTitle"></h2>
+			<p class="lead" data-label="WebWizardFolderIntro"></p>
+			<div class="wizard-field">
+				<label for="wizBaseDir" data-label="WebWizardDownloadDir"></label>
+				<p data-label="WebWizardDownloadDirText"></p>
+				<div class="field"><input type="text" id="wizBaseDir" spellcheck="false" autocomplete="off"><button type="button" class="btn" id="wizBaseChoose">…</button></div>
+			</div>
+			<div class="wizard-field">
+				<label for="wizWorkDir" data-label="WebWizardWorkDir"></label>
+				<p data-label="WebWizardWorkDirText"></p>
+				<div class="field"><input type="text" id="wizWorkDir" spellcheck="false" autocomplete="off"><button type="button" class="btn" id="wizWorkChoose">…</button></div>
+			</div>
+			<p class="notice" id="wizSuggested" data-label="WebWizardSuggested" hidden></p>
+			<button type="button" class="btn" id="wizSuggest" data-label="WebWizardSuggest"></button>
+			<p class="notice is-error" id="wizFolderError" role="alert" hidden></p>
+			<div class="notice" id="wizCreate" role="alert" hidden><p data-label="WebWizardCreateAsk"></p><ul id="wizMissing"></ul></div>
+		</section>
+		<section data-page="2" hidden>
+			<h2 data-label="WebDiagnosisTitle"></h2>
+			<p class="lead" id="diagSummary" role="status"></p>
+			<ul class="diag-list" id="diagItems"></ul>
+			<button type="button" class="btn" id="diagRetry" data-label="WebDiagnosisRetry"></button>
+			<details id="diagReportBox" hidden>
+				<summary data-label="WebDiagnosisReport"></summary>
+				<p data-label="DiagReportGuide"></p>
+				<textarea id="diagReport" rows="10" readonly wrap="off" data-aria-label="WebDiagnosisReport"></textarea>
+				<div class="diag-buttons">
+					<button type="button" class="btn" id="diagCopy" data-label="WebDiagnosisCopy"></button>
+					<button type="button" class="btn" id="diagSave" data-label="WebDiagnosisSave"></button>
+				</div>
+				<p data-label="WebSupportAsk"></p>
+				<p class="diag-links">
+					<a href="https://github.com/dongaba/TVerRec/issues" target="_blank" rel="noopener noreferrer" data-label="WebSupportIssues"></a>
+					<a href="https://github.com/dongaba/TVerRec/discussions" target="_blank" rel="noopener noreferrer" data-label="WebSupportDiscussions"></a>
+				</p>
+			</details>
+		</section>
+		<section data-page="3" hidden>
+			<h2 data-label="WebTrialTitle"></h2>
+			<p class="lead" data-label="WebTrialIntro"></p>
+			<form id="trialForm" class="field">
+				<input type="text" id="trialUrl" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/episodes/..." data-aria-label="WebTrialTitle">
+				<button type="submit" class="btn btn-primary" id="trialStart" data-label="WebTrialStart"></button>
+				<button type="button" class="btn" id="trialStop" data-label="btnKillAll" hidden></button>
+			</form>
+			<p class="notice" id="trialResult" role="status" hidden></p>
+			<div class="trial-open" id="trialOpen" hidden><button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button></div>
+			<div id="trialLog" class="log" tabindex="0" hidden></div>
+		</section>
+		<section data-page="4" hidden>
+			<div id="keywordPicker">
+				<h2 data-label="WebKeywordTitle"></h2>
+				<p data-label="WebKeywordIntro"></p>
+				<p class="notice" id="kwCount" role="status"></p>
+				<details class="notice kw-missing" id="kwMissingBox" hidden>
+					<summary><span data-label="WebKeywordMissingTitle"></span> <span id="kwMissingCount"></span></summary>
+					<p data-label="WebKeywordMissingText"></p>
+					<ul class="kw-found" id="kwMissing"></ul>
+				</details>
+				<h3 data-label="WebKeywordAddTitle"></h3>
+				<p data-label="WebKeywordAddText"></p>
+				<form id="kwAddForm" class="field">
+					<input type="text" id="kwUrl" spellcheck="false" autocomplete="off" data-aria-label="WebKeywordAddTitle">
+					<button type="submit" class="btn" id="kwAdd"></button>
+				</form>
+				<p class="notice is-error" id="kwError" role="alert" hidden></p>
+				<div id="kwFoundBox" hidden>
+					<p id="kwFoundText" role="status"></p>
+					<ul class="kw-found" id="kwFound"></ul>
+				</div>
+				<div class="notice" id="kwEpisodeBox" hidden>
+					<p data-label="WebKeywordEpisodeText"></p>
+					<button type="button" class="btn" id="kwEpisode" data-label="WebKeywordEpisodeButton"></button>
+				</div>
+				<ul class="kw-list" id="kwOthers"></ul>
+				<details class="kw-bookmark connect" id="kwBookmarkBox">
+					<summary data-label="WebAddTitle"></summary>
+					<ol>
+						<li><p data-label="WebAddStep1"></p><a class="btn btn-primary" id="kwBookmark" data-label="WebAddBookmark"></a></li>
+						<li><p data-label="WebAddStep2"></p></li>
+					</ol>
+					<p class="desc" data-label="WebConnectCopyText"></p>
+					<button type="button" class="btn" id="kwBookmarkCopy" data-label="WebConnectCopy"></button>
+				</details>
+				<h3 data-label="WebKeywordFavoriteTitle"></h3>
+				<p data-label="WebKeywordFavoriteText"></p>
+				<ul class="kw-list" id="kwFavorite"></ul>
+				<div class="notice" id="kwConnect" hidden>
+					<p data-label="WebKeywordFavoriteConnect"></p>
+					<button type="button" class="btn" id="kwConnectOpen" data-label="WebKeywordFavoriteOpen"></button>
+				</div>
+				<h3 data-label="WebKeywordChoiceTitle"></h3>
+				<p data-label="WebKeywordChoiceText"></p>
+				<div id="kwGroups"></div>
+				<button type="button" class="btn" id="kwEdit" data-label="WebKeywordEdit"></button>
+			</div>
+		</section>
+	</div>
+	<div class="setting-footer">
+		<button type="button" class="btn" id="wizLater"></button>
+		<span class="spacer"></span>
+		<button type="button" class="btn" id="wizBack" data-label="WebWizardBack"></button>
+		<button type="button" class="btn btn-primary" id="wizNext"></button>
+	</div>
+</main>
+
+<dialog id="dlgFile" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 id="fileTitle"></h3>
+		<p class="path" id="filePath"></p>
+		<p class="file-note" id="fileNote" hidden></p>
+		<div class="code-edit">
+			<pre class="code-view" id="fileView" aria-hidden="true" inert><code></code></pre>
+			<textarea id="fileText" rows="20" spellcheck="false" wrap="off"></textarea>
+		</div>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="fileCancel" data-label="btnCancel"></button>
+			<button type="button" class="btn btn-primary" id="fileSave" data-label="btnSave"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgTable" class="dialog dialog-table">
+	<form method="dialog">
+		<h3 id="tableTitle"></h3>
+		<p class="path" id="tablePath"></p>
+		<div class="table-tools">
+			<input type="search" id="tableFilter" spellcheck="false" autocomplete="off" data-placeholder="WebTableFilter" data-aria-label="WebTableFilter">
+			<span class="table-count" id="tableCount" role="status"></span>
+			<span class="table-bulk" id="tableBulk">
+				<span data-label="WebTableBulk"></span>
+				<button type="button" class="btn btn-small" data-bulk="on" data-label="WebTableBulkOn"></button>
+				<button type="button" class="btn btn-small" data-bulk="off" data-label="WebTableBulkOff"></button>
+				<button type="button" class="btn btn-small" data-bulk="move" data-label="WebTableMove"></button>
+				<button type="button" class="btn btn-small" data-bulk="delete" data-label="WebTableDelete"></button>
+				<button type="button" class="btn btn-small" data-bulk="reset" data-label="WebTableBulkReset"></button>
+			</span>
+		</div>
+		<p class="file-note" id="tableHint"></p>
+		<div class="table-wrap" id="tableWrap">
+			<table id="tableGrid"><thead></thead><tbody></tbody></table>
+			<p class="table-empty" id="tableEmpty" data-label="WebTableEmpty" hidden></p>
+		</div>
+		<div class="dialog-buttons">
+			<span class="table-changes" id="tableChanges" role="status"></span>
+			<button type="button" class="btn" id="tableCancel"></button>
+			<button type="button" class="btn btn-primary" id="tableSave" data-label="btnSave"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgFolder" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 id="folderTitle"></h3>
+		<p class="path" id="folderPath"></p>
+		<div class="folder-roots" id="folderRoots"></div>
+		<ul class="folder-list" id="folderList"></ul>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="folderCancel" data-label="btnCancel"></button>
+			<button type="button" class="btn btn-primary" id="folderOk" data-label="WebFolderChoose"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgRemote" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 id="remoteTitle"></h3>
+		<p id="remoteText"></p>
+		<a id="remoteLink" target="_blank" rel="noopener noreferrer" hidden></a>
+		<div id="remoteUrls"></div>
+		<div id="remoteDevices"></div>
+		<p id="remoteNote" role="status"></p>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="remoteOff" data-label="WebRemoteDisable" hidden></button>
+			<button type="button" class="btn btn-primary" id="remoteOn" data-label="WebRemoteEnable" hidden></button>
+			<button type="submit" class="btn" id="remoteClose" data-label="WebWizardClose"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgRemoteAll" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 id="remoteAllTitle"></h3>
+		<p data-label="WebRemoteAllText"></p>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="btnCancel"></button>
+			<button type="submit" class="btn btn-primary" value="ok" data-label="WebRemoteAllOk"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgMcp" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="McpOpen"></h3>
+		<p data-label="McpText"></p>
+		<section id="mcpLocal">
+			<h4 data-label="McpLocalTitle"></h4>
+			<p data-label="McpLocalText"></p>
+			<div id="mcpConfig"></div>
+			<p data-label="McpCommandText"></p>
+			<div id="mcpCommand"></div>
+		</section>
+		<h4 data-label="McpRemoteTitle"></h4>
+		<p id="mcpRemoteText"></p>
+		<div id="mcpUrl"></div>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="mcpRemote" data-label="WebRemoteOpen"></button>
+			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgProposal" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebProposalOpen"></h3>
+		<p id="proposalText"></p>
+		<p id="proposalReason" class="file-note"></p>
+		<div id="proposalBody" class="proposal-list"></div>
+		<p id="proposalSum" class="file-note" aria-live="polite"></p>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="WebProposalLater" autofocus></button>
+			<button type="button" class="btn" id="proposalNo" data-label="WebProposalNo"></button>
+			<button type="button" class="btn" id="proposalYes"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgRebuild" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebVideoRebuildTitle"></h3>
+		<p id="rebuildText"></p>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="btnCancel"></button>
+			<button type="button" class="btn btn-primary" id="rebuildOk" data-label="WebVideoRebuildStart"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgMessage" class="dialog">
+	<form method="dialog">
+		<p id="messageText"></p>
+		<div class="dialog-buttons"><button type="submit" class="btn btn-primary">OK</button></div>
+	</form>
+</dialog>
+
+<div id="overlay" class="overlay" hidden><p id="overlayText"></p></div>
+</body>
+</html>

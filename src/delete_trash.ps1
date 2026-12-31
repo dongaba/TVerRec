@@ -83,12 +83,12 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1'))
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # メイン処理
 Invoke-RequiredFileCheck
+Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 
 #======================================================================
 # 1/3ダウンロードが中断した際にできたゴミファイルは削除
@@ -129,6 +129,15 @@ $getChildItemParams = @{
 }
 Get-ChildItem @getChildItemParams -ErrorAction SilentlyContinue | Remove-File -DelPeriod 1
 
+# 前に退避したもののうち、残す日数を過ぎたものを削除
+$cleanupDirs = @($script:downloadWorkDir, $script:downloadBaseDir) + @(if ($script:saveBaseDir) { $script:saveBaseDirArray })
+if ([Int]$script:trashRetentionDays -gt 0) { Write-Output ($script:msg.TrashRetention -f $script:trashRetentionDays, $script:trashDirName) }
+Remove-ExpiredTrash -BaseDir $cleanupDirs
+
+# ダウンロードが中断したときに残るファイルの名前
+$trashFileNames = @('*.ytdl', '*.jpg', '*.webp', '*.srt', '*.vtt', '*.part*', '*.m4a-Frag*',
+	'*.live_chat.json', '*.temp.mp4', '*.temp.ts', '*.mp4-Frag*', '*.ts-Frag*')
+
 # 作業ディレクトリ
 $toastUpdateParams.Title = $script:downloadWorkDir
 $toastUpdateParams.Rate = [Float]( 2 / $totalCleanupSteps )
@@ -138,29 +147,28 @@ Write-Output ($script:msg.DeleteFilesFailedToDownload)
 Remove-UnMovedTempFile
 $workDirParams = @{
 	Path    = $script:downloadWorkDir
-	Include = @('*.ytdl', '*.jpg', '*.webp', '*.srt', '*.vtt', '*.part*', '*.m4a-Frag*',
-		'*.live_chat.json', '*.temp.mp4', '*.temp.ts', '*.mp4-Frag*', '*.ts-Frag*')
+	Include = $trashFileNames
 	File    = $true
 	Recurse = $true
 }
-Get-ChildItem @workDirParams -ErrorAction SilentlyContinue | Remove-File -DelPeriod 0
+Get-ChildItem @workDirParams -ErrorAction SilentlyContinue | Remove-LeftoverFile -BaseDir $script:downloadWorkDir
 
 # ダウンロード先
 $toastUpdateParams.Title = $script:downloadBaseDir
-$toastUpdateParams.Rate = [Float]( 3 / $totalCleanupSteps )
+$toastUpdateParams.Rate = [Float]([Math]::Min(3 / $totalCleanupSteps, 1))	# * 進捗率は1が上限
 Update-ProgressToast @toastUpdateParams
 # リネームに失敗したファイルを削除
 Remove-UnRenamedTempFile
 if ($script:cleanupDownloadBaseDir) {
 	$downloadDirParams = @{
 		Path        = $script:downloadBaseDir
-		Include     = @('*.ytdl', '*.jpg', '*.webp', '*.srt', '*.vtt', '*.part*', '*.m4a-Frag*',
-			'*.live_chat.json', '*.temp.mp4', '*.temp.ts', '*.mp4-Frag*', '*.ts-Frag*')
+		Include     = $trashFileNames
 		File        = $true
 		Recurse     = $true
 		ErrorAction = 'SilentlyContinue'
 	}
-	Get-ChildItem @downloadDirParams -ErrorAction SilentlyContinue | Remove-File -DelPeriod 0
+	# * 番組と一緒に保存した字幕ファイルは、残す
+	Get-ChildItem @downloadDirParams -ErrorAction SilentlyContinue | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-LeftoverFile -BaseDir $script:downloadBaseDir
 }
 
 # 移動先
@@ -168,17 +176,15 @@ $toastUpdateParams.Title = $script:saveBaseDir
 $toastUpdateParams.Rate = 1
 Update-ProgressToast @toastUpdateParams
 if ($script:cleanupSaveBaseDir -and $script:saveBaseDir) {
-	$script:saveDirArray = $script:saveBaseDirArray.ToArray()
-	$saveDirArray | ForEach-Object {
-		$saveDir = $_
+	# * 移動先が1つのときは$script:saveBaseDirArrayが配列ではなく文字列になるため、@()で包んで列挙する
+	foreach ($saveDir in @($script:saveBaseDirArray)) {
 		$saveDirParams = @{
 			Path    = $saveDir
-			Include = @('*.ytdl', '*.jpg', '*.webp', '*.srt', '*.vtt', '*.part*', '*.m4a-Frag*',
-				'*.live_chat.json', '*.temp.mp4', '*.temp.ts', '*.mp4-Frag*', '*.ts-Frag*')
+			Include = $trashFileNames
 			File    = $true
 			Recurse = $true
 		}
-		Get-ChildItem @saveDirParams | Remove-File -DelPeriod 0
+		Get-ChildItem @saveDirParams | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-LeftoverFile -BaseDir $saveDir
 	}
 }
 
@@ -195,68 +201,22 @@ Show-ProgressToast @toastShowParams
 if ($script:forceSingleDownload) {
 	Write-Warning ($script:msg.DisclaimerForForceDownloadFlag)
 } else {
-	# ダウンロード先にディレクトリがない場合はスキップ
-	$workDirEntities = @(Get-ChildItem -LiteralPath $script:downloadBaseDir)
-	if ($workDirEntities.Count -eq 0) { return }
-
-	# ダウンロード対象外番組が登録されていない場合はスキップ
-	$ignoreTitles = @(Read-IgnoreList)
+	# ダウンロード先にディレクトリがない場合や、ダウンロード対象外番組が登録されていない場合は、この処理(2/3)だけをスキップ
+	# * ここでreturnすると、以降の空ディレクトリの削除(3/3)と完了処理まで実行されなくなる
+	$workDirEntities = @(Get-ChildItem -LiteralPath $script:downloadBaseDir | Where-Object { !(Test-TrashPath -Path $_.FullName) })
+	$ignoreTitles = @(if ($workDirEntities.Count -ne 0) { Read-IgnoreList })
 	$ignoreDirs = New-Object System.Collections.Generic.List[Object]
-	if ($ignoreTitles.Count -eq 0) { return }
 
-	# 削除対象の特定
-	foreach ($ignoreTitleRaw in $ignoreTitles) {
-		$ignoreTitle = $ignoreTitleRaw.Normalize([Text.NormalizationForm]::FormC)
-		$filteredDirs = $workDirEntities.Where({ Test-IgnoreMatch -Pattern $ignoreTitle -Target @($_.Name.Normalize([Text.NormalizationForm]::FormC)) -Mode Wildcard })
-		foreach ($filteredDir in $filteredDirs) {
-			$ignoreDirs.Add($filteredDir)
-			Update-IgnoreList $ignoreTitle
-		}
+	if ($ignoreTitles.Count -ne 0) {
+		# 削除対象の特定(Test-IgnoreMatchを行数 x フォルダ数回呼ぶと数分かかるため、一括判定する)
+		$matchResult = Find-IgnoreMatchedIndex -Name $workDirEntities.Name -IgnoreTitle $ignoreTitles
+		foreach ($i in $matchResult.Index) { $ignoreDirs.Add($workDirEntities[$i]) }
+		# 使用した番組のリスト並べ替えは、タイトルごとに1回だけ行う
+		foreach ($usedTitle in $matchResult.UsedTitle) { Update-IgnoreList $usedTitle }
 	}
 
-	#----------------------------------------------------------------------
-	if ($ignoreDirs.Count -ne 0) {
-		if ($script:enableMultithread) {
-			Write-Debug ('Multithread Processing Enabled')
-			# 並列化が有効の場合は並列化
-			$ignoreDirs | ForEach-Object -Parallel {
-				$ignoreNum = ([Array]::IndexOf($using:ignoreDirs, $_)) + 1
-				$ignoreTotal = $using:ignoreDirs.Count
-				Write-Output ('　{0}/{1} - {2}' -f $ignoreNum, $ignoreTotal, $_.Name)
-				try { Remove-Item -LiteralPath $_ -Recurse -Force | Out-Null }
-				catch { Write-Warning ($script:msg.FileCannotBeDeleted) }
-			} -ThrottleLimit $script:multithreadNum
-		} else {
-			# 並列化が無効の場合は従来型処理
-			$ignoreNum = 0
-			$ignoreTotal = $ignoreDirs.Count
-			$totalStartTime = Get-Date
-			foreach ($ignoreDir in $ignoreDirs) {
-				$ignoreNum++
-				# 処理時間の推計
-				$secElapsed = (Get-Date) - $totalStartTime
-				$secRemaining = -1
-				if ($ignoreNum -ne 1) {
-					$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $ignoreNum) * ($ignoreTotal - $ignoreNum))
-					$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-					$progressRate = [Float]($ignoreNum / $ignoreTotal)
-				} else { $minRemaining = '' ; $progressRate = 0 }
-
-				$toastUpdateParams.Title = $ignoreDir.Name
-				$toastUpdateParams.Rate = $progressRate
-				$toastUpdateParams.LeftText = ('{0}/{1}' -f $ignoreNum, $ignoreTotal)
-				$toastUpdateParams.RightText = $minRemaining
-				Update-ProgressToast @toastUpdateParams
-
-				Write-Output ('　{0}/{1} - {2}' -f $ignoreNum, $ignoreTotal, $ignoreDir.Name)
-				try { Remove-Item -LiteralPath $ignoreDir -Recurse -Force | Out-Null }
-				catch { Write-Warning ($script:msg.FileCannotBeDeleted) }
-			}
-		}
-	}
+	Remove-DirectoryWithProgress -Directory $ignoreDirs -FailureMessage $script:msg.FileCannotBeDeleted -ToastGroup 'Delete' -NameOnly -TrashBaseDir $script:downloadBaseDir
 }
-
-#----------------------------------------------------------------------
 
 #======================================================================
 # 3/3空ディレクトリと隠しファイルしか入っていないディレクトリを一気に削除
@@ -267,59 +227,7 @@ Write-Output ($script:msg.DeleteEmptyDirs)
 $toastShowParams.Text2 = $script:msg.DeleteTrashesStep3
 Show-ProgressToast @toastShowParams
 
-if ($script:emptyDownloadBaseDir) {
-	try {
-		$emptyDirs = New-Object System.Collections.Generic.List[String]
-		foreach ($dir in (Get-ChildItem -Path $script:downloadBaseDir -Directory -Recurse -ErrorAction SilentlyContinue)) {
-			$files = $dir.GetFileSystemInfos()
-			$visibleFiles = @($files | Where-Object { -not $_.Attributes.HasFlag([System.IO.FileAttributes]::Hidden) })
-			if ($visibleFiles.Count -eq 0) { $emptyDirs.Add($dir.FullName) }
-		}
-	} catch { $emptyDirs = @() }
-	$emptyDirTotal = $emptyDirs.Count
-
-	#----------------------------------------------------------------------
-	if ($emptyDirTotal -ne 0) {
-		if ($script:enableMultithread) {
-			Write-Debug ('Multithread Processing Enabled')
-			# 並列化が有効の場合は並列化
-			$emptyDirs | ForEach-Object -Parallel {
-				$emptyDirNum = ([Array]::IndexOf($using:emptyDirs, $_)) + 1
-				$emptyDirTotal = $using:emptyDirs.Count
-				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $_)
-				try { Remove-Item -LiteralPath $_ -Recurse -Force | Out-Null }
-				catch { Write-Warning ($script:msg.DeleteEmptyDirsFailed -f $_) }
-			} -ThrottleLimit $script:multithreadNum
-		} else {
-			# 並列化が無効の場合は従来型処理
-			$emptyDirNum = 0
-			$emptyDirTotal = $emptyDirs.Count
-			$totalStartTime = Get-Date
-			foreach ($dir in $emptyDirs) {
-				$emptyDirNum++
-				# 処理時間の推計
-				$secElapsed = (Get-Date) - $totalStartTime
-				$secRemaining = -1
-				if ($emptyDirNum -ne 1) {
-					$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $emptyDirNum) * ($emptyDirTotal - $emptyDirNum))
-					$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-					$progressRate = [Float]($emptyDirNum / $emptyDirTotal)
-				} else { $minRemaining = '' ; $progressRate = 0 }
-
-				$toastUpdateParams.Title = $dir
-				$toastUpdateParams.Rate = $progressRate
-				$toastUpdateParams.LeftText = ('{0}/{1}' -f $emptyDirNum, $emptyDirTotal)
-				$toastUpdateParams.RightText = $minRemaining
-				Update-ProgressToast @toastUpdateParams
-
-				Write-Output ('　{0}/{1} - {2}' -f $emptyDirNum, $emptyDirTotal, $dir)
-				try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue | Out-Null }
-				catch { Write-Warning ($script:msg.DeleteEmptyDirsFailed -f $dir) }
-			}
-		}
-	}
-	#----------------------------------------------------------------------
-}
+if ($script:emptyDownloadBaseDir) { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' }
 
 $toastUpdateParams.Title = $script:msg.DeleteTrash
 $toastUpdateParams.Rate = 1
@@ -327,11 +235,12 @@ $toastUpdateParams.LeftText = ''
 $toastUpdateParams.RightText = $script:msg.Completed
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, toastUpdateParams, saveDir, workDirEntities, ignoreTitles, ignoreDirs, ignoreTitle, filteredDirs, filteredDir, ignoreNum, ignoreTotal, totalStartTime, ignoreDir, secElapsed, secRemaining, minRemaining, progressRate, emptyDirs, emptyDirTotal, emptyDirNum, dir -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, toastUpdateParams, saveDir, workDirEntities, ignoreTitles, ignoreDirs, matchResult, usedTitle, trashFileNames, cleanupDirs -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 
 Write-Output ('')
 Write-Output ($script:msg.LongBoldBorder)
 Write-Output ($script:msg.DeleteTrashCompleted)
+Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 Write-Output ($script:msg.LongBoldBorder)

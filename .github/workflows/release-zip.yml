@@ -1,0 +1,41 @@
+name: Release zip
+
+# 配布用のzip(TVerRec-<バージョン>.zip)を作って、リリースに添付する
+# * zipを確かめてから公開できるように、公開する前に、下書きに添付する
+#
+# 公開の手順
+#	1. masterへのマージのあと、リリースを作り、「Save draft」で下書きとして保存する(タグは v4.0.0 の形、Targetはmaster)
+#	2. Actionsの「Release zip」を開き、「Run workflow」をmasterで実行する
+#	3. 下書きにzipが付いたことを確かめてから、「Publish release」で公開する
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'リリースのタグ(空欄なら、VERSIONから決める。例: v4.0.0)'
+        required: false
+  # 公開したリリースにzipがないとき(手順2を忘れたとき)に、添付を試みて、できなければ知らせる
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  release_zip:
+    name: Attach zip to release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # * タグとその中身を読むため、履歴とタグもすべて取得する
+          fetch-depth: 0
+
+      - name: Make and attach zip
+        run: bash .github/scripts/attach_release_zip.sh "$TAG" "$RUNNER_TEMP/dist"

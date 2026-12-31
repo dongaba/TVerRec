@@ -1,0 +1,11 @@
+{
+	"name": "tverrec-web-test",
+	"private": true,
+	"description": "ブラウザー版GUIの画面(resources/web)と、Chrome拡張機能(resources/crx)のテスト",
+	"scripts": {
+		"test": "node --test --test-concurrency=1 extension.test.js gui.test.js"
+	},
+	"devDependencies": {
+		"playwright": "^1.50.0"
+	}
+}
