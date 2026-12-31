@@ -35,12 +35,16 @@ while [ -n "$parentPIDs" ] ; do
 	childPIDs=""
 	for parentPID in $parentPIDs ; do
 		kill -STOP "$parentPID" 2> /dev/null
-		childPIDs="$childPIDs $(pgrep -P "$parentPID")"
+		for childPID in $(pgrep -P "$parentPID") ; do
+			childPIDs="$childPIDs $childPID"
+		done
 	done
-	parentPIDs=$(echo $childPIDs)
+	parentPIDs=$childPIDs
 	targetPID="$targetPID $parentPIDs"
 done
 
+# PIDは空白区切りで並べ、1つずつの引数に分けて渡すので、引用符で囲まない
+# shellcheck disable=SC2086
 if [ -n "$targetPID" ] ; then
 	echo "kill process:" $targetPID
 	# yt-dlpは、強制終了すると、一時フォルダに展開したファイル(1回につき約85MB)が残るので、自分で片付けて終わらせる

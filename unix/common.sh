@@ -186,6 +186,8 @@ find_loop_processes() {
 	for startPID in $startPIDs ; do
 		loopPID=$(pgrep -P "$startPID" -f 'pwsh.*loop\.ps1')
 		if [ -n "$loopPID" ] ; then
+			# 周回のPIDが複数あるときに1行に並べるため、引用符で囲まない
+			# shellcheck disable=SC2086
 			echo "$startPID" $loopPID
 		fi
 	done

@@ -47,7 +47,7 @@ RUN /bin/bash -c ' \
 	'
 
 #ディレクトリ準備
-RUN mkdir -p -m 777 \
+RUN mkdir -m 777 \
 	/app \
 	/mnt/Temp \
 	/mnt/Work \
@@ -55,7 +55,8 @@ RUN mkdir -p -m 777 \
 
 #ユーザ切り替え
 RUN echo "ubuntu ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers.d/tverrec
-USER ubuntu
+# (ubuntuユーザのUIDは1000。番号で書くと、実行する側が、rootではないことを確かめられる)
+USER 1000
 
 #TVerRecのインストール
 # * beta・devのイメージを作るときは、--build-arg TVERREC_BRANCH=beta のように、ブランチを指定する
@@ -65,6 +66,8 @@ RUN git clone -b "${TVERREC_BRANCH}" https://github.com/dongaba/TVerRec.git
 
 #コンテナ用修正
 WORKDIR /app/TVerRec
+# (「$」で始まる名前は、PowerShellの変数として書き込むので、ここでは展開しない)
+# hadolint ignore=SC2016
 RUN sed -i -e "s|'TVerRec'|'TVerRecContainer'|g" ./conf/system_setting.ps1 \
 	&& sed -i -e "s|\$script:confDir 'keyword.conf'|\$script:containerDir 'keyword.conf'|g" ./src/functions/*.ps1 \
 	&& sed -i -e "s|\$script:confDir 'ignore.conf'|\$script:containerDir 'ignore.conf'|g" ./src/functions/*.ps1 \
