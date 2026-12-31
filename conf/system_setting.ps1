@@ -290,6 +290,11 @@ $script:disableUpdateYoutubedl = $false
 #　ffmpegの配布元の不具合等により自動アップデートがうまく動作しない場合には無効化することが可能です。
 $script:disableUpdateFfmpeg = $false
 
+# TVerRecの新バージョン確認を無効化
+#　起動時にGitHubに問い合わせ、TVerRecの新しいバージョンが公開されていると案内を表示します。(自動更新は行いません)
+#　VPNなどでGitHubにつながりにくく、起動に時間がかかる場合は無効化することが可能です。
+$script:disableCheckTVerRecUpdate = $false
+
 # PowerShellの新バージョン通知を無効化
 #　起動時にPowerShellの新しいバージョンが公開されていると案内を表示します。(自動更新は行いません)
 #　GitHubへの問い合わせは24時間に1回です。案内が不要な場合は無効化することが可能です。

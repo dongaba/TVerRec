@@ -67,7 +67,7 @@ function Get-WebSettingDefinition {
 			'tabVideoFile' = @('addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'ytdlNonTVerFileName')
 			'tabYtdlFfmpeg' = @(
 				'windowShowStyle', 'preferredYoutubedl', 'ffmpegDecodeOption', 'forceSoftwareDecodeFlag', 'simplifiedValidation',
-				'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate', 'ytdlOption',
+				'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckTVerRecUpdate', 'disableCheckPowerShellUpdate', 'ytdlOption',
 				'ytdlHttpHeader', 'ytdlBaseArgs', 'nonTVerYtdlBaseArgs'
 			)
 			'tabGeoIP' = @('proxyUrl', 'ytdlRandomIp')
@@ -87,7 +87,7 @@ function Get-WebSettingDefinition {
 			'deleteSubtitleLessOnMove', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 			'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged', 'skipNonMainEpisode',
 			'addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'forceSoftwareDecodeFlag',
-			'simplifiedValidation', 'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate',
+			'simplifiedValidation', 'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckTVerRecUpdate', 'disableCheckPowerShellUpdate',
 			'ytdlRandomIp', 'scheduleStop'
 		)
 		Options        = @{

@@ -247,12 +247,14 @@ function Invoke-TVerRecUpdateCheck {
 			3. 新しいバージョンがある場合は更新を促す
 			4. 変更履歴を表示
 			5. 必要に応じてアップデーターを取得
+			`$script:disableCheckTVerRecUpdate`が`$true`の場合は確認しません。
 	#>
 	[OutputType([Void])]
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$progressPreference = 'silentlyContinue'
 	Invoke-StatisticsCheck -Operation 'launch'
+	if ($script:disableCheckTVerRecUpdate) { return }
 	# TVerRecの最新バージョン取得
 	$repo = 'dongaba/TVerRec'
 	$releases = ('https://api.github.com/repos/{0}/releases' -f $repo)

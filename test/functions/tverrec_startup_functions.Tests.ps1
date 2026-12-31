@@ -541,7 +541,7 @@ Describe 'Invoke-TVerRecUpdateCheck' {
 	BeforeAll {
 		$script:utc = @{}
 		$script:utcDefinedUnblock = $false
-		foreach ($n in 'timeoutSec', 'appVersion', 'scriptRoot') { $script:utc[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' } }
+		foreach ($n in 'timeoutSec', 'appVersion', 'scriptRoot', 'disableCheckTVerRecUpdate') { $script:utc[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' } }
 		# * Linux/macOSにはUnblock-Fileがないため、モックできるよう関数を用意する
 		if (!(Get-Command Unblock-File -ErrorAction SilentlyContinue)) { function global:Unblock-File { param($LiteralPath) } ; $script:utcDefinedUnblock = $true }
 	}
@@ -555,6 +555,7 @@ Describe 'Invoke-TVerRecUpdateCheck' {
 	BeforeEach {
 		$script:timeoutSec = 5
 		$script:appVersion = '3.5.0'
+		$script:disableCheckTVerRecUpdate = $false
 		$script:scriptRoot = Join-Path $TestDrive 'src'
 		New-Item -ItemType Directory -Path (Join-Path $script:scriptRoot 'functions') -Force | Out-Null
 		Mock Invoke-StatisticsCheck {}
@@ -567,6 +568,15 @@ Describe 'Invoke-TVerRecUpdateCheck' {
 	It '最新リリースが現在と同じなら、警告も更新スクリプトの取得もしないこと' {
 		Mock Invoke-RestMethod { @(New-FakeRelease 'v3.5.0') }
 		$out = @(Invoke-TVerRecUpdateCheck)
+		Should -Invoke Write-Warning -Times 0 -Exactly
+		Should -Invoke Invoke-WebRequest -Times 0 -Exactly
+		Should -Invoke Invoke-StatisticsCheck -Times 1 -Exactly -ParameterFilter { $Operation -eq 'launch' }
+	}
+	It '確認を無効にしていれば、GitHubに問い合わせず、新しいリリースがあっても何も表示しないこと(起動の統計は残す)' {
+		$script:disableCheckTVerRecUpdate = $true
+		Mock Invoke-RestMethod { @(New-FakeRelease 'v9.9.9') }
+		Invoke-TVerRecUpdateCheck | Should -BeNullOrEmpty
+		Should -Invoke Invoke-RestMethod -Times 0 -Exactly
 		Should -Invoke Write-Warning -Times 0 -Exactly
 		Should -Invoke Invoke-WebRequest -Times 0 -Exactly
 		Should -Invoke Invoke-StatisticsCheck -Times 1 -Exactly -ParameterFilter { $Operation -eq 'launch' }
