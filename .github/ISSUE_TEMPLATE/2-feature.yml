@@ -1,0 +1,25 @@
+name: 機能の要望 / Feature request
+description: 新しい機能や、今の機能の改善の提案
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 困っていること / Problem
+      description: どんなときに、何が不便ですか。
+      placeholder: |
+        例: 一括ダウンロードで、保存済みのドラマの再配信まで保存されてしまう
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: ほしい機能 / What you would like
+      description: どうなるとうれしいですか。思いつく範囲でかまいません。
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: 今のやり方 / Current workaround
+      description: 今はどうしのいでいるか、似た機能を試したかなどがあれば、書いてください。

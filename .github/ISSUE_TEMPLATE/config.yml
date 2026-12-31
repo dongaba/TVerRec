@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使い方の質問 / Questions
+    url: https://github.com/dongaba/TVerRec/discussions/categories/q-a
+    about: 使い方が分からないときや、不具合かどうか分からないときは、Discussionsへどうぞ。
+  - name: うまく動かないとき / Troubleshooting
+    url: https://github.com/dongaba/TVerRec/wiki/%E3%81%86%E3%81%BE%E3%81%8F%E5%8B%95%E3%81%8B%E3%81%AA%E3%81%84%E3%81%A8%E3%81%8D
+    about: よくある問題と直し方をWikiにまとめています。報告の前に確かめてください。
+  - name: 脆弱性の報告 / Security vulnerability
+    url: https://github.com/dongaba/TVerRec/security/advisories/new
+    about: 脆弱性は、公開のIssueに書かず、こちらから非公開で知らせてください。
