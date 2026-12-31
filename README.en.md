@@ -134,7 +134,7 @@ Start TVerRec with the file below, and the screen opens in your web browser. The
 Adding Tailscale makes TVerRec even handier. Leave TVerRec running on your PC, and watch programs or start downloads from the device in your hand, even away from home. TVerRec is not opened to your home network or the internet. Only devices that are connected through Tailscale and that you allow can open it.
 
 1. Install [Tailscale](https://tailscale.com/download) on the PC running TVerRec and on the other device, and sign in with the same account.
-2. On the PC, choose Watch > Open on another device > Turn on.
+2. On the PC, choose Watch > Open on another device > Let other devices connect.
 3. Open the URL shown there on the other device, then choose Allow next to its name on the PC. You do this once per device.
 
 For details, see [ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) on the Wiki. This does not work when TVerRec runs on Docker.
