@@ -78,6 +78,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .news-level { display: inline-block; margin-right: 8px; padding: 0 8px; border-radius: 999px; font-size: 12px; font-weight: 600; color: var(--panel); background: var(--log-Information); }
 .news-warning .news-level { background: var(--log-Warning); }
 .news-critical .news-level { background: var(--log-Error); }
+.news-update { border-left-color: var(--log-Debug); }
+.news-update .news-level { background: var(--log-Debug); }
 .news-body { margin: 4px 0 0; white-space: pre-line; }
 .news-link { display: inline-block; margin-top: 4px; }
 .brand img { display: block; flex: none; height: 40px; width: auto; }

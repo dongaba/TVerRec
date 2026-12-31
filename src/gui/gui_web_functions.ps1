@@ -165,7 +165,7 @@ function Initialize-WebGuiState {
 	# AIの便利機能(gui_web_assist_functions.ps1)。Expiringは、配信が終わりそうな番組を調べた結果、Proposalsは、確認を待っているAIからの提案、Subtitleは、字幕を調べている処理
 	$script:webExpiring = $null
 	# 運営からのお知らせ。Atは、控えを読んだ日時、Itemsは、画面に出すお知らせ、Jobは、取得し直している処理
-	$script:webNotice = @{ At = [DateTime]::MinValue ; Items = @() ; Job = $null }
+	$script:webNotice = @{ At = [DateTime]::MinValue ; IsEnabled = $false ; Items = @() ; Job = $null }
 	$script:webExpiringJob = $null
 	$script:webProposals = [System.Collections.Generic.List[Object]]::new()
 	$script:webSavedEpisode = $null
@@ -460,11 +460,12 @@ function Get-WebStateData {
 function Get-WebNotice {
 	<#
 		.SYNOPSIS
-			画面の上に出す、運営からのお知らせを返します。
+			画面の上に出す、運営からのお知らせと、新しい版のお知らせを返します。
 
 		.DESCRIPTION
 			画面は1秒ごとに状態を取りに来るので、控え(db/notice.json)を読むのは1分に1回にします。
 			前に取得してから時間が過ぎていれば、裏で取得し直します(画面を止めないため)。新しいお知らせは、次に控えを読んだときから返します。
+			新しい版のお知らせは、起動時と、各処理を始めたときに確認した結果(db/update_check.json)から作り、運営からのお知らせの後に並べます。
 
 		.OUTPUTS
 			[Object[]]
@@ -472,7 +473,8 @@ function Get-WebNotice {
 	#>
 	[OutputType([Object[]])]
 	Param ()
-	if (!(Test-Path Function:Test-TVerRecNoticeEnabled) -or !(Test-TVerRecNoticeEnabled)) { return @() }
+	if (!(Test-Path Function:Test-TVerRecNoticeEnabled)) { return @() }
+	$isEnabled = Test-TVerRecNoticeEnabled
 	$now = [DateTime]::Now
 	$job = $script:webNotice.Job
 	if (($null -ne $job) -and ([String]$job.State -in 'Completed', 'Failed', 'Stopped')) {
@@ -480,10 +482,12 @@ function Get-WebNotice {
 		$script:webNotice.Job = $null
 		$script:webNotice.At = [DateTime]::MinValue
 	}
-	if ([Math]::Abs(($now - $script:webNotice.At).TotalSeconds) -ge 60) {
+	# お知らせの確認の設定が変わったら、1分を待たずに読み直す
+	if (([Math]::Abs(($now - $script:webNotice.At).TotalSeconds) -ge 60) -or ($isEnabled -ne $script:webNotice.IsEnabled)) {
 		$script:webNotice.At = $now
-		$script:webNotice.Items = @(Get-TVerRecNotice -Now $now)
-		if (($null -eq $script:webNotice.Job) -and ($now -ge (Read-TVerRecNoticeCache -Path $script:noticeFilePath).nextCheckAt)) {
+		$script:webNotice.IsEnabled = $isEnabled
+		$script:webNotice.Items = @(@(Get-TVerRecNotice -Now $now) + @(Get-TVerRecUpdateNotice))
+		if ($isEnabled -and ($null -eq $script:webNotice.Job) -and ($now -ge (Read-TVerRecNoticeCache -Path $script:noticeFilePath).nextCheckAt)) {
 			$arguments = @(
 				(Join-Path $script:scriptRoot 'functions/tverrec_notice_functions.ps1'), [String]$script:noticeFilePath,
 				$(if (Test-Path Variable:Script:noticeUrl) { [String]$script:noticeUrl } else { '' }), $(if (Test-Path Variable:Script:timeoutSec) { [Int]$script:timeoutSec } else { 0 })
@@ -504,6 +508,9 @@ function Hide-WebNotice {
 		.SYNOPSIS
 			画面で閉じたお知らせを、控えに残します。閉じたお知らせは、GUIにもCUIにも出しません。
 
+		.DESCRIPTION
+			新しい版のお知らせを閉じたときは、その版のお知らせを、画面の上に出さなくなります(起動したときの案内は、これまでどおり出します)。
+
 		.PARAMETER Id
 			お知らせの番号。
 
@@ -512,8 +519,10 @@ function Hide-WebNotice {
 	#>
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][String]$Id)
-	if (!(Test-Path Function:Test-TVerRecNoticeEnabled) -or !(Test-TVerRecNoticeEnabled)) { return }
-	Set-TVerRecNoticeDismissed -Path $script:noticeFilePath -Id $Id
+	if (!(Test-Path Function:Test-TVerRecNoticeEnabled)) { return }
+	$update = Get-TVerRecUpdateNotice
+	if ($update -and ($Id -ceq $update.id)) { Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Dismissed (Read-TVerRecUpdateCheck -Path $script:updateCheckFilePath).tag }
+	elseif (Test-TVerRecNoticeEnabled) { Set-TVerRecNoticeDismissed -Path $script:noticeFilePath -Id $Id }
 	$script:webNotice.At = [DateTime]::MinValue
 }
 

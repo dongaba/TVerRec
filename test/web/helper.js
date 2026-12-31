@@ -21,7 +21,7 @@ function copyApp() {
 }
 
 // 仮のフォルダに、設定と、通信しないための差し替えを書く
-function prepareApp(root, { notices = null } = {}) {
+function prepareApp(root, { notices = null, updateTag = '' } = {}) {
 	const dir = (name) => path.join(root, name).replace(/'/g, "''");
 	fs.writeFileSync(path.join(root, 'conf', 'user_setting.ps1'), [
 		`$script:downloadBaseDir = '${dir('download')}'`,
@@ -46,6 +46,8 @@ function prepareApp(root, { notices = null } = {}) {
 		const nextCheckAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
 		fs.writeFileSync(path.join(root, 'db', 'notice.json'), JSON.stringify({ nextCheckAt, notices, dismissed: [], shown: {} }));
 	}
+	// 新しい版が公開されていることにする(確認した結果の控えだけを置く)
+	if (updateTag) fs.writeFileSync(path.join(root, 'db', 'update_check.json'), JSON.stringify({ tag: updateTag, dismissed: '' }));
 }
 
 // TVerRecのブラウザー版GUIを起動して、開くURLを返す

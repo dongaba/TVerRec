@@ -2770,3 +2770,66 @@ Describe '運営からのお知らせ' {
 		Should -Invoke Start-ThreadJob -Times 0 -Exactly
 	}
 }
+
+Describe '新しい版のお知らせ' {
+	BeforeEach {
+		$script:unSaved = $script:appVersion
+		$script:appVersion = '4.0.0'
+		$script:preferredLanguage = 'ja-JP'
+		$script:disableCheckNotice = $false
+		$script:disableCheckTVerRecUpdate = $false
+		$name = [Guid]::NewGuid().ToString('N')
+		$script:noticeFilePath = Join-Path $TestDrive ('notice-{0}.json' -f $name)
+		$script:updateCheckFilePath = Join-Path $TestDrive ('update-{0}.json' -f $name)
+		Update-TVerRecNoticeCache -Path $script:noticeFilePath -Fetch { '{"notices":[{"id":"n1","level":"info","title":{"ja":"お知らせ"}}]}' } | Out-Null
+		Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag 'v4.0.1'
+		$script:webNotice.At = [DateTime]::MinValue
+		Mock Start-ThreadJob { }
+	}
+	AfterEach { $script:appVersion = $script:unSaved ; $script:preferredLanguage = '' ; $script:noticeFilePath = '' ; $script:updateCheckFilePath = '' }
+
+	It '新しい版が公開されていれば、運営からのお知らせの後に、版と更新の方法とリンクを返すこと' {
+		Mock Get-TVerRecNoticePlatform { 'windows' }
+		$notices = @((Invoke-TestWebApi -Path '/api/state').Data.notices)
+		$notices.id | Should -Be @('n1', 'tverrec-update-v4.0.1')
+		$notices[1].level | Should -Be 'update'
+		$notices[1].title | Should -Match '4\.0\.1.*4\.0\.0'
+		$notices[1].body | Should -Match 'win/update_tverrec\.cmd'
+		$notices[1].url | Should -Be 'https://github.com/dongaba/TVerRec/releases/tag/v4.0.1'
+	}
+
+	It 'OSに合った更新の方法を返すこと(<Platform>)' -ForEach @(@{ Platform = 'macos' ; Expected = 'unix/update_tverrec\.sh' } ; @{ Platform = 'docker' ; Expected = 'コンテナ' }) {
+		Mock Get-TVerRecNoticePlatform { $Platform }
+		(Get-TVerRecUpdateNotice).body | Should -Match $Expected
+	}
+
+	It '同じ版、古い版、読めない控えのときは、返さないこと(<Tag>)' -ForEach @(@{ Tag = 'v4.0.0' } ; @{ Tag = 'v3.4.9' } ; @{ Tag = '"><script>' } ; @{ Tag = '' }) {
+		Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag $Tag
+		Get-TVerRecUpdateNotice | Should -BeNullOrEmpty
+		Set-Content -LiteralPath $script:updateCheckFilePath -Value 'broken'
+		Get-TVerRecUpdateNotice | Should -BeNullOrEmpty
+	}
+
+	It '閉じた版は返さず、さらに新しい版が公開されたら、また返すこと' {
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/notice' -Body @{ id = 'tverrec-update-v4.0.1' }).Status | Should -Be 200
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).id | Should -Be @('n1')
+		# 同じ版をもう一度確認しても、閉じたことを忘れない
+		Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag 'v4.0.1'
+		Get-TVerRecUpdateNotice | Should -BeNullOrEmpty
+		Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag 'v4.0.2'
+		(Get-TVerRecUpdateNotice).id | Should -Be 'tverrec-update-v4.0.2'
+	}
+
+	It '運営からのお知らせだけを無効にしても、新しい版は知らせ、閉じられること' {
+		$script:disableCheckNotice = $true
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).id | Should -Be @('tverrec-update-v4.0.1')
+		Hide-WebNotice -Id 'tverrec-update-v4.0.1'
+		@(Get-WebNotice).Count | Should -Be 0
+		Should -Invoke Start-ThreadJob -Times 0 -Exactly
+	}
+
+	It '新しい版の確認を無効にしているときは、新しい版だけを返さないこと' {
+		$script:disableCheckTVerRecUpdate = $true
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).id | Should -Be @('n1')
+	}
+}

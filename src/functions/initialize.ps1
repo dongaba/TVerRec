@@ -171,7 +171,8 @@ if (Test-Path (Join-Path $script:scriptRoot '../log/updater_update.txt')) {
 	} catch { Write-Warning ($script:msg.UpdateUpdaterFailed) }
 }
 
-# TVerRecの最新化チェック
+# TVerRecの最新化チェック(確認した最新の版と、画面で閉じた版の控えのパス)
+$script:updateCheckFilePath = Join-Path $script:dbDir 'update_check.json'
 Invoke-TVerRecUpdateCheck
 if (!$?) { Write-Warning ($script:msg.TVerRecVersionCheckFailed) }
 

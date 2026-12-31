@@ -2609,7 +2609,7 @@ function sumProposal() {
 	$('proposalYes').disabled = ids.size === 0;
 }
 
-// 運営からのお知らせ。文字とリンクだけを出す(リンクは、TVerRecがhttpsのものだけを通している)
+// 運営からのお知らせと、新しい版のお知らせ。文字とリンクだけを出す(リンクは、TVerRecがhttpsのものだけを通している)
 let noticeShown = '';
 function showNotices(notices) {
 	// 同じ内容を書き直すと、読み上げソフトが何度も読むので、変わったときだけ書く
@@ -2617,7 +2617,7 @@ function showNotices(notices) {
 	if (key === noticeShown) return;
 	noticeShown = key;
 	$('notices').hidden = notices.length === 0;
-	$('notices').replaceChildren(...notices.map((notice) => el('article', { className: `news news-${notice.level}`, role: notice.level === 'info' ? 'status' : 'alert' }, [
+	$('notices').replaceChildren(...notices.map((notice) => el('article', { className: `news news-${notice.level}`, role: ['info', 'update'].includes(notice.level) ? 'status' : 'alert' }, [
 		el('div', { className: 'news-text' }, [
 			el('strong', { className: 'news-title' }, [el('span', { className: 'news-level', textContent: label(`NoticeLevel_${notice.level}`) }), notice.title]),
 			...(notice.body ? [el('p', { className: 'news-body', textContent: notice.body })] : []),

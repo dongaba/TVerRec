@@ -572,6 +572,18 @@ Describe 'Invoke-TVerRecUpdateCheck' {
 		Should -Invoke Invoke-WebRequest -Times 0 -Exactly
 		Should -Invoke Invoke-StatisticsCheck -Times 1 -Exactly -ParameterFilter { $Operation -eq 'launch' }
 	}
+	It '確認した最新の版を、画面の上に出すために残すこと。残せなくても、確認は続けること' {
+		. (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'src/functions/tverrec_notice_functions.ps1')
+		Mock Invoke-RestMethod { @((New-FakeRelease 'v9.9.9' -Pre $true), (New-FakeRelease 'v3.6.0'), (New-FakeRelease 'v3.5.0')) }
+		try {
+			$script:updateCheckFilePath = Join-Path $TestDrive 'update_check.json'
+			Invoke-TVerRecUpdateCheck | Out-Null
+			(Read-TVerRecUpdateCheck -Path $script:updateCheckFilePath).tag | Should -Be 'v3.6.0'
+			$script:updateCheckFilePath = Join-Path $TestDrive 'no-such-dir/update_check.json'
+			{ Invoke-TVerRecUpdateCheck | Out-Null } | Should -Not -Throw
+			Should -Invoke Write-Warning -ParameterFilter { $Message -eq ($script:msg.ToolRemoteVersion -f '3.6.0') } -Times 2 -Exactly
+		} finally { $script:updateCheckFilePath = '' }
+	}
 	It '確認を無効にしていれば、GitHubに問い合わせず、新しいリリースがあっても何も表示しないこと(起動の統計は残す)' {
 		$script:disableCheckTVerRecUpdate = $true
 		Mock Invoke-RestMethod { @(New-FakeRelease 'v9.9.9') }

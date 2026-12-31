@@ -247,6 +247,7 @@ function Invoke-TVerRecUpdateCheck {
 			3. 新しいバージョンがある場合は更新を促す
 			4. 変更履歴を表示
 			5. 必要に応じてアップデーターを取得
+			最新バージョンは、ブラウザー版GUIの画面の上にも出すために、`$script:updateCheckFilePath`に残します。
 			`$script:disableCheckTVerRecUpdate`が`$true`の場合は確認しません。
 	#>
 	[OutputType([Void])]
@@ -267,6 +268,8 @@ function Invoke-TVerRecUpdateCheck {
 	$latestVersion = $appReleases[0].Tag_Name.Trim('v', ' ')	# v1.2.3 → 1.2.3
 	# バージョン判定
 	$versionUp = (Compare-Version $latestVersion $script:appVersion) -gt 0
+	# ブラウザー版GUIの画面の上に出すために、確認した結果を残す
+	if ((Test-Path Variable:Script:updateCheckFilePath) -and $script:updateCheckFilePath) { Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag ([String]$appReleases[0].Tag_Name) }
 	# バージョンアップメッセージ
 	if ($versionUp) {
 		[Console]::ForegroundColor = 'Green'

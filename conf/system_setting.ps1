@@ -291,7 +291,7 @@ $script:disableUpdateYoutubedl = $false
 $script:disableUpdateFfmpeg = $false
 
 # TVerRecの新バージョン確認を無効化
-#　起動時にGitHubに問い合わせ、TVerRecの新しいバージョンが公開されていると案内を表示します。(自動更新は行いません)
+#　起動時にGitHubに問い合わせ、TVerRecの新しいバージョンが公開されていると案内を表示します。GUIでは、画面の上にも表示します。(自動更新は行いません)
 #　VPNなどでGitHubにつながりにくく、起動に時間がかかる場合は無効化することが可能です。
 $script:disableCheckTVerRecUpdate = $false
 

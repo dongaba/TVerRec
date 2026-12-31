@@ -8,6 +8,7 @@ const { chromium } = require('playwright');
 const { copyApp, prepareApp, startGui } = require('./helper.js');
 
 const notice = (id, level, title, more = {}) => ({ id, level, title: { ja: title, en: title }, body: { ja: '', en: '' }, url: '', from: '', until: '', minVersion: '', maxVersion: '', os: [], ...more });
+const UPDATE_TITLE = () => `新しい版TVerRec 99.0.0 が公開されています(今の版は ${fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim()})`;
 let root;
 let gui;
 let browser;
@@ -35,6 +36,7 @@ before(async () => {
 			notice('test-info', 'info', '別のお知らせ'),
 			notice('test-old-version', 'warning', '古い版だけのお知らせ', { maxVersion: '0.0.1' }),
 		],
+		updateTag: 'v99.0.0',
 	});
 	gui = await startGui(root, 18765 + Math.floor(Math.random() * 1000));
 	browser = await chromium.launch();
@@ -60,18 +62,31 @@ test('メイン画面に、版と処理のボタンを、日本語で表示す�
 test('運営からのお知らせを、重要なものから順に表示し、閉じると、開き直しても出ないこと', async () => {
 	const page = await openPage();
 	await page.waitForSelector('#notices:not([hidden]) .news');
-	assert.deepEqual(await page.locator('.news-title').allTextContents(), ['緊急TVerの変更で、ダウンロードできなくなっています', '情報別のお知らせ']);
+	assert.deepEqual(await page.locator('.news-title').allTextContents(), ['緊急TVerの変更で、ダウンロードできなくなっています', '情報別のお知らせ', UPDATE_TITLE()]);
 	assert.equal(await page.textContent('.news-critical .news-body'), '対応した版を準備しています。');
 	const link = page.locator('.news-critical .news-link');
 	assert.equal(await link.getAttribute('href'), 'https://github.com/dongaba/TVerRec/issues');
 	assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
 	await page.click('.news-critical button');
-	await page.waitForFunction(() => document.querySelectorAll('.news').length === 1);
+	await page.waitForFunction(() => document.querySelectorAll('.news').length === 2);
 	await page.reload();
 	await page.waitForSelector('#notices:not([hidden]) .news');
-	assert.deepEqual(await page.locator('.news-title').allTextContents(), ['情報別のお知らせ']);
+	assert.deepEqual(await page.locator('.news-title').allTextContents(), ['情報別のお知らせ', UPDATE_TITLE()]);
 	const saved = JSON.parse(fs.readFileSync(path.join(root, 'db', 'notice.json'), 'utf8'));
 	assert.deepEqual(saved.dismissed, ['test-critical']);
+	await page.context().close();
+});
+
+test('新しい版のお知らせに、更新の方法とリンクを表示し、閉じると、開き直しても出ないこと', async () => {
+	const page = await openPage();
+	await page.waitForSelector('.news-update');
+	assert.match(await page.textContent('.news-update .news-body'), /「終了」.*update_tverrec/);
+	assert.equal(await page.getAttribute('.news-update .news-link', 'href'), 'https://github.com/dongaba/TVerRec/releases/tag/v99.0.0');
+	await page.click('.news-update button');
+	await page.waitForFunction(() => !document.querySelector('.news-update'));
+	await page.reload();
+	await page.waitForSelector('#notices:not([hidden]) .news');
+	assert.equal(await page.locator('.news-update').count(), 0);
 	await page.context().close();
 });
 

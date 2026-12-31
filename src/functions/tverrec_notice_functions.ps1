@@ -500,3 +500,105 @@ function Show-TVerRecNotice {
 		Set-TVerRecNoticeShown -Path $script:noticeFilePath -Id @($notices.ForEach({ $_.id })) -Now $Now
 	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
 }
+
+#----------------------------------------------------------------------
+# 新しい版のお知らせ(ブラウザー版GUIの画面の上に出す)
+#----------------------------------------------------------------------
+function Read-TVerRecUpdateCheck {
+	<#
+		.SYNOPSIS
+			確認した最新の版の控えを読みます。なければ(壊れていれば)、空の控えを返します。
+
+		.PARAMETER Path
+			控えのファイルの場所。
+
+		.OUTPUTS
+			[Hashtable]
+			tag(最新のリリースのタグ)、dismissed(画面で閉じた版のタグ)
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $true)][String]$Path)
+	$check = @{ tag = '' ; dismissed = '' }
+	try {
+		if (![System.IO.File]::Exists($Path)) { return $check }
+		$data = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($Path)) -AsHashtable -ErrorAction Stop
+		if ($data -isnot [System.Collections.IDictionary]) { return $check }
+		foreach ($name in 'tag', 'dismissed') { if ($data.Contains($name) -and ($data[$name] -is [String]) -and ($data[$name] -cmatch '\Av?\d[0-9A-Za-z._-]{0,39}\z')) { $check[$name] = $data[$name] } }
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	return $check
+}
+
+function Save-TVerRecUpdateCheck {
+	<#
+		.SYNOPSIS
+			確認した最新の版か、画面で閉じた版を、控えに残します。書けなくても、例外を出しません。
+
+		.PARAMETER Path
+			控えのファイルの場所。
+
+		.PARAMETER Tag
+			最新のリリースのタグ。省略すると、前の値を残します。
+
+		.PARAMETER Dismissed
+			画面で閉じた版のタグ。省略すると、前の値を残します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[String]$Tag,
+		[String]$Dismissed
+	)
+	$check = Read-TVerRecUpdateCheck -Path $Path
+	$data = [Ordered]@{
+		tag       = if ($PSBoundParameters.ContainsKey('Tag')) { $Tag.Trim() } else { $check.tag }
+		dismissed = if ($PSBoundParameters.ContainsKey('Dismissed')) { $Dismissed } else { $check.dismissed }
+	}
+	# ループ処理では何度も確認するので、変わらないときは書かない
+	if (($data.tag -ceq $check.tag) -and ($data.dismissed -ceq $check.dismissed)) { return }
+	$tempPath = '{0}.{1}.tmp' -f $Path, [Guid]::NewGuid().ToString('N')
+	try {
+		[System.IO.File]::WriteAllText($tempPath, (ConvertTo-Json -InputObject $data))
+		[System.IO.File]::Move($tempPath, $Path, $true)
+	} catch {
+		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
+		try { if ([System.IO.File]::Exists($tempPath)) { [System.IO.File]::Delete($tempPath) } } catch { Write-Debug $_.Exception.Message }
+	}
+}
+
+function Get-TVerRecUpdateNotice {
+	<#
+		.SYNOPSIS
+			新しい版が公開されていれば、画面の上に出すお知らせを返します。通信はしません。
+
+		.DESCRIPTION
+			起動時と、各処理を始めたときに確認した結果(Invoke-TVerRecUpdateCheckが残した控え)を使います。
+			画面で閉じた版は返しません。さらに新しい版が公開されたら、また返します。
+			`$script:disableCheckTVerRecUpdate`が`$true`の場合は、何も返しません。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			id、level(update)、title、body、url。出すものがなければ、何も返しません。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	if (!(Test-Path Variable:Script:updateCheckFilePath) -or !$script:updateCheckFilePath) { return }
+	if ((Test-Path Variable:Script:disableCheckTVerRecUpdate) -and $script:disableCheckTVerRecUpdate) { return }
+	$check = Read-TVerRecUpdateCheck -Path $script:updateCheckFilePath
+	if (!$check.tag -or ($check.tag -ceq $check.dismissed)) { return }
+	if ((Compare-Version $check.tag ([String]$script:appVersion)) -le 0) { return }
+	$body = switch (Get-TVerRecNoticePlatform) {
+		'docker' { $script:msg.WebUpdateBodyDocker }
+		'windows' { $script:msg.WebUpdateBody -f 'win/update_tverrec.cmd' }
+		default { $script:msg.WebUpdateBody -f 'unix/update_tverrec.sh' }
+	}
+	return [Ordered]@{
+		id    = 'tverrec-update-{0}' -f $check.tag
+		level = 'update'
+		title = $script:msg.WebUpdateTitle -f $check.tag.TrimStart('v'), $script:appVersion
+		body  = $body
+		url   = 'https://github.com/dongaba/TVerRec/releases/tag/{0}' -f $check.tag
+	}
+}
