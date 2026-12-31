@@ -139,6 +139,8 @@ try {
 	$devConfFile = Join-Path $script:devDir 'dev_setting.ps1'
 	if (Test-Path $devConfFile) { . $devConfFile ; if ($launchMode -ne 'loop') { Write-Output ($script:msg.DevConfLoaded) } }
 	if (Test-Path $devFunctionFile) { . $devFunctionFile ; if ($launchMode -ne 'loop') { Write-Output ($script:msg.DevFuncLoaded) } }
+	# 秒で書かれた、以前のループ処理の間隔($script:loopCycle)を引き継ぐ
+	Update-LoopInterval -SettingFile (Join-Path $script:confDir 'user_setting.ps1'), $devConfFile
 	Remove-Variable -Name devFunctionFile, devConfFile -ErrorAction SilentlyContinue
 } catch { throw ($script:msg.LoadDevFilesFailed) }
 

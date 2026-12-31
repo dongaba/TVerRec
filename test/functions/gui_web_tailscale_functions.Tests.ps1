@@ -13,6 +13,7 @@ BeforeAll {
 	$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
 	$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/setting_migration_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	# 設定画面の項目の定義が、本編ではない番組の種類(選択肢)を読むために使う
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
@@ -351,7 +352,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 		It '「操作と設定」を許可した端末にも、認証情報を隠して送り、そのまま保存しても、認証情報が変わらないこと' {
 			Mock Update-WebSetting {}
 			$script:webUserSettingFile = Join-Path $TestDrive 'user_setting.ps1'
-			$setting = "`$script:myPlatformUID = 'uid-SECRET-1'`n`$script:myPlatformToken = if (`$IsMacOS) { 'token-SECRET-2' } else { 'token-SECRET-3' }`n#`$script:myMemberSID = 'sid-SECRET-4'`n`$script:loopCycle = 60`n"
+			$setting = "`$script:myPlatformUID = 'uid-SECRET-1'`n`$script:myPlatformToken = if (`$IsMacOS) { 'token-SECRET-2' } else { 'token-SECRET-3' }`n#`$script:myMemberSID = 'sid-SECRET-4'`n`$script:loopIntervalMin = 60`n"
 			[System.IO.File]::WriteAllText($script:webUserSettingFile, $setting)
 			Invoke-TestPeer | Out-Null
 			(Set-TestRight -Body '{"id":"nPad","all":true}').Status | Should -Be 200
@@ -359,7 +360,7 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$local.text | Should -Be $setting
 			$file = (Invoke-TestPeer -Path '/api/file?name=btnUserSettingOpen').Data
 			$file.text | Should -Not -MatchExactly 'SECRET'
-			$file.text | Should -Match 'loopCycle = 60'
+			$file.text | Should -Match 'loopIntervalMin = 60'
 			(Invoke-TestPeer -Path '/api/settings').Text | Should -Not -MatchExactly 'SECRET'
 			# 実行ログに紛れたとき
 			$script:myPlatformToken = 'token-SECRET-2'
@@ -369,9 +370,9 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 				(Invoke-TestPeer -Path '/api/state').Text | Should -Match 'x \*\*\* y'
 			} finally { Remove-Variable -Scope Script -Name 'myPlatformToken' }
 			# 隠したまま、ほかの行だけを変えて保存する
-			$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = $file.text.Replace('loopCycle = 60', 'loopCycle = 90') } | ConvertTo-Json
+			$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = $file.text.Replace('loopIntervalMin = 60', 'loopIntervalMin = 90') } | ConvertTo-Json
 			(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 200
-			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Be $setting.Replace('loopCycle = 60', 'loopCycle = 90')
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Be $setting.Replace('loopIntervalMin = 60', 'loopIntervalMin = 90')
 			# 戻せない印があれば、保存しない
 			$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = "`$script:myPlatformUID = '*hidden-000000000000*'" } | ConvertTo-Json
 			(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 409

@@ -42,7 +42,7 @@ function Get-UserSettingAttribute {
 	Param ()
 	return @(
 		'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'ytdlTimeoutSec',
-		'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopCycle', 'guiStartLoop', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
+		'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopIntervalMin', 'guiStartLoop', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
 		'enableMultithread', 'multithreadNum', 'disableToastNotification', 'rateLimit', 'timeoutSec',
 		'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'execLogRetentionDays', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
 		'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'preferredYoutubedl', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg',
@@ -86,7 +86,7 @@ function ConvertTo-SettingDisplayText {
 			画面に表示する文字列。
 
 		.EXAMPLE
-			ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content (Get-Content ./conf/user_setting.ps1)
+			ConvertTo-SettingDisplayText -Attribute '$script:loopIntervalMin' -Content (Get-Content ./conf/user_setting.ps1)
 	#>
 	[OutputType([String])]
 	Param (
@@ -161,7 +161,7 @@ function Get-UserSettingAssignment {
 			代入文。代入する値は、Rightで参照できます。該当しない行は$null。
 
 		.EXAMPLE
-			(Get-UserSettingAssignment -Attribute '$script:loopCycle' -Line '$script:loopCycle = 3600 # 1時間').Right.Extent.Text
+			(Get-UserSettingAssignment -Attribute '$script:loopIntervalMin' -Line '$script:loopIntervalMin = 60 # 1時間').Right.Extent.Text
 	#>
 	[OutputType([System.Management.Automation.Language.AssignmentStatementAst])]
 	Param (
@@ -299,7 +299,7 @@ function ConvertTo-UserSettingLine {
 			user_setting.ps1に書き込む1行。書き込まない場合は$null。
 
 		.EXAMPLE
-			ConvertTo-UserSettingLine -Attribute '$script:loopCycle' -Text '3600'
+			ConvertTo-UserSettingLine -Attribute '$script:loopIntervalMin' -Text '60'
 
 		.EXAMPLE
 			ConvertTo-UserSettingLine -Attribute '$script:rateLimit' -Text '5 * 1024' -ExistingContent (Get-Content ./conf/user_setting.ps1)
@@ -325,7 +325,7 @@ function ConvertTo-UserSettingLine {
 	# * 文字列の設定項目まで数値として書き出すと、先頭の0が失われ、文字列としての処理(TrimEndなど)もエラーになる
 	$numericAttributes = @(
 		'$script:parallelDownloadFileNum', '$script:parallelDownloadNumPerFile', '$script:ytdlTimeoutSec',
-		'$script:minDownloadWorkDirCapacity', '$script:minDownloadBaseDirCapacity', '$script:loopCycle', '$script:execLogRetentionDays', '$script:trashRetentionDays',
+		'$script:minDownloadWorkDirCapacity', '$script:minDownloadBaseDirCapacity', '$script:loopIntervalMin', '$script:execLogRetentionDays', '$script:trashRetentionDays',
 		'$script:multithreadNum', '$script:rateLimit', '$script:timeoutSec',
 		'$script:guiMaxExecLogLines', '$script:histRetentionPeriod', '$script:fileNameLengthMax'
 	)
@@ -428,7 +428,7 @@ function Get-UserSettingOverride {
 			変数名($script:を除いたもの)をキー、行番号を値とするハッシュテーブル。同じ変数が複数あれば、最後の行番号。
 
 		.EXAMPLE
-			(Get-UserSettingOverride -Content (Get-Content ./conf/user_setting.ps1))['loopCycle']
+			(Get-UserSettingOverride -Content (Get-Content ./conf/user_setting.ps1))['loopIntervalMin']
 	#>
 	[OutputType([Hashtable])]
 	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyCollection()][AllowEmptyString()][String[]]$Content)

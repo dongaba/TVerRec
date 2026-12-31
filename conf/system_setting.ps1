@@ -79,9 +79,10 @@ $script:minDownloadWorkDirCapacity = 1000
 #　0を設定する中断しないようになります。
 $script:minDownloadBaseDirCapacity = 1000
 
-# ループ処理の間隔(秒)
-#　ループ処理の実行間隔を指定します。
-$script:loopCycle = 3600
+# ループ処理の間隔(分)
+#　1回分の処理が終わってから、次の回を始めるまで待つ時間を、分で指定します。
+#　以前の$script:loopCycle(秒)が user_setting.ps1 に書かれていれば、分に直して使います。
+$script:loopIntervalMin = 60
 
 # 起動時に、「ループ実行」を自動で始めるPC
 #　GUIを起動したら、「ループ実行」(無限一括ダウンロード)を自動で始めるPCの名前を指定します。例えば $script:guiStartLoop = 'my-pc' と設定します。

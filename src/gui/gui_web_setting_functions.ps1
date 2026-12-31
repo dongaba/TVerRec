@@ -53,7 +53,7 @@ function Get-WebSettingDefinition {
 			'' = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 			'tabOperation' = @(
 				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog',
-				'execLogRetentionDays', 'histRetentionPeriod', 'guiStartLoop', 'loopCycle',
+				'execLogRetentionDays', 'histRetentionPeriod', 'guiStartLoop', 'loopIntervalMin',
 				'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck', 'skipEndedEpisodeInList', 'cleanupDownloadBaseDir',
 				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'trashRetentionDays', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove',
 				'updateChannel'
@@ -187,7 +187,7 @@ function Get-WebSettingDefaultText {
 			項目の行が無いとき、2つ以上あるとき、1行の代入文として読み取れないときは、$nullを返します(画面には、値を添えずに表示します)。
 
 		.PARAMETER Attribute
-			設定項目の変数名。例: $script:loopCycle
+			設定項目の変数名。例: $script:loopIntervalMin
 
 		.PARAMETER Content
 			system_setting.ps1の各行。
@@ -197,7 +197,7 @@ function Get-WebSettingDefaultText {
 			既定値の、表示用の文字列(前後の空白は除く)。読み取れなければ$null。
 
 		.EXAMPLE
-			Get-WebSettingDefaultText -Attribute '$script:loopCycle' -Content (Get-Content ../conf/system_setting.ps1)
+			Get-WebSettingDefaultText -Attribute '$script:loopIntervalMin' -Content (Get-Content ../conf/system_setting.ps1)
 	#>
 	[OutputType([String])]
 	Param (
@@ -302,6 +302,30 @@ function Test-WebSecretBroken {
 }
 
 #----------------------------------------------------------------------
+# 設定ファイルの内容
+#----------------------------------------------------------------------
+function Get-WebUserSettingContent {
+	<#
+		.SYNOPSIS
+			設定画面で使う、user_setting.ps1の各行を返します。
+
+		.DESCRIPTION
+			秒で書かれた以前のループ処理の間隔($script:loopCycle)は、分で書く$script:loopIntervalMinに書き換えて返します。
+			ファイルは、画面で保存したときに書き換わります。
+
+		.OUTPUTS
+			[String[]]
+			ファイルがなければ、何も返しません。
+	#>
+	[OutputType([String[]])]
+	Param ()
+	if (!(Test-Path -LiteralPath $script:webUserSettingFile)) { return }
+	$lines = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+	if (!($lines -match 'loopCycle')) { return $lines }
+	return (ConvertTo-LoopIntervalSetting -Text ($lines -join "`n")).Split("`n")
+}
+
+#----------------------------------------------------------------------
 # 設定画面の構成と、現在の設定
 #----------------------------------------------------------------------
 function Get-WebSettingSchema {
@@ -321,7 +345,7 @@ function Get-WebSettingSchema {
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
 	$definition = Get-WebSettingDefinition
-	$userSettings = @(if (Test-Path -LiteralPath $script:webUserSettingFile) { Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 })
+	$userSettings = @(Get-WebUserSettingContent)
 	$systemSettingFile = Join-Path $script:confDir 'system_setting.ps1'
 	$systemSettings = @(if (Test-Path -LiteralPath $systemSettingFile) { Get-Content -LiteralPath $systemSettingFile -Encoding UTF8 })
 	$messageKeys = @($script:msg.PSObject.Properties.Name)
@@ -421,7 +445,7 @@ function Save-WebUserSetting {
 	)
 	$definition = Get-WebSettingDefinition
 	if ($Values -isnot [System.Collections.IDictionary]) { return 'values' }
-	$existingContent = @(if (Test-Path -LiteralPath $script:webUserSettingFile) { Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 })
+	$existingContent = @(Get-WebUserSettingContent)
 	$generatedLines = @()
 	foreach ($name in $definition.Attributes) {
 		$attribute = '$script:{0}' -f $name
@@ -467,10 +491,13 @@ function Update-WebSetting {
 	# * system_setting.ps1は、srcフォルダからの相対パスでファイルを読むので、srcフォルダに移動してから読み込む
 	Push-Location -LiteralPath $script:scriptRoot
 	try {
+		# 前に読み込んだ、以前の書き方の間隔が残っていると、画面で変えた値より優先されてしまう
+		Remove-Variable -Name loopCycle -Scope Script -ErrorAction SilentlyContinue
 		. (Join-Path $script:confDir 'system_setting.ps1')
 		if (Test-Path -LiteralPath $script:webUserSettingFile) { . $script:webUserSettingFile }
 		$devSettingFile = Join-Path $script:devDir 'dev_setting.ps1'
 		if (Test-Path -LiteralPath $devSettingFile) { . $devSettingFile }
+		Update-LoopInterval -SettingFile $script:webUserSettingFile, $devSettingFile
 	} finally { Pop-Location }
 	Update-WebLanguage
 }

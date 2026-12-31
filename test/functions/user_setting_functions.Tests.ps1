@@ -29,14 +29,14 @@ Describe 'ConvertTo-SettingDisplayText' {
 		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = ''D:\Videos''  ') | Should -Be 'D:\Videos'
 	}
 	It '数値は、そのまま返すこと' {
-		ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content @('$script:loopCycle = 3600') | Should -Be '3600'
+		ConvertTo-SettingDisplayText -Attribute '$script:loopIntervalMin' -Content @('$script:loopIntervalMin = 60') | Should -Be '60'
 	}
 	It '$trueと$falseは、「する」「しない」の表示にすること' {
 		ConvertTo-SettingDisplayText -Attribute '$script:detailedProgress' -Content @('$script:detailedProgress = $true') | Should -Be $script:msg.SettingTrue
 		ConvertTo-SettingDisplayText -Attribute '$script:detailedProgress' -Content @('$script:detailedProgress = $false') | Should -Be $script:msg.SettingFalse
 	}
 	It '項目の行がなければ、「デフォルト値」を返すこと' {
-		ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content @('$script:other = 1') | Should -Be $script:msg.SettingDefault
+		ConvertTo-SettingDisplayText -Attribute '$script:loopIntervalMin' -Content @('$script:other = 1') | Should -Be $script:msg.SettingDefault
 	}
 	It '既定値を持たない項目は、行がなければ「未設定」を返すこと' {
 		foreach ($name in 'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'myPlatformUID', 'myPlatformToken', 'myMemberSID', 'proxyUrl') {
@@ -44,11 +44,11 @@ Describe 'ConvertTo-SettingDisplayText' {
 		}
 	}
 	It '内容が空($null・空の配列)でも、例外にならず「デフォルト値」を返すこと' {
-		ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content $null | Should -Be $script:msg.SettingDefault
-		ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content @() | Should -Be $script:msg.SettingDefault
+		ConvertTo-SettingDisplayText -Attribute '$script:loopIntervalMin' -Content $null | Should -Be $script:msg.SettingDefault
+		ConvertTo-SettingDisplayText -Attribute '$script:loopIntervalMin' -Content @() | Should -Be $script:msg.SettingDefault
 	}
 	It 'コメントアウトされた行は、無視すること' {
-		ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content @('#$script:loopCycle = 5') | Should -Be $script:msg.SettingDefault
+		ConvertTo-SettingDisplayText -Attribute '$script:loopIntervalMin' -Content @('#$script:loopIntervalMin = 5') | Should -Be $script:msg.SettingDefault
 	}
 	It '言語は、ja-JPを「日本語」、en-USを「English」、それ以外を「デフォルト値」の表示にすること' {
 		ConvertTo-SettingDisplayText -Attribute '$script:preferredLanguage' -Content @('$script:preferredLanguage = ''ja-JP''') | Should -Be '日本語'
@@ -56,14 +56,14 @@ Describe 'ConvertTo-SettingDisplayText' {
 		ConvertTo-SettingDisplayText -Attribute '$script:preferredLanguage' -Content @('$script:preferredLanguage = ''fr-FR''') | Should -Be $script:msg.SettingDefault
 	}
 	It '等号のない行は、値の指定がないものとして扱うこと' {
-		ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content @('$script:loopCycle') | Should -Be $script:msg.SettingDefault
+		ConvertTo-SettingDisplayText -Attribute '$script:loopIntervalMin' -Content @('$script:loopIntervalMin') | Should -Be $script:msg.SettingDefault
 	}
 	It '値に等号が含まれていても、最初の等号で分けること' {
 		ConvertTo-SettingDisplayText -Attribute '$script:ytdlOption' -Content @('$script:ytdlOption = ''--a=b''') | Should -Be '--a=b'
 	}
 	It '行末のコメントは、値に含めないこと' {
 		# * 値に含めて表示すると、保存のときにコメントごと文字列として書き出され、値が変わる
-		ConvertTo-SettingDisplayText -Attribute '$script:loopCycle' -Content @('$script:loopCycle = 3600 # 1時間') | Should -Be '3600'
+		ConvertTo-SettingDisplayText -Attribute '$script:loopIntervalMin' -Content @('$script:loopIntervalMin = 60 # 1時間') | Should -Be '60'
 		ConvertTo-SettingDisplayText -Attribute '$script:downloadBaseDir' -Content @('$script:downloadBaseDir = ''D:\TVer''	# 保存先') | Should -Be 'D:\TVer'
 		ConvertTo-SettingDisplayText -Attribute '$script:detailedProgress' -Content @('$script:detailedProgress = $true # 詳細に表示') | Should -Be $script:msg.SettingTrue
 		ConvertTo-SettingDisplayText -Attribute '$script:downloadWorkDir' -Content @('$script:downloadWorkDir = $env:TEMP # 作業用') | Should -Be '$env:TEMP'
@@ -115,17 +115,17 @@ Describe 'ConvertTo-SettingDisplayText' {
 #----------------------------------------------------------------------
 Describe 'ConvertTo-UserSettingLine' {
 	It '空・「デフォルト値」・「未設定」は、行を作らないこと' {
-		ConvertTo-UserSettingLine -Attribute '$script:loopCycle' -Text '' | Should -BeNullOrEmpty
-		ConvertTo-UserSettingLine -Attribute '$script:loopCycle' -Text $script:msg.SettingDefault | Should -BeNullOrEmpty
-		ConvertTo-UserSettingLine -Attribute '$script:loopCycle' -Text $script:msg.SettingUndefined | Should -BeNullOrEmpty
-		ConvertTo-UserSettingLine -Attribute '$script:loopCycle' -Text $null | Should -BeNullOrEmpty
+		ConvertTo-UserSettingLine -Attribute '$script:loopIntervalMin' -Text '' | Should -BeNullOrEmpty
+		ConvertTo-UserSettingLine -Attribute '$script:loopIntervalMin' -Text $script:msg.SettingDefault | Should -BeNullOrEmpty
+		ConvertTo-UserSettingLine -Attribute '$script:loopIntervalMin' -Text $script:msg.SettingUndefined | Should -BeNullOrEmpty
+		ConvertTo-UserSettingLine -Attribute '$script:loopIntervalMin' -Text $null | Should -BeNullOrEmpty
 	}
 	It '「する」「しない」は、$true・$falseにすること' {
 		ConvertTo-UserSettingLine -Attribute '$script:detailedProgress' -Text $script:msg.SettingTrue | Should -Be '$script:detailedProgress = $true'
 		ConvertTo-UserSettingLine -Attribute '$script:detailedProgress' -Text $script:msg.SettingFalse | Should -Be '$script:detailedProgress = $false'
 	}
 	It '数値は、引用符なしで書き出すこと' {
-		ConvertTo-UserSettingLine -Attribute '$script:loopCycle' -Text '3600' | Should -Be '$script:loopCycle = 3600'
+		ConvertTo-UserSettingLine -Attribute '$script:loopIntervalMin' -Text '60' | Should -Be '$script:loopIntervalMin = 60'
 	}
 	It '$・{・}を含む値(変数や式)は、引用符なしで書き出すこと' {
 		ConvertTo-UserSettingLine -Attribute '$script:downloadWorkDir' -Text '$env:TEMP' | Should -Be '$script:downloadWorkDir = $env:TEMP'
@@ -182,7 +182,7 @@ Describe 'ConvertTo-UserSettingLine' {
 				if (($right -is [System.Management.Automation.Language.CommandExpressionAst]) -and ($right.Expression -is [System.Management.Automation.Language.ConstantExpressionAst]) -and ($right.Expression.StaticType -in [Int32], [Int64], [Double], [Decimal])) { $assignment.Left.Extent.Text }
 			})
 		# 読み取りに失敗して0件のまま成功しないよう、代表の項目が含まれることを確かめる
-		$numericAttributes | Should -Contain '$script:loopCycle'
+		$numericAttributes | Should -Contain '$script:loopIntervalMin'
 		foreach ($attribute in $numericAttributes) {
 			ConvertTo-UserSettingLine -Attribute $attribute -Text '5' | Should -Be ('{0} = 5' -f $attribute) -Because $attribute
 		}
@@ -233,7 +233,7 @@ Describe 'ConvertTo-UserSettingLine' {
 	It '読み込んだ表示文字列をそのまま書き出すと、元の行に戻ること(往復)' {
 		$lines = @(
 			'$script:downloadBaseDir = ''D:\Videos''',
-			'$script:loopCycle = 3600',
+			'$script:loopIntervalMin = 60',
 			'$script:detailedProgress = $true',
 			'$script:disableValidation = $false',
 			'$script:preferredLanguage = ''ja-JP'''
@@ -265,7 +265,7 @@ Describe 'ConvertTo-UserSettingLine' {
 			'$script:downloadBaseDir = "D:\TVer"',
 			'$script:downloadWorkDir = "D:\Work Dir"	# 作業用',
 			'$script:saveBaseDir = ''D:\Save'' # 保存先',
-			'$script:loopCycle = 3600 # 1時間',
+			'$script:loopIntervalMin = 60 # 1時間',
 			'$script:myPlatformToken = ''$abc''',
 			'$script:myPlatformUID = "0123456789"',
 			'$script:ytdlNonTVerFileName = ''{a}''',
@@ -312,7 +312,7 @@ Describe 'ConvertTo-UserSettingLine' {
 		$cases = @(
 			@{ Line = '$script:downloadBaseDir = "D:\TVer"' ; Expected = '$script:downloadBaseDir = ''D:\TVer''' }
 			@{ Line = '$script:saveBaseDir = ''D:\Save'' # 保存先' ; Expected = '$script:saveBaseDir = ''D:\Save''' }
-			@{ Line = '$script:loopCycle = 3600 # 1時間' ; Expected = '$script:loopCycle = 3600' }
+			@{ Line = '$script:loopIntervalMin = 60 # 1時間' ; Expected = '$script:loopIntervalMin = 60' }
 			@{ Line = '$script:detailedProgress = $true # 詳細に表示' ; Expected = '$script:detailedProgress = $true' }
 			@{ Line = '$script:downloadWorkDir = $env:TEMP # 作業用' ; Expected = '$script:downloadWorkDir = $env:TEMP' }
 			@{ Line = '$script:preferredLanguage = ''en-US'' # English' ; Expected = '$script:preferredLanguage = ''en-US''' }
@@ -356,13 +356,13 @@ Describe 'Get-UserSettingOverride' {
 	It '自動生成の区間より後ろの代入だけを、最後の行番号で返すこと' {
 		$result = Get-UserSettingOverride -Content @(
 			'$script:timeoutSec = 1'
-			'##Start Setting Generated from GUI', '$script:loopCycle = 3', '##End Setting Generated from GUI'
-			'$script:loopCycle = 7', '# $script:rateLimit = 5', 'if ($IsMacOS) {', '	$script:downloadBaseDir = ''/a''', '}', '[Int]$multithreadNum = 2', '$script:loopCycle = 8'
+			'##Start Setting Generated from GUI', '$script:loopIntervalMin = 3', '##End Setting Generated from GUI'
+			'$script:loopIntervalMin = 7', '# $script:rateLimit = 5', 'if ($IsMacOS) {', '	$script:downloadBaseDir = ''/a''', '}', '[Int]$multithreadNum = 2', '$script:loopIntervalMin = 8'
 		)
-		($result.GetEnumerator() | Sort-Object Key | ForEach-Object { '{0}:{1}' -f $_.Key, $_.Value }) -join ',' | Should -Be 'downloadBaseDir:8,loopCycle:11,multithreadNum:10'
+		($result.GetEnumerator() | Sort-Object Key | ForEach-Object { '{0}:{1}' -f $_.Key, $_.Value }) -join ',' | Should -Be 'downloadBaseDir:8,loopIntervalMin:11,multithreadNum:10'
 	}
 	It '終了マーカーがなければ、既存の行は保存しても後ろに残るので、すべてを対象にすること' {
-		(Get-UserSettingOverride -Content @('$script:loopCycle = 7'))['loopCycle'] | Should -Be 1
+		(Get-UserSettingOverride -Content @('$script:loopIntervalMin = 7'))['loopIntervalMin'] | Should -Be 1
 	}
 	It '空のファイルでは、何も返さないこと' {
 		(Get-UserSettingOverride -Content $null).Count | Should -Be 0

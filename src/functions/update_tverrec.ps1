@@ -705,6 +705,23 @@ if (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../src/gui/gui_web.ps1
 	Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/gui_setting.Tests.ps1')
 }
 
+# ループ処理の間隔を、秒で書く$script:loopCycleから、分で書く$script:loopIntervalMinに変更(v3.4.9→v4.0.0)
+# * 分で書く設定がある版を配置したときだけ書き換える(変更する前の版では、分の設定が使われず、間隔が既定値に戻ってしまうため)
+$userSettingPath = Join-Path $script:scriptRoot '../conf/user_setting.ps1'
+$migrationFile = Join-Path $script:scriptRoot '../src/functions/setting_migration_functions.ps1'
+if ((Test-Path -LiteralPath $userSettingPath) -and (Test-Path -LiteralPath $migrationFile) -and (Select-String -LiteralPath (Join-Path $script:scriptRoot '../conf/system_setting.ps1') -Pattern '^\$script:loopIntervalMin\s*=' -Quiet)) {
+	try {
+		. $migrationFile
+		$userSettingPath = Convert-Path -LiteralPath $userSettingPath
+		$currentSetting = [IO.File]::ReadAllText($userSettingPath)
+		$newSetting = ConvertTo-LoopIntervalSetting -Text $currentSetting
+		if ($newSetting -cne $currentSetting) {
+			[IO.File]::WriteAllText($userSettingPath, $newSetting, [Text.UTF8Encoding]::new($false))
+			Write-Output ('ループ処理の間隔の設定を、秒($script:loopCycle)から分($script:loopIntervalMin)に書き換えました')
+		}
+	} catch { Write-Warning ('⚠️ ループ処理の間隔の設定を書き換えられませんでした。以前の設定(秒)のまま動作します') }
+}
+
 # 実行権限の付与
 if (!$IsWindows) {
 	Write-Output ('')
@@ -753,6 +770,6 @@ Write-Output ('💡 TVerRecのアップデートを終了しました。TVerRec�
 Write-Output ('')
 Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
 
-Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, versionPath, newVersionPath, currentVersion, moveErrors, testToolsDir, dockerDir, movedLaunchers, name, launcher, oldLauncher, newLauncher, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
+Remove-Variable -Name repo, releases, updateTemp, zipURL, newTVerRecDir, versionPath, newVersionPath, currentVersion, moveErrors, testToolsDir, dockerDir, movedLaunchers, name, launcher, oldLauncher, newLauncher, userSettingPath, migrationFile, currentSetting, newSetting, currentListFile, propertyNames, currentProperties, propertyName -ErrorAction SilentlyContinue
 
 exit 0

@@ -171,15 +171,17 @@ test('設定画面で変えた値を、user_setting.ps1に保存すること', a
 	await page.click('#btnSetting');
 	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
 	// 項目のある分類(タブ)を開く
-	const tab = await page.evaluate(() => document.querySelector('[data-setting=loopCycle]').closest('section').dataset.tab);
+	const tab = await page.evaluate(() => document.querySelector('[data-setting=loopIntervalMin]').closest('section').dataset.tab);
 	await page.click(`#settingTabs [data-tab="${tab}"]`);
-	const input = page.locator('[data-setting=loopCycle]');
-	assert.equal(await input.inputValue(), '3600');
-	await input.fill('7200');
+	const input = page.locator('[data-setting=loopIntervalMin]');
+	assert.equal(await input.inputValue(), '60');
+	await input.fill('120');
 	await page.click('#btnSave');
 	await page.waitForSelector('#viewMain:not([hidden])');
 	const setting = fs.readFileSync(path.join(root, 'conf', 'user_setting.ps1'), 'utf8');
-	assert.match(setting, /\$script:loopCycle = 7200/);
+	assert.match(setting, /\$script:loopIntervalMin = 120/);
+	// 秒で書かれた以前の行は、残さない
+	assert.doesNotMatch(setting, /loopCycle/);
 	// ほかの行は、そのまま残す
 	assert.match(setting, /\$script:disableUpdateFfmpeg = \$true/);
 	await page.context().close();

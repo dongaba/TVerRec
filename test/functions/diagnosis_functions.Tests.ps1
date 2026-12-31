@@ -246,14 +246,14 @@ Describe 'Get-SupportReport' {
 		$script:downloadBaseDir = '/Volumes/my-nas/video' ; $script:downloadWorkDir = '/tmp/work-secret' ; $script:saveBaseDir = ''
 		$script:proxyUrl = 'http://user:pass@proxy.example:8080' ; $script:myPlatformUID = 'UIDVALUE' ; $script:myPlatformToken = 'TOKENVALUE' ; $script:myMemberSID = 'SIDVALUE'
 		$script:srSetting = @(
-			'# $script:loopCycle = 1'
+			'# $script:loopIntervalMin = 1'
 			'##Start Setting Generated from GUI'
 			'$script:downloadBaseDir = ''/Volumes/my-nas/video'''
 			'$script:myPlatformUID = ''UIDVALUE'''
 			'$script:myPlatformToken = if ($IsMacOS) { ''TOKENVALUE'' } else { ''OTHERTOKEN'' }'
 			'$script:proxyUrl = ''http://user:pass@proxy.example:8080'''
 			'$script:ytdlHttpHeader = ''Cookie: abc=COOKIEVALUE'''
-			'$script:loopCycle = 7200'
+			'$script:loopIntervalMin = 7200'
 			'$script:guiStartLoop = ''HOME-PC,LIVING-PC'''
 			'$script:skipNonMainEpisode = ''trailer,sign'''
 			'$script:stopSchedule = @{'
@@ -269,7 +269,7 @@ Describe 'Get-SupportReport' {
 		$report = @(Get-SupportReport -DiagnosisReport @('TVerRec 4.0.0', '[OK] PowerShell') -SettingContent $script:srSetting -LogLine $script:srLog -RootDir $script:repoRoot)
 		$report[0] | Should -Be 'TVerRec 4.0.0'
 		$text = $report -join "`n"
-		$text | Should -Match '(?m)^loopCycle = 7200$'
+		$text | Should -Match '(?m)^loopIntervalMin = 7200$'
 		$text | Should -Match "(?m)^skipNonMainEpisode = 'trailer,sign'$"
 		$text | Should -Match '(?m)^Warning: .*<downloadBaseDir>/a\.mp4'
 		$text | Should -Match '(?m)^last line$'
@@ -285,7 +285,7 @@ Describe 'Get-SupportReport' {
 		$text | Should -Match '(?m)^ytdlHttpHeader = <hidden>$'
 		$text | Should -Match '(?m)^downloadBaseDir = <hidden>$'
 		# 使っていない行(コメント)は、載せない
-		$text | Should -Not -Match 'loopCycle = 1\b'
+		$text | Should -Not -Match 'loopIntervalMin = 1\b'
 	}
 	It '設定もログもなくても、診断の結果だけで作れること' {
 		$report = @(Get-SupportReport -DiagnosisReport @('TVerRec 4.0.0') -SettingContent @() -LogLine @() -RootDir '/opt/TVerRec')
