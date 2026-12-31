@@ -79,6 +79,7 @@
   - 個別ダウンロードの完了と失敗を、OSの通知で知らせる機能を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12711639))
   - 処理をしている間、PCが自動でスリープしないようにする設定`$script:preventSleep`を追加。既定は無効(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13116472))
   - 実行ログを`log`フォルダのファイルに保存する設定`$script:saveExecLog`と、残す日数の設定`$script:execLogRetentionDays`(既定は30日)を追加。既定は保存しない(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-7741160))
+  - 起動時のTVerRecの新しいバージョンの確認を止める設定`$script:disableCheckTVerRecUpdate`を追加。VPNなどでGitHubにつながりにくく、起動に時間がかかる場合に使用。既定は確認する(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/216#discussioncomment-12636087))
   - 起動時のPowerShellの新しいバージョンの確認を止める設定(`$script:disableCheckPowerShellUpdate`)を、GUIの設定画面に追加
   - キーワードサンプルファイルに、ニュースのジャンルと放送局のtagを追加
 
@@ -111,6 +112,7 @@
   - Windowsの、専用のウィンドウのGUI(`src/gui/gui_main.ps1`、`src/gui/gui_setting.ps1`、`resources/xaml`、`resources/b64`)と、このGUIだけで使っていた設定`$script:guiRefreshIntervalMs`(GUIの更新間隔)を廃止
   - 設定ファイルの後ろの行にも同じ項目が書かれていて、GUIで保存した値が使われない場合に、設定画面で項目と行番号を知らせるように変更
   - Windowsで、PowerShellをインストールした後、起動し直さずに、続けて処理を始めるように変更(`update_tverrec.cmd`を除く)。インストールの案内に、英語の表示を追加
+  - Mac・Linuxで、`update_tverrec.sh`をダブルクリックなどで実行した場合に、結果を読めるように、Enterを押すまで端末を閉じないように変更。シェルから実行した場合は、これまでどおりすぐに終了 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/209#discussioncomment-12583613))
   - 空白を含むパスのフォルダに置いても使えるように変更
   - Chrome拡張機能「TVerRec Assistant」をv0.2.1に更新。認証情報を、通信からではなく、開いているTVerのページから取得するように変更
   - デバッグ用コンソールの起動ファイル(`win/debug_console.cmd`、`unix/debug_console.sh`)と、使われていないスクリプトを削除
