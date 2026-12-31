@@ -27,12 +27,10 @@
 | 〃 | `resources/img/TVerRec-Toast.png` | 512x512 |
 | 〃 | `resources/img/TVerRec-Toast-Large.png` | 1793x1793 |
 | 〃 | `resources/crx/TVerRecAssistant/icon/TVerRec-Icon-*.png` | 16、32、48、64、128 |
-| 〃 | `resources/b64/Icon.b64`(PNGをBase64にしたもの) | 128x128 |
 | `TVerRec-Logo.svg` | `resources/img/TVerRec-Logo.png` | 1928x512 |
 | 〃 | `resources/img/TVerRec-Logo-Small.png` | 482x128 |
 | 〃 | `resources/img/TVerRec-Logo-Social.png`(白い背景の中央に、高さ240で配置) | 1280x720 |
 | `TVerRec-Logo-Dark.svg` | `resources/img/TVerRec-Logo-Dark.png` | 1928x512 |
 | 〃 | `resources/img/TVerRec-Logo-Small-Dark.png` | 482x128 |
-| 〃 | `resources/b64/Logo.b64`(PNGをBase64にしたもの) | 173x62 |
 
 コマンドで実行したときに表示するロゴは、`src/functions/initialize.ps1`の`$script:logoLines`にある。
