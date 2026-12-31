@@ -24,6 +24,7 @@ Invoke-Pester ./test/functions/user_setting_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_instance_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_keyword_functions.Tests.ps1 -Output Detailed
+Invoke-Pester ./test/functions/gui_web_mcp_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_stats_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_video_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/cleanup_scripts.Tests.ps1 -Output Detailed

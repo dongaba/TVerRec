@@ -74,7 +74,7 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebRemoteCopy: 'copy', WebRemoteAllow: 'check',
+	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash',
@@ -1941,24 +1941,38 @@ function watchVideo(screen) {
 // ---------------------------------------------------------------- ほかの端末で開く
 const remote = { state: null, timer: 0 };
 
-function remoteUrlRow(url) {
-	const input = el('input', { type: 'text', value: url, readOnly: true });
-	input.setAttribute('aria-label', 'URL');
+// コピーできる文字の欄。改行を含むものは、全部見えるように、複数行の欄にする
+function copyRow(text, name, copyLabel) {
+	const lines = text.split('\n').length;
+	const input = lines > 1 ? el('textarea', { value: text, readOnly: true, rows: lines }) : el('input', { type: 'text', value: text, readOnly: true });
+	input.setAttribute('aria-label', name);
 	input.addEventListener('focus', () => input.select());
-	const copy = setLabel(el('button', { type: 'button', className: 'btn' }), 'WebRemoteCopy');
-	copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(url); setLabel(copy, 'WebLogCopied'); } catch (error) { input.focus(); } });
+	const copy = setLabel(el('button', { type: 'button', className: 'btn' }), copyLabel);
+	copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(text); setLabel(copy, 'WebLogCopied'); } catch (error) { input.focus(); } });
 	return el('div', { className: 'remote-url' }, [input, copy]);
 }
 
+const remoteUrlRow = (url) => copyRow(url, 'URL', 'WebRemoteCopy');
+
 function remoteDeviceRow(device, isAllowed) {
-	const button = setLabel(el('button', { type: 'button', className: isAllowed ? 'btn' : 'btn btn-primary' }), isAllowed ? 'WebRemoteRevoke' : 'WebRemoteAllow');
-	button.addEventListener('click', async () => {
-		button.disabled = true;
-		try { showRemoteDevices(await api('POST', '/api/remote/device', { id: device.id, allow: !isAllowed })); }
-		catch (error) { button.disabled = false; $('remoteNote').textContent = error.message; }
-	});
-	const detail = [device.os, device.added && label('WebRemoteAdded', device.added)].filter(Boolean).join(' · ');
-	return el('li', {}, [el('span', { textContent: device.name }), el('small', { textContent: detail }), button]);
+	const buttons = [];
+	const addButton = (name, isPrimary, change) => {
+		const button = setLabel(el('button', { type: 'button', className: isPrimary ? 'btn btn-primary' : 'btn' }), name);
+		button.addEventListener('click', async () => {
+			for (const item of buttons) item.disabled = true;
+			try { showRemoteDevices(await api('POST', '/api/remote/device', { id: device.id, ...change })); }
+			catch (error) { for (const item of buttons) item.disabled = false; $('remoteNote').textContent = error.message; }
+		});
+		buttons.push(button);
+	};
+	if (isAllowed) addButton('WebRemoteRevoke', false, { allow: false });
+	else {
+		// AI専用の窓口につなぎに来た端末には、AI用の許可を先にすすめる
+		addButton('WebRemoteAllow', !device.ai, { allow: true });
+		addButton('WebRemoteAllowAi', device.ai, { allow: true, ai: true });
+	}
+	const detail = [device.os, isAllowed && device.ai && label('WebRemoteAi'), device.added && label('WebRemoteAdded', device.added)].filter(Boolean).join(' · ');
+	return el('li', {}, [el('span', { textContent: device.name }), el('small', { textContent: detail }), ...buttons]);
 }
 
 function showRemoteDevices({ pending, devices }) {
@@ -2023,6 +2037,19 @@ async function openRemote() {
 	} catch (error) { showMessage(error.message); }
 }
 
+// ---------------------------------------------------------------- AIとつなぐ
+async function openMcp() {
+	try {
+		const data = await api('GET', '/api/mcp');
+		$('mcpLocal').hidden = !data.config;
+		$('mcpConfig').replaceChildren(...(data.config ? [copyRow(data.config, label('McpLocalTitle'), 'McpCopy')] : []));
+		$('mcpCommand').replaceChildren(...(data.command ? [copyRow(data.command, label('McpLocalTitle'), 'McpCopy')] : []));
+		$('mcpRemoteText').textContent = label(data.url ? 'McpRemoteText' : 'McpRemoteOff');
+		$('mcpUrl').replaceChildren(...(data.url ? [remoteUrlRow(data.url)] : []));
+		$('dlgMcp').showModal();
+	} catch (error) { showMessage(error.message); }
+}
+
 // ---------------------------------------------------------------- 起動
 async function loadInit() {
 	const init = await api('GET', '/api/init');
@@ -2033,6 +2060,7 @@ async function loadInit() {
 	$('hostName').textContent = init.hostName;
 	$('btnExit').hidden = !init.canExit;
 	$('videoRemote').hidden = !init.canRemote;
+	$('btnMcp').hidden = !init.canRemote;
 	applyLabels();
 	return init;
 }
@@ -2047,6 +2075,8 @@ function bindMain() {
 	for (const button of document.querySelectorAll('[data-file]')) button.addEventListener('click', () => openFile(button.dataset.file));
 	for (const button of document.querySelectorAll('[data-theme-choice]')) button.addEventListener('click', () => chooseTheme(button.dataset.themeChoice));
 	$('btnKillAll').addEventListener('click', stopJob);
+	$('btnMcp').addEventListener('click', openMcp);
+	$('mcpRemote').addEventListener('click', () => { $('dlgMcp').close(); openRemote(); });
 }
 
 // 表形式(リスト・履歴)の画面

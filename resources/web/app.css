@@ -424,6 +424,11 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .video-group small { flex: none; color: var(--muted); font-weight: 400; }
 .video-group .video-item { padding-left: 30px; border-bottom: 0; }
 .remote-url { display: flex; gap: 6px; margin-top: 6px; }
+.remote-url textarea { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: 12px/1.5 var(--mono); resize: vertical; white-space: pre; }
+.remote-url .btn { align-self: flex-start; }
+#dlgMcp h4 { margin: 14px 0 0; font-size: var(--title); }
+#dlgMcp h4 + p { margin-top: 4px; }
+#dlgMcp .remote-url { margin-bottom: 12px; }
 .remote-url input { flex: 1; min-width: 0; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: 13px var(--mono); }
 .remote-devices { margin: 4px 0 0; padding: 0; list-style: none; }
 .remote-devices li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
@@ -500,7 +505,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .overlay p { max-width: 40ch; padding: 20px; font-size: 16px; text-align: center; white-space: pre-line; }
 
 /* 上の帯が1段に収まらない幅(iPadの横向きなど)。メニューを2段目に送る */
-@media (max-width: 1240px) {
+@media (max-width: 1360px) {
 	.brand { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
 	.top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
 }

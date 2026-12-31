@@ -1,0 +1,331 @@
+Import-Module Pester -MinimumVersion 6.0
+
+# * ほかのブラウザー版GUIのテストと同じ理由で、Windowsでは実行しない(gui_web_functions.Tests.ps1の先頭を参照)
+
+BeforeAll {
+	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
+	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+	$script:scriptRoot = Convert-Path (Join-Path $script:repoRoot 'src')
+	$script:msg = (Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json).'ja-JP'
+	$script:appVersion = '0.0.0'
+	$script:confDir = $TestDrive
+	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_stats_functions.ps1')
+	foreach ($name in 'instance', 'server', 'video', 'remote', 'process', 'tailscale', 'keyword', 'stats', 'mcp') {
+		$path = Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)
+		if (Test-Path -LiteralPath $path) { . $path }
+	}
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
+	Write-Host ('　テスト対象の関数を読み込みました')
+
+	# AI専用の窓口に届いた要求。Metaを付けると、2026-07-28版の要求になる
+	function script:Invoke-TestMcp {
+		Param ([String]$Method, [Hashtable]$Params = @{}, [Switch]$Modern, [Hashtable]$Change = @{}, $Id = 1)
+		$body = [Ordered]@{ jsonrpc = '2.0' ; id = $Id ; method = $Method ; params = $Params.Clone() }
+		$request = @{
+			Method = 'POST' ; Path = '/mcp' ; Query = @{} ; Host = '127.0.0.1:8000' ; Origin = '' ; FetchSite = '' ; ClientHeader = '' ; Token = '' ; BodyTooLarge = $false
+			Authorization = 'Bearer {0}' -f $script:webToken ; ContentType = 'application/json' ; McpVersion = '' ; McpMethod = '' ; McpName = '' ; RemoteHost = '' ; Peer = '' ; IsFunnel = $false
+		}
+		if ($Modern) {
+			$body.params._meta = @{ 'io.modelcontextprotocol/protocolVersion' = '2026-07-28' ; 'io.modelcontextprotocol/clientCapabilities' = @{} }
+			$request.McpVersion = '2026-07-28'
+			$request.McpMethod = $Method
+			$request.McpName = [String]$Params['name']
+		}
+		$request.Body = ConvertTo-Json -InputObject $body -Depth 8 -Compress
+		foreach ($key in $Change.Keys) { $request[$key] = $Change[$key] }
+		$response = Invoke-WebRequestHandler -Request ([PSCustomObject]$request)
+		$text = if ($null -ne $response.Bytes) { [System.Text.Encoding]::UTF8.GetString($response.Bytes) } else { '' }
+		return [PSCustomObject]@{ Status = $response.Status ; Text = $text ; Data = $(if ($text.StartsWith('{')) { $text | ConvertFrom-Json }) }
+	}
+	# 操作を行い、結果の文字を返す。JSONなら、読み取って返す
+	function script:Invoke-TestTool {
+		Param ([String]$Name, [Hashtable]$Arguments = @{})
+		$result = (Invoke-TestMcp -Method 'tools/call' -Params @{ name = $Name ; arguments = $Arguments }).Data.result
+		$text = $result.content[0].text
+		return [PSCustomObject]@{ IsError = $result.isError ; Text = $text ; Data = $(if ($text.StartsWith('{')) { $text | ConvertFrom-Json }) }
+	}
+}
+
+Describe 'AI専用の窓口' -Skip:$IsWindows {
+	BeforeEach {
+		$script:mcpRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		foreach ($dir in 'save/番組A', 'dl', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:mcpRoot $dir) -Force | Out-Null }
+		$script:saveBaseDir = Join-Path $script:mcpRoot 'save'
+		$script:downloadBaseDir = Join-Path $script:mcpRoot 'dl'
+		$script:downloadWorkDir = Join-Path $script:mcpRoot 'work'
+		$script:guiRemoteHost = ''
+		$script:fileInfo = @{}
+		$script:fileStream = @{}
+		foreach ($name in 'ytdl', 'ffmpeg', 'ffprobe') { Set-Variable -Scope Script -Name ('{0}Path' -f $name) -Value ('/opt/tverrec/bin/{0}' -f $name) }
+		$script:watchFilePath = Join-Path $script:mcpRoot 'watch_history.csv'
+		$script:watchLockFilePath = Join-Path $script:mcpRoot 'watch.lock'
+		$script:videoIndexFilePath = Join-Path $script:mcpRoot 'video_index.json.gz'
+		$script:videoDetailFilePath = Join-Path $script:mcpRoot 'video_detail.tsv'
+		$script:statsFilePath = Join-Path $script:mcpRoot 'download_stats.csv'
+		$script:keywordFilePath = Join-Path $script:mcpRoot 'keyword.conf'
+		$script:keywordFileSamplePath = Join-Path $script:repoRoot 'resources/sample/keyword.sample.conf'
+		Mock Get-WebInstanceFilePath { Join-Path $script:mcpRoot 'private/TVerRec/gui-0123456789abcdef.json' }
+		Mock Initialize-DownloadStats {}
+		Initialize-WebGuiState
+		$script:webAllowedHosts = @('127.0.0.1:8000')
+		$script:webAllowedOrigins = @('http://127.0.0.1:8000')
+	}
+
+	Context '相手の確認' {
+		It '合言葉があれば受け付け、<Name>は断ること' -ForEach @(
+			@{ Name = '合言葉のない要求' ; Change = @{ Authorization = '' } }
+			@{ Name = '違う合言葉の要求' ; Change = @{ Authorization = 'Bearer x' } }
+			@{ Name = '別のサイトからの要求' ; Change = @{ Origin = 'https://evil.example' } }
+			@{ Name = '別のサイトに埋め込まれた要求' ; Change = @{ FetchSite = 'cross-site' } }
+			@{ Name = '違う宛先の要求' ; Change = @{ Host = 'evil.example' } }
+		) {
+			(Invoke-TestMcp -Method 'ping').Status | Should -Be 200
+			(Invoke-TestMcp -Method 'ping' -Change $Change).Status | Should -Be 403
+		}
+
+		It 'Cookieの合言葉だけでは、受け付けないこと' {
+			(Invoke-TestMcp -Method 'ping' -Change @{ Authorization = '' ; Token = $script:webToken }).Status | Should -Be 403
+		}
+
+		It '<Name>には、<Status>を返すこと' -ForEach @(
+			@{ Name = 'POST以外' ; Change = @{ Method = 'GET' } ; Status = 405 }
+			@{ Name = 'JSONでない種類' ; Change = @{ ContentType = 'text/plain' } ; Status = 415 }
+			@{ Name = '大きすぎる要求' ; Change = @{ BodyTooLarge = $true } ; Status = 413 }
+			@{ Name = '壊れたJSON' ; Change = @{ Body = '{' } ; Status = 400 }
+			@{ Name = 'まとめた要求' ; Change = @{ Body = '[]' } ; Status = 400 }
+			@{ Name = 'methodのない要求' ; Change = @{ Body = '{"jsonrpc":"2.0","id":1}' } ; Status = 400 }
+			@{ Name = '返事のいらない知らせ' ; Change = @{ Body = '{"jsonrpc":"2.0","method":"notifications/initialized"}' } ; Status = 202 }
+		) { (Invoke-TestMcp -Method 'ping' -Change $Change).Status | Should -Be $Status }
+	}
+
+	Context '手順' {
+		It '前の版では、initializeで、求められた版(<Requested>)に対して<Expected>を返すこと' -ForEach @(
+			@{ Requested = '2025-06-18' ; Expected = '2025-06-18' }
+			@{ Requested = '2099-01-01' ; Expected = '2025-11-25' }
+		) {
+			$data = (Invoke-TestMcp -Method 'initialize' -Params @{ protocolVersion = $Requested ; capabilities = @{} }).Data
+			$data.result.protocolVersion | Should -Be $Expected
+			$data.result.serverInfo.name | Should -Be 'tverrec'
+			$data.result.PSObject.Properties.Name | Should -Not -Contain 'resultType'
+		}
+
+		It '番号(<Id>)を、受け取った形のまま返すこと' -ForEach @(@{ Id = 7 } ; @{ Id = 'abc"1' }) {
+			$answer = Invoke-TestMcp -Method 'ping' -Id $Id
+			$answer.Data.id | Should -BeExactly $Id
+			$answer.Data.id.GetType() -eq [String] | Should -Be ($Id -is [String])
+		}
+
+		It '2026-07-28版では、initializeなしで答えること' {
+			$data = (Invoke-TestMcp -Method 'server/discover' -Modern).Data.result
+			$data.supportedVersions[0] | Should -Be '2026-07-28'
+			$data.resultType | Should -Be 'complete'
+			$list = (Invoke-TestMcp -Method 'tools/list' -Modern).Data.result
+			$list.tools.Count | Should -Be 9
+			$list.cacheScope | Should -Be 'private'
+			$list._meta.'io.modelcontextprotocol/serverInfo'.name | Should -Be 'tverrec'
+		}
+
+		It '2026-07-28版で、<Name>には、<Code>を返すこと' -ForEach @(
+			@{ Name = 'ヘッダーの操作が違う要求' ; Change = @{ McpMethod = 'ping' } ; Code = -32020 }
+			@{ Name = 'ヘッダーの名前が違う要求' ; Change = @{ McpName = 'x' } ; Code = -32020 }
+			@{ Name = 'ヘッダーの版が違う要求' ; Change = @{ McpVersion = '2025-11-25' } ; Code = -32020 }
+		) {
+			$answer = Invoke-TestMcp -Method 'tools/call' -Params @{ name = 'list_keywords' } -Modern -Change $Change
+			$answer.Status | Should -Be 400
+			$answer.Data.error.code | Should -Be $Code
+		}
+
+		It '知らない版には、使える版を返し、知らない操作は断ること' {
+			$answer = Invoke-TestMcp -Method 'tools/list' -Change @{ McpVersion = '2099-01-01' }
+			$answer.Status | Should -Be 400
+			$answer.Data.error.code | Should -Be -32022
+			$answer.Data.error.data.supported | Should -Contain '2026-07-28'
+			(Invoke-TestMcp -Method 'nope' -Modern).Status | Should -Be 404
+			(Invoke-TestMcp -Method 'nope').Data.error.code | Should -Be -32601
+			(Invoke-TestMcp -Method 'tools/call' -Params @{ name = 'delete_video' }).Data.error.code | Should -Be -32602
+		}
+
+		It '英数字以外を含む名前のヘッダーを、元に戻して比べること' {
+			ConvertFrom-WebMcpHeader -Text ('=?base64?{0}?=' -f [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes('番組'))) | Should -BeExactly '番組'
+			ConvertFrom-WebMcpHeader -Text '=?base64?***?=' | Should -Be ''
+		}
+	}
+
+	Context '操作の一覧' {
+		It 'どの操作も、題名と説明を両方の言語で持ち、引数がなくても、propertiesがオブジェクトであること' {
+			$all = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json
+			foreach ($language in 'ja-JP', 'en-US') {
+				$script:msg = $all.$language
+				$answer = Invoke-TestMcp -Method 'tools/list'
+				$answer.Text | Should -Not -Match '"properties":(\[\]|null)'
+				foreach ($tool in $answer.Data.result.tools) {
+					$tool.title | Should -Not -BeNullOrEmpty -Because $tool.name
+					$tool.description | Should -Not -BeNullOrEmpty -Because $tool.name
+					$tool.inputSchema.properties.PSObject.Properties.ForEach({ $_.Value.description }) | Should -Not -Contain ''
+				}
+			}
+			$script:msg = $all.'ja-JP'
+		}
+
+		It '内容を変える操作は、キーワードの2つだけであること' {
+			$tools = (Invoke-TestMcp -Method 'tools/list').Data.result.tools
+			$tools.Where({ !$_.annotations.readOnlyHint }).name | Should -Be @('enable_keyword', 'disable_keyword')
+		}
+	}
+
+	Context '状況と記録' {
+		It '状況に、認証情報とフォルダの場所を含めないこと' {
+			$script:myPlatformUID = 'secret-uid-1'
+			$script:myPlatformToken = 'secret-token-2'
+			try {
+				Add-WebLog -Type 'Information' -Text ('uid=secret-uid-1 token=secret-token-2 {0} {1}' -f $script:webToken, (Join-Path $script:saveBaseDir '番組A/a.mp4'))
+				$answer = Invoke-TestTool -Name 'get_status'
+				$answer.IsError | Should -BeFalse
+				$answer.Data.running | Should -BeFalse
+				$answer.Data.log[-1] | Should -Be 'uid=*** token=*** *** …/番組A/a.mp4'
+				$answer.Text | Should -Not -Match ([Regex]::Escape($script:mcpRoot))
+				(Invoke-TestTool -Name 'get_status' -Arguments @{ log_lines = 0 }).Data.log | Should -BeNullOrEmpty
+			} finally { Remove-Variable -Scope Script -Name 'myPlatformUID', 'myPlatformToken' }
+		}
+
+		It 'ダウンロードの記録を、日付・結果・言葉で絞り込んで、新しい順に返すこと' {
+			[System.IO.File]::WriteAllText($script:statsFilePath, (@(
+						'"time","event","videoPage","keyword","series","title","media","size","duration"'
+						'"2026-12-01 10:00:00","download","https://tver.jp/episodes/e1","k","番組A","第1話","局","1","60"'
+						'"2026-12-02 23:59:00","download","https://tver.jp/episodes/e2","k","番組B","第2話","局","1","60"'
+						'"2026-12-03 10:00:00","ng","https://tver.jp/episodes/e1","","","","","",""'
+						'"2026-12-04 10:00:00","download","https://tver.jp/episodes/e3","k","番組A","第3話","局","1","60"'
+					) -join "`n") + "`n")
+			$all = (Invoke-TestTool -Name 'list_downloads').Data
+			$all.total | Should -Be 3
+			$all.downloads.title | Should -Be @('第3話', '第2話', '第1話')
+			$all.downloads[0].result | Should -Be 'not_checked'
+			(Invoke-TestTool -Name 'list_downloads' -Arguments @{ result = 'failed' }).Data.downloads.title | Should -Be '第1話'
+			(Invoke-TestTool -Name 'list_downloads' -Arguments @{ from = '2026-12-02' ; to = '2026-12-02' }).Data.downloads.title | Should -Be '第2話'
+			(Invoke-TestTool -Name 'list_downloads' -Arguments @{ query = '番組a' ; limit = 1 ; offset = 1 }).Data.downloads.title | Should -Be '第1話'
+			(Invoke-TestTool -Name 'list_downloads' -Arguments @{ from = '昨日' }).IsError | Should -BeTrue
+			(Invoke-TestTool -Name 'get_statistics' -Arguments @{ period = 'all' }).Data.total | Should -Be 3
+		}
+	}
+
+	Context '保存した番組' {
+		It '名前で探して、場所を含めずに返すこと' {
+			[System.IO.File]::WriteAllText((Join-Path $script:saveBaseDir '番組A/番組A 第1話.mp4'), 'x')
+			[System.IO.File]::WriteAllText((Join-Path $script:saveBaseDir '別の番組.mp4'), 'x')
+			foreach ($i in 1..200) { if (!(Get-WebVideoState).scanning) { break } ; Start-Sleep -Milliseconds 50 }
+			(Invoke-TestTool -Name 'search_saved_videos').Data.total | Should -Be 2
+			$answer = Invoke-TestTool -Name 'search_saved_videos' -Arguments @{ query = '第1話 番組a' }
+			$answer.Data.videos.title | Should -Be '番組A 第1話'
+			$answer.Data.videos.series | Should -Be '番組A'
+			$answer.Data.videos.watched | Should -Be 'no'
+			$answer.Text | Should -Not -Match ([Regex]::Escape($script:mcpRoot))
+			(Invoke-TestTool -Name 'search_saved_videos' -Arguments @{ query = 'ない' }).Data.total | Should -Be 0
+		}
+	}
+
+	Context 'キーワード' {
+		BeforeEach {
+			[System.IO.File]::WriteAllText($script:keywordFilePath, "series/srabc #番組A`n#tag/anime #アニメ`n")
+			Mock Find-WebKeyword {
+				if ($Url -match 'srnew') { return @{ error = '' ; keyword = 'series/srnew' ; name = '新番組' } }
+				if ($Url -match 'srabc') { return @{ error = '' ; keyword = 'series/srabc' ; name = '番組A' } }
+				if ($Url -match 'down') { return @{ error = 'failed' ; keyword = '' ; name = '' } }
+				return @{ error = 'notFound' ; keyword = '' ; name = '' }
+			}
+		}
+
+		It '有効なものと無効なものを分けて返すこと' {
+			$data = (Invoke-TestTool -Name 'list_keywords').Data
+			$data.enabled.keyword | Should -Contain 'series/srabc'
+			$data.enabled.keyword | Should -Not -Contain 'tag/anime'
+			$data.disabled.keyword | Should -Contain 'tag/anime'
+		}
+
+		It '無効にしても行は残り、有効に戻せて、実行ログに残ること' {
+			(Invoke-TestTool -Name 'disable_keyword' -Arguments @{ keyword = 'series/srabc' }).Data.changed | Should -BeTrue
+			[System.IO.File]::ReadAllText($script:keywordFilePath) | Should -Match '(?m)^#\s?series/srabc'
+			(Get-WebStateData -Since 0 -Generation $script:webLogGeneration).logs[-1].m | Should -Match 'series/srabc'
+			(Invoke-TestTool -Name 'disable_keyword' -Arguments @{ keyword = 'series/srabc' }).Data.changed | Should -BeFalse
+			(Invoke-TestTool -Name 'enable_keyword' -Arguments @{ keyword = 'https://tver.jp/series/srabc' }).Data.changed | Should -BeTrue
+			[System.IO.File]::ReadAllText($script:keywordFilePath) | Should -Match '(?m)^series/srabc'
+			(Invoke-TestTool -Name 'enable_keyword' -Arguments @{ keyword = 'tag/anime' }).Data.changed | Should -BeTrue
+		}
+
+		It '新しい番組は、TVerで確かめた名前で足すこと' {
+			$answer = Invoke-TestTool -Name 'enable_keyword' -Arguments @{ keyword = 'series/srnew' }
+			$answer.Data.name | Should -Be '新番組'
+			[System.IO.File]::ReadAllText($script:keywordFilePath) | Should -Match '(?m)^series/srnew.*新番組'
+		}
+
+		It '確かめられないキーワード(<Text>)は、足さないこと' -ForEach @(@{ Text = 'series/srnone' } ; @{ Text = 'series/down' } ; @{ Text = 'なんでも' } ; @{ Text = '' } ; @{ Text = 'https://evil.example/series/srnew' }) {
+			$before = [System.IO.File]::ReadAllText($script:keywordFilePath)
+			(Invoke-TestTool -Name 'enable_keyword' -Arguments @{ keyword = $Text }).IsError | Should -BeTrue
+			(Invoke-TestTool -Name 'disable_keyword' -Arguments @{ keyword = $Text }).IsError | Should -BeTrue
+			[System.IO.File]::ReadAllText($script:keywordFilePath) | Should -BeExactly $before
+		}
+
+		It 'TVerの検索結果に、登録してあるかどうかを付けること' {
+			Mock Search-WebKeyword { return @{ error = '' ; more = $false ; items = @(@{ keyword = 'series/srabc' ; name = '番組A' ; note = '局' }, @{ keyword = 'series/srnew' ; name = '新番組' ; note = '局' }) } }
+			$data = (Invoke-TestTool -Name 'search_tver' -Arguments @{ query = '番組' }).Data
+			$data.programs.enabled | Should -Be @($true, $false)
+			(Invoke-TestTool -Name 'search_tver').IsError | Should -BeTrue
+		}
+	}
+
+	Context '安全のための制限' {
+		It '1分間の操作が多すぎれば、断ること' {
+			foreach ($i in 1..$script:webMcpMaxCall) { $script:webMcpCalls.Enqueue([DateTime]::UtcNow) }
+			(Invoke-TestTool -Name 'list_keywords').Text | Should -Be $script:msg.McpTooMany
+			$script:webMcpCalls.Clear()
+			foreach ($i in 1..$script:webMcpMaxCall) { $script:webMcpCalls.Enqueue([DateTime]::UtcNow.AddSeconds(-61)) }
+			(Invoke-TestTool -Name 'list_keywords').IsError | Should -BeFalse
+		}
+
+		It '問題が起きても、例外の内容を返さないこと' {
+			Mock Get-WebKeyword { throw '/secret/path' }
+			$answer = Invoke-TestTool -Name 'list_keywords' 3>$null
+			$answer.IsError | Should -BeTrue
+			$answer.Text | Should -Be $script:msg.McpFailed
+		}
+
+		It '診断は、1回目で始め、終わってから結果を返すこと' {
+			$script:diagnosis = @{ running = $false ; error = '' ; summary = '前の結果' ; items = @() }
+			Mock Get-WebDiagnosis { $script:diagnosis.Clone() }
+			Mock Start-WebDiagnosis { $script:diagnosis.running = $true }
+			(Invoke-TestTool -Name 'run_diagnosis').Data.finished | Should -BeFalse
+			(Invoke-TestTool -Name 'run_diagnosis').Data.finished | Should -BeFalse
+			$script:diagnosis = @{ running = $false ; error = '' ; summary = '問題なし' ; items = @(@{ name = 'x' ; status = 'ok' ; detail = $script:saveBaseDir ; fix = '' ; wiki = '' }) }
+			$data = (Invoke-TestTool -Name 'run_diagnosis').Data
+			$data.finished | Should -BeTrue
+			$data.items[0].detail | Should -Be '…'
+			Should -Invoke Start-WebDiagnosis -Exactly 1
+		}
+	}
+
+	Context 'このPCのAIのアプリとの橋渡し' {
+		It 'GUIが起動していなくても、一覧を返し、操作には起動していないことを知らせること' {
+			$start = [System.Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
+			foreach ($argument in '-NoProfile', '-File', (Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')) { $start.ArgumentList.Add($argument) }
+			$start.RedirectStandardInput = $true
+			$start.RedirectStandardOutput = $true
+			# 起動中の、本当のGUIの情報を読まないように、ユーザー専用のフォルダを変える
+			foreach ($name in 'HOME', 'XDG_RUNTIME_DIR', 'XDG_STATE_HOME', 'XDG_DATA_HOME', 'TMPDIR') { $start.Environment[$name] = $script:mcpRoot }
+			$process = [System.Diagnostics.Process]::Start($start)
+			try {
+				$process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}')
+				$process.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+				$process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":"b","method":"tools/list"}')
+				$process.StandardInput.WriteLine('{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_keywords"}}')
+				$process.StandardInput.Close()
+				$lines = @($process.StandardOutput.ReadToEnd().TrimEnd().Split("`n") | ConvertFrom-Json)
+				$lines.Count | Should -Be 3
+				$lines[0].result.serverInfo.version | Should -Not -BeNullOrEmpty
+				$lines[1].id | Should -Be 'b'
+				$lines[1].result.tools.Count | Should -Be 9
+				$lines[2].result.isError | Should -BeTrue
+			} finally { if (!$process.HasExited) { $process.Kill() } ; $process.Dispose() }
+		}
+	}
+}

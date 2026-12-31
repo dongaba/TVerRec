@@ -13,7 +13,7 @@ BeforeAll {
 	$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
 	$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
-	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
+	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	# Tailscaleのコマンドの代わり。serveの設定は、本物と同じ形のJSONで、ファイルに残す
@@ -53,7 +53,7 @@ esac
 		$handler = [System.Net.Http.HttpClientHandler]@{ UseProxy = $false ; UseCookies = $false ; AllowAutoRedirect = $false }
 		$client = [System.Net.Http.HttpClient]::new($handler)
 		$request = [System.Net.Http.HttpRequestMessage]::new($Method, ('http://127.0.0.1:{0}{1}' -f $Port, $Path))
-		if ($Method -eq 'POST') { $request.Content = [System.Net.Http.StringContent]::new($Body) ; $request.Headers.Add('X-TVerRec', '1') }
+		if ($Method -eq 'POST') { $request.Content = [System.Net.Http.StringContent]::new($Body, [System.Text.Encoding]::UTF8, 'application/json') ; $request.Headers.Add('X-TVerRec', '1') }
 		foreach ($key in $Headers.Keys) { $request.Headers.TryAddWithoutValidation($key, [String]$Headers[$key]) | Out-Null }
 		try {
 			$task = $client.SendAsync($request)
@@ -231,6 +231,63 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			Invoke-TestPeer | Out-Null
 			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
 			(Invoke-TestPeer -Path '/api/init' -Headers $Add).Status | Should -Be 403
+		}
+	}
+
+	Context 'AI用の許可' {
+		BeforeEach {
+			(Enable-WebRemote).Count | Should -Be 0
+			$script:tsMcp = @{ Path = '/mcp' ; Method = 'POST' ; Body = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }
+		}
+
+		It 'AI専用の窓口につなぎに来た端末は、許可を待つ端末に、AI用の印を付けて出すこと' {
+			$answer = Invoke-TestPeer @script:tsMcp
+			$answer.Status | Should -Be 403
+			$answer.Data.error.message | Should -Match 'ipad'
+			$pending = @((Get-WebRemoteDeviceList).pending)
+			$pending.Count | Should -Be 1
+			$pending[0].ai | Should -BeTrue
+		}
+
+		It 'AI用に許可した端末は、AI専用の窓口だけを使えて、画面・操作・ファイルには届かないこと' {
+			Invoke-TestPeer @script:tsMcp | Out-Null
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","allow":true,"ai":true}' -Headers $script:tsLocal).Data
+			@($state.devices)[0].ai | Should -BeTrue
+			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 9
+			foreach ($path in '/', '/api/init', '/api/state', '/api/file?name=user_setting', '/api/remote', '/api/videos') { (Invoke-TestPeer -Path $path).Status | Should -Be 403 -Because $path }
+			(Invoke-TestPeer -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","allow":true}').Status | Should -Be 403
+			(Get-WebRemoteDeviceList).pending | Should -BeNullOrEmpty
+		}
+
+		It '保存した記録では、AI用の端末を別の項目に分け、読み直しても、AI用のままであること' {
+			Invoke-TestPeer @script:tsMcp | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Allow -Mcp | Should -BeTrue
+			$data = [System.IO.File]::ReadAllText((Get-WebRemoteSavedPath)) | ConvertFrom-Json
+			$data.devices | Should -BeNullOrEmpty
+			$data.aiDevices.id | Should -Be 'nPad'
+			$script:webRemoteSaved = Get-WebRemoteSaved
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 403
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 200
+		}
+
+		It 'すべてを許可した端末は、AI専用の窓口も使えて、取り消すと使えなくなること' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 200
+			Set-WebRemoteDevice -Id 'nPad' | Should -BeTrue
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 403
+		}
+
+		It 'つなぎ方には、ほかの端末ではURLだけを、このPCでは設定も返すこと' {
+			$local = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/mcp' -Headers $script:tsLocal).Data
+			$local.url | Should -Be 'https://mini.example.ts.net/mcp'
+			($local.config | ConvertFrom-Json).mcpServers.tverrec.args[-1] | Should -Be (Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Allow | Should -BeTrue
+			$remote = (Invoke-TestPeer -Path '/api/mcp').Data
+			$remote.url | Should -Be 'https://mini.example.ts.net/mcp'
+			$remote.config | Should -BeNullOrEmpty
+			$remote.command | Should -BeNullOrEmpty
 		}
 	}
 }

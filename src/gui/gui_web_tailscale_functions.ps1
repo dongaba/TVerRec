@@ -179,7 +179,7 @@ function Get-WebRemoteSaved {
 		.OUTPUTS
 			[Hashtable]
 			Secret(秘密のパス)、Host(画面から使えるようにしたときの名前。使っていなければ空)、
-			Devices(許可した端末。id、name、os、addedを持つハッシュテーブルの配列)。
+			Devices(許可した端末。id、name、os、added、ai(AI専用の窓口だけを使えるか)を持つハッシュテーブルの配列)。
 	#>
 	[OutputType([Hashtable])]
 	Param ([Parameter(Mandatory = $false)][AllowEmptyString()][String]$Path = (Get-WebRemoteSavedPath))
@@ -191,9 +191,12 @@ function Get-WebRemoteSaved {
 	$saved.Secret = [String]$data['secret']
 	$hosts = @(Get-WebRemoteHost -Text ([String]$data['host']))
 	if ($hosts.Count -gt 0) { $saved.Host = $hosts[0] }
-	$saved.Devices = @(@($data['devices']).Where({ ($_ -is [System.Collections.IDictionary]) -and $_['id'] }).ForEach({
-				@{ id = [String]$_['id'] ; name = [String]$_['name'] ; os = [String]$_['os'] ; added = [String]$_['added'] }
-			}))
+	# AI用の端末は、別の項目に保存する。AI用を知らない前の版に戻したときに、すべての操作を許可した端末として扱われないようにするため
+	$saved.Devices = @(foreach ($key in 'devices', 'aiDevices') {
+			@($data[$key]).Where({ ($_ -is [System.Collections.IDictionary]) -and $_['id'] }).ForEach({
+					@{ id = [String]$_['id'] ; name = [String]$_['name'] ; os = [String]$_['os'] ; added = [String]$_['added'] ; ai = $key -eq 'aiDevices' }
+				})
+		})
 	return $saved
 }
 
@@ -225,7 +228,8 @@ function Save-WebRemoteSaved {
 			if ($LASTEXITCODE -ne 0) { throw ('chmod failed: {0}' -f $tempPath) }
 		}
 		$saved = $script:webRemoteSaved
-		[System.IO.File]::WriteAllText($tempPath, ([Ordered]@{ secret = $saved.Secret ; host = $saved.Host ; devices = @($saved.Devices) } | ConvertTo-Json -Depth 4))
+		$content = [Ordered]@{ secret = $saved.Secret ; host = $saved.Host ; devices = @($saved.Devices.Where({ !$_.ai })) ; aiDevices = @($saved.Devices.Where({ $_.ai })) }
+		[System.IO.File]::WriteAllText($tempPath, ($content | ConvertTo-Json -Depth 4))
 		[System.IO.File]::Move($tempPath, $Path, $true)
 		return $true
 	} catch {
@@ -287,13 +291,19 @@ function Test-WebRemoteDevice {
 		.PARAMETER Address
 			端末のアドレス(要求のPeer)。
 
+		.PARAMETER Mcp
+			AI専用の窓口への要求なら付けます。付けなければ、AI用に許可した端末は、許可していないものとして扱います。
+
 		.OUTPUTS
 			[Boolean]
 	#>
 	[OutputType([Boolean])]
-	Param ([Parameter(Mandatory = $true)][String]$Address)
+	Param (
+		[Parameter(Mandatory = $true)][String]$Address,
+		[Switch]$Mcp
+	)
 	$device = Get-WebRemoteDevice -Address $Address
-	return (($null -ne $device) -and ($device.id -cin @($script:webRemoteSaved.Devices.ForEach({ $_.id }))))
+	return (($null -ne $device) -and ($device.id -cin @(@($script:webRemoteSaved.Devices).Where({ $Mcp -or !$_.ai }).ForEach({ $_.id }))))
 }
 
 #----------------------------------------------------------------------
@@ -307,16 +317,22 @@ function Add-WebRemotePending {
 		.PARAMETER Address
 			端末のアドレス(要求のPeer)。
 
+		.PARAMETER Mcp
+			AI専用の窓口への要求なら付けます。画面で、「AI用に許可」を先にすすめるために使います。
+
 		.OUTPUTS
 			[String]
 			端末の名前。分からなければ、空文字列。
 	#>
 	[OutputType([String])]
-	Param ([Parameter(Mandatory = $true)][String]$Address)
+	Param (
+		[Parameter(Mandatory = $true)][String]$Address,
+		[Switch]$Mcp
+	)
 	$device = Get-WebRemoteDevice -Address $Address
 	if ($null -eq $device) { return '' }
 	if ($script:webRemotePending.ContainsKey($device.id) -or ($script:webRemotePending.Count -lt 50)) {
-		$script:webRemotePending[$device.id] = @{ Device = $device ; Seen = [DateTime]::UtcNow }
+		$script:webRemotePending[$device.id] = @{ Device = @{ id = $device.id ; name = $device.name ; os = $device.os ; ai = [Boolean]$Mcp } ; Seen = [DateTime]::UtcNow }
 	}
 	return $device.name
 }
@@ -328,6 +344,7 @@ function Get-WebRemoteDeviceList {
 
 		.DESCRIPTION
 			許可を待つ画面は、数秒ごとに開き直すので、1分間届かなければ、もう待っていないと考えます。
+			AIは、頼まれたときにしかつながないので、10分間残します。
 
 		.OUTPUTS
 			[Hashtable]
@@ -335,8 +352,11 @@ function Get-WebRemoteDeviceList {
 	#>
 	[OutputType([Hashtable])]
 	Param ()
-	$limit = [DateTime]::UtcNow.AddMinutes(-1)
-	foreach ($id in @($script:webRemotePending.Keys)) { if ($script:webRemotePending[$id].Seen -lt $limit) { $script:webRemotePending.Remove($id) } }
+	$now = [DateTime]::UtcNow
+	foreach ($id in @($script:webRemotePending.Keys)) {
+		$pending = $script:webRemotePending[$id]
+		if (($now - $pending.Seen).TotalMinutes -gt $(if ($pending.Device.ai) { 10 } else { 1 })) { $script:webRemotePending.Remove($id) }
+	}
 	return @{
 		pending = @(@($script:webRemotePending.Values).ForEach({ $_.Device }) | Sort-Object -Property { $_.name })
 		devices = @($script:webRemoteSaved.Devices | Sort-Object -Property { $_.name })
@@ -357,6 +377,9 @@ function Set-WebRemoteDevice {
 		.PARAMETER Allow
 			許可するなら付けます。付けなければ、取り消します。
 
+		.PARAMETER Mcp
+			AI専用の窓口だけを許可するなら付けます。
+
 		.OUTPUTS
 			[Boolean]
 			変更して保存できたら$true。
@@ -365,14 +388,15 @@ function Set-WebRemoteDevice {
 	[OutputType([Boolean])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Id,
-		[Switch]$Allow
+		[Switch]$Allow,
+		[Switch]$Mcp
 	)
 	$before = @($script:webRemoteSaved.Devices)
 	$others = @($before.Where({ $_.id -cne $Id }))
 	if ($Allow) {
 		if (!$script:webRemotePending.ContainsKey($Id)) { return $false }
 		$device = $script:webRemotePending[$Id].Device
-		$others += @{ id = $device.id ; name = $device.name ; os = $device.os ; added = [DateTime]::Now.ToString('yyyy-MM-dd') }
+		$others += @{ id = $device.id ; name = $device.name ; os = $device.os ; added = [DateTime]::Now.ToString('yyyy-MM-dd') ; ai = [Boolean]$Mcp }
 	} elseif ($others.Count -eq $before.Count) { return $false }
 	$script:webRemoteSaved.Devices = $others
 	if (!(Save-WebRemoteSaved)) {

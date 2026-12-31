@@ -93,7 +93,7 @@ function Test-WebRequestAllowed {
 			- Origin: 別のサイトのページからの要求を防ぐため、付いていれば、このGUIのアドレスかどうかを確かめます。
 			ほかの端末から、中継を通って届いた要求(RemoteHostがあるもの)は、設定した名前(httpsだけ)かどうかを、同じように確かめます。
 			インターネットへの公開(tailscale funnel)を通った要求は、名前が合っていても断ります。
-			- Sec-Fetch-Site: 操作の要求(/api/)では、ブラウザーが「別のサイトから」と知らせてきたものを断ります。
+			- Sec-Fetch-Site: 操作の要求(/api/と/mcp)では、ブラウザーが「別のサイトから」と知らせてきたものを断ります。
 
 		.PARAMETER Request
 			ConvertTo-WebRequestが返す要求のオブジェクト。
@@ -114,7 +114,7 @@ function Test-WebRequestAllowed {
 		if ([String]$Request.Host -notin $script:webAllowedHosts) { return $false }
 		if ($Request.Origin -and ([String]$Request.Origin -notin $script:webAllowedOrigins)) { return $false }
 	}
-	if (([String]$Request.Path).StartsWith('/api/') -and $Request.FetchSite -and ([String]$Request.FetchSite -ne 'same-origin')) { return $false }
+	if ((([String]$Request.Path).StartsWith('/api/') -or ([String]$Request.Path -ceq '/mcp')) -and $Request.FetchSite -and ([String]$Request.FetchSite -ne 'same-origin')) { return $false }
 	return $true
 }
 
@@ -128,7 +128,7 @@ function Test-WebRequestAuthorized {
 
 		.DESCRIPTION
 			Cookieの合言葉が、TVerRecの合言葉と一致するかどうかを確かめます。ほかの端末からの要求には、専用の合言葉を使います。
-			Tailscaleが端末を知らせてきた要求(Peerがあるもの)は、合言葉ではなく、許可した端末かどうかで決めます。
+			Tailscaleが端末を知らせてきた要求(Peerがあるもの)は、合言葉ではなく、許可した端末かどうかで決めます(AI用に許可した端末は、ここでは受け付けません)。
 
 		.PARAMETER Request
 			ConvertTo-WebRequestが返す要求のオブジェクト。
@@ -160,6 +160,7 @@ function ConvertTo-WebRequest {
 		.OUTPUTS
 			[PSCustomObject]
 			Method、Path、Query、Host、Origin、FetchSite、ClientHeader、Token、Body、BodyTooLarge、Range、IfRange、
+			Authorization・ContentType・McpVersion・McpMethod・McpName(AI専用の窓口で使うヘッダー)、
 			RemoteHost(中継を通った要求の、元の宛先。このPCからの要求では空)、
 			Peer(Tailscaleが知らせてきた、端末のアドレス。合言葉で確かめる要求では空)、IsFunnelを持つオブジェクト。
 	#>
@@ -191,21 +192,26 @@ function ConvertTo-WebRequest {
 		}
 	}
 	return [PSCustomObject]@{
-		Method       = [String]$source.HttpMethod
-		Path         = [String]$source.Url.AbsolutePath
-		Query        = $query
-		Host         = [String]$source.UserHostName
-		Origin       = [String]$source.Headers['Origin']
-		FetchSite    = [String]$source.Headers['Sec-Fetch-Site']
-		ClientHeader = [String]$source.Headers['X-TVerRec']
-		Token        = if ($null -ne $cookie) { [String]$cookie.Value } else { '' }
-		Body         = $body
-		BodyTooLarge = $isBodyTooLarge
-		Range        = [String]$source.Headers['Range']
-		IfRange      = [String]$source.Headers['If-Range']
-		RemoteHost   = if ($isRemote) { [String]$source.Headers['X-TVerRec-Host'] } else { '' }
-		Peer         = if ($isRemote) { [String]$source.Headers['X-TVerRec-Peer'] } else { '' }
-		IsFunnel     = [Boolean]$source.Headers['Tailscale-Funnel-Request']
+		Method        = [String]$source.HttpMethod
+		Path          = [String]$source.Url.AbsolutePath
+		Query         = $query
+		Host          = [String]$source.UserHostName
+		Origin        = [String]$source.Headers['Origin']
+		FetchSite     = [String]$source.Headers['Sec-Fetch-Site']
+		ClientHeader  = [String]$source.Headers['X-TVerRec']
+		Token         = if ($null -ne $cookie) { [String]$cookie.Value } else { '' }
+		Body          = $body
+		BodyTooLarge  = $isBodyTooLarge
+		Range         = [String]$source.Headers['Range']
+		IfRange       = [String]$source.Headers['If-Range']
+		Authorization = [String]$source.Headers['Authorization']
+		ContentType   = [String]$source.ContentType
+		McpVersion    = [String]$source.Headers['MCP-Protocol-Version']
+		McpMethod     = [String]$source.Headers['Mcp-Method']
+		McpName       = [String]$source.Headers['Mcp-Name']
+		RemoteHost    = if ($isRemote) { [String]$source.Headers['X-TVerRec-Host'] } else { '' }
+		Peer          = if ($isRemote) { [String]$source.Headers['X-TVerRec-Peer'] } else { '' }
+		IsFunnel      = [Boolean]$source.Headers['Tailscale-Funnel-Request']
 	}
 }
 
@@ -312,6 +318,8 @@ function Invoke-WebRequestHandler {
 
 	if (!(Test-WebRequestAllowed -Request $Request)) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
 	$isRemote = [Boolean]$Request.RemoteHost
+	# AI専用の窓口。画面とは別の方法で、相手を確かめる
+	if ($path -ceq '/mcp') { return (Invoke-WebMcpRequest -Request $Request) }
 
 	# 起動時に開くURL(合言葉付き)。合言葉をCookieに移して、合言葉のないURLに移動させる(合言葉を、アドレスバーや履歴に残さない)
 	if (($method -eq 'GET') -and ($path -eq '/') -and $Request.Query.ContainsKey('token')) {
@@ -334,6 +342,7 @@ function Invoke-WebRequestHandler {
 		return (New-WebResponse -ContentType $publicFiles[$path][1] -Bytes ([System.IO.File]::ReadAllBytes((Join-Path $script:webDir $publicFiles[$path][0]))))
 	}
 	$isAuthorized = Test-WebRequestAuthorized -Request $Request
+	if ($Request.Peer -and !$isAuthorized -and (Test-WebRemoteDevice -Address $Request.Peer -Mcp)) { return (New-WebTextResponse -Status 403 -Text ('TVerRec: {0}' -f $script:msg.WebRemoteAiOnly)) }
 	if ($Request.Peer -and ($method -eq 'GET') -and ($path -eq '/') -and !$isAuthorized) {
 		$name = Add-WebRemotePending -Address $Request.Peer
 		$html = [System.IO.File]::ReadAllText((Join-Path $script:webDir 'wait.html'))
@@ -477,6 +486,11 @@ function Invoke-WebRequestHandler {
 			$status = Save-WebWatchRecord -Data $body
 			return (New-WebJsonResponse -Status $status -Data @{ ok = $status -eq 200 })
 		}
+		'GET /api/mcp' {
+			# このPCのフォルダの場所を含むので、設定に書いた名前(合言葉)で開いた端末には返さない
+			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote))
+		}
 		'GET /api/remote' {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			# 画面を開いている間に、許可を待つ端末を調べ直すときは、Tailscaleの状態を調べない
@@ -492,7 +506,7 @@ function Invoke-WebRequestHandler {
 		}
 		'POST /api/remote/device' {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
-			if (!(Set-WebRemoteDevice -Id ([String]$body['id']) -Allow:($body['allow'] -eq $true))) { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebRemoteDeviceFailed }) }
+			if (!(Set-WebRemoteDevice -Id ([String]$body['id']) -Allow:($body['allow'] -eq $true) -Mcp:($body['ai'] -eq $true))) { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebRemoteDeviceFailed }) }
 			return (New-WebJsonResponse -Data (Get-WebRemoteDeviceList))
 		}
 		'GET /api/stats' {
