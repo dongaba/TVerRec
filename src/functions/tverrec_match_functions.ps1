@@ -338,6 +338,7 @@ function Add-EpisodeFromKeyword {
 	$startTime = Get-Date
 	$keywordTotal = $Keyword.Count
 	$keywordNum = 0
+	Set-WorkProgress -Text $script:msg.WebProgressSearch
 	foreach ($keywordLine in $Keyword) {
 		$keywordNum++
 		$keywordLine = Remove-TabSpace ($keywordLine)

@@ -141,6 +141,8 @@ function Initialize-WebGuiState {
 			Pending = $false
 			Queue   = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
 		})
+	# 処理の進み具合の入れ物(中身は、common_progress_functions.ps1の関数が入れる)
+	$script:webProgress = [Hashtable]::Synchronized(@{ Current = $null })
 }
 
 #----------------------------------------------------------------------
@@ -367,7 +369,7 @@ function Get-WebStateData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、input。
+			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -397,7 +399,34 @@ function Get-WebStateData {
 		running    = [String]$script:webRunning
 		status     = if ($script:webStatusKey) { [String]$script:msg.($script:webStatusKey) } else { '' }
 		statusKind = [String]$script:webStatusKind
+		progress   = Get-WebProgressData
 		input      = [Boolean]$script:webBridge.Pending
+	}
+}
+
+#----------------------------------------------------------------------
+# 処理の進み具合
+#----------------------------------------------------------------------
+function Get-WebProgressData {
+	<#
+		.SYNOPSIS
+			実行中の処理の進み具合と、終了の見込みを返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			text(処理の名前)、count(「何件目/全体の件数」)、rate(0から1)、endAt(終了か次の開始の見込み。1970年からのミリ秒。分からなければ$null)、waiting(次の開始を待っているか)。
+			実行中でないとき、強制停止を要求したとき、進み具合の分からない処理のときは、$null。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$progress = $script:webProgress.Current
+	if (!$script:webRunning -or $script:webForceStopRequested -or ($null -eq $progress)) { return $null }
+	return [Ordered]@{
+		text    = [String]$progress.Text
+		count   = [String]$progress.Count
+		rate    = [Double]$progress.Rate
+		endAt   = if ($progress.EndAt) { [DateTimeOffset]::new($progress.EndAt).ToUnixTimeMilliseconds() } else { $null }
+		waiting = [Boolean]$progress.IsWaiting
 	}
 }
 

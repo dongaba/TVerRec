@@ -202,6 +202,28 @@ function showStatus(data) {
 	$('statusRow').dataset.kind = data.statusKind;
 }
 
+// 残り時間(「1時間5分」など)と、終わる時刻。日付が変わるときは、日付も付ける
+function describeEnd(endAt) {
+	const minutes = Math.ceil((endAt - Date.now()) / 60000);
+	const end = new Date(endAt);
+	const sameDay = end.toDateString() === new Date().toDateString();
+	const clock = end.toLocaleString(document.documentElement.lang, { ...(sameDay ? {} : { month: 'numeric', day: 'numeric' }), hour: 'numeric', minute: '2-digit' });
+	return [minutes < 60 ? label('WebProgressMinutes', minutes) : label('WebProgressHours', Math.floor(minutes / 60), minutes % 60), clock];
+}
+
+// 実行中の処理の進み具合と、終わる見込み。件数の分からない処理では、処理の名前だけを表示する
+function showWorkProgress(progress) {
+	$('workProgress').hidden = !progress;
+	if (!progress) return;
+	const parts = [progress.text, progress.count];
+	if (progress.endAt && progress.endAt <= Date.now()) { if (!progress.waiting) parts.push(label('WebProgressSoon')); }
+	else if (progress.endAt) parts.push(label(progress.waiting ? 'WebProgressNext' : 'WebProgressRemain', ...describeEnd(progress.endAt)));
+	else if (progress.count) parts.push(label('WebProgressCalculating'));
+	$('workProgressText').textContent = parts.filter(Boolean).join(' · ');
+	$('workProgressBar').hidden = !progress.count;
+	$('workProgressBar').value = progress.rate;
+}
+
 // 個別ダウンロードのURL入力欄。入力待ちの間だけ、実行ログの上に表示する(実行ログと強制停止ボタンは、そのまま使える)
 function showInputPanel(isInput) {
 	const panel = $('inputPanel');
@@ -216,6 +238,7 @@ function applyState(data) {
 	showRunning(data.running);
 	updateNav();
 	showStatus(data);
+	showWorkProgress(data.progress);
 	showInputPanel(data.input);
 	updateTrial();
 }

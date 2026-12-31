@@ -130,6 +130,7 @@ try {
 	$videoTotal = $episodeIDList.Count			# * #269
 	$prefetchSize = if ($script:enableMultithread) { [Math]::Max([Int]$script:parallelDownloadFileNum, 1) } else { 0 }
 	$videoNum = 0
+	Set-WorkProgress -Text $script:msg.ListCreation
 	foreach ($episodeID in $episodeIDList) {
 		# 同時ダウンロードファイル数ごとに、次のまとまりの番組情報を並列で先読み
 		if ($prefetchSize -and (($videoNum % $prefetchSize) -eq 0)) {

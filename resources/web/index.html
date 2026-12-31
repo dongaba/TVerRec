@@ -105,7 +105,13 @@
 	</div>
 	<div class="work">
 		<div class="status-row" id="statusRow">
-			<p id="lblStatus" class="status" role="status" aria-live="polite"></p>
+			<div class="status-main">
+				<p id="lblStatus" class="status" role="status" aria-live="polite"></p>
+				<div id="workProgress" class="work-progress" hidden>
+					<p id="workProgressText"></p>
+					<progress id="workProgressBar" max="1" aria-labelledby="workProgressText"></progress>
+				</div>
+			</div>
 			<button type="button" class="btn" id="btnKillAll" data-label="btnKillAll" data-icon="none" disabled></button>
 		</div>
 		<section class="panel log-panel">

@@ -313,6 +313,10 @@ Describe '処理の起動・監視・停止' -Skip:$IsWindows {
 		)
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'fail.ps1') -Value @('Write-Output "before"', 'throw "テスト用のエラー"')
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'slow.ps1') -Value @('Write-Output "started"', 'while ($true) { Start-Sleep -Milliseconds 50 }')
+		Set-Content -LiteralPath (Join-Path $script:twRoot 'progress.ps1') -Value @(
+			'$guiProgress.Current = @{ Text = "検証中" ; Count = "14/60" ; Rate = 0.25 ; EndAt = [DateTimeOffset]::FromUnixTimeMilliseconds(1798675200000).UtcDateTime ; IsWaiting = $false }'
+			'while ($true) { Start-Sleep -Milliseconds 50 }'
+		)
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'gate.ps1') -Value @('Write-Output "line1"', '$null = $args[1].Gate.Wait(20000)', 'Write-Output "line2"', 'Write-Output "line3"')
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'gatefail.ps1') -Value @('Write-Output "before"', '$null = $args[1].Gate.Wait(20000)', 'throw "テスト用のエラー"')
 		Set-Content -LiteralPath (Join-Path $script:twRoot 'input.ps1') -Value @(
@@ -330,6 +334,7 @@ Describe '処理の起動・監視・停止' -Skip:$IsWindows {
 				btnGate  = @{ Script = 'gate.ps1' ; Message = 'ProcessMove' }
 				btnGateFail = @{ Script = 'gatefail.ps1' ; Message = 'ProcessMove' }
 				btnInput = @{ Script = 'input.ps1' ; Message = 'ProcessBulkDownload' }
+				btnProgress = @{ Script = 'progress.ps1' ; Message = 'ProcessValidate' }
 			}
 		}
 		# テストを実行しているプロセスの子プロセスを巻き込まないよう、子プロセスの終了は行わない
@@ -359,6 +364,26 @@ Describe '処理の起動・監視・停止' -Skip:$IsWindows {
 		@($script:webLog.Where({ $_.t -eq 'Output' }).ForEach({ $_.m })) | Should -Be @('mode=web', 'bridge=True', 'done')
 		@($script:webLog.Where({ $_.t -eq 'Warning' }).ForEach({ $_.m })) | Should -Be @('注意')
 		$script:webLog.Count | Should -Be 4
+	}
+
+	It '処理が記録した進み具合を画面に返し、強制停止を要求したら返さないこと' {
+		Set-StrictMode -Version Latest
+		(Get-WebStateData).progress | Should -BeNullOrEmpty
+		Start-WebJob -Name 'btnProgress' | Should -Be 'started'
+		$deadline = [DateTime]::UtcNow.AddSeconds(20)
+		while (!(Get-WebStateData).progress -and ([DateTime]::UtcNow -lt $deadline)) { Start-Sleep -Milliseconds 20 }
+		$progress = (Get-WebStateData).progress
+		$progress.text | Should -BeExactly '検証中'
+		$progress.count | Should -BeExactly '14/60'
+		$progress.rate | Should -Be 0.25
+		$progress.endAt | Should -Be 1798675200000
+		$progress.waiting | Should -BeFalse
+		Stop-WebJob | Should -BeTrue
+		(Get-WebStateData).progress | Should -BeNullOrEmpty
+		Wait-TestWebJob
+		# 次の処理には、前の処理の進み具合を残さない
+		Start-WebJob -Name 'btnSlow' | Should -Be 'started'
+		(Get-WebStateData).progress | Should -BeNullOrEmpty
 	}
 
 	It '処理が終了したら、片付けて、終了の状態にすること' {

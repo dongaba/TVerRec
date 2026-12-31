@@ -135,6 +135,83 @@ Describe 'Get-RemainingTimeText' {
 
 # endregion タイムスタンプ
 
+# region 進み具合の記録
+#----------------------------------------------------------------------
+# 進み具合の記録
+#----------------------------------------------------------------------
+Describe 'Set-WorkProgress / Update-WorkProgress' {
+	BeforeEach {
+		$script:holder = [Hashtable]::Synchronized(@{ Current = $null })
+		Set-Variable -Name guiProgress -Value $script:holder -Scope Global
+		$script:disableToastNotification = $true
+	}
+	AfterEach {
+		Remove-Variable -Name guiProgress -Scope Global -ErrorAction SilentlyContinue
+		$script:disableToastNotification = $false
+	}
+
+	It '入れ物がないとき(コンソールで実行したとき)は、何もしないこと' {
+		Set-StrictMode -Version Latest
+		Remove-Variable -Name guiProgress -Scope Global
+		{ Set-WorkProgress -Text '検証中' ; Update-WorkProgress -Rate 0.5 -Count '1/2' } | Should -Not -Throw
+	}
+	It '始めた直後は、件数だけを記録し、終了の見込みを出さないこと' {
+		Set-StrictMode -Version Latest
+		Set-WorkProgress -Text '　検証中'
+		Update-WorkProgress -Rate 0 -Count '1/4'
+		Update-WorkProgress -Rate 0.25 -Count '2/4'
+		$script:holder.Current.Text | Should -BeExactly '検証中'
+		$script:holder.Current.Count | Should -BeExactly '2/4'
+		$script:holder.Current.Rate | Should -Be 0.25
+		$script:holder.Current.EndAt | Should -BeNullOrEmpty
+	}
+	It 'これまでの速さから、終了の見込みを計算すること' {
+		Set-StrictMode -Version Latest
+		Set-WorkProgress -Text '検証中'
+		Update-WorkProgress -Rate 0 -Count '1/4'
+		# 1/4が10分で終わったので、残りの3/4は30分
+		$script:holder.Current.StartAt = [DateTime]::UtcNow.AddMinutes(-10)
+		Update-WorkProgress -Rate 0.25 -Count '2/4'
+		($script:holder.Current.EndAt - [DateTime]::UtcNow).TotalMinutes | Should -BeGreaterThan 29.9
+		($script:holder.Current.EndAt - [DateTime]::UtcNow).TotalMinutes | Should -BeLessThan 30.1
+	}
+	It '<name>は、計算をやり直すこと' -ForEach @(
+		@{ name = '全体の件数が変わったとき'; rate = 0.6; count = '6/10' }
+		@{ name = '進捗率が戻ったとき'; rate = 0; count = '1/4' }
+	) {
+		Set-StrictMode -Version Latest
+		Set-WorkProgress -Text '検証中'
+		Update-WorkProgress -Rate 0 -Count '1/4'
+		$script:holder.Current.StartAt = [DateTime]::UtcNow.AddMinutes(-10)
+		Update-WorkProgress -Rate 0.5 -Count '3/4'
+		$script:holder.Current.EndAt | Should -Not -BeNullOrEmpty
+		Update-WorkProgress -Rate $rate -Count $count
+		$script:holder.Current.EndAt | Should -BeNullOrEmpty
+		$script:holder.Current.Count | Should -BeExactly $count
+	}
+	It '通知を使わない設定でも、進捗の通知の関数から記録し、件数のない更新では、件数を消すこと' {
+		Set-StrictMode -Version Latest
+		Show-ProgressToast -Text1 '移動中' -Tag 't' -Group 'Move'
+		Update-ProgressToast -Rate ([Float](1 / 3)) -LeftText '2/3' -RightText '' -Tag 't' -Group 'Move'
+		$script:holder.Current.Text | Should -BeExactly '移動中'
+		$script:holder.Current.Count | Should -BeExactly '2/3'
+		Update-ProgressToast -Rate 1 -LeftText '' -RightText '完了' -Tag 't' -Group 'Move'
+		$script:holder.Current.Count | Should -BeExactly ''
+		$script:holder.Current.EndAt | Should -BeNullOrEmpty
+	}
+	It '待ち時間は、次に始まる時刻を記録し、空文字列で消すこと' {
+		Set-StrictMode -Version Latest
+		Set-WorkProgress -Text '待機中' -WaitSec 3600
+		$script:holder.Current.IsWaiting | Should -BeTrue
+		($script:holder.Current.EndAt - [DateTime]::UtcNow).TotalMinutes | Should -BeGreaterThan 59
+		Set-WorkProgress -Text ''
+		$script:holder.Current | Should -BeNullOrEmpty
+		{ Update-WorkProgress -Rate 0.5 -Count '1/2' } | Should -Not -Throw
+	}
+}
+
+# endregion 進み具合の記録
+
 # region 文字列操作
 #----------------------------------------------------------------------
 # ファイル名・ディレクトリ名に禁止文字の削除

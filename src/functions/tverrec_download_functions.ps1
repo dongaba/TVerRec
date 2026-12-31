@@ -632,6 +632,7 @@ function Invoke-EpisodeDownload {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$videoTotal = $EpisodeID.Count
 	$videoNum = 0
+	Set-WorkProgress -Text $script:msg.WebProgressDownload
 	foreach ($id in $EpisodeID) {
 		$videoNum++
 		# ディレクトリの存在確認

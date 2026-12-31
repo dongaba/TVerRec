@@ -167,6 +167,8 @@ function Show-ProgressToast {
 		[Parameter(Mandatory = $false)][Boolean]$Silent = $false
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# ブラウザー版GUIの画面には、通知を使わない設定でも、進み具合を表示する
+	Set-WorkProgress -Text $Text1
 	if (!$script:disableToastNotification) {
 		switch ($true) {
 			$IsWindows {
@@ -271,6 +273,7 @@ function Update-ProgressToast {
 		[Parameter(Mandatory = $true )][String]$Group
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	Update-WorkProgress -Rate $Rate -Count $LeftText
 	if (!$script:disableToastNotification -and $PSCmdlet.ShouldProcess($Tag, 'Update toast')) {
 		switch ($true) {
 			$IsWindows {

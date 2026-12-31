@@ -79,6 +79,7 @@ while ($true) {
 	Invoke-GarbageCollection
 	Write-Output ('')
 	Write-Output ($script:msg.SecWaiting -f $script:loopCycle)
+	Set-WorkProgress -Text $script:msg.WebProgressWait -WaitSec $script:loopCycle
 	$remainingWaitTime = $script:loopCycle
 	while ($remainingWaitTime -ge 100) {
 		Start-Sleep -Second 100
@@ -89,6 +90,7 @@ while ($true) {
 	}
 	# 100秒未満の端数(およびloopCycleが100秒未満の場合)を待機
 	if ($remainingWaitTime -gt 0) { Start-Sleep -Seconds $remainingWaitTime }
+	Set-WorkProgress -Text ''
 }
 #----------------------------------------------------------------------
 

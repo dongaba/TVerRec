@@ -51,11 +51,13 @@ function Start-WebJob {
 	$script:webForceStopRequested = $false
 	$script:webBridge.Pending = $false
 	$script:webBridge.Queue.Clear()
+	# 止めた処理が、あとから進み具合を書き込んでも混ざらないように、入れ物ごと新しくする
+	$script:webProgress = [Hashtable]::Synchronized(@{ Current = $null })
 	$script:webStatusKey = $definition[$Name].Message
 	$script:webStatusKind = 'running'
 	$scriptPath = Join-Path $script:scriptRoot $definition[$Name].Script
-	# 引数は、実行するスクリプトのパスと、URL入力の受け渡し用の入れ物
-	$script:webJob = Start-ThreadJob -Name $Name -ArgumentList $scriptPath, $script:webBridge -ScriptBlock { & $args[0] 'web' $args[1] }
+	# 引数は、実行するスクリプトのパス、URL入力の受け渡し用の入れ物、進み具合の入れ物
+	$script:webJob = Start-ThreadJob -Name $Name -ArgumentList $scriptPath, $script:webBridge, $script:webProgress -ScriptBlock { Set-Variable -Name guiProgress -Value $args[2] -Scope Global ; & $args[0] 'web' $args[1] }
 	return 'started'
 }
 
