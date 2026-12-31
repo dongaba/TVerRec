@@ -8,3 +8,7 @@ updates:
     target-branch: "dev"
     schedule:
       interval: "weekly"
+    # 更新は、1つのPRにまとめる
+    groups:
+      actions:
+        patterns: ["*"]
