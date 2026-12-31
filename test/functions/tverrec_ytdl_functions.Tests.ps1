@@ -41,6 +41,7 @@ Describe 'サムネイル埋め込み設定(embedThumbnail)' {
 			fileDir        = (Join-Path $TestDrive 'download').Replace('\', '/')
 			filePath       = (Join-Path $TestDrive 'download/番組 第1話.mp4').Replace('\', '/')
 			fileName       = '番組 第1話.mp4'
+			fileTitle      = '番組 第1話'
 			episodeID      = 'epabcd1234'
 			episodePageURL = 'https://tver.jp/episodes/epabcd1234'
 		}
@@ -314,7 +315,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 		function script:Invoke-YtdlVariant {
 			Param ([String]$Name)
 			if ($Name -eq 'Invoke-Ytdl') {
-				$vi = [PSCustomObject]@{ fileDir = (Join-Path $TestDrive 'download').Replace('\', '/') ; filePath = (Join-Path $TestDrive 'download/番組.mp4').Replace('\', '/') ; fileName = '番組.mp4' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }
+				$vi = [PSCustomObject]@{ fileDir = (Join-Path $TestDrive 'download').Replace('\', '/') ; filePath = (Join-Path $TestDrive 'download/番組.mp4').Replace('\', '/') ; fileName = '番組.mp4' ; fileTitle = '番組' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }
 				Invoke-Ytdl -videoInfo $vi
 			} else { Invoke-NonTverYtdl -videoPageURL 'https://example.com/video' }
 		}
@@ -420,6 +421,41 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 	It 'Get-YtdlSubtitleFileArgument: 番組名の「%」を二重にすること' {
 		$script:saveSubtitleFile = $true
 		try { Get-YtdlSubtitleFileArgument -SaveDir '/tmp' -FileName '100%.mp4' | Should -Contain '--output "subtitle:100%%.%(ext)s"' } finally { $script:saveSubtitleFile = $false }
+	}
+	Context '動画に書き込む題名と、番組ページのURL' {
+		BeforeEach { $script:embedFileNameAsTitle = $false ; $script:embedWithoutPageUrl = $false }
+		AfterAll { $script:embedFileNameAsTitle = $false ; $script:embedWithoutPageUrl = $false }
+		It '既定では、題名もURLも変えないこと' {
+			Get-YtdlMp4Argument -Title '番組 Ep1' | Should -Not -Match '--replace-in-metadata|--parse-metadata'
+		}
+		It '題名をファイル名に合わせる設定では、題名を置き換える引数を付けること' {
+			$script:embedFileNameAsTitle = $true
+			Get-YtdlMp4Argument -Title '番組 100% Ep1' | Should -Contain '--replace-in-metadata title "(?s)^.*$" "番組 100% Ep1"'
+		}
+		It '題名の「\」と「"」で、引数や置き換えの指定が壊れないこと' {
+			$script:embedFileNameAsTitle = $true
+			Get-YtdlMp4Argument -Title 'a\1"b' | Should -Contain '--replace-in-metadata title "(?s)^.*$" "a\\1b"'
+		}
+		It 'URLを書き込まない設定では、URLを空にする引数を付けること' {
+			$script:embedWithoutPageUrl = $true
+			Get-YtdlMp4Argument | Should -Contain '--parse-metadata ":(?P<meta_comment>)" --parse-metadata ":(?P<meta_purl>)"'
+		}
+		It 'メタタグを埋め込まない設定では、どちらの引数も付けないこと' {
+			$script:embedMetatag = $false ; $script:embedFileNameAsTitle = $true ; $script:embedWithoutPageUrl = $true
+			Get-YtdlMp4Argument -Title '番組' | Should -Not -Match '--replace-in-metadata|--parse-metadata'
+		}
+		It 'Invoke-Ytdl: 切り詰める前の題名を渡すこと' {
+			$script:embedFileNameAsTitle = $true
+			$vi = [PSCustomObject]@{ fileDir = 'd' ; filePath = 'd/番組…….mp4' ; fileName = '番組…….mp4' ; fileTitle = '番組の長い名前' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }
+			Invoke-Ytdl -videoInfo $vi 6>$null
+			$script:spParams['ArgumentList'] | Should -BeLike '*"番組の長い名前"*'
+		}
+		It 'Invoke-NonTverYtdl: 題名は変えず、URLを書き込まない設定だけが効くこと' {
+			$script:embedFileNameAsTitle = $true ; $script:embedWithoutPageUrl = $true
+			Invoke-YtdlVariant -Name 'Invoke-NonTverYtdl' 6>$null
+			$script:spParams['ArgumentList'] | Should -Not -Match '--replace-in-metadata'
+			$script:spParams['ArgumentList'] | Should -Match 'meta_purl'
+		}
 	}
 	Context 'デバッグモード' {
 		BeforeEach {

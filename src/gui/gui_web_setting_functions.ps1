@@ -60,7 +60,7 @@ function Get-WebSettingDefinition {
 			'tabMypage' = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
 			'tabDownload' = @(
 				'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'rateLimit', 'ytdlTimeoutSec', 'minDownloadWorkDirCapacity',
-				'minDownloadBaseDirCapacity', 'timeoutSec', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
+				'minDownloadBaseDirCapacity', 'timeoutSec', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 				'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged',
 				'skipNonMainEpisode', 'videoContainerFormat'
 			)
@@ -84,7 +84,7 @@ function Get-WebSettingDefinition {
 		TrueFalseItems = @(
 			'enableMultithread', 'disableToastNotification', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck',
 			'skipEndedEpisodeInList', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile',
-			'deleteSubtitleLessOnMove', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
+			'deleteSubtitleLessOnMove', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 			'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged', 'skipNonMainEpisode',
 			'addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'forceSoftwareDecodeFlag',
 			'simplifiedValidation', 'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate',

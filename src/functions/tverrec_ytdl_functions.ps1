@@ -106,18 +106,28 @@ function Get-YtdlMp4Argument {
 		.SYNOPSIS
 			mp4出力時のマージ形式と、サムネイル・字幕・メタデータ埋め込みの引数を生成します。
 
+		.PARAMETER Title
+			題名をファイル名に合わせる設定のときに、動画に書き込む題名を指定します。省略すると、youtube-dlが決める題名のままにします。
+
 		.OUTPUTS
 			[String[]]
 			youtube-dlの引数の配列。
 	#>
 	[OutputType([String[]])]
-	Param ()
+	Param ([String]$Title = '')
 	$ytdlMp4Args = @('--merge-output-format mp4 --embed-chapters')
 	if ($script:embedThumbnail) { $ytdlMp4Args += '--embed-thumbnail' }
 	$workDir = Format-YtdlDirPath -Path $script:downloadWorkDir
 	$ytdlMp4Args += @('subtitle', 'thumbnail', 'chapter', 'description').ForEach{ '--paths "{0}:{1}"' -f $_, $workDir }
 	if ($script:embedSubtitle) { $ytdlMp4Args += '--sub-langs all --convert-subs srt --embed-subs' }
-	if ($script:embedMetatag) { $ytdlMp4Args += '--embed-metadata' }
+	if ($script:embedMetatag) {
+		$ytdlMp4Args += '--embed-metadata'
+		if ($script:embedFileNameAsTitle -and $Title) {
+			# * --parse-metadataは、「%」や「:」、英字だけの題名を特別に扱うため、使わない。置き換え後の文字列で特別な意味を持つのは「\」だけなので、二重にする
+			$ytdlMp4Args += '--replace-in-metadata title "(?s)^.*$" "{0}"' -f $Title.Replace('"', '').Replace('\', '\\')
+		}
+		if ($script:embedWithoutPageUrl) { $ytdlMp4Args += '--parse-metadata ":(?P<meta_comment>)" --parse-metadata ":(?P<meta_purl>)"' }
+	}
 	return $ytdlMp4Args
 }
 
@@ -335,7 +345,7 @@ function Invoke-Ytdl {
 	$saveDir = ('home:{0}' -f $fileDir)
 
 	$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs $script:ytdlBaseArgs -SaveDir $saveDir -TempDir $tmpDir)
-	if ($script:videoContainerFormat -eq 'mp4') { $ytdlArgs += Get-YtdlMp4Argument }
+	if ($script:videoContainerFormat -eq 'mp4') { $ytdlArgs += Get-YtdlMp4Argument -Title $VideoInfo.fileTitle }
 	# * 同じ種類の指定は、後ろのものが優先されるため、Get-YtdlMp4Argumentより後に付ける
 	$ytdlArgs += Get-YtdlSubtitleFileArgument -SaveDir $fileDir -FileName $VideoInfo.fileName
 

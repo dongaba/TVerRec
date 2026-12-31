@@ -554,7 +554,7 @@ function Format-VideoFileInfo {
 			1. シリーズ名、シーズン名、エピソード番号などからファイル名を生成
 			2. メディア名やシリーズ名に基づいてディレクトリパスを生成
 			3. ファイル名の長さ制限を適用
-			4. ビデオ情報オブジェクトに保存情報を追加
+			4. ビデオ情報オブジェクトに保存情報を追加(fileTitleは、動画に書き込む題名に使う、長さを切り詰める前のファイル名)
 	#>
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
@@ -573,6 +573,7 @@ function Format-VideoFileInfo {
 	}
 	# ファイル名にできない文字列を除去
 	$videoName = ((Get-FileNameWoInvalidChar (Remove-SpecialCharacter $videoName)) -replace '\s+', ' ').Trim()
+	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileTitle' -Value $videoName
 	# SMBで255バイトまでしかファイル名を持てないらしいので、超えないようにファイル名をトリミング。安全目の上限値としており、限界値は攻めていない
 	# * macOSでは濁点などが分解(NFD)されて増えるため、NFDでのバイト数で数える
 	$fileNameLimit = $script:fileNameLengthMax - 30

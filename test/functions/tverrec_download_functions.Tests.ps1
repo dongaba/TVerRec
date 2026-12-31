@@ -417,6 +417,16 @@ Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 		$base | Should -BeLike '*……'
 		[Text.Encoding]::UTF8.GetByteCount($base.Substring(0, $base.Length - 2)) | Should -BeLessOrEqual 30
 	}
+	It '動画に書き込む題名は、拡張子を除いたファイル名と同じにし、長さだけは切り詰めないこと' {
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'S' ; seasonName = 'T' ; episodeName = '第1話:あ' ; broadcastDate = '2025/04/18' ; episodeNum = 1 }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		$videoInfo.fileTitle | Should -BeExactly ($videoInfo.fileName -replace '\.mp4$', '')
+		$script:fileNameLengthMax = 60
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'S' ; seasonName = 'T' ; episodeName = ('あ' * 20) ; broadcastDate = '2025/04/18' ; episodeNum = 1 }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		$videoInfo.fileName | Should -BeLike '*…….mp4'
+		$videoInfo.fileTitle | Should -BeExactly ('S T 2025-04-18 Ep1 {0}' -f ('あ' * 20))
+	}
 	It '濁点付きの文字は、分解(NFD)した形のバイト数で数えて切り詰めること(macOSで255バイトを超えて開けなくなるのを防ぐ)' {
 		$script:fileNameLengthMax = 255
 		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'S' ; seasonName = '' ; episodeName = ('ゲ' * 120) ; broadcastDate = '2025/04/18' ; episodeNum = 1 }
