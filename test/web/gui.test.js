@@ -93,6 +93,21 @@ test('お知らせの文は、文字として表示し、タグとして解釈�
 	await context.close();
 });
 
+test('「AIからの提案」のボタンは、メニューの中でも、色のついたボタンとして見えること', async () => {
+	const page = await openPage();
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...await response.json(), proposals: 1 } });
+	});
+	await page.evaluate(() => refresh());
+	await page.waitForSelector('#btnProposal:not([hidden])');
+	// 白い文字なので、背景が透明だと、明るい配色では読めない
+	const style = await page.$eval('#btnProposal', (button) => { const css = getComputedStyle(button); return { background: css.backgroundColor, color: css.color }; });
+	assert.notEqual(style.background, 'rgba(0, 0, 0, 0)');
+	assert.notEqual(style.background, style.color);
+	await page.context().close();
+});
+
 test('左のメニューをたたむと、アイコンだけになり、開き直しても、たたんだままであること', async () => {
 	const page = await openPage();
 	const width = () => page.evaluate(() => document.getElementById('controls').getBoundingClientRect().width);

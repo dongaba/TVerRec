@@ -86,6 +86,9 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .top-nav { flex: none; display: flex; gap: 2px; }
 .top-nav .btn { padding: 6px 10px; background: transparent; font-weight: 400; white-space: nowrap; }
 .top-nav .btn:hover:not(:disabled) { background: var(--btn); }
+/* 色のついたボタン(AIからの提案)は、メニューの中でも色を残す。透明にすると、白い文字が読めない */
+.top-nav .btn-primary { background: var(--brand-strong); }
+.top-nav .btn-primary:hover:not(:disabled) { background: var(--brand-deep); }
 .top-nav .btn[aria-current], .top-nav .btn[aria-current]:disabled { background: var(--selected); color: var(--selected-ink); font-weight: 600; }
 .theme-switch { flex: none; display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-s); background: var(--btn); }
 .theme-switch button { appearance: none; min-height: 28px; padding: 3px 11px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
