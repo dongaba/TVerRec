@@ -40,6 +40,9 @@ function prepareApp(root, { notices = null, updateTag = '' } = {}) {
 		'function Invoke-TVerRecUpdateCheck { }',
 		'function Invoke-StatisticsCheck { }',
 		"function Get-JpIP { return '133.0.0.1' }",
+		// キーワードごとの番組の数は、TVerに問い合わせずに、決めた数を返す
+		'function Get-Token { }',
+		"function Measure-KeywordEpisode { Param ($Keyword) if ($Keyword -eq 'series/srfail') { return -1 } ; if ($Keyword -like 'series/*') { return 0 } ; return 1234 }",
 		// お知らせは、控えだけを使う(GitHubに取りに行かない)
 		'function Get-TVerRecNoticeJson { throw "offline" }',
 		''].join('\n'));

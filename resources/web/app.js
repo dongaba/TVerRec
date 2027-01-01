@@ -1397,7 +1397,7 @@ function nextWizardStep() {
 }
 
 // ---------------------------------------------------------------- キーワードを選ぶ画面(初期設定の案内の最後と、メイン画面の両方から使う)
-const picker = { data: null, items: [] };
+const picker = { data: null, items: [], counting: false };
 
 // アドレスなら追加、それ以外は番組名として検索する(判定は、サーバーの側と同じ)
 const isAddress = (text) => /^(?:https?:|(?:www\.)?tver\.jp\/)/i.test(text.trim());
@@ -1412,7 +1412,60 @@ function buildKeywordItem(item) {
 	item.box = box;
 	const text = el('span', { textContent: item.name || item.keyword });
 	if (item.name) text.append(' ', el('small', { textContent: item.keyword }));
-	return el('li', {}, el('label', {}, [box, text]));
+	item.num = el('span', { className: 'kw-num' });
+	showEpisodeCount(item);
+	return el('li', {}, el('label', {}, [box, text, item.num]));
+}
+
+// 配信中の番組の数。分かったものから、順に出す
+function showEpisodeCount(item) {
+	const isKnown = item.count >= 0;
+	item.num.textContent = isKnown ? label('WebKeywordEpisodes', item.count.toLocaleString()) : (item.count === undefined ? '' : '—');
+	item.num.title = item.count < 0 ? label('WebKeywordEpisodesFailed') : '';
+	item.num.classList.toggle('is-zero', item.count === 0);
+}
+
+// 数を調べるキーワード。選んでいるものと、開いている見出しの中のものだけを、いま画面に見えているもの、選んでいるもの、残りの順に調べる
+// お気に入りは問い合わせが多いので最後にする。トップページとサイトマップは、番組が多すぎるので調べない
+function listUncounted() {
+	const rank = (item) => {
+		if (item.keyword.startsWith('mypage/')) return 3;
+		const { top, bottom, height } = item.box.getBoundingClientRect();
+		if (height && bottom > 0 && top < window.innerHeight) return 0;
+		return item.on ? 1 : 2;
+	};
+	const items = picker.items.filter((item) => {
+		if (item.count !== undefined || /^(?:sitemap|toppage)$/.test(item.keyword)) return false;
+		if (item.keyword.startsWith('mypage/')) return item.on && picker.data.connected;
+		const group = item.box.closest('details');
+		return item.on || !group || group.open;
+	});
+	return items.map((item) => [rank(item), item]).sort((a, b) => a[0] - b[0]).map((pair) => pair[1]);
+}
+
+// 画面を開いている間だけ、分かった数を受け取って表示する。問い合わせをやめると、TVerRecも調べるのをやめる
+async function countEpisodes(start = false) {
+	if (picker.counting || !picker.data) return;
+	picker.counting = true;
+	const data = picker.data;
+	let isFirst = start;
+	try {
+		while (picker.data === data && $('keywordPicker').offsetParent) {
+			const items = listUncounted();
+			if (!items.length) break;
+			const { counts, stopped } = await api('POST', '/api/keyword/count', { keywords: items.slice(0, 500).map((item) => item.keyword), start: isFirst });
+			isFirst = false;
+			for (const item of items) {
+				if (counts[item.keyword] !== undefined) item.count = counts[item.keyword];
+				else if (stopped) item.count = -1;
+				showEpisodeCount(item);
+			}
+			await new Promise((resolve) => { setTimeout(resolve, 1000); });
+		}
+	} catch (error) { /* 数が出ないだけで、番組は選べるので、何も出さない */ }
+	picker.counting = false;
+	// 待っている間に画面を開き直したときは、新しい画面の分を調べる
+	if (picker.data && picker.data !== data) countEpisodes(true);
 }
 
 function updateKeywordCount() {
@@ -1475,7 +1528,9 @@ async function loadKeyword(host) {
 		group.summary = el('summary');
 		// 最初の見出しと、選んでいるものがある見出しだけ、開いておく
 		const open = index === 0 || group.items.some((item) => item.on);
-		$('kwGroups').append(el('details', { className: 'kw-group', open }, [group.summary, el('ul', { className: 'kw-list' }, group.items.map(buildKeywordItem))]));
+		const details = el('details', { className: 'kw-group', open }, [group.summary, el('ul', { className: 'kw-list' }, group.items.map(buildKeywordItem))]);
+		details.addEventListener('toggle', () => countEpisodes());
+		$('kwGroups').append(details);
 	});
 	const missing = data.missing.map(buildMissingItem).filter(Boolean);
 	$('kwMissing').append(...missing);
@@ -1483,6 +1538,7 @@ async function loadKeyword(host) {
 	$('kwMissingBox').hidden = !missing.length;
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = false;
 	updateKeywordCount();
+	countEpisodes(true);
 }
 
 // 番組・タレントを、選んだ状態で一覧に足す。すでにあるものなら、選んだ状態にするだけ
@@ -1496,6 +1552,7 @@ function pickKeyword(found) {
 	item.on = true;
 	item.box.checked = true;
 	updateKeywordCount();
+	countEpisodes();
 }
 
 function buildFoundItem(found) {

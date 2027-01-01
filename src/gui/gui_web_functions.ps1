@@ -172,6 +172,8 @@ function Initialize-WebGuiState {
 	# 運営からのお知らせ。Atは、控えを読んだ日時、Itemsは、画面に出すお知らせ、Jobは、取得し直している処理
 	$script:webNotice = @{ At = [DateTime]::MinValue ; IsEnabled = $false ; Items = @() ; Job = $null }
 	$script:webExpiringJob = $null
+	# キーワードごとの番組の数(gui_web_keyword_functions.ps1)。Sharedは、調べている処理と共有する入れ物、Ruleは、ファイルの行の、コメントを除いた内容
+	$script:webKeywordCount = @{ Job = $null ; Rule = @{} ; Shared = [Hashtable]::Synchronized(@{ Queue = @() ; AskedAt = [DateTime]::MinValue ; Found = [Hashtable]::Synchronized(@{}) ; IsBlocked = $false }) }
 	$script:webProposals = [System.Collections.Generic.List[Object]]::new()
 	$script:webSavedEpisode = $null
 	$script:webVideoItems = $null

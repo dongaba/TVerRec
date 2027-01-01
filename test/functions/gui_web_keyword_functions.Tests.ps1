@@ -168,6 +168,70 @@ Describe 'ブラウザー版GUIのキーワード' {
 		}
 	}
 
+	Context 'Get-WebKeywordCount' {
+		BeforeEach {
+			$script:webKeywordCount = @{ Job = $null ; Rule = @{} ; Shared = [Hashtable]::Synchronized(@{ Queue = @() ; AskedAt = [DateTime]::MinValue ; Found = [Hashtable]::Synchronized(@{}) ; IsBlocked = $false }) }
+			$script:scriptRoot = $TestDrive
+			$script:downloadBaseDir = 'a' ; $script:downloadWorkDir = 'b'
+			Mock Start-ThreadJob { [PSCustomObject]@{ State = 'Running' } }
+			Mock Remove-Job {} -RemoveParameterType 'Job'
+		}
+		AfterEach { Remove-Variable -Name 'downloadBaseDir', 'downloadWorkDir' -Scope Script }
+
+		It '分かっている数だけを返し、残りを、渡した順に調べること' {
+			$script:webKeywordCount.Shared.Found['tag/a'] = @{ Count = 0 ; At = [DateTime]::UtcNow }
+			$result = Get-WebKeywordCount -Keyword 'series/b', 'tag/a', 'series/c' -Start
+			$result.counts.Count | Should -Be 1
+			$result.counts['tag/a'] | Should -Be 0
+			$result.stopped | Should -BeFalse
+			$script:webKeywordCount.Shared.Queue | Should -Be @('series/b', 'series/c')
+			Get-WebKeywordCount -Keyword 'series/c' | Out-Null
+			Should -Invoke Start-ThreadJob -Times 1 -Exactly
+		}
+
+		It '空白の後の語とジャンルの条件は、ファイルの行から補って調べること' {
+			Set-TestKeywordFile "https://tver.jp/series/a?p=0`tgenre:ドラマ -genre:報道`t#genre:アニメ`n#series/a #無効`nKing & Prince #歌`n"
+			Get-WebKeywordCount -Keyword 'series/a', 'King' -Start | Out-Null
+			$script:webKeywordCount.Shared.Queue | Should -Be @('series/a genre:ドラマ -genre:報道', 'King & Prince')
+			$script:webKeywordCount.Shared.Found['King & Prince'] = @{ Count = 7 ; At = [DateTime]::UtcNow }
+			(Get-WebKeywordCount -Keyword 'King').counts['King'] | Should -Be 7
+		}
+
+		It '画面を開いたときだけ、失敗したものと、古くなったものを調べ直すこと' {
+			$script:webKeywordCount.Shared.Found['tag/a'] = @{ Count = -1 ; At = [DateTime]::UtcNow }
+			$script:webKeywordCount.Shared.Found['tag/b'] = @{ Count = 5 ; At = [DateTime]::UtcNow.AddMinutes(-31) }
+			$script:webKeywordCount.Shared.IsBlocked = $true
+			$result = Get-WebKeywordCount -Keyword 'tag/a', 'tag/b', 'tag/c'
+			$result.stopped | Should -BeTrue
+			$result.counts['tag/a'] | Should -Be -1
+			Should -Invoke Start-ThreadJob -Times 0 -Exactly
+			$result = Get-WebKeywordCount -Keyword 'tag/a', 'tag/b', 'tag/c' -Start
+			$result.stopped | Should -BeFalse
+			$result.counts.Count | Should -Be 0
+			Should -Invoke Start-ThreadJob -Times 1 -Exactly
+		}
+
+		It '調べる処理がエラーで終わったら、画面を開き直すまで、くり返さないこと' {
+			$script:webKeywordCount.Job = [PSCustomObject]@{ State = 'Failed' }
+			(Get-WebKeywordCount -Keyword 'tag/a').stopped | Should -BeTrue
+			Should -Invoke Start-ThreadJob -Times 0 -Exactly
+			(Get-WebKeywordCount -Keyword 'tag/a' -Start).stopped | Should -BeFalse
+			Should -Invoke Start-ThreadJob -Times 1 -Exactly
+		}
+
+		It '問い合わせがしばらくなくて終わっていたら、もう一度始めること' {
+			$script:webKeywordCount.Job = [PSCustomObject]@{ State = 'Completed' }
+			(Get-WebKeywordCount -Keyword 'tag/a').stopped | Should -BeFalse
+			Should -Invoke Start-ThreadJob -Times 1 -Exactly
+		}
+
+		It '最初の設定がまだなら、調べないこと' {
+			$script:downloadBaseDir = ''
+			(Get-WebKeywordCount -Keyword 'tag/a' -Start).stopped | Should -BeTrue
+			Should -Invoke Start-ThreadJob -Times 0 -Exactly
+		}
+	}
+
 	Context 'Find-WebKeyword' {
 		BeforeAll {
 			. (Join-Path $script:repoRoot 'src/functions/tver_format_functions.ps1')

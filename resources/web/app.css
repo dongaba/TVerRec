@@ -359,6 +359,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .kw-list label:hover { background: var(--btn); }
 .kw-list span { min-width: 0; overflow-wrap: anywhere; }
 .kw-list small { color: var(--muted); font-size: 12px; }
+.kw-list .kw-num { flex: none; margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.kw-list .kw-num.is-zero { opacity: .7; }
 #kwFavorite { grid-template-columns: 1fr; }
 #kwFoundText { margin-top: 10px; }
 #kwConnectOpen { margin-top: 10px; }

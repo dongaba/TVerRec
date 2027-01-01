@@ -475,7 +475,7 @@ Describe 'loop.ps1' {
 	}
 }
 
-Describe 'debug_console.ps1 と gui_find_expiring.ps1' {
+Describe 'debug_console.ps1、gui_find_expiring.ps1、gui_count_keyword.ps1' {
 	BeforeEach {
 		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
@@ -489,5 +489,15 @@ Describe 'debug_console.ps1 と gui_find_expiring.ps1' {
 	It '配信終了が近い番組を探すスクリプトは、14日以内に終わる番組を探すこと' {
 		$output = Invoke-ScriptInSandbox -Name 'gui/gui_find_expiring' -Argument @() -DevFunction 'function Get-Token {}', 'function Find-ExpiringEpisode { Param ($Days) ; Write-Output (''EXPIRING {0}'' -f $Days) }'
 		$output.Where({ $_ -cmatch '^(EXPIRING|ERROR) ' }) | Should -Be @('EXPIRING 14')
+	}
+	It '番組の数を調べるスクリプトは、順に調べて、失敗が続いたらやめること' {
+		$global:tvCountShared = [Hashtable]::Synchronized(@{ Queue = @('a', 'x1', 'b', 'x2', 'x3', 'x4', 'c') ; AskedAt = [DateTime]::UtcNow ; Found = [Hashtable]::Synchronized(@{}) ; IsBlocked = $false })
+		try {
+			Invoke-ScriptInSandbox -Name 'gui/gui_count_keyword' -Argument $global:tvCountShared -DevFunction 'function Get-Token {}', 'function Start-Sleep {}', 'function Measure-KeywordEpisode { Param ($Keyword) ; if ($Keyword -like ''x*'') { throw ''x'' } ; return 3 }' | Out-Null
+			$global:tvCountShared.Found.Keys | Sort-Object | Should -Be @('a', 'b', 'x1', 'x2', 'x3', 'x4')
+			$global:tvCountShared.Found['b'].Count | Should -Be 3
+			$global:tvCountShared.Found['x1'].Count | Should -Be -1
+			$global:tvCountShared.IsBlocked | Should -BeTrue
+		} finally { Remove-Variable -Name tvCountShared -Scope Global }
 	}
 }

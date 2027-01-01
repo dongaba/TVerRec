@@ -366,6 +366,40 @@ test('ダウンロードする番組を、一覧から選んで保存できる�
 	await page.context().close();
 });
 
+test('番組を選ぶ画面に、配信中の回の数を、分かったものから順に表示すること', async () => {
+	const file = path.join(root, 'conf', 'keyword.conf');
+	const before = fs.readFileSync(file, 'utf8');
+	fs.writeFileSync(file, 'series/srended\t#終わった番組\nseries/srfail\t#調べられない番組\nフリーワード\n');
+	const page = await openPage();
+	const asked = [];
+	page.on('request', (request) => { if (request.url().endsWith('/api/keyword/count')) asked.push(request.postDataJSON()); });
+	await page.click('#btnKeywordOpen');
+	// 数を待たずに、一覧が表示されて、選べること
+	await page.waitForSelector('#kwSave:not([disabled])');
+	const number = (text) => page.locator('#kwOthers li', { hasText: text }).locator('.kw-num');
+	await page.waitForFunction(() => [...document.querySelectorAll('#kwOthers .kw-num')].every((node) => node.textContent), null, { timeout: 30000 });
+	assert.equal(await number('終わった番組').textContent(), '0件');
+	assert.equal(await number('調べられない番組').textContent(), '—');
+	assert.equal(await number('フリーワード').textContent(), '1,234件');
+	// 選んでいるものから調べ、閉じた見出しの中は、開くまで調べない
+	assert.equal(asked[0].start, true);
+	assert.deepEqual(asked[0].keywords.slice(0, 3), ['series/srended', 'series/srfail', 'フリーワード']);
+	const closed = page.locator('.kw-group:not([open])').first();
+	const title = await closed.locator('summary').textContent();
+	assert.equal(await closed.locator('.kw-num').first().textContent(), '');
+	await closed.locator('summary').click();
+	const opened = page.locator('.kw-group', { has: page.locator('summary', { hasText: title }) }).first();
+	await opened.locator('.kw-num', { hasText: '1,234件' }).first().waitFor({ timeout: 30000 });
+	// 画面を閉じたら、問い合わせをやめること
+	await page.click('#kwCancel');
+	await page.waitForTimeout(1500);
+	const count = asked.length;
+	await page.waitForTimeout(2500);
+	assert.equal(asked.length, count);
+	await page.context().close();
+	fs.writeFileSync(file, before);
+});
+
 test('AIが提案した対象外リストの行を、画面で確かめてから加えられること', async () => {
 	const page = await openPage();
 	const { origin, searchParams } = new URL(gui.url);
