@@ -92,7 +92,7 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 
 ClaudeやChatGPTなどの**AI**とつなぐと、ふだんの言葉で頼めます。
 
-頼むとどうなるかを、58秒の動画で見られます。(音声: VOICEVOX Nemo、BGM: [甘茶の音楽工房](https://amachamusic.chagasi.com/))
+頼むとどうなるかを、58秒の動画で見られます。
 
 https://github.com/user-attachments/assets/26c997af-3a25-4556-a469-4a6308abb964
 
@@ -131,7 +131,7 @@ https://github.com/user-attachments/assets/26c997af-3a25-4556-a469-4a6308abb964
 はじめて使うときは、Wikiの[TVerRecの使い方](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9)に、入手してから最初の1本を保存するまでの手順があります。
 したいことが決まっているときは、[やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99)から、目的ごとの手順を開けます。
 
-入手してから自動で保存できるようになるまでを、65秒の動画でも見られます。(音声: VOICEVOX Nemo、BGM: [甘茶の音楽工房](https://amachamusic.chagasi.com/))
+入手してから自動で保存できるようになるまでを、65秒の動画でも見られます。
 
 https://github.com/user-attachments/assets/0bd9bc0c-c05a-40c6-837e-8ed3f4f501e2
 
