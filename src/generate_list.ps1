@@ -74,7 +74,6 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1'))
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -83,14 +82,23 @@ if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを�
 try {
 	# 必須ファイルのチェックとトークンの取得
 	Invoke-RequiredFileCheck
+	Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 	Suspend-Process
 	Get-Token
 
 	# キーワードリストの読み込み
 	$keywords = @(Read-KeywordList)
-	if ($keywords.Count -eq 0) { throw 'キーワードリストが空です。処理を中断します。' }
-	else { $keywordTotal = $keywords.Count }
-	$keywordNum = 0
+	if ($keywords.Count -eq 0) { throw (New-GuidedError -Message $script:msg.KeywordListEmpty -Location $script:keywordFilePath -Fix $script:msg.FixKeywordListEmpty -WikiPage 'ダウンロード対象番組の設定') }
+
+	# 履歴ファイルと無視リストは最初に1回だけ読み込んで使い回す(キーワードごと・番組ごとの全件読み込みを避けるため)
+	# * 他のPCや別の処理が実行中に履歴ファイルを更新した場合は、更新日時とサイズの変化を検知して読み直す
+	if ($script:listGenHistoryCheck) {
+		$script:histCacheStamp = Get-HistoryFileStamp
+		$script:histCache = @(Get-LatestHistory)
+	}
+	$script:ignoreCache = @(Read-IgnoreList)
+	# シリーズ・シーズン・タレントのAPI結果も実行中だけ使い回す
+	$script:searchCache = @{}
 
 	# 進捗表示の初期化
 	$toastShowParams = @{
@@ -106,101 +114,32 @@ try {
 	#======================================================================
 	# ビデオリンクの収集
 	#======================================================================
-	$totalStartTime = Get-Date
-	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[string]]::new()
+	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[String]]::new()
 	$videoKeywordMap = @{}
 
-	foreach ($keyword in $keywords) {
-		$keywordNum++
-		$keyword = Remove-TabSpace($keyword)
-
-		Write-Output ('')
-		Write-Output ($script:msg.MediumBoldBorder)
-		Write-Output ('{0}' -f $keyword)
-
-		# 進捗情報の更新
-		$secElapsed = (Get-Date) - $totalStartTime
-		if ($keywordNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $keywordNum) * ($keywordTotal - $keywordNum))
-			$minRemaining = ('{0}分' -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
-
-		$toastUpdateParams = @{
-			Title     = (Remove-TabSpace ($keyword))
-			Rate      = [Float]($keywordNum / $keywordTotal)
-			LeftText  = ('{0}/{1}' -f $keywordNum, $keywordTotal)
-			RightText = $minRemaining
-			Tag       = $script:appName
-			Group     = 'ListGen'
-		}
-		Update-ProgressToast @toastUpdateParams
-
-		$keyword = Get-ContentWoComment($keyword.Replace('https://tver.jp/', '').Trim())
-		$resultLinks = @(Get-VideoLinksFromKeyword $keyword)
-
-		# 履歴チェックと重複排除
-		if ($resultLinks.Count -ne 0) {
-			if ($script:listGenHistoryCheck) { $episodeIDs, $processedCount = Invoke-HistoryAndListMatchCheck $resultLinks }
-			else { $episodeIDs, $processedCount = Invoke-ListMatchCheck $resultLinks }
-		} else { $episodeIDs = @() ; $processedCount = 0 }
-
-		$videoCount = $episodeIDs.Count
-		if ($videoCount -eq 0) { Write-Output ($script:msg.VideoCountWhenZero -f $videoCount, $processedCount) }
-		else { Write-Output ($script:msg.VideoCountNonZero -f $videoCount, $processedCount) }
-
-		# エピソードごとに抽出元キーワードを対応付け(重複は最初のキーワードを保持)
-		foreach ($link in $episodeIDs) { if ($uniqueEpisodeIDs.Add($link)) { $videoKeywordMap[$link] = $keyword } }
-	}
+	$matchFunction = if ($script:listGenHistoryCheck) { 'Invoke-HistoryAndListMatchCheck' } else { 'Invoke-ListMatchCheck' }
+	Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $uniqueEpisodeIDs -KeywordMap $videoKeywordMap -MatchFunction $matchFunction -ToastGroup 'ListGen'
 
 	#======================================================================
 	# 個々の番組の情報の取得
 	#======================================================================
-	# if ($script:enableMultithread) {
-	# 	Write-Debug ('Multithread Processing Enabled')
-	# 	# 並列化が有効の場合は並列化
-	# 	if ($allEpisodeIDs -ne 0) {
-	# 		# 配列を分割
-	# 		$partitions = @{}
-	# 		$totalCount = $allEpisodeIDs.Count
-	# 		$partitionSize = [math]::Ceiling($totalCount / $script:multithreadNum)
-	# 		for ($i = 0 ; $i -lt $script:multithreadNum ; $i++) {
-	# 			$startIndex = $i * $partitionSize
-	# 			$endIndex = [math]::Min(($i + 1) * $partitionSize, $totalCount)
-	# 			if ($startIndex -lt $totalCount) { $partitions[$i] = $allEpisodeIDs[$startIndex..($endIndex - 1)] }
-	# 		}
-
-	# 		$paraJobSBs = @{}
-	# 		$paraJobDefs = @{}
-	# 		$paraJobs = @{}
-	# 		Write-Output ($script:msg.DisclaimerForMultithread)
-	# 		for ($i = 0 ; $i -lt $partitions.Count ; $i++) {
-	# 			$links = [String]$partitions[$i]
-	# 			$paraJobSBs[$i] = ("& ./generate_list_child.ps1 $keyword $links")
-	# 			$paraJobDefs[$i] = [ScriptBlock]::Create($paraJobSBs[$i])
-	# 			$paraJobs[$i] = Start-ThreadJob -ScriptBlock $paraJobDefs[$i]
-	# 		}
-	# 		do {
-	# 			$completedJobs = Get-Job -State Completed
-	# 			foreach ($job in $completedJobs) { Write-Output (Receive-Job -Job $job) ; Remove-Job -Job $job }
-	# 			Remove-Job -State Failed, Stopped, Suspended, Disconnected
-	# 			$remainingJobs = Get-Job
-	# 			Start-Sleep -Milliseconds 500
-	# 		} while ($remainingJobs)
-	# 	}
-	# } else {
-	# 並列化が無効の場合は従来型処理
+	# 番組情報はAPIの応答待ちが大半のため、並列処理が有効なら同時ダウンロードファイル数ずつ並列で先読みしておき、リストへの追加は順番に行う
+	# * 同時アクセス数は、APIへの過剰なアクセスによるBANを避けるため、ダウンロードと同じ同時ダウンロードファイル数に揃える
 	$listGenStartTime = Get-Date
-	$videoTotal = $uniqueEpisodeIDs.Count			# * #269
+	$episodeIDList = @($uniqueEpisodeIDs)
+	$videoTotal = $episodeIDList.Count			# * #269
+	$prefetchSize = if ($script:enableMultithread) { [Math]::Max([Int]$script:parallelDownloadFileNum, 1) } else { 0 }
 	$videoNum = 0
-	foreach ($episodeID in $uniqueEpisodeIDs) {
+	Set-WorkProgress -Text $script:msg.ListCreation
+	foreach ($episodeID in $episodeIDList) {
+		# 同時ダウンロードファイル数ごとに、次のまとまりの番組情報を並列で先読み
+		if ($prefetchSize -and (($videoNum % $prefetchSize) -eq 0)) {
+			Request-VideoInfoBatch -EpisodeIDs $episodeIDList[$videoNum..([Math]::Min($videoNum + $prefetchSize, $videoTotal) - 1)]
+		}
 		$videoNum++
 
 		# 進捗率の計算
-		$secElapsed = (Get-Date) - $listGenStartTime
-		if ($videoNum -ne 0) {
-			$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $videoNum) * ($videoTotal - $videoNum))
-			$minRemaining = ('{0}分' -f ([Int][Math]::Ceiling($secRemaining / 60)))
-		} else { $minRemaining = '' }
+		$minRemaining = Get-RemainingTimeText -StartTime $listGenStartTime -Current $videoNum -Total $videoTotal
 
 		$toastUpdateParams = @{
 			Title     = $episodeID
@@ -217,7 +156,6 @@ try {
 		$keyword = $videoKeywordMap[$episodeID]
 		Update-VideoList -Keyword $keyword -EpisodeID $episodeID
 	}
-	# }
 	#----------------------------------------------------------------------
 
 
@@ -225,7 +163,7 @@ try {
 	# 後処理
 	#======================================================================
 	$toastUpdateParams = @{
-		Title     = $script:msg.ExtractingVideoFromKeywords
+		Title     = $script:msg.ListCreation
 		Rate      = 1
 		LeftText  = ''
 		RightText = $script:msg.Completed
@@ -237,16 +175,24 @@ try {
 	Write-Output ('')
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.ListCreationCompleted)
+	Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 	Write-Output ($script:msg.ListCreationCompletionMessage1)
 	Write-Output ($script:msg.ListCreationCompletionMessage2 -f $script:listFilePath)
 	Write-Output ($script:msg.LongBoldBorder)
 } catch {
-	Write-Error "Error occurred: $($_.Exception.Message)"
-	Write-Error "Stack trace: $($_.ScriptStackTrace)"
+	# 直し方つきのエラーは、throwで表示されるメッセージだけで対処できるため、スタックトレースを表示しない
+	if (!(Test-GuidedError $_)) {
+		Write-Error "Error occurred: $($_.Exception.Message)"
+		Write-Error "Stack trace: $($_.ScriptStackTrace)"
+	}
 	throw
 } finally {
+	# キャッシュの破棄
+	Remove-Variable -Name histCache, histIndex, histCacheStamp, histIdSet, ignoreCache, searchCache -Scope Script -ErrorAction SilentlyContinue
+	Clear-VideoInfoPrefetch
+
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, keywords, keywordNum, keywordTotal, toastShowParams, totalStartTime, keyword, listLinks, videoLinks, processedCount, videoTotal, secElapsed, secRemaining1, toastUpdateParams, partitions, totalCount, partitionSize, i, startIndex, endIndex, videoNum, paraJobSBs, paraJobDefs, paraJobs, links, completedJobs, job, remainingJobs, videoLink -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, keywords, toastShowParams, uniqueEpisodeIDs, videoKeywordMap, matchFunction, listGenStartTime, minRemaining, keyword, videoTotal, toastUpdateParams, episodeIDList, prefetchSize, videoNum -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

@@ -1,0 +1,631 @@
+Import-Module Pester -MinimumVersion 6.0
+
+# * 代わりのtailscaleコマンドをシェルスクリプトで作るので、Windowsでは実行しない
+
+BeforeAll {
+	Write-Host ('テストスクリプト: {0}' -f $PSCommandPath)
+	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+	$script:scriptRoot = Convert-Path (Join-Path $script:repoRoot 'src')
+	$script:msg = (Get-Content -Path (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json).'ja-JP'
+	$script:appVersion = '0.0.0'
+	$script:confDir = $TestDrive
+	$script:ytdlPath = '/opt/tverrec/bin/yt-dlp'
+	$script:ffmpegPath = '/opt/tverrec/bin/ffmpeg'
+	$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
+	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/setting_migration_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
+	# 設定画面の項目の定義が、本編ではない番組の種類(選択肢)を読むために使う
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
+	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
+	Write-Host ('　テスト対象の関数を読み込みました')
+
+	# Tailscaleのコマンドの代わり。serveの設定は、本物と同じ形のJSONで、ファイルに残す
+	function script:New-TestTailscale {
+		$script:tsDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		New-Item -ItemType Directory -Path $script:tsDir | Out-Null
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'serve.json'), '{}')
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"Running","Self":{"DNSName":"Mini.example.ts.net."}}')
+		$script:tsPath = Join-Path $script:tsDir 'tailscale'
+		[System.IO.File]::WriteAllText($script:tsPath, @'
+#!/bin/sh
+cd "$(dirname "$0")" || exit 1
+printf '%s|%s\n' "$TAILSCALE_BE_CLI" "$*" >> calls.txt
+case "$1 $2" in
+	'status --json') cat status.json ;;
+	'serve status') cat serve.json ;;
+	'serve --bg')
+		if [ -f consent ]; then echo 'To enable, visit:'; echo; echo '  https://login.tailscale.com/f/serve?node=abc'; exec sleep 30; fi
+		if [ -f denied ]; then echo "Access denied: $4" >&2; exit 0; fi
+		port="${3#--https=}"
+		printf '{"TCP":{"%s":{"HTTPS":true}},"Web":{"mini.example.ts.net:%s":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$port" "$port" "$4" > serve.json ;;
+	'serve --https='*) echo '{}' > serve.json ;;
+	'whois --json') if [ -f "whois-$3.json" ]; then cat "whois-$3.json"; else echo 'peer not found' >&2; exit 1; fi ;;
+esac
+'@)
+		& chmod 755 $script:tsPath
+		# iPadなどは、端末が名乗る名前がlocalhostになる。タグを付けた端末は、利用者がtagged-devicesになる
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'whois-100.64.0.2.json'), '{"Node":{"StableID":"nPad","Name":"ipad.example.ts.net.","ComputedName":"localhost","Tags":["tag:tablet"],"Hostinfo":{"OS":"iOS","Hostname":"localhost"}},"UserProfile":{"LoginName":"tagged-devices"}}')
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'whois-100.64.0.3.json'), '{"Node":{"StableID":"nOther","Name":"other.example.ts.net.","Hostinfo":{"OS":"linux"}},"UserProfile":{"LoginName":"tagged-devices"}}')
+	}
+	function script:Set-TestServe { Param ([String]$Json) ; [System.IO.File]::WriteAllText((Join-Path $script:tsDir 'serve.json'), $Json) }
+	function script:Get-TestCall { return @([System.IO.File]::ReadAllLines((Join-Path $script:tsDir 'calls.txt'))) }
+
+	# 要求を送り、GUIの側で処理して、応答を返す
+	function script:Invoke-TestHttp {
+		Param ([Int]$Port, [String]$Path = '/', [Hashtable]$Headers = @{}, [String]$Method = 'GET', [String]$Body = '{}', [Switch]$NoClientHeader)
+		$handler = [System.Net.Http.HttpClientHandler]@{ UseProxy = $false ; UseCookies = $false ; AllowAutoRedirect = $false }
+		$client = [System.Net.Http.HttpClient]::new($handler)
+		$request = [System.Net.Http.HttpRequestMessage]::new($Method, ('http://127.0.0.1:{0}{1}' -f $Port, $Path))
+		if ($Method -eq 'POST') { $request.Content = [System.Net.Http.StringContent]::new($Body, [System.Text.Encoding]::UTF8, 'application/json') ; if (!$NoClientHeader) { $request.Headers.Add('X-TVerRec', '1') } }
+		foreach ($key in $Headers.Keys) { $request.Headers.TryAddWithoutValidation($key, [String]$Headers[$key]) | Out-Null }
+		try {
+			$task = $client.SendAsync($request)
+			$limit = [DateTime]::UtcNow.AddSeconds(20)
+			while (!$task.IsCompleted) { if ([DateTime]::UtcNow -gt $limit) { throw 'timeout' } ; Invoke-WebPendingRequest -Listener $script:tsGui.Listener -WaitMs 10 | Out-Null }
+			$response = $task.GetAwaiter().GetResult()
+			$text = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+			return [PSCustomObject]@{ Status = [Int]$response.StatusCode ; Text = $text ; Data = $(if ($text.StartsWith('{')) { $text | ConvertFrom-Json }) ; HasCookie = $response.Headers.Contains('Set-Cookie') }
+		} finally { $client.Dispose() }
+	}
+	# Tailscaleを通って届いた要求
+	function script:Invoke-TestPeer {
+		Param ([String]$Path = '/', [String]$Address = '100.64.0.2', [Hashtable]$Headers = @{}, [String]$Method = 'GET', [String]$Body = '{}', [Switch]$NoClientHeader)
+		return (Invoke-TestHttp -Port $script:webRemotePort -Path ('/{0}{1}' -f $script:webRemoteSaved.Secret, $Path) -Headers (@{ Host = 'mini.example.ts.net' ; 'X-Forwarded-For' = $Address } + $Headers) -Method $Method -Body $Body -NoClientHeader:$NoClientHeader)
+	}
+}
+
+Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindows {
+	BeforeEach {
+		$script:guiRemoteHost = ''
+		Initialize-WebGuiState
+		New-TestTailscale
+		Mock Get-WebInstanceFilePath { Join-Path $script:tsDir 'private/TVerRec/gui-0123456789abcdef.json' }
+		Mock Get-WebTailscalePath { $script:tsPath }
+		$script:tsGui = Start-WebListener -Port 18900 -MaxTry 100
+		$probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0) ; $probe.Start()
+		$script:tsPort = $probe.LocalEndpoint.Port ; $probe.Stop()
+		Start-WebRemote -Port $script:tsPort -TargetPort $script:tsGui.Port | Should -BeFalse
+		$script:tsLocal = @{ Cookie = '{0}={1}' -f $script:webCookieName, $script:webToken }
+	}
+	AfterEach { Stop-WebGui -Listener $script:tsGui.Listener }
+
+	Context '使えるようにする' {
+		It 'このPCの名前を調べて、秘密のパス付きで設定し、起動し直しても続くこと' {
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Method 'POST' -Body '{"enable":true}' -Headers $script:tsLocal).Data
+			$state.status | Should -Be 'on'
+			$state.url | Should -Be 'https://mini.example.ts.net/'
+			$state.urls | Should -BeNullOrEmpty
+			Get-TestCall | Should -Contain ('1|serve --bg --https=443 http://127.0.0.1:{0}/{1}' -f $script:tsPort, $script:webRemoteSaved.Secret)
+			[String][System.IO.File]::GetUnixFileMode((Get-WebRemoteSavedPath)) | Should -Be 'UserWrite, UserRead'
+			$secret = $script:webRemoteSaved.Secret
+			Stop-WebRemote
+			Start-WebRemote -Port $script:tsPort -TargetPort $script:tsGui.Port | Should -BeTrue
+			$script:webRemoteSaved.Secret | Should -BeExactly $secret
+			(Get-WebRemoteState).status | Should -Be 'on'
+		}
+
+		It '443を<Name>のときは、<Expected>を使うこと' -ForEach @(
+			@{ Name = 'ほかの用途に使っている' ; Expected = '8443' ; Serve = '{"TCP":{"443":{"HTTPS":true}},"Web":{"mini.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}' }
+			@{ Name = 'ほかの用途にも使っている' ; Expected = '8443' ; Serve = '{"TCP":{"443":{"HTTPS":true}},"Web":{"mini.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:PORT"},"/x":{"Text":"x"}}}}}' }
+			@{ Name = 'インターネットに公開している' ; Expected = '8443' ; Serve = '{"TCP":{"443":{"HTTPS":true}},"Web":{"mini.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:PORT"}}}},"AllowFunnel":{"mini.example.ts.net:443":true}}' }
+			@{ Name = '手作業でTVerRecに使っている' ; Expected = '443' ; Serve = '{"TCP":{"443":{"HTTPS":true}},"Web":{"mini.example.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:PORT"}}}}}' }
+		) {
+			Set-TestServe -Json $Serve.Replace('PORT', [String]$script:tsPort)
+			(Enable-WebRemote).Count | Should -Be 0
+			(Get-TestCall) -match ('serve --bg --https={0} ' -f $Expected) | Should -HaveCount 1
+		}
+
+		It '管理画面での許可が必要なら、待ち続けずに、そのURLを返し、元に戻すこと' {
+			New-Item -ItemType File -Path (Join-Path $script:tsDir 'consent') | Out-Null
+			$time = [System.Diagnostics.Stopwatch]::StartNew()
+			$result = Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Method 'POST' -Body '{"enable":true}' -Headers $script:tsLocal
+			$time.Elapsed.TotalSeconds | Should -BeLessThan 10
+			$result.Status | Should -Be 400
+			$result.Data.link | Should -Be 'https://login.tailscale.com/f/serve?node=abc'
+			$script:webRemoteHosts | Should -BeNullOrEmpty
+			$script:webRemoteRelay | Should -BeNullOrEmpty
+			(Get-WebRemoteSaved).Host | Should -Be ''
+		}
+
+		It '終了コードが0でも、設定されていなければ失敗とし、秘密のパスを画面に出さないこと' {
+			New-Item -ItemType File -Path (Join-Path $script:tsDir 'denied') | Out-Null
+			$result = Enable-WebRemote
+			$result.error | Should -Match 'Access denied'
+			$result.error | Should -Not -Match $script:webRemoteSaved.Secret
+		}
+
+		It 'Tailscaleが<Name>ときは、<Expected>を返すこと' -ForEach @(
+			@{ Name = '入っていない' ; Expected = 'missing' }
+			@{ Name = '動いていない' ; Expected = 'stopped' }
+		) {
+			if ($Expected -eq 'missing') { Mock Get-WebTailscalePath { '' } }
+			else { [System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"Stopped"}') }
+			(Get-WebRemoteState).status | Should -Be $Expected
+			(Enable-WebRemote).error | Should -Be $script:msg.WebRemoteStopped
+		}
+
+		It 'やめると、中継を止め、許可した端末の一覧は残すこと' {
+			Enable-WebRemote | Out-Null
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
+			(Disable-WebRemote).Count | Should -Be 0
+			(Get-TestCall)[-2] | Should -Be '1|serve --https=443 off'
+			$script:webRemoteRelay | Should -BeNullOrEmpty
+			(Get-WebRemoteSaved).Devices.id | Should -Be 'nPad'
+			(Get-WebRemoteState).status | Should -Be 'off'
+		}
+	}
+
+	Context '端末の許可' {
+		BeforeEach { (Enable-WebRemote).Count | Should -Be 0 }
+
+		It '許可するまでは待つ画面を返し、許可すると、合言葉もCookieもなしで開けること' {
+			$page = Invoke-TestPeer
+			$page.Status | Should -Be 401
+			$page.Text | Should -Match 'ipad'
+			$page.Text | Should -Match 'http-equiv="refresh"'
+			$page.Text | Should -Not -Match '\{(name|text)\}'
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 401
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote?devices=1' -Headers $script:tsLocal).Data
+			@($state.pending).name | Should -Be 'ipad'
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","all":true}' -Headers $script:tsLocal).Data
+			@($state.devices).id | Should -Be 'nPad'
+			$state.pending | Should -BeNullOrEmpty
+			$page = Invoke-TestPeer
+			$page.Status | Should -Be 200
+			$page.HasCookie | Should -BeFalse
+			(Invoke-TestPeer -Path '/api/init').Data.canRemote | Should -BeTrue
+			(Invoke-TestPeer -Address '100.64.0.3').Status | Should -Be 401
+		}
+
+		It '取り消すと、すぐに開けなくなること' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 200
+			Set-WebRemoteDevice -Id 'nPad' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 401
+		}
+
+		It '許可済みの端末から、ほかの端末を許可できるが、Tailscaleの設定は変えられないこと' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
+			Invoke-TestPeer -Address '100.64.0.3' | Out-Null
+			$state = (Invoke-TestPeer -Path '/api/remote').Data
+			$state.canChange | Should -BeFalse
+			$state.urls | Should -BeNullOrEmpty
+			(Invoke-TestPeer -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nOther","video":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Address '100.64.0.3').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/remote' -Method 'POST' -Body '{"enable":false}').Status | Should -Be 403
+		}
+
+		It '待っていない端末は、許可できないこと' {
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeFalse
+			Set-WebRemoteDevice -Id '' -Right 'all' | Should -BeFalse
+		}
+
+		It '許可していない端末は、合言葉を知っていても開けないこと' {
+			(Invoke-TestPeer -Headers @{ Cookie = 'tverrec_remote={0}' -f $script:webRemoteToken }).Status | Should -Be 401
+			(Invoke-TestPeer -Path ('/?token={0}' -f $script:webRemoteToken)).HasCookie | Should -BeFalse
+		}
+
+		It 'どの端末か分からないときは、待つ端末に入れず、開けないこと' {
+			$page = Invoke-TestPeer -Address '100.64.0.9'
+			$page.Status | Should -Be 401
+			$page.Text | Should -Match ([Regex]::Escape($script:msg.WebRemoteUnknown.Substring(0, 10)))
+			(Get-WebRemoteDeviceList).pending | Should -BeNullOrEmpty
+		}
+
+		It '秘密のパスを通らずに、許可した端末のふりをした要求は、開けないこと(<Name>)' -ForEach @(
+			@{ Name = '中継' ; UseGui = $false }
+			@{ Name = 'GUI' ; UseGui = $true }
+		) {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
+			$headers = @{ 'X-Forwarded-For' = '100.64.0.2' ; 'X-TVerRec-Peer' = '100.64.0.2' ; 'Tailscale-User-Login' = 'a@example.com' }
+			if (!$UseGui) { $headers.Host = 'mini.example.ts.net' }
+			(Invoke-TestHttp -Port $(if ($UseGui) { $script:tsGui.Port } else { $script:tsPort }) -Path '/api/init' -Headers $headers).Status | Should -Be 401
+		}
+
+		It '許可した端末からでも、<Name>は、断ること' -ForEach @(
+			@{ Name = 'インターネットへの公開を通った要求' ; Add = @{ 'Tailscale-Funnel-Request' = '?1' } }
+			@{ Name = '別のサイトからの要求' ; Add = @{ Origin = 'https://evil.example' } }
+			@{ Name = '別のサイトに埋め込まれた要求' ; Add = @{ 'Sec-Fetch-Site' = 'cross-site' } }
+		) {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/init' -Headers $Add).Status | Should -Be 403
+		}
+	}
+
+	Context '端末ごとに選ぶ許可' {
+		BeforeEach {
+			(Enable-WebRemote).Count | Should -Be 0
+			$script:tsMcp = @{ Path = '/mcp' ; Method = 'POST' ; Body = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }
+			$script:tsVideoPaths = '/api/init', '/api/videos', '/api/videos/list', '/api/videos/details', '/api/videos/search?text=a', '/api/videos/detail?id=a', '/api/videos/watch'
+			# このPCの画面から、許可することを決める
+			function script:Set-TestRight {
+				Param ([String]$Body)
+				return (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote/device' -Method 'POST' -Body $Body -Headers $script:tsLocal)
+			}
+		}
+
+		It 'AI専用の窓口につなぎに来た端末は、AIの印を付けて待たせ、あとで画面を開いても、印を残すこと' {
+			$answer = Invoke-TestPeer @script:tsMcp
+			$answer.Status | Should -Be 403
+			$answer.Data.error.message | Should -Match 'ipad'
+			Invoke-TestPeer | Out-Null
+			$pending = @((Get-WebRemoteDeviceList).pending)
+			$pending.Count | Should -Be 1
+			$pending[0].ai | Should -BeTrue
+		}
+
+		It '「AIとつなぐ」だけの端末は、AI専用の窓口だけを使えて、画面・操作・ファイルには届かないこと' {
+			Invoke-TestPeer @script:tsMcp | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","ai":true}').Data.devices[0].ai | Should -BeTrue
+			(Invoke-TestPeer @script:tsMcp).Data.result.tools.Count | Should -Be 34
+			$page = Invoke-TestPeer
+			$page.Status | Should -Be 401
+			$page.Text | Should -Match '「AIとつなぐ」だけ'
+			foreach ($path in $script:tsVideoPaths + '/api/state', '/api/file?name=user_setting', '/api/remote') { (Invoke-TestPeer -Path $path).Status | Should -Be 401 -Because $path }
+			(Invoke-TestPeer -Path '/api/remote/device' -Method 'POST' -Body '{"id":"nPad","all":true}').Status | Should -Be 401
+			(Get-WebRemoteDeviceList).pending | Should -BeNullOrEmpty
+		}
+
+		It '「番組を見る」だけの端末は、番組を見るための要求だけが通ること' {
+			Mock Get-WebVideoState { @{ version = '' } }
+			$script:watchFilePath = Join-Path $TestDrive 'watch.json'
+			$script:chapterFilePath = Join-Path $TestDrive 'chapters.tsv'
+			$script:highlightFilePath = Join-Path $TestDrive 'highlights.tsv'
+			$script:watchListFilePath = Join-Path $TestDrive 'watch_list.json'
+			$script:translationDir = Join-Path $TestDrive 'translations'
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
+			(Invoke-TestPeer).Status | Should -Be 200
+			$init = (Invoke-TestPeer -Path '/api/init').Data
+			$init.videoOnly | Should -BeTrue
+			$init.canRemote | Should -BeFalse
+			# 一覧がまだないときの /api/videos/list は、404
+			foreach ($path in $script:tsVideoPaths) { (Invoke-TestPeer -Path $path).Status | Should -BeIn 200, 404 -Because $path }
+			(Invoke-TestPeer -Path '/api/video/0123456789abcdef').Status | Should -Be 404
+			(Invoke-TestPeer -Path '/api/videos/watch' -Method 'POST').Status | Should -Not -Be 403
+			foreach ($name in 'chapters', 'highlights', 'playlist') { (Invoke-TestPeer -Path ('/api/videos/{0}/clear' -f $name) -Method 'POST').Status | Should -Be 403 }
+			(Invoke-TestPeer -Path '/api/videos/playlist').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos/subtitles').Status | Should -Be 404
+			(Invoke-TestPeer -Path '/api/videos/now' -Method 'POST').Status | Should -Be 400
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 403
+		}
+
+		It '「番組を見る」だけの端末からは、ソースにあるほかの要求が、すべて断られること' {
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
+			$source = [System.IO.File]::ReadAllText((Join-Path $script:repoRoot 'src/gui/gui_web_server_functions.ps1'))
+			$routes = @([Regex]::Matches($source, "(?m)^\t\t'(GET|POST) (/api/[a-z/]+)' \{").Where({ $_.Groups[2].Value -notmatch '\A/api/(init|videos.*)\z' }))
+			$routes.Count | Should -BeGreaterThan 25
+			foreach ($route in $routes) { (Invoke-TestPeer -Path $route.Groups[2].Value -Method $route.Groups[1].Value).Status | Should -Be 403 -Because $route.Value }
+			$script:webExitRequested | Should -BeFalse
+		}
+
+		It '「番組を見る」だけの端末からは、一覧を最初から作り直せないこと' {
+			Mock Get-WebVideoState { @{ rebuild = [Boolean]$Rebuild } }
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos?rebuild=1').Data.rebuild | Should -BeFalse
+			(Set-TestRight -Body '{"id":"nPad","all":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos?rebuild=1').Data.rebuild | Should -BeTrue
+		}
+
+		It '「番組を見る」だけの端末には、保存先の場所を渡さないこと' {
+			Mock Get-WebVideoState { @{ withRoot = [Boolean]$WithRoot } }
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos').Data.withRoot | Should -BeFalse
+			(Set-TestRight -Body '{"id":"nPad","all":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos').Data.withRoot | Should -BeTrue
+		}
+
+		It '許可したあとも変えられて、すぐに反映され、許可した日は変わらないこと' {
+			Invoke-TestPeer @script:tsMcp | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","ai":true}').Status | Should -Be 200
+			$script:webRemoteSaved.Devices[0].added = '2026-01-02'
+			$device = (Set-TestRight -Body '{"id":"nPad","ai":true,"video":true}').Data.devices[0]
+			$device.added | Should -Be '2026-01-02'
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/state').Status | Should -Be 403
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 200
+			# 「操作と設定」は番組を見ることを含み、AIとつなぐことは含まない
+			$device = (Set-TestRight -Body '{"id":"nPad","all":true}').Data.devices[0]
+			$device.video, $device.ai, $device.all | Should -Be @($true, $false, $true)
+			(Invoke-TestPeer -Path '/api/state').Status | Should -Be 200
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 403
+			# 何も選ばなければ、取り消し
+			(Set-TestRight -Body '{"id":"nPad"}').Data.devices | Should -BeNullOrEmpty
+			(Invoke-TestPeer -Path '/api/init').Status | Should -Be 401
+		}
+
+		It '保存した記録では、「操作と設定」のない端末を別の項目に分け、読み直しても、許可が変わらないこと' {
+			Invoke-TestPeer | Out-Null
+			Invoke-TestPeer -Address '100.64.0.3' | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video', 'ai' | Should -BeTrue
+			Set-WebRemoteDevice -Id 'nOther' -Right 'all' | Should -BeTrue
+			$data = [System.IO.File]::ReadAllText((Get-WebRemoteSavedPath)) | ConvertFrom-Json
+			$data.devices.id | Should -Be 'nOther'
+			$data.limitedDevices.id | Should -Be 'nPad'
+			$script:webRemoteSaved = Get-WebRemoteSaved
+			(Invoke-TestPeer -Path '/api/init').Data.videoOnly | Should -BeTrue
+			(Invoke-TestPeer @script:tsMcp).Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/state').Status | Should -Be 403
+			(Invoke-TestPeer -Path '/api/state' -Address '100.64.0.3').Status | Should -Be 200
+		}
+
+		It '「操作と設定」を許可した端末にも、認証情報を隠して送り、そのまま保存しても、認証情報が変わらないこと' {
+			Mock Update-WebSetting {}
+			$script:webUserSettingFile = Join-Path $TestDrive 'user_setting.ps1'
+			$setting = "`$script:myPlatformUID = 'uid-SECRET-1'`n`$script:myPlatformToken = if (`$IsMacOS) { 'token-SECRET-2' } else { 'token-SECRET-3' }`n#`$script:myMemberSID = 'sid-SECRET-4'`n`$script:loopIntervalMin = 60`n"
+			[System.IO.File]::WriteAllText($script:webUserSettingFile, $setting)
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","all":true}').Status | Should -Be 200
+			$local = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/file?name=btnUserSettingOpen' -Headers $script:tsLocal).Data
+			$local.text | Should -Be $setting
+			$file = (Invoke-TestPeer -Path '/api/file?name=btnUserSettingOpen').Data
+			$file.text | Should -Not -MatchExactly 'SECRET'
+			$file.text | Should -Match 'loopIntervalMin = 60'
+			(Invoke-TestPeer -Path '/api/settings').Text | Should -Not -MatchExactly 'SECRET'
+			# 実行ログに紛れたとき
+			$script:myPlatformToken = 'token-SECRET-2'
+			try {
+				Mock Get-WebStateData { @{ logs = @(@{ m = 'x token-SECRET-2 y' }) } }
+				(Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/state' -Headers $script:tsLocal).Text | Should -Match 'SECRET'
+				(Invoke-TestPeer -Path '/api/state').Text | Should -Match 'x \*\*\* y'
+			} finally { Remove-Variable -Scope Script -Name 'myPlatformToken' }
+			# 隠したまま、ほかの行だけを変えて保存する
+			$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = $file.text.Replace('loopIntervalMin = 60', 'loopIntervalMin = 90') } | ConvertTo-Json
+			(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 200
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Be $setting.Replace('loopIntervalMin = 60', 'loopIntervalMin = 90')
+			# 戻せない印があれば、保存しない
+			$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = "`$script:myPlatformUID = '*hidden-000000000000*'" } | ConvertTo-Json
+			(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 409
+			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body '{"values":{"myPlatformUID":"*hidden-000000000000*"}}').Status | Should -Be 409
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Match 'uid-SECRET-1'
+			# 印の一部だけを消したとき(残った文字を、認証情報として保存しない)
+			$mark = [Regex]::Match($file.text, '\*hidden-[0-9a-f]{12}\*').Value
+			foreach ($broken in $mark.Substring(0, $mark.Length - 1), $mark.Substring(1), $mark.Substring(0, 12), ($mark.Substring(3) + 'x')) {
+				$answer = Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body (@{ values = @{ myPlatformUID = $broken } } | ConvertTo-Json)
+				$answer.Status | Should -Be 409
+				$answer.Data.error | Should -Be $script:msg.WebSecretBroken
+				$body = @{ name = 'btnUserSettingOpen' ; stamp = $file.stamp ; text = $file.text.Replace($mark, $broken) } | ConvertTo-Json
+				(Invoke-TestPeer -Path '/api/file' -Method 'POST' -Body $body).Status | Should -Be 409
+			}
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Match 'uid-SECRET-1'
+			# 印を全部消して、新しい値を入れたときは、その値で保存する
+			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body '{"values":{"myPlatformUID":"uid-NEW-9"}}').Status | Should -Be 200
+			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Match 'uid-NEW-9'
+			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body '{"values":{"myPlatformUID":"uid-SECRET-1"}}').Status | Should -Be 200
+			# 設定画面でも、隠した値のまま保存すると、元の値が残る
+			$items = (Invoke-TestPeer -Path '/api/settings').Data.items
+			$values = @{}
+			foreach ($item in $items) { $values[$item.name] = $item.value }
+			$values.myPlatformUID | Should -Match '\A\*hidden-'
+			(Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body (@{ values = $values } | ConvertTo-Json)).Status | Should -Be 200
+			$after = [System.IO.File]::ReadAllText($script:webUserSettingFile)
+			$after | Should -Match 'uid-SECRET-1'
+			$after | Should -Match 'token-SECRET-3'
+			$after | Should -Not -Match '\*hidden-'
+		}
+
+		It 'つなぎ方には、ほかの端末ではURLだけを、このPCでは設定も返すこと' {
+			$local = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/mcp' -Headers $script:tsLocal).Data
+			$local.url | Should -Be 'https://mini.example.ts.net/mcp'
+			($local.config | ConvertFrom-Json).mcpServers.tverrec.args[-1] | Should -Be (Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
+			$remote = (Invoke-TestPeer -Path '/api/mcp').Data
+			$remote.url | Should -Be 'https://mini.example.ts.net/mcp'
+			$remote.config | Should -BeNullOrEmpty
+			$remote.command | Should -BeNullOrEmpty
+		}
+
+		It 'ほかの端末のAIごとに、URLを入れた設定を返すこと' {
+			$url = 'https://mini.example.ts.net/mcp'
+			$messages = Get-Content -Path (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json
+			$remotes = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/mcp' -Headers $script:tsLocal).Data.remotes
+			foreach ($item in $remotes) {
+				# Claudeのデスクトップアプリには、設定する内容の代わりに、配布ファイルを渡す
+				if ($item.id -eq 'Claude') { $item.text | Should -BeNullOrEmpty } else { $item.text | Should -Match ('{0}("|\s|\z)' -f [Regex]::Escape($url)) -Because $item.id }
+				foreach ($lang in 'ja-JP', 'en-US') { foreach ($key in 'McpAi', 'McpHint') { $messages.$lang.($key + $item.id) | Should -Not -BeNullOrEmpty -Because $item.id } }
+			}
+			$mac = ($remotes.Where({ $_.id -eq 'ClaudeMac' })[0].text | ConvertFrom-Json).mcpServers.tverrec
+			$mac.command | Should -Be '/bin/zsh'
+			$mac.args | Should -Be @('-lc', ('export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin; exec npx -y mcp-remote@0.1.38 {0}' -f $url))
+			$windows = ($remotes.Where({ $_.id -eq 'ClaudeWindows' })[0].text | ConvertFrom-Json).mcpServers.tverrec
+			$windows.command | Should -Be 'cmd'
+			$windows.args | Should -Be @('/c', 'npx', '-y', 'mcp-remote@0.1.38', $url)
+		}
+
+		It 'Claude用の配布ファイルに、ほかの端末ではURLを、このPCではコマンドを入れること' {
+			$readConfig = {
+				Param ($Response)
+				$Response.Status | Should -Be 200
+				$Response.Headers['Content-Disposition'] | Should -Be 'attachment; filename="TVerRec.mcpb"'
+				$zip = [System.IO.Compression.ZipArchive]::new([System.IO.MemoryStream]::new([Byte[]]$Response.Bytes))
+				try { return ([System.IO.StreamReader]::new($zip.GetEntry('config.json').Open()).ReadToEnd() | ConvertFrom-Json) } finally { $zip.Dispose() }
+			}
+			$request = @{ Method = 'GET' ; Path = '/api/mcp/bundle' ; Query = @{} ; Host = 'mini.example.ts.net' ; Origin = '' ; FetchSite = '' ; ClientHeader = '' ; Token = '' ; Authorization = '' ; BodyTooLarge = $false ; RemoteHost = 'mini.example.ts.net' ; Peer = '100.64.0.2' ; IsFunnel = $false }
+			Mock Test-WebRequestAllowed { $true }
+			Mock Test-WebRequestAuthorized { $true }
+			Mock Test-WebRemoteDevice { $true }
+			(& $readConfig (Invoke-WebRequestHandler -Request ([PSCustomObject]$request))).url | Should -Be 'https://mini.example.ts.net/mcp'
+			# このPCで使うファイルには、フォルダの場所が入るので、ほかの端末には渡さない
+			$request.Query = @{ for = 'local' }
+			(Invoke-WebRequestHandler -Request ([PSCustomObject]$request)).Status | Should -Be 403
+			$request.RemoteHost = ''
+			$request.Peer = ''
+			$local = & $readConfig (Invoke-WebRequestHandler -Request ([PSCustomObject]$request))
+			$local.args[-1] | Should -Be (Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')
+			$local.PSObject.Properties.Name | Should -Not -Contain 'url'
+		}
+
+		It 'Claude用の配布ファイルも、許可していない端末と、「番組を見る」だけの端末には渡さないこと' {
+			(Invoke-TestPeer -Path '/api/mcp/bundle').Status | Should -Be 401
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/mcp/bundle').Status | Should -Be 403
+		}
+
+		It 'AIに設定したURLの最後の「/mcp」が抜けていたら、<Path>への要求に、直し方を返すこと' -ForEach @(
+			@{ Path = '/' }
+			@{ Path = '/mcp/' }
+		) {
+			$answer = Invoke-TestPeer -Path $Path -Method 'POST' -NoClientHeader
+			$answer.Status | Should -Be 403
+			$answer.Data.error.message | Should -Be $script:msg.McpPathMissing
+			(Get-WebRemoteDeviceList).pending | Should -BeNullOrEmpty
+		}
+	}
+
+	Context 'つないでいる端末とAIの表示' {
+		BeforeEach {
+			(Enable-WebRemote).Count | Should -Be 0
+			function script:Get-TestConnection { return (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/connections' -Headers $script:tsLocal).Data }
+			function script:Get-TestCount { return (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/state' -Headers $script:tsLocal).Data.connections }
+		}
+
+		It 'このPCの画面は数えず、許可を待っている端末は、つないでいる端末とは別に数えること' {
+			(Get-TestCount).known | Should -Be 0
+			(Get-TestConnection).connections | Should -BeNullOrEmpty
+			Invoke-TestPeer | Out-Null
+			$count = Get-TestCount
+			$count.pending | Should -Be 1
+			$count.known | Should -Be 0
+			$data = Get-TestConnection
+			$data.pending.name | Should -Be 'ipad'
+			$data.connections | Should -BeNullOrEmpty
+		}
+
+		It '見ている番組と位置、一時停止を示し、見るのをやめたら、画面を開いているだけにすること' {
+			Mock Get-WebVideoPath { if ($Id -eq '0123456789abcdef') { '/save/番組/番組 第1話.mp4' } else { '' } }
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video' | Should -BeTrue
+			Invoke-TestPeer -Path '/api/videos/now' -Method 'POST' -Body '{"id":"0123456789abcdef","at":754}' | Out-Null
+			$item = (Get-TestConnection).connections
+			$item | Should -HaveCount 1
+			$item.name | Should -Be 'ipad'
+			$item.os | Should -Be 'iOS'
+			$item.active | Should -BeTrue
+			$item.title | Should -Be '番組 第1話'
+			$item.position | Should -Be 754
+			$item.paused | Should -BeFalse
+			# 番組を送る要求では、位置を消さない
+			Invoke-TestPeer -Path '/api/video/0123456789abcdef' | Out-Null
+			(Get-TestConnection).connections.position | Should -Be 754
+			Invoke-TestPeer -Path '/api/videos/now' -Method 'POST' -Body '{"id":"0123456789abcdef","at":760,"paused":true}' | Out-Null
+			(Get-TestConnection).connections.paused | Should -BeTrue
+			# 一覧にない番組の番号では、見ている番組を変えない
+			Invoke-TestPeer -Path '/api/video/ffffffffffffffff' | Out-Null
+			(Get-TestConnection).connections.title | Should -Be '番組 第1話'
+			$script:webConnections['screen:nPad'].VideoAt = [DateTime]::UtcNow.AddSeconds(-71)
+			$item = (Get-TestConnection).connections
+			$item.active | Should -BeTrue
+			$item.title | Should -Be ''
+			(Get-TestCount).active | Should -Be 1
+		}
+
+		It '要求が届かなくなったら、最近つないだ端末にして、24時間で消すこと。またつないだら、つなぎ始めた時刻を改めること' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video' | Should -BeTrue
+			Invoke-TestPeer -Path '/api/videos' | Out-Null
+			$entry = $script:webConnections['screen:nPad']
+			$entry.Since = [DateTime]::UtcNow.AddHours(-1)
+			Invoke-TestPeer -Path '/api/videos' | Out-Null
+			(Get-TestConnection).connections.forSec | Should -BeGreaterThan 3500
+			$entry.Seen = [DateTime]::UtcNow.AddSeconds(-71)
+			(Get-TestConnection).connections.active | Should -BeFalse
+			$count = Get-TestCount
+			$count.active | Should -Be 0
+			$count.known | Should -Be 1
+			Invoke-TestPeer -Path '/api/videos' | Out-Null
+			(Get-TestConnection).connections.forSec | Should -BeLessThan 60
+			$entry.Seen = [DateTime]::UtcNow.AddHours(-25)
+			(Get-TestCount).known | Should -Be 0
+			$script:webConnections.Count | Should -Be 0
+		}
+
+		It 'ほかの端末で開いた画面には、自分の印を付けて、数には入れないこと' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/state').Data.connections.active | Should -Be 0
+			(Get-TestCount).active | Should -Be 1
+			(Invoke-TestPeer -Path '/api/connections').Data.connections.self | Should -BeTrue
+			(Get-TestConnection).connections.self | Should -BeFalse
+		}
+
+		It '「番組を見る」だけの端末には、ほかの端末の様子を見せないこと' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/connections').Status | Should -Be 403
+		}
+
+		It 'AIは、名乗った名前と最後の操作を示し、画面とは分けて、操作から5分はつないでいるものとすること' {
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":1,"method":"ping"}' | Out-Null
+			(Get-TestConnection).connections | Should -BeNullOrEmpty -Because '許可していないAIは、つないでいることにしない'
+			Set-WebRemoteDevice -Id 'nPad' -Right 'ai' | Should -BeTrue
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude\u0007-ai","version":"1"}}}' | Out-Null
+			$item = (Get-TestConnection).connections
+			$item.kind | Should -Be 'ai'
+			$item.name | Should -Be 'ipad'
+			$item.app | Should -Be 'claude-ai'
+			$item.tool | Should -Be ''
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_keywords","arguments":{}}}' | Out-Null
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"no_such_tool"}}' | Out-Null
+			$item = (Get-TestConnection).connections
+			$item.tool | Should -Be $script:msg.McpKeywordsTitle
+			$item.app | Should -Be 'claude-ai'
+			$script:webConnections['ai:nPad'].Seen = [DateTime]::UtcNow.AddSeconds(-290)
+			(Get-TestCount).active | Should -Be 1
+			$script:webConnections['ai:nPad'].Seen = [DateTime]::UtcNow.AddSeconds(-310)
+			(Get-TestCount).active | Should -Be 0
+		}
+
+		It 'このPCのAIは、このPCの印を付けること' {
+			$headers = @{ Authorization = 'Bearer {0}' -f $script:webToken }
+			Invoke-TestHttp -Port $script:tsGui.Port -Path '/mcp' -Method 'POST' -Headers $headers -Body '{"jsonrpc":"2.0","id":1,"method":"ping"}' | Out-Null
+			$item = (Get-TestConnection).connections
+			$item.local | Should -BeTrue
+			$item.name | Should -Be ''
+		}
+
+		It '控えが上限を超えたら、最後に届いたのが古いものから消すこと' {
+			Mock Get-WebRemoteDevice { @{ id = $Address ; name = $Address ; os = '' } }
+			foreach ($i in 1..$script:webConnectionMax) { Add-WebConnection -Kind screen -Address ('100.64.1.{0}' -f $i) }
+			$script:webConnections['screen:100.64.1.7'].Seen = [DateTime]::UtcNow.AddSeconds(-30)
+			Add-WebConnection -Kind screen -Address '100.64.2.1'
+			$script:webConnections.Count | Should -Be $script:webConnectionMax
+			$script:webConnections.ContainsKey('screen:100.64.1.7') | Should -BeFalse
+			$script:webConnections.ContainsKey('screen:100.64.2.1') | Should -BeTrue
+		}
+	}
+}
+
+Describe '秘密のパスの取り除き方' -Skip:$IsWindows {
+	It '<Path>は、<Expected>として扱うこと' -ForEach @(
+		@{ Path = '/abc/api/x?q=1' ; Expected = '/api/x?q=1' ; Peer = $true }
+		@{ Path = '/abc/' ; Expected = '/' ; Peer = $true }
+		@{ Path = '/abc' ; Expected = '/' ; Peer = $true }
+		@{ Path = '/abc?x=1' ; Expected = '/?x=1' ; Peer = $true }
+		@{ Path = '/abc/abc/x' ; Expected = '/abc/x' ; Peer = $true }
+		@{ Path = '/abcd/x' ; Expected = '/abcd/x' ; Peer = $false }
+		@{ Path = '/ABC/x' ; Expected = '/ABC/x' ; Peer = $false }
+		@{ Path = '/x' ; Expected = '/x' ; Peer = $false }
+	) {
+		$head = ConvertTo-WebRemoteHead -Head ("GET {0} HTTP/1.1`r`nHost: a`r`nX-Forwarded-For: 100.64.0.2`r`nX-TVerRec-Peer: fake`r`n`r`n" -f $Path) -TargetPort 1 -Gate 'g' -Secret 'abc'
+		$head | Should -Match ('\AGET {0} HTTP/1\.1\r\n' -f [Regex]::Escape($Expected))
+		$head | Should -Not -Match 'fake|X-Forwarded-For'
+		($head -match "\r\nX-TVerRec-Peer: 100\.64\.0\.2\r\n") | Should -Be $Peer
+	}
+
+	It 'アドレスが<Name>なら、断ること' -ForEach @(
+		@{ Name = 'ない' ; Add = '' }
+		@{ Name = '2つある' ; Add = "X-Forwarded-For: 100.64.0.2`r`nX-Forwarded-For: 100.64.0.3`r`n" }
+		@{ Name = '正しくない' ; Add = "X-Forwarded-For: --help`r`n" }
+	) { ConvertTo-WebRemoteHead -Head ("GET /abc/ HTTP/1.1`r`nHost: a`r`n{0}`r`n" -f $Add) -TargetPort 1 -Gate 'g' -Secret 'abc' | Should -BeExactly '' }
+}

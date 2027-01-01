@@ -66,7 +66,6 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1')) 'loop'
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -78,19 +77,32 @@ while ($true) {
 	& ('{0}/validate_video.ps1' -f $script:scriptRoot) $script:guiMode
 	& ('{0}/move_video.ps1' -f $script:scriptRoot) $script:guiMode
 	Invoke-GarbageCollection
+	# 画面で「終わったらPCの電源を切る」が選ばれていれば、ここで終わる
+	if (Test-WorkStopRequested) { break }
 	Write-Output ('')
-	Write-Output ($script:msg.SecWaiting -f $script:loopCycle)
-	$remainingWaitTime = $script:loopCycle
-	while ($remainingWaitTime -ge 100) {
-		Start-Sleep -Second 100
-		$remainingWaitTime -= 100
-		$progressRatio = [Int]($remainingWaitTime / $script:loopCycle * 100 / 2 )
-		Write-Output ($script:msg.SecWaitRemaining -f $('█' * $(50 - $progressRatio)), $('▁' * $progressRatio), $remainingWaitTime)
+	$waitSec = [Int][Math]::Round([Double]$script:loopIntervalMin * 60)
+	# 日付が変わるときは、次に始める時刻に日付も付ける
+	$nextStart = (Get-Date).AddSeconds($waitSec)
+	$nextStartText = $nextStart.ToString($(if ($nextStart.Date -eq (Get-Date).Date) { 'H:mm' } else { 'M/d H:mm' }), [CultureInfo]::InvariantCulture)
+	Write-Output ($script:msg.LoopWaiting -f (Format-WaitMinute -Minutes ([Math]::Ceiling($waitSec / 60))), $nextStartText)
+	Set-WorkProgress -Text $script:msg.WebProgressWait -WaitSec $waitSec
+	# 残りがちょうど「何分」になるところで区切って待ち、1分ごとに残り時間を表示する
+	$remainingWaitTime = $waitSec
+	while (($remainingWaitTime -gt 0) -and !(Test-WorkStopRequested)) {
+		$stepSec = if ($remainingWaitTime % 60) { $remainingWaitTime % 60 } else { 60 }
+		Wait-SaveRequest -Seconds $stepSec
+		$remainingWaitTime -= $stepSec
+		if ($remainingWaitTime -gt 0) {
+			$progressRatio = [Int]($remainingWaitTime / $waitSec * 50)
+			Write-Output ($script:msg.LoopWaitRemaining -f $('█' * $(50 - $progressRatio)), $('▁' * $progressRatio), (Format-WaitMinute -Minutes ($remainingWaitTime / 60)), $nextStartText)
+		}
 		Invoke-GarbageCollection
 	}
+	Set-WorkProgress -Text ''
+	if (Test-WorkStopRequested) { break }
 }
 #----------------------------------------------------------------------
 
-Remove-Variable -Name args, remainingWaitTime, progressRatio -ErrorAction SilentlyContinue
+Remove-Variable -Name args, waitSec, nextStart, nextStartText, stepSec, remainingWaitTime, progressRatio -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection

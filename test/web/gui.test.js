@@ -1,0 +1,734 @@
+// ブラウザー版GUIの画面(resources/web)のテスト
+// 本物のTVerRecを仮のフォルダで起動し、ブラウザーで主な操作を確かめる。TVerやGitHubとは通信しない
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const { copyApp, prepareApp, startGui } = require('./helper.js');
+
+const notice = (id, level, title, more = {}) => ({ id, level, title: { ja: title, en: title }, body: { ja: '', en: '' }, url: '', from: '', until: '', minVersion: '', maxVersion: '', os: [], ...more });
+const UPDATE_TITLE = () => `新しい版TVerRec 99.0.0 が公開されています(今の版は ${fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim()})`;
+let root;
+let gui;
+let browser;
+const pageErrors = [];
+
+// 画面を開く。初期設定の案内が出たら、閉じて、メイン画面にする
+async function openPage({ viewport = { width: 1280, height: 854 }, context = null } = {}) {
+	const owner = context || await browser.newContext({ viewport, locale: 'ja-JP' });
+	const page = await owner.newPage();
+	page.setDefaultTimeout(20000);
+	page.on('pageerror', (error) => pageErrors.push(error.message));
+	await page.goto(gui.url);
+	await page.waitForFunction(() => document.querySelector('[data-job=btnBulk] .job-name').textContent.length > 0);
+	await page.waitForFunction(() => !document.getElementById('viewMain').hidden || !document.getElementById('viewWizard').hidden);
+	if (await page.isVisible('#viewWizard')) await page.click('#wizLater');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	return page;
+}
+
+before(async () => {
+	root = copyApp();
+	prepareApp(root, {
+		notices: [
+			notice('test-critical', 'critical', 'TVerの変更で、ダウンロードできなくなっています', { body: { ja: '対応した版を準備しています。', en: '' }, url: 'https://github.com/dongaba/TVerRec/issues' }),
+			notice('test-info', 'info', '別のお知らせ'),
+			notice('test-old-version', 'warning', '古い版だけのお知らせ', { maxVersion: '0.0.1' }),
+		],
+		updateTag: 'v99.0.0',
+	});
+	gui = await startGui(root, 18765 + Math.floor(Math.random() * 1000));
+	browser = await chromium.launch();
+});
+
+after(async () => {
+	if (browser) await browser.close();
+	if (gui) await gui.stop();
+});
+
+test('メイン画面に、版と処理のボタンを、日本語で表示すること', async () => {
+	const page = await openPage();
+	const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
+	assert.match(await page.textContent('#lblVersion'), new RegExp(version.replace(/\./g, '\\.')));
+	assert.equal(await page.textContent('[data-job=btnLoop] .job-name'), 'ループ実行');
+	assert.equal(await page.locator('#controls [data-job]').count(), 9);
+	// 文言を受け取れなかったときは、キーの名前がそのまま出る
+	const texts = await page.locator('#controls .job-desc, .top-nav .btn').allTextContents();
+	for (const text of texts) assert.doesNotMatch(text, /^(Web|btn|lbl)[A-Z]/);
+	await page.context().close();
+});
+
+test('運営からのお知らせを、重要なものから順に表示し、閉じると、開き直しても出ないこと', async () => {
+	const page = await openPage();
+	await page.waitForSelector('#notices:not([hidden]) .news');
+	assert.deepEqual(await page.locator('.news-title').allTextContents(), ['緊急TVerの変更で、ダウンロードできなくなっています', '情報別のお知らせ', UPDATE_TITLE()]);
+	assert.equal(await page.textContent('.news-critical .news-body'), '対応した版を準備しています。');
+	const link = page.locator('.news-critical .news-link');
+	assert.equal(await link.getAttribute('href'), 'https://github.com/dongaba/TVerRec/issues');
+	assert.equal(await link.getAttribute('rel'), 'noopener noreferrer');
+	await page.click('.news-critical button');
+	await page.waitForFunction(() => document.querySelectorAll('.news').length === 2);
+	await page.reload();
+	await page.waitForSelector('#notices:not([hidden]) .news');
+	assert.deepEqual(await page.locator('.news-title').allTextContents(), ['情報別のお知らせ', UPDATE_TITLE()]);
+	const saved = JSON.parse(fs.readFileSync(path.join(root, 'db', 'notice.json'), 'utf8'));
+	assert.deepEqual(saved.dismissed, ['test-critical']);
+	await page.context().close();
+});
+
+test('新しい版のお知らせに、更新の方法とリンクを表示し、閉じると、開き直しても出ないこと', async () => {
+	const page = await openPage();
+	await page.waitForSelector('.news-update');
+	assert.match(await page.textContent('.news-update .news-body'), /「終了」.*update_tverrec/);
+	assert.equal(await page.getAttribute('.news-update .news-link', 'href'), 'https://github.com/dongaba/TVerRec/releases/tag/v99.0.0');
+	await page.click('.news-update button');
+	await page.waitForFunction(() => !document.querySelector('.news-update'));
+	await page.reload();
+	await page.waitForSelector('#notices:not([hidden]) .news');
+	assert.equal(await page.locator('.news-update').count(), 0);
+	await page.context().close();
+});
+
+test('お知らせの文は、文字として表示し、タグとして解釈しないこと', async () => {
+	const context = await browser.newContext({ viewport: { width: 1280, height: 854 }, locale: 'ja-JP' });
+	// 画面に届く前の状態を書き換えて、タグを含むお知らせを返す
+	await context.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		const data = await response.json();
+		data.notices = [{ id: 'x', level: 'warning', title: '<img src=x onerror="window.hacked=1">題名', body: '<b>本文</b>', url: 'javascript:alert(1)' }];
+		await route.fulfill({ response, json: data });
+	});
+	const page = await openPage({ context });
+	await page.waitForSelector('.news');
+	assert.equal(await page.locator('.news img, .news b').count(), 0);
+	assert.equal(await page.locator('.news-link').count(), 0);
+	assert.equal(await page.evaluate(() => window.hacked), undefined);
+	assert.match(await page.textContent('.news-title'), /<img src=x/);
+	await context.close();
+});
+
+test('「AIからの提案」のボタンは、メニューの中でも、色のついたボタンとして見えること', async () => {
+	const page = await openPage();
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...await response.json(), proposals: 1 } });
+	});
+	await page.evaluate(() => refresh());
+	await page.waitForSelector('#btnProposal:not([hidden])');
+	// 白い文字なので、背景が透明だと、明るい配色では読めない
+	const style = await page.$eval('#btnProposal', (button) => { const css = getComputedStyle(button); return { background: css.backgroundColor, color: css.color }; });
+	assert.notEqual(style.background, 'rgba(0, 0, 0, 0)');
+	assert.notEqual(style.background, style.color);
+	await page.context().close();
+});
+
+test('左のメニューをたたむと、アイコンだけになり、開き直しても、たたんだままであること', async () => {
+	const page = await openPage();
+	const width = () => page.evaluate(() => document.getElementById('controls').getBoundingClientRect().width);
+	const before = await width();
+	await page.click('#menuFold');
+	assert.equal(await page.getAttribute('#menuFold', 'aria-expanded'), 'false');
+	assert.ok(await width() < before / 3);
+	await page.reload();
+	await page.waitForFunction(() => document.getElementById('viewMain').classList.contains('is-compact'));
+	await page.click('#menuFold');
+	assert.equal(await page.getAttribute('#menuFold', 'aria-expanded'), 'true');
+	await page.context().close();
+});
+
+test('iPadの縦向きの幅でも、メニューをたためて、実行ログが上に来ること', async () => {
+	const page = await openPage({ viewport: { width: 820, height: 1180 } });
+	assert.ok(await page.isVisible('#menuFold'));
+	const box = (selector) => page.evaluate((target) => { const rect = document.querySelector(target).getBoundingClientRect(); return { top: rect.top + window.scrollY, height: rect.height }; }, selector);
+	const open = await box('#controls');
+	const logOpen = await box('.log-panel');
+	await page.click('#menuFold');
+	const folded = await box('#controls');
+	const logFolded = await box('.log-panel');
+	assert.ok(folded.height < open.height / 3, `たたんだメニューの高さ ${folded.height} / ${open.height}`);
+	assert.ok(logFolded.top < logOpen.top - 300);
+	// たたんでも、すべての処理のボタンを押せる
+	assert.equal(await page.locator('#controls [data-job]:visible').count(), 9);
+	await page.click('#menuFold');
+	await page.context().close();
+});
+
+test('配色を切り替えられること', async () => {
+	const page = await openPage();
+	// アイコンだけを表示し、名前は、マウスを乗せたときの説明と、読み上げ用の名前で伝える
+	const buttons = await page.$$eval('[data-theme-choice]', (nodes) => nodes.map((node) => [node.title, node.getAttribute('aria-label'), node.textContent, node.querySelector('use').getAttribute('href')]));
+	assert.deepEqual(buttons, [['OSに合わせる', 'OSに合わせる', '', '#i-display'], ['ライト', 'ライト', '', '#i-sun'], ['ダーク', 'ダーク', '', '#i-moon']]);
+	await page.click('[data-theme-choice=dark]');
+	assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+	await page.click('[data-theme-choice=light]');
+	assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+	await page.context().close();
+});
+
+test('設定画面で変えた値を、user_setting.ps1に保存すること', async () => {
+	const page = await openPage();
+	await page.click('#btnSetting');
+	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+	// 項目のある分類(タブ)を開く
+	const tab = await page.evaluate(() => document.querySelector('[data-setting=loopIntervalMin]').closest('section').dataset.tab);
+	await page.click(`#settingTabs [data-tab="${tab}"]`);
+	const input = page.locator('[data-setting=loopIntervalMin]');
+	assert.equal(await input.inputValue(), '60');
+	await input.fill('120');
+	await page.click('#btnSave');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	const setting = fs.readFileSync(path.join(root, 'conf', 'user_setting.ps1'), 'utf8');
+	assert.match(setting, /\$script:loopIntervalMin = 120/);
+	// 秒で書かれた以前の行は、残さない
+	assert.doesNotMatch(setting, /loopCycle/);
+	// ほかの行は、そのまま残す
+	assert.match(setting, /\$script:disableUpdateFfmpeg = \$true/);
+	await page.context().close();
+});
+
+test('表示している分類の説明を、まとめて開いたり、たたんだりできること', async () => {
+	const page = await openPage();
+	await page.click('#btnSetting');
+	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+	await page.click('#settingTabs [data-tab="tabYtdlFfmpeg"]');
+	const count = () => page.evaluate(() => {
+		const heads = [...document.querySelectorAll('#settingItems .item-label')];
+		const shown = heads.filter((head) => !head.closest('section').hidden);
+		const open = (list) => list.filter((head) => head.getAttribute('aria-expanded') === 'true' && !document.getElementById(head.getAttribute('aria-controls')).hidden).length;
+		return { all: shown.length, open: open(shown), others: open(heads) - open(shown) };
+	});
+	const { all } = await count();
+	assert.ok(all > 5);
+	await page.click('#helpExpand');
+	assert.deepEqual(await count(), { all, open: all, others: 0 });
+	// 選択肢の説明は箇条書きにし、くわしい説明のある項目には、Wikiへのリンクを付ける
+	assert.equal(await page.locator('#help-windowShowStyle li').count(), 4);
+	assert.match(await page.locator('#help-ffmpegDecodeOption a').getAttribute('href'), /^https:\/\/github\.com\/dongaba\/TVerRec\/wiki\/%[0-9A-F%]+#ffmpeg/);
+	// 1つだけたたんだあとでも、まとめてたためる
+	await page.click('#label-windowShowStyle');
+	assert.equal((await count()).open, all - 1);
+	await page.click('#helpCollapse');
+	assert.deepEqual(await count(), { all, open: 0, others: 0 });
+	await page.context().close();
+});
+
+test('本編ではない番組の種類を、チェックで選んで保存でき、判定する言葉も見えること', async () => {
+	const page = await openPage();
+	await page.click('#btnSetting');
+	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+	const tab = await page.evaluate(() => document.querySelector('[data-setting=skipNonMainEpisode]').closest('section').dataset.tab);
+	await page.click(`#settingTabs [data-tab="${tab}"]`);
+	const field = page.locator('.field.is-checks', { has: page.locator('[data-setting=skipNonMainEpisode]') });
+	assert.equal(await field.locator('input[type=checkbox]').count(), 7);
+	assert.equal(await field.locator('input[type=checkbox]:checked').count(), 0);
+	// 種類ごとに、どの言葉で判定するかを見せる
+	assert.match(await field.locator('label', { hasText: '解説放送' }).first().innerText(), /解説放送、解説放送版、解説放送付き/);
+	await field.locator('input[value=sign]').check();
+	await field.locator('input[value=trailer]').check();
+	await page.click('#btnSave');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	assert.match(fs.readFileSync(path.join(root, 'conf', 'user_setting.ps1'), 'utf8'), /\$script:skipNonMainEpisode = 'trailer,sign'/);
+	// 開き直すと、選んだものにチェックが付いている
+	await page.click('#btnSetting');
+	await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+	assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.field.is-checks input:checked')].map((box) => box.value)), ['trailer', 'sign']);
+	await page.context().close();
+});
+
+test('起動時に自動で始めるPCとして、このPCを設定画面で選んで保存でき、外せること', async () => {
+	const settingFile = path.join(root, 'conf', 'user_setting.ps1');
+	const before = fs.readFileSync(settingFile, 'utf8');
+	const page = await openPage();
+	const open = async () => {
+		await page.click('#btnSetting');
+		await page.waitForFunction(() => document.querySelectorAll('#settingItems .item').length > 0);
+		await page.click('#settingTabs [data-tab=tabOperation]');
+		return page.locator('.field.is-checks', { has: page.locator('[data-setting=guiStartLoop]') });
+	};
+	const save = async () => { await page.click('#btnSave'); await page.waitForSelector('#viewMain:not([hidden])'); };
+	let field = await open();
+	assert.equal(await field.locator('input[type=checkbox]').count(), 1);
+	assert.match(await field.locator('label').innerText(), /^このPC \(.+\)/);
+	const name = await field.locator('input[type=checkbox]').getAttribute('value');
+	await field.locator('input[type=checkbox]').check();
+	await save();
+	assert.ok(fs.readFileSync(settingFile, 'utf8').includes(`$script:guiStartLoop = '${name}'`));
+	field = await open();
+	assert.equal(await field.locator('input[type=checkbox]').isChecked(), true);
+	await field.locator('input[type=checkbox]').uncheck();
+	await save();
+	assert.ok(!fs.readFileSync(settingFile, 'utf8').includes('guiStartLoop'));
+	fs.writeFileSync(settingFile, before);
+	await page.context().close();
+});
+
+test('「困ったときは」から、診断の結果・設定・最近のログをまとめた内容を表示し、認証情報を載せないこと', async () => {
+	const page = await openPage();
+	await page.click('#btnSupport');
+	await page.waitForSelector('#viewWizard:not([hidden])');
+	await page.waitForSelector('#diagReportBox:not([hidden])', { timeout: 90000 });
+	assert.equal(await page.evaluate(() => document.getElementById('diagReportBox').open), true);
+	const report = await page.inputValue('#diagReport');
+	assert.match(report, /^TVerRec \d+\.\d+\.\d+/);
+	assert.match(report, /--- Settings \(user_setting\.ps1\) ---/);
+	assert.match(report, /disableUpdateFfmpeg = \$true/);
+	// フォルダの場所は伏せる
+	assert.match(report, /downloadBaseDir = <hidden>/);
+	assert.ok(!report.includes(root), 'TVerRecのフォルダの場所が残っています');
+	// 報告先への案内と、ファイルに保存するボタンがある
+	assert.equal(await page.isVisible('#diagSave'), true);
+	assert.match(await page.getAttribute('.diag-links a', 'href'), /^https:\/\/github\.com\/dongaba\/TVerRec\/issues$/);
+	await page.context().close();
+});
+
+test('除外リストを画面で編集して、保存できること', async () => {
+	const page = await openPage();
+	await page.click('[data-file=btnIgnoreOpen]');
+	await page.waitForSelector('#dlgFile[open]');
+	const text = await page.inputValue('#fileText');
+	await page.fill('#fileText', `${text}テストで足した番組\n`);
+	await page.click('#fileSave');
+	await page.waitForSelector('#dlgFile', { state: 'hidden' });
+	assert.match(fs.readFileSync(path.join(root, 'conf', 'ignore.conf'), 'utf8'), /テストで足した番組\n$/);
+	await page.context().close();
+});
+
+test('ダウンロードリストと履歴を、表で表示し、リストの番組を対象から外して保存できること', async () => {
+	// 引用符の中のコンマ、2つ重ねた引用符、対象外の行(先頭の#)
+	const list = [
+		'episodeID,episodePageURL,seriesName,episodeName',
+		'"epsample01","https://tver.jp/episodes/epsample01","架空の刑事","第1話 はじまり, そして朝"',
+		'"#epsample02","https://tver.jp/episodes/epsample02","架空の刑事","第2話 ""手紙"""',
+		'',
+	].join('\n');
+	fs.writeFileSync(path.join(root, 'db', 'list.csv'), list);
+	fs.writeFileSync(path.join(root, 'db', 'history.csv'), '"videoPage","videoSeries","videoTitle","downloadDate"\n"https://tver.jp/episodes/epsample03","海辺の食堂","第3話","2027-01-01 00:00:00"\n');
+	const page = await openPage();
+	await page.click('[data-table=btnListOpen]');
+	await page.waitForSelector('#dlgTable[open] tbody tr');
+	assert.equal(await page.locator('#tableGrid tbody tr').count(), 2);
+	const text = await page.textContent('#tableGrid tbody');
+	assert.match(text, /第1話 はじまり, そして朝/);
+	assert.match(text, /第2話 "手紙"/);
+	await page.fill('#tableFilter', 'はじまり');
+	await page.waitForFunction(() => document.querySelectorAll('#tableGrid tbody tr').length === 1);
+	await page.click('[data-bulk=off]');
+	await page.click('#tableSave');
+	await page.waitForSelector('#dlgTable', { state: 'hidden' });
+	assert.equal(fs.readFileSync(path.join(root, 'db', 'list.csv'), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'), list.replace('"epsample01"', '"#epsample01"'));
+	await page.click('[data-table=btnHistoryOpen]');
+	await page.waitForSelector('#dlgTable[open] tbody tr');
+	assert.match(await page.textContent('#tableGrid tbody'), /海辺の食堂/);
+	// あとのテストに影響しないように、元に戻す
+	for (const name of ['list.csv', 'history.csv']) fs.rmSync(path.join(root, 'db', name));
+	await page.context().close();
+});
+
+test('ダウンロードする番組を、一覧から選んで保存できること', async () => {
+	const page = await openPage();
+	await page.click('#btnKeywordOpen');
+	await page.waitForSelector('.kw-group');
+	await page.evaluate(() => { document.querySelector('.kw-group').open = true; });
+	const item = page.locator('.kw-group li').first();
+	const keyword = (await item.locator('small').textContent()).trim();
+	await item.locator('input').check();
+	assert.match(await page.textContent('#kwCount'), /1件/);
+	await page.click('#kwSave');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	const lines = fs.readFileSync(path.join(root, 'conf', 'keyword.conf'), 'utf8').split(/\r?\n/);
+	assert.ok(lines.some((line) => line.split(/[\t ]/)[0] === keyword), keyword);
+	await page.context().close();
+});
+
+test('AIが提案した対象外リストの行を、画面で確かめてから加えられること', async () => {
+	const page = await openPage();
+	const { origin, searchParams } = new URL(gui.url);
+	const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'propose_ignore', arguments: { text: 'AIが提案した番組', reason: 'テストの理由' } } };
+	// 起動した直後は、保存した番組の一覧ができるまで、待つように返る
+	let result;
+	for (let count = 0; count < 50; count++) {
+		const answer = await fetch(`${origin}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${searchParams.get('token')}` }, body: JSON.stringify(call) });
+		({ result } = await answer.json());
+		if (!result.isError) break;
+		await new Promise((resolve) => setTimeout(resolve, 200));
+	}
+	assert.ok(!result.isError, JSON.stringify(result));
+	const file = path.join(root, 'conf', 'ignore.conf');
+	assert.doesNotMatch(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '', /AIが提案した番組/);
+	await page.click('#btnProposal');
+	await page.waitForSelector('#dlgProposal[open]');
+	assert.match(await page.textContent('#dlgProposal'), /テストの理由/);
+	await page.click('#proposalYes');
+	await page.waitForSelector('#dlgProposal', { state: 'hidden' });
+	assert.match(fs.readFileSync(file, 'utf8'), /^AIが提案した番組/m);
+	await page.context().close();
+});
+
+// 同じ名前の関数があると、エラーにならずに、後の関数が前の関数を置き換える
+test('画面のスクリプトに、同じ名前の関数がないこと', () => {
+	const source = fs.readFileSync(path.join(root, 'resources', 'web', 'app.js'), 'utf8');
+	const names = [...source.matchAll(/^(?:async )?function (\w+)/gm)].map(([, name]) => name);
+	assert.ok(names.length > 100);
+	assert.deepEqual(names.filter((name, index) => names.indexOf(name) !== index), []);
+});
+
+test('「ダウンロード」「番組を見る」「統計」を、タブで切り替えられること', async () => {
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.waitForSelector('#viewVideo:not([hidden])');
+	// タブは、いつでも切り替えられる。設定を閉じると、元のタブに戻る
+	await page.click('#btnStats');
+	await page.waitForSelector('#viewStats:not([hidden])');
+	assert.equal(await page.getAttribute('#btnStats', 'aria-current'), 'page');
+	await page.click('#btnSetting');
+	await page.waitForSelector('#viewSetting:not([hidden])');
+	assert.equal(await page.isDisabled('#btnMain'), true, '入力中の内容を捨てないように、設定を閉じるまで切り替えられない');
+	await page.click('#btnCancel');
+	await page.waitForSelector('#viewStats:not([hidden])');
+	await page.click('#btnMain');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	// 「番組を見る」で選んだ番組は、ほかのタブに移っても残る
+	await page.click('#btnVideo');
+	await page.evaluate(() => { document.getElementById('videoName').textContent = '選んだ番組'; });
+	await page.click('#btnMain');
+	await page.click('#btnVideo');
+	assert.equal(await page.textContent('#videoName'), '選んだ番組');
+	await page.context().close();
+});
+
+test('Netflixの視聴履歴から、保存した番組に、視聴済みの印を付けて、取り消せること', async () => {
+	// Netflixの題名の形は、公開されている視聴履歴の例に合わせた。番組は、架空のもの
+	const videos = {
+		'架空の刑事 シーズン1': ['架空の刑事 シーズン1 2026年04月05日放送 Ep01 第1話 はじまりの朝', '架空の刑事 シーズン1 2026年04月12日放送 Ep02 第2話 消えた手紙', '架空の刑事 シーズン1 2026年04月19日放送 Ep03 第3話 別の題名'],
+		'架空の刑事 シーズン2': ['架空の刑事 シーズン2 2026年10月04日放送 Ep01 第1話 帰ってきた男'],
+		'TVアニメ「まぼろし☆学園」 第2期': ['TVアニメ「まぼろし☆学園」 第2期 2026年07月01日放送 Ep13 HOT LINE'],
+		'まだ帰れない男': ['まだ帰れない男 2026年05月01日放送 Ep10 #10'],
+		'まぼろし学園': ['まぼろし学園 2026年01月08日放送 Ep01 第一話'],
+	};
+	for (const [folder, names] of Object.entries(videos)) {
+		fs.mkdirSync(path.join(root, 'save', folder), { recursive: true });
+		for (const name of names) fs.writeFileSync(path.join(root, 'save', folder, `${name}.mp4`), 'x');
+	}
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.click('#videoRefresh');
+	await page.waitForFunction(() => /^8本/.test(document.getElementById('videoCount').textContent) || document.querySelectorAll('.video-item').length >= 7);
+	await page.click('#videoNetflix');
+	const choose = (text) => page.setInputFiles('#netflixFile', { name: 'NetflixViewingHistory.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+	await choose('"Profile Name","Start Time","Title"\n"a","b","c"\n');
+	await page.waitForFunction(() => document.getElementById('netflixNote').textContent.includes('読めませんでした'));
+	await choose(['\uFEFFTitle,Date',
+		'"架空の刑事: シーズン1: 第1話「はじまりの朝」","2026/12/1"',
+		'"架空の刑事: シーズン1: エピソード２","2026/12/2"',
+		'"架空の刑事: シーズン1: 第3話 本当の題名","2026/12/3"',
+		'"まぼろし☆学園: 第2期: HOT LINE","2026/12/4"',
+		'"帰れない男: まだ帰れない男: 第10話","2026/12/5"',
+		'"見ていない ""引用"" の番組, その2: シーズン1: 第1話","2026/12/6"',
+		''].join('\r\n'));
+	await page.waitForSelector('#netflixSave:not([hidden])');
+	const names = (level) => page.locator(`#netflixBody section:nth-child(${level}) .proposal-name`).allTextContents();
+	assert.deepEqual(await names(1), [videos['TVアニメ「まぼろし☆学園」 第2期'][0], videos['まだ帰れない男'][0], videos['架空の刑事 シーズン1'][0], videos['架空の刑事 シーズン1'][1]]);
+	assert.deepEqual(await names(2), [videos['架空の刑事 シーズン1'][2]]);
+	// 確かでないものは、選ぶまで印を付けない
+	assert.match(await page.textContent('#netflixSave'), /4本/);
+	await page.click('#netflixSave');
+	await page.waitForSelector('#netflixUndo:not([hidden])');
+	const saved = () => fs.readFileSync(path.join(root, 'db', 'watch_history.csv'), 'utf8');
+	assert.equal(saved().match(/"watched"/g).length, 4);
+	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 4);
+	await page.click('#netflixUndo');
+	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 0);
+	assert.equal(saved().match(/"none"/g).length, 4);
+	await page.context().close();
+});
+
+test('視聴済みの番組を選んで、移動先へ移せること', async () => {
+	const name = '移動の番組 2026年04月05日放送 Ep01 第1話';
+	const other = '新しい番組 2026年04月05日放送 Ep01 第1話';
+	for (const folder of ['download/移動の番組', 'download/新しい番組', 'save/移動の番組', 'save/ドラマ/ほかの番組']) fs.mkdirSync(path.join(root, folder), { recursive: true });
+	fs.writeFileSync(path.join(root, 'download', '移動の番組', `${name}.mp4`), 'x');
+	fs.writeFileSync(path.join(root, 'download', '新しい番組', `${other}.mp4`), 'x');
+	fs.writeFileSync(path.join(root, 'save', 'ドラマ', 'ほかの番組', 'ほかの番組.mp4'), 'x');
+	fs.writeFileSync(path.join(root, 'db', 'watch_history.csv'), ['"updateDate","videoName","position","duration","status"', ...[name, other].map((video) => `"2027-01-01 00:00:00","${video}","0","0","watched"`), ''].join('\n'));
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.waitForFunction(() => !document.getElementById('videoRefresh').disabled);
+	await page.click('#videoRefresh');
+	await page.waitForFunction((text) => !document.getElementById('videoRefresh').disabled && document.getElementById('videoList').textContent.includes(text), name);
+	await page.click('#videoMove');
+	await page.waitForSelector('#moveStart:not([hidden])');
+	// 移動先が決まっていない番組は、置く場所を選ぶまで、移動しない
+	assert.match(await page.textContent('#moveStart'), /1本/);
+	// たたんだままでも、移動先を選べる
+	const other2 = page.locator('.pick-group', { hasText: other });
+	await other2.locator('summary span').click();
+	// 本当に押すと、選ぶ一覧が開く。閉じるためのEscapeが、macOSでは画面のほうを閉じるので、押した合図だけを送る
+	const isCanceled = await other2.locator('select').evaluate((node) => !node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+	assert.equal(isCanceled, true, '選ぶときに、たたむ動きを止めること');
+	assert.equal(await other2.locator('.pick-item').isVisible(), false);
+	await page.selectOption('#moveBody select', { label: 'save/ドラマ/新しい番組' });
+	assert.equal(await other2.locator('.pick-item').isVisible(), false);
+	assert.match(await page.textContent('#moveStart'), /2本を移動する\(0\.0 GB\)/);
+	// 移動元と移動先の場所を、フォルダの名前まで表示する
+	const text = await page.textContent('#moveBody');
+	for (const folder of ['download/移動の番組', 'save/移動の番組', 'download/新しい番組', 'save/ドラマ/新しい番組']) assert.ok(text.includes(path.join(root, folder)), folder);
+	// 見出しを押すと、たたむ。たたんだまま、チェックボックスでまとめて選べる
+	const group = page.locator('.pick-group', { hasText: name });
+	await group.locator('summary span').click();
+	assert.equal(await group.locator('.pick-item').isVisible(), false);
+	await group.locator('summary input').click();
+	assert.match(await page.textContent('#moveStart'), /1本/);
+	assert.equal(await group.locator('.pick-item').isVisible(), false);
+	await group.locator('summary input').click();
+	await page.click('#moveExpand');
+	assert.equal(await group.locator('.pick-item').isVisible(), true);
+	// 番組の一覧が変わっていて断られたら、選んだ内容を残して一覧を新しくし、理由をボタンのすぐ上に出す
+	await group.locator('.pick-item input').uncheck();
+	await page.route('**/api/videos/move', (route) => route.fulfill({ status: 400, json: { error: '一覧が変わった' } }));
+	const isRefreshed = page.waitForResponse(/videos\/move\?plan=1/);
+	await page.click('#moveStart');
+	await isRefreshed;
+	await page.waitForFunction(() => document.getElementById('moveStart').textContent.includes('1本'));
+	assert.equal(await page.textContent('#moveError'), '一覧が変わった');
+	assert.equal(await page.inputValue('#moveBody select'), path.join(root, 'save', 'ドラマ'));
+	assert.equal(await group.locator('.pick-item input').isChecked(), false);
+	await page.unroute('**/api/videos/move');
+	await group.locator('.pick-item input').check();
+	// 途中の進み具合は、TVerRecの返事を差し替えて確かめる
+	let isMoving = true;
+	await page.route('**/api/videos/move', async (route) => {
+		if (route.request().method() === 'POST' || !isMoving) { await route.continue(); return; }
+		await route.fulfill({ json: { state: { moving: true, total: 2, done: 0, moved: 0, current: name, source: 'FROM', target: 'TO', bytes: 4 * 1024 ** 3, doneBytes: 1024 ** 3, endAt: Date.now() + 10 * 60000 - 1000, exists: [], failed: [] } } });
+	});
+	await page.click('#moveStart');
+	await page.waitForSelector('#moveProgress:not([hidden])');
+	assert.match(await page.textContent('#moveProgressText'), /移動中\(1\/2本\) · 1\.0\/4\.0 GB · 残り約10分/);
+	assert.equal(await page.evaluate(() => document.getElementById('moveProgressBar').value), 0.25);
+	assert.match(await page.textContent('#moveNote'), /移動元: FROM\n移動先: TO/);
+	assert.match(await page.textContent('#videoMove'), /移動中\(1\/2本\)/);
+	assert.equal(await page.locator('#videoMove.btn-primary').count(), 1, '移動中は、目立つ色にする');
+	// 「番組を見る」を閉じても、ページを開き直しても、移動中と分かる。終了はできない
+	await page.route('**/api/state*', async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...await response.json(), moving: isMoving } }); });
+	await page.click('#dlgMove button[type=submit]');
+	assert.equal(await page.isVisible('#btnMoving'), false, '「番組を見る」では、右上のボタンだけに表示する');
+	await page.click('#btnMain');
+	assert.match(await page.textContent('#btnMoving'), /移動中\(1\/2本\) · 残り約10分/);
+	assert.equal(await page.isDisabled('#btnExit'), true);
+	assert.match(await page.getAttribute('#btnExit', 'title'), /移動が終わるまで/);
+	await page.reload();
+	await page.click('#btnMoving');
+	await page.waitForSelector('#moveProgress:not([hidden])');
+	const stop = page.waitForRequest(/videos\/move\/stop/);
+	await page.click('#moveStop');
+	await stop;
+	isMoving = false;
+	await page.waitForFunction(() => document.getElementById('moveNote').textContent.includes('2本を移動しました'));
+	assert.equal(await page.isVisible('#moveProgress'), false);
+	assert.match(await page.textContent('#videoMove'), /視聴済みを移動する/);
+	assert.equal(await page.locator('#videoMove.btn-primary').count(), 0);
+	assert.equal(await page.isVisible('#moveStop'), false);
+	assert.equal(await page.isVisible('#btnMoving'), false);
+	assert.equal(await page.isDisabled('#btnExit'), false);
+	assert.ok(fs.existsSync(path.join(root, 'save', '移動の番組', `${name}.mp4`)));
+	assert.ok(fs.existsSync(path.join(root, 'save', 'ドラマ', '新しい番組', `${other}.mp4`)));
+	assert.ok(!fs.existsSync(path.join(root, 'download', '移動の番組', `${name}.mp4`)));
+	await page.context().close();
+});
+
+test('番組の一覧を、フォルダの構成のとおりに並べて、たためること', async () => {
+	const name = 'ツリーの番組 2026年04月05日放送 Ep01 第1話';
+	const folder = path.join(root, 'save', 'アニメ', '2026', 'ツリーの番組');
+	fs.mkdirSync(folder, { recursive: true });
+	fs.writeFileSync(path.join(folder, `${name}.mp4`), 'x');
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.waitForFunction(() => !document.getElementById('videoRefresh').disabled);
+	await page.click('#videoRefresh');
+	await page.waitForFunction((text) => !document.getElementById('videoRefresh').disabled && document.getElementById('videoList').textContent.includes(text), name);
+	await page.click('[data-sort=folder]');
+	// 前のテストで、saveとdownloadの両方に番組があるときも、ないときもある
+	const open = async (text) => { const details = page.locator(`#videoList details:has(> summary span:text-is("${text}"))`); if (await details.getAttribute('open') === null) await details.locator('> summary').click(); return details; };
+	for (const text of ['save', 'アニメ', '2026', 'ツリーの番組']) await open(text);
+	const branch = page.locator('#videoList details:has(> summary span:text-is("ツリーの番組")) > .video-branch');
+	assert.equal(await branch.locator('.video-path').textContent(), folder);
+	await branch.locator('.video-item').click();
+	assert.equal(await page.textContent('#videoPath'), folder);
+	// 一覧が新しくなっても、開いたフォルダは開いたまま
+	await page.evaluate(() => showVideos(true));
+	assert.equal(await branch.locator('.video-item').isVisible(), true);
+	await page.click('#videoCollapse');
+	assert.equal(await page.locator('#videoList .video-item:visible').count(), 0);
+	await page.click('[data-sort=series]');
+	await open('ツリーの番組');
+	assert.equal(await branch.locator('.video-path').textContent(), folder);
+	await page.click('[data-sort=new]');
+	assert.equal(await page.isVisible('#videoCollapse'), false);
+	await page.context().close();
+});
+
+test('「AIとつなぐ」で、ほかの端末のAIを選ぶと、そのAIに設定する内容に変わること', async () => {
+	const page = await openPage();
+	// Tailscaleがないところでも確かめられるように、TVerRecの返事だけを差し替える
+	const url = 'https://mini.example.ts.net/mcp';
+	const answer = { config: '{}', command: 'pwsh', url, remotes: [{ id: 'Claude', text: '' }, { id: 'ClaudeMac', text: `{\n  "url": "${url}"\n}` }, { id: 'Muse', text: `URL: ${url}\n` }, { id: 'ChatGpt', text: url }] };
+	await page.route('**/api/mcp', (route) => route.fulfill({ json: answer }));
+	await page.click('#btnMcp');
+	// Claudeのデスクトップアプリには、ファイルを渡す
+	assert.equal(await page.getAttribute('#mcpSetup a[download]', 'href'), '/api/mcp/bundle');
+	await page.selectOption('#mcpPick', 'ClaudeMac');
+	assert.match(await page.inputValue('#mcpSetup textarea'), /^\{\n {2}"url"/);
+	assert.match(await page.textContent('#mcpHint'), /claude_desktop_config\.json/);
+	await page.selectOption('#mcpPick', { label: 'ChatGPT デスクトップアプリ' });
+	assert.equal(await page.inputValue('#mcpSetup input'), url);
+	assert.match(await page.textContent('#mcpHint'), /Streamable HTTP/);
+	// ほかの端末から開けるようにしていなければ、選ぶところも出さない
+	await page.click('#dlgMcp button[type=submit]');
+	answer.url = '';
+	answer.remotes = [];
+	await page.click('#btnMcp');
+	await page.waitForSelector('#dlgMcp[open]');
+	assert.equal(await page.isVisible('#mcpPick'), false);
+	await page.context().close();
+});
+
+test('AIがつなぐと、上の帯に数を出し、一覧に、名乗った名前と最後の操作を表示すること', async () => {
+	const page = await openPage();
+	const { origin, searchParams } = new URL(gui.url);
+	const send = (body) => fetch(`${origin}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${searchParams.get('token')}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }) });
+	assert.equal((await send({ method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: '<b>test</b>', version: '1' } } })).status, 200);
+	assert.equal((await send({ method: 'tools/call', params: { name: 'list_keywords', arguments: {} } })).status, 200);
+	await page.click('#btnConnection');
+	assert.equal((await page.textContent('#btnConnection')).trim(), '接続中 1');
+	const row = await page.textContent('#connectionList .is-active');
+	assert.match(row, /このPC/);
+	// 名乗った名前は、文字として表示する
+	assert.match(row, /<b>test<\/b>/);
+	assert.match(row, /最後の操作: .+ \(1分以内\)/);
+	assert.equal(await page.isVisible('#connectionPending'), false);
+	await page.click('#connectionRemote');
+	await page.waitForSelector('#dlgRemote[open]');
+	assert.equal(await page.isVisible('#dlgConnection'), false);
+	await page.context().close();
+});
+
+// 「AIとつなぐ」でダウンロードした、Claude用の配布ファイルを展開する
+async function getBundle(page, selector, name) {
+	const [download] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
+	assert.equal(download.suggestedFilename(), 'TVerRec.mcpb');
+	const zip = path.join(root, `${name}.zip`);
+	await download.saveAs(zip);
+	const dir = path.join(root, name);
+	const quote = (text) => `'${text.replace(/'/g, "''")}'`;
+	spawnSync(process.env.PWSH || 'pwsh', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath ${quote(zip)} -DestinationPath ${quote(dir)}`]);
+	return dir;
+}
+
+// Claudeのアプリの代わりに、配布ファイルの中継を動かし、要求を1つずつ送って、応答を返す
+async function askBundle(dir, messages) {
+	const child = spawn(process.execPath, [path.join(dir, 'server.js')]);
+	let output = '';
+	child.stdout.on('data', (data) => { output += data; });
+	const exited = new Promise((resolve) => child.on('close', resolve));
+	for (const message of messages) child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+	child.stdin.end();
+	assert.equal(await exited, 0);
+	return output.trim().split('\n').map((line) => JSON.parse(line)).sort((a, b) => a.id - b.id);
+}
+
+const askAll = [
+	{ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } },
+	{ method: 'notifications/initialized' },
+	{ id: 2, method: 'tools/list' },
+	{ id: 3, method: 'tools/call', params: { name: 'get_status', arguments: {} } },
+];
+
+test('このPCのClaude用の配布ファイルをダウンロードして動かすと、起動中のTVerRecにつながること', async () => {
+	const page = await openPage();
+	await page.click('#btnMcp');
+	const dir = await getBundle(page, '#mcpLocal a[download]', 'bundle-local');
+	const answers = await askBundle(dir, askAll);
+	assert.deepEqual(answers.map(({ id }) => id), [1, 2, 3]);
+	assert.equal(answers[0].result.serverInfo.name, 'tverrec');
+	assert.ok(answers[1].result.tools.length > 30);
+	assert.equal(answers[2].result.isError, false);
+	await page.context().close();
+});
+
+test('ほかの端末のClaude用の中継は、TVerRecの応答をそのまま返し、つながらないときは、一覧と理由を返すこと', async () => {
+	const page = await openPage();
+	await page.click('#btnMcp');
+	const dir = await getBundle(page, '#mcpLocal a[download]', 'bundle-remote');
+	await page.context().close();
+	// TVerRecの代わり。送られてきた要求を覚えて、決めた応答を返す
+	const requests = [];
+	let reply = (message) => [200, JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { echo: message.method } })];
+	const server = http.createServer((request, response) => {
+		let body = '';
+		request.on('data', (data) => { body += data; });
+		request.on('end', () => {
+			const message = JSON.parse(body);
+			requests.push({ headers: request.headers, message });
+			const answer = message.id === undefined ? [202, ''] : reply(message);
+			if (answer) response.writeHead(answer[0]).end(answer[1]);
+		});
+	});
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ url: `http://127.0.0.1:${server.address().port}/mcp` }));
+	try {
+		let answers = await askBundle(dir, askAll);
+		assert.deepEqual(answers.map(({ result }) => result.echo), ['initialize', 'tools/list', 'tools/call']);
+		assert.equal(requests.length, 4);
+		// 2026-07-28版では、ヘッダーにも同じ内容を付ける
+		const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} };
+		await askBundle(dir, [{ id: 1, method: 'tools/call', params: { name: 'get_status', arguments: {}, _meta: meta } }]);
+		const { headers } = requests.at(-1);
+		assert.equal(headers['mcp-protocol-version'], '2026-07-28');
+		assert.equal(headers['mcp-method'], 'tools/call');
+		assert.equal(Buffer.from(headers['mcp-name'].slice(9, -2), 'base64').toString(), 'get_status');
+		// まだ許可されていないとき
+		reply = () => [403, JSON.stringify({ jsonrpc: '2.0', error: { code: 403, message: '許可を待っています' } })];
+		answers = await askBundle(dir, askAll);
+		assert.equal(answers[0].result.protocolVersion, '2025-06-18');
+		assert.ok(answers[1].result.tools.length > 30);
+		assert.equal(answers[2].result.isError, true);
+		assert.equal(answers[2].result.content[0].text, '許可を待っています');
+		// TVerRecが起動していないと、Tailscaleが502を返す
+		reply = () => [502, ''];
+		answers = await askBundle(dir, askAll);
+		assert.match(answers[2].result.content[0].text, /Tailscaleにつながっているか/);
+		// TVerRecが答えないままでも、つなぐときの要求には、Claudeが待つのをやめる前に応答を返す
+		const started = Date.now();
+		reply = () => null;
+		answers = await askBundle(dir, askAll.slice(0, 3));
+		assert.equal(answers[0].result.serverInfo.name, 'tverrec');
+		assert.ok(Date.now() - started < 4000);
+	} finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
+	// Tailscaleにつながっていないとき
+	const answers = await askBundle(dir, askAll);
+	assert.equal(answers[0].result.serverInfo.name, 'tverrec');
+	assert.match(answers[2].result.content[0].text, /Tailscaleにつながっているか/);
+});
+
+test('保存した番組を、言葉で絞り込んで、視聴済みにできること', async () => {
+	const [name, other] = ['印を付ける番組 第1話', '絞り込みで隠れる番組 第1話'];
+	for (const title of [name, other]) fs.writeFileSync(path.join(root, 'save', `${title}.mp4`), 'x');
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.waitForFunction(() => !document.getElementById('videoRefresh').disabled);
+	await page.click('#videoRefresh');
+	await page.waitForFunction((text) => !document.getElementById('videoRefresh').disabled && document.getElementById('videoList').textContent.includes(text), other);
+	await page.fill('#videoFilter', '印を付ける');
+	await page.waitForFunction((text) => !document.getElementById('videoList').textContent.includes(text), other);
+	await page.locator('.video-item', { hasText: name }).click();
+	await Promise.all([page.waitForResponse((answer) => answer.url().endsWith('/api/videos/watch') && answer.request().method() === 'POST'), page.click('#videoWatched')]);
+	await page.waitForFunction((text) => /視聴済み/.test([...document.querySelectorAll('.video-item')].find((item) => item.textContent.includes(text)).textContent), name);
+	assert.match(fs.readFileSync(path.join(root, 'db', 'watch_history.csv'), 'utf8'), new RegExp(`"${name}".*"watched"`));
+	await page.context().close();
+});
+
+test('画面で、スクリプトのエラーが起きていないこと', () => {
+	assert.deepEqual(pageErrors, []);
+});

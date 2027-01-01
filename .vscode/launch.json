@@ -26,16 +26,9 @@
 		},
 		{
 			"cwd": "${workspaceFolder}/src",
-			"name": "GUI-Main",
+			"name": "GUI",
 			"request": "launch",
-			"script": "${workspaceFolder}/src/gui/gui_main.ps1",
-			"type": "PowerShell"
-		},
-		{
-			"cwd": "${workspaceFolder}/src",
-			"name": "GUI-Setting",
-			"request": "launch",
-			"script": "${workspaceFolder}/src/gui/gui_setting.ps1",
+			"script": "${workspaceFolder}/src/gui/gui_web.ps1",
 			"type": "PowerShell"
 		},
 		{
@@ -85,13 +78,6 @@
 			"name": "List-Gen",
 			"request": "launch",
 			"script": "${workspaceFolder}/src/generate_list.ps1",
-			"type": "PowerShell"
-		},
-		{
-			"cwd": "${workspaceFolder}/src",
-			"name": "List-Gen-Child",
-			"request": "launch",
-			"script": "${workspaceFolder}/src/generate_list_child.ps1 mypage/fav https://tver.jp/episodes/ep24gq28ft https://tver.jp/episodes/ep293lfdib https://tver.jp/episodes/ep2q8caayu https://tver.jp/episodes/ep31almkcp https://tver.jp/episodes/ep31j5sdfw",
 			"type": "PowerShell"
 		},
 		{

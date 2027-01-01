@@ -39,7 +39,7 @@ $script:downloadWorkDir = ''
 #　$script:saveBaseDir = 'C:\TverLibrary' と設定します。
 #　複数のディレクトリを移動先として指定する場合には
 #　$script:saveBaseDir = 'V:;X:' のようにセミコロン区切りで複数指定可能です。
-#　ただし、複数のディレクトリに同名のディレクトリがある場合には、先に指定したディレクトリが優先されます。
+#　ただし、移動先の中に同じ名前の番組フォルダが2つ以上ある場合には、どちらに移動するかを決められないため、その番組は移動しません。
 #　MacOSやLinuxでは $script:saveBaseDir = '/var/Video' や
 #　$script:saveBaseDir = '/Volumes/RamDrive/Video' などのように設定します。
 $script:saveBaseDir = ''
@@ -79,9 +79,17 @@ $script:minDownloadWorkDirCapacity = 1000
 #　0を設定する中断しないようになります。
 $script:minDownloadBaseDirCapacity = 1000
 
-# ループ処理の間隔(秒)
-#　ループ処理の実行間隔を指定します。
-$script:loopCycle = 3600
+# ループ処理の間隔(分)
+#　1回分の処理が終わってから、次の回を始めるまで待つ時間を、分で指定します。
+#　以前の$script:loopCycle(秒)が user_setting.ps1 に書かれていれば、分に直して使います。
+$script:loopIntervalMin = 60
+
+# 起動時に、「ループ実行」を自動で始めるPC
+#　GUIを起動したら、「ループ実行」(無限一括ダウンロード)を自動で始めるPCの名前を指定します。例えば $script:guiStartLoop = 'my-pc' と設定します。
+#　複数のPCで同じ設定を使う場合は、'my-pc,living-pc' のようにカンマ区切りで複数指定できます。書いていないPCでは、自動で始めません。
+#　$trueに設定すると、この設定を使うすべてのPCで始めます。空のままにすると、自動で始めません。
+#　エラーで止まったときは、1分後に始め直します。画面で強制停止したときは、始め直しません。
+$script:guiStartLoop = ''
 
 # マイページ処理用UIDとToken(TVerを匿名で利用する場合)
 #　TVerIDを登録しない状態で、マイページに登録したお気に入りやあとでみる、続きから再生などを
@@ -118,12 +126,6 @@ $script:multithreadNum = 10
 #　トースト通知を無効化することが可能です。
 $script:disableToastNotification = $false
 
-# GUIの更新間隔(ミリ秒)
-#　GUIのメイン画面がイベントを処理する間隔をミリ秒で指定します。1～1000の整数を指定できます。
-#　値を小さくするとGUIの反応が良くなりますが、CPU使用率が上がります。
-#　CPU使用率が気になる場合は100程度にしてください。範囲外の値や数値以外を指定した場合は10になります。
-$script:guiRefreshIntervalMs = 10
-
 # ダウンロード帯域制限
 #　ネットワーク帯域を使い切らないようにダウンロード速度制限を設定することができます。
 #　単位はMbpsです。
@@ -141,6 +143,27 @@ $script:timeoutSec = 60
 #　規定の設定では1000行に設定されています。
 #　0に設定することで無制限とすることができます。
 $script:guiMaxExecLogLines = 1000
+
+# 起動後のウィンドウの最小化(WindowsとMacのみ)
+#　GUIがブラウザーに表示されたら、GUIを起動したウィンドウ(コマンドプロンプトやターミナル)を最小化します。
+#　PowerShellのインストールの確認があるときや、起動に失敗したときは、内容を読めるように、最小化しません。
+#　$falseに設定すると、ウィンドウを開いたままにします。
+$script:guiMinimizeWindow = $true
+
+# 処理中のスリープの防止
+#　ダウンロードなどの処理をしている間、PCが自動でスリープしないようにするかを設定します。(ループ処理では、次の処理を待っている間も含みます)
+#　画面が消えることは防ぎません。また、手動でスリープしたときや、ノートPCのふたを閉じたときのスリープは防げません。
+#　Linuxでは、systemdを使っている環境だけで有効です。
+$script:preventSleep = $false
+
+# 実行ログのファイルへの保存
+#　画面に表示する実行ログを、logフォルダのファイル(exec_PC名_日付.log)に保存するかを設定します。
+$script:saveExecLog = $false
+
+# 実行ログのファイルの保存日数
+#　保存した実行ログのファイルを残す日数を指定します。この日数より古いファイルは、自動で削除します。
+#　0を設定すると削除しません。
+$script:execLogRetentionDays = 30
 
 # ダウンロード履歴保持日数
 #　ダウンロード履歴を保持する日数を指定します。
@@ -210,7 +233,7 @@ $script:addEpisodeNumber = $true
 #　「$false」の場合はTVerで配信されているとおりに番組名を設定
 #　「$true」の場合は「《」と「》」、「【」と「】」で挟まれた部分を削除
 #　《ドラマ特区》、《新シリーズ放送記念》、《ドラマParavi》、《〇〇出演 「〇〇」スタート記念》などを除去する目的
-#　「《」と「》」、「【」と「】」で挟まれた部分が10文字以下の場合は削除されません
+#　「《」と「》」、「【」と「】」で挟まれた部分が9文字以下の場合は削除されません
 $script:removeSpecialNote = $true
 
 # 番組ファイルへの字幕データの埋め込み
@@ -218,9 +241,29 @@ $script:removeSpecialNote = $true
 #　字幕データが提供されていない番組も多くありますのでご注意ください。
 $script:embedSubtitle = $true
 
+# 字幕ファイル(.srt)の保存
+#　字幕データが提供されているTVerの番組をダウンロードするときに、字幕ファイル(.srt)を、番組ファイルと同じフォルダに保存するかを設定します。
+#　ファイル名は「番組ファイル名.言語.srt」(例: 番組名.ja.srt)です。
+#　番組ファイルへの字幕の埋め込み($script:embedSubtitle)が無効のときや、ts形式のときにも保存できます。
+#　保存した字幕ファイルは、番組の移動処理で、番組ファイルと一緒に移動します。
+$script:saveSubtitleFile = $false
+
 # 番組ファイルへのメタタグの埋め込み
 #　ダウンロードしたファイルにメタタグを埋め込むかを設定します。
 $script:embedMetatag = $true
+
+# 動画の題名をファイル名に合わせる
+#　「$true」の場合、TVerの番組の、動画の中の題名(プレーヤーなどに表示されるタイトル)を、拡張子を除いたファイル名と同じにします。
+#　長くてファイル名の末尾が「……」に省略される番組でも、題名は省略しません。
+#　「$false」の場合、youtube-dlが決める題名(番組名とエピソード名)のままにします。
+#　メタタグの埋め込み($script:embedMetatag)が有効で、mp4形式のときだけ機能します。
+$script:embedFileNameAsTitle = $false
+
+# 番組ページのURLを書き込まない
+#　「$true」の場合、動画の中のコメントに、番組ページのURLを書き込みません。
+#　書き込まずに保存した番組は、動画から番組ページをたどれなくなります。
+#　メタタグの埋め込み($script:embedMetatag)が有効で、mp4形式のときだけ機能します。
+$script:embedWithoutPageUrl = $false
 
 # 番組ファイルへのサムネイルの埋め込み
 #　ダウンロードしたファイルにサムネイル画像を埋め込むかを設定します。
@@ -235,7 +278,8 @@ $script:embedThumbnail = $true
 #　(subtitle列はv3.4.9以降の履歴ファイルに常にあり、この設定が有効なときだけ値を記録します)
 #　番組ファイルへの字幕の埋め込み($script:embedSubtitle)が有効で、mp4形式のときだけ機能します。
 #　※有効化前にダウンロードした番組は字幕の有無が不明なので、確認の対象になりません。
-#　※字幕の確認ごとにyoutube-dlを起動するため、対象の番組が多いと処理時間が延びます。
+#　※字幕の有無は、番組情報から確認します。番組情報から分からないときだけyoutube-dlを起動して確認するため、その番組の分だけ処理時間が延びます。
+#　※字幕の追加による再ダウンロードは、1番組につき1回だけ行います(再ダウンロードしたファイルに字幕が入らなくても、繰り返しません)。
 #　※v3.4.9で履歴ファイルに列が増えたため、履歴ファイルを共有している環境では、すべてのTVerRecをv3.4.9以降にしてください。
 #　　(古いバージョンのTVerRecは、列が増えた履歴ファイルに追記できなくなります)
 $script:redownloadWhenSubtitleAdded = $false
@@ -243,7 +287,7 @@ $script:redownloadWhenSubtitleAdded = $false
 # youtube-dlの取得元
 #　youtube-dlに起因する問題(例えばダウンロードできないなど)が起きた際には2種類のyoutube-dlを使い分けることが可能です。
 #　'yt-dlp'を設定するとyt-dlp(https://github.com/yt-dlp/yt-dlp)から取得します。
-#　'ytdl-patched'を設定するとytdl-patched(https://github.com/ytdl-patched/ytdl-patched)から取得します。
+#　'yt-dlp-nightly'を設定するとyt-dlp-nightly(https://github.com/yt-dlp/yt-dlp-nightly-builds)から取得します。
 $script:preferredYoutubedl = 'yt-dlp'
 
 # youtube-dlの自動アップデートを無効化
@@ -254,6 +298,17 @@ $script:disableUpdateYoutubedl = $false
 #　ffmpegの配布元の不具合等により自動アップデートがうまく動作しない場合には無効化することが可能です。
 $script:disableUpdateFfmpeg = $false
 
+# TVerRecの新バージョン確認を無効化
+#　起動時にGitHubに問い合わせ、TVerRecの新しいバージョンが公開されていると案内を表示します。GUIでは、画面の上にも表示します。(自動更新は行いません)
+#　VPNなどでGitHubにつながりにくく、起動に時間がかかる場合は無効化することが可能です。
+$script:disableCheckTVerRecUpdate = $false
+
+# TVerRecの運営からのお知らせの確認を無効化
+#　TVerの仕様の変更で急に動かなくなったときなどに、TVerRecの運営からの緊急のお知らせを、GUIの画面の上と、CUIの起動時に表示します。
+#　GitHubに置いたお知らせのファイルを、起動時と、3時間ごとに読みます。読むのは文字とリンクだけで、お知らせから処理が動くことはありません。
+#　お知らせが読めなくても、ダウンロードなどの処理は止まりません。お知らせが不要な場合は無効化することが可能です。
+$script:disableCheckNotice = $false
+
 # PowerShellの新バージョン通知を無効化
 #　起動時にPowerShellの新しいバージョンが公開されていると案内を表示します。(自動更新は行いません)
 #　GitHubへの問い合わせは24時間に1回です。案内が不要な場合は無効化することが可能です。
@@ -261,15 +316,14 @@ $script:disableCheckPowerShellUpdate = $false
 
 # ソフトウェアデコードの強制(「$true」でソフトウェアデコードの強制。ただしCPU使用率が上がる)
 #　ダウンロードファイルの整合性検証時にハードウェアアクセラレーションを使わなくすることができます。
-#　高速なCPUが搭載されている場合はハードウェアアクセラレーションよりもCPUで処理したほうが処理が早いことがあります。
-#　概ね10世代以降のIntel Core CPUであれば、GPUを搭載していてもソフトウェアデコードの方が高速です。
-#　Apple Silicon搭載のMacでもソフトウェアデコードのほうが高速です。
+#　高速なCPUが搭載されている場合は、ハードウェアアクセラレーションよりもCPUで処理したほうが早いことがあります。
+#　概ね10世代以降のIntel Core CPUやApple Silicon搭載のMacでは、ソフトウェアデコードのほうが高速な傾向がありますが、環境によって異なります。
 $script:forceSoftwareDecodeFlag = $false
 
 # 番組の整合性検証の高速化
 #　番組検証を簡素化するかどうかを設定します。
 #　簡素化した場合、ffmpegによる番組の完全検証ではなく、ffprobeによる簡易検証に切り替えます。
-#　番組1本あたり数秒で検証が完了しますが、検証精度は低いです。(おそらくメタデータの検査だけの模様)
+#　番組1本あたり数秒で検証が完了しますが、検証精度は低く、途中のデータが壊れた番組や、末尾が欠けた番組を見逃すことがあります。
 $script:simplifiedValidation = $false
 
 # 番組の整合性検証の無効化
@@ -290,9 +344,38 @@ $script:sitemapParseEpisodeOnly = $true
 #　「$false」の場合はエピソードID変更時に番組動画を再ダウンロードしません。
 $script:downloadWhenEpisodeIdChanged = $true
 
+# 予告や解説放送版などのダウンロード対象外
+#　一括ダウンロードとダウンロードリストの作成のときに、本編ではない番組を、ダウンロードの対象から外すかを、種類ごとに設定します。
+#　外したい種類の名前を、カンマで区切って指定します。例: 'trailer,pr,promo'
+#　「$true」を指定すると7種類すべてを外し、「$false」を指定すると何も外しません。
+#　番組名の、かっこ(【】［］＜＞（）など)の中の全体が、次の言葉のときに、その種類とみなします。
+#　　trailer   (予告)      : 予告、次回予告、本予告、1話予告、30秒予告、予告編 など
+#　　pr        (PR・CM)    : PR、番組PR、15秒PR、スポット、CM など
+#　　promo     (番宣)      : 番宣、番宣動画 など
+#　　digest    (ダイジェスト): ダイジェスト、ダイジェスト版 など
+#　　audiodesc (解説放送)  : 解説放送、解説放送版、解説放送付き など
+#　　sign      (手話)      : 手話、手話付き、手話通訳 など
+#　　mobile    (スマホ用)  : スマホ用、スマホ版、縦型動画 など
+#　　かっこの外にある言葉では判定しません(「第10話 逆襲の予告」などの本編を、外さないため)
+#　　ここにない言葉で外したいときは、ダウンロード対象外リストを使います。
+#　対象から外した番組は、ダウンロード対象外リストに合致した番組と同じように、ダウンロード履歴に記録します。
+#　URLを指定する個別ダウンロードには、影響しません。
+$script:skipNonMainEpisode = $false
+
+# 再配信された同じ話をダウンロードしない
+#　一括ダウンロードとダウンロードリストの作成のときに、保存済みの話が、放送日を変えてもう一度配信されたものを、ダウンロードの対象から外すかを設定します。
+#　シリーズ、シーズン、話数、題名が同じで、放送日だけが違う番組を、再配信とみなします。
+#　　題名は、【】に入った宣伝、「第7話」「#7」などの書き方、空白やかっこの違いを無視して比べます。
+#　　長さが2分以上違う番組は、特別版などの別の編集とみなして、ダウンロードします。
+#　保存した番組の一覧をdb/saved_episode.csvに残して、比べます。はじめて有効にしたときは、ダウンロード履歴に残っている番組を引き継ぎます。
+#　対象から外した番組は、ダウンロード対象外リストに合致した番組と同じように、ダウンロード履歴に記録します。
+#　URLを指定する個別ダウンロードには、影響しません。
+$script:skipRebroadcastEpisode = $false
+
 # youtube-dlとffmpegのウィンドウの表示方法(Windowsのみ) Normal/Maximized/Minimized/Hidden
 #　youtube-dlとffmpegのウィンドウをどのように表示するかを設定します。
 #　Minimizedに設定することで最小化状態でウィンドウが作成されるようになり必要なときにだけ進捗確認をすることができます。
+#　　入力中のウィンドウからフォーカスを移さないように起動します。それでもフォーカスが移る場合は、Hiddenに設定してください。
 #　Hiddenに設定すると非表示となります。
 #　Normalに設定すると多数のウィンドウが表示され鬱陶しいのでおすすめしません。
 #　Maximizedに設定すると最大化した状態でウィンドウが表示されますが、通常利用では利用することはないと思います。
@@ -301,7 +384,11 @@ $script:windowShowStyle = 'Minimized'
 # ffmpegのデコードオプション
 #　直接ffmpegのオプションを記載することができます。
 #　ダウンロードファイルの整合性検証時にハードウェアアクセラレーションを有効化する際などに使用します。
-#　例えばIntel CPUを搭載した一般的なPCであれば、-hwaccel qsv -c:v h264_qsvを設定することで、CPU内蔵のアクセラレータを使ってCPU負荷を下げつつ高速に処理することが可能です。
+#　例えばIntel CPUを搭載した一般的なPCであれば、-hwaccel qsv -c:v h264_qsvを設定することで、CPU内蔵のアクセラレータを使ってCPU負荷を下げることができます。
+#　ハードウェアアクセラレーションで検証が速くなるか遅くなるかは、環境によって異なります。
+#　　CPUが遅い場合や、CPUがほかの処理で忙しい場合は、速くなる可能性があります。
+#　　CPUが速い場合は、遅くなることがあります。(例: M1のMac miniで1080pの番組を1本ずつ検証すると、「-hwaccel videotoolbox」ありはなしの約6倍の時間がかかりました。CPUの使用量は約3分の1でした)
+#　設定する場合は、設定ありとなしの両方で検証にかかる時間を比べて選んでください。
 #　この設定はソフトウェアデコードの強制を有効に設定されていると無効化されます。
 $script:ffmpegDecodeOption = ''
 
@@ -363,6 +450,13 @@ $script:extractDescTextToList = $false
 #　「$false」の場合はダウンロード履歴に番組履歴があってもリストファイルに出力します。
 $script:listGenHistoryCheck = $true
 
+# リストダウンロード時に配信が終了した番組をスキップ
+#　リストダウンロードの際に、ダウンロードリスト(list.csv)の配信終了日時(endTime)を過ぎた番組をスキップするかを設定します。
+#　ダウンロードリストのファイル自体は変更しません。配信終了日時が空の番組や、日時として読み取れない番組はスキップしません。
+#　「$true」の場合はスキップします。リストの作成後に配信期間が延長された番組も、リストの配信終了日時は古いままのため、スキップされます。
+#　「$false」の場合はスキップしません。
+$script:skipEndedEpisodeInList = $false
+
 # TVerRecのアップデートチャネル
 #　TVerRecのアップデータを実行した際に、どのチャネルから最新版をダウンロードするのかを設定します。
 #　規定ではreleaseが設定されており、リリース版の最新版をダウンロードします。(プレリリースは除きます)
@@ -406,6 +500,17 @@ $script:emptyDownloadBaseDir = $true
 #　　(残したファイルは、次回以降の処理でも毎回警告として表示されます)
 $script:deleteUnrenamedFile = $true
 
+# 削除する番組やファイルを、すぐに消さずに残しておく日数
+#　不要ファイル削除処理時などに削除するものを、すぐに消さずに、退避用のフォルダ(.tverrec_trash)に移して残しておく日数を設定します。
+#　間違って削除の対象になっても、日数が過ぎる前なら、退避用のフォルダから元の場所に戻せます。
+#　　退避用のフォルダは、ダウンロードディレクトリ、作業ディレクトリ、保存ディレクトリのそれぞれの中に作ります。中は、退避した日時ごとのフォルダに分かれています。
+#　　「.」で始まる名前のため、macOSやLinuxでは、隠しファイルを表示する設定にしないと見えません。
+#　対象は、ダウンロード対象外リストに合致した番組のフォルダ、リネームに失敗した番組、番組のない画像と字幕、AIの提案を受けて画面で消した番組です。
+#　　ダウンロードの途中のファイルと、整合性検証で壊れていた番組は、これまでどおり、すぐに削除します。
+#　日数が過ぎたものは、不要ファイル削除処理時に削除します。それまでの間は、ディスクの容量を使います。
+#　「0」の場合は残さずに、すぐに削除します(前に退避したものが残っていれば、それも削除します)。
+$script:trashRetentionDays = 0
+
 # 番組移動時に移動先に同名のファイルがある場合の処理
 #　ファイル移動処理時に、移動先に同名のファイルが既に存在する場合の処理を設定します。
 #　「Overwrite」の場合は上書きします。
@@ -413,6 +518,25 @@ $script:deleteUnrenamedFile = $true
 #　「Skip」の場合は移動せず、ダウンロードディレクトリにファイルを残します。(次回のファイル移動処理でも再度スキップされます)
 #　「Rename」の場合は「ファイル名 (1).mp4」のように別名を付けて移動します。
 $script:moveConflictAction = 'Overwrite'
+
+# ジャンルごとの移動先
+#　同じ番組名のドラマとアニメなどで、移動先に同じ名前のフォルダが複数ある場合に、番組のジャンルで移動先を選ぶための設定です。
+#　「ジャンル=フォルダ」の形で指定します。セミコロン区切りで複数指定可能です。同じジャンルに複数のフォルダを指定することもできます。
+#　　$script:moveDirByGenre = 'アニメ=Anime;ドラマ=Drama'
+#　ジャンルは「ドラマ」「アニメ」「ヒーロー」「バラエティ」「報道」「ドキュメンタリー」「スポーツ」「その他」から指定します。
+#　フォルダは、移動先のパスの途中にあるフォルダの名前です。「Video/Anime」や「V:\Anime」のように、続けて指定することもできます。
+#　ジャンルに合うフォルダがない場合は、ほかのジャンルに指定したフォルダを除いて選びます。1つに決まらない場合は移動しません。
+#　空の場合や、移動先に同じ名前のフォルダが1つしかない場合は、ジャンルに関係なく移動します。
+#　ジャンルは、番組をダウンロードするときに記録します。記録がない番組は、TVerで配信中であれば、移動するときに調べます。
+$script:moveDirByGenre = ''
+
+# 移動先に字幕付きのファイルがあり、移動元に字幕がないファイルの削除
+#　移動先に同名で字幕付きのファイルがあり、移動元のファイルに字幕がない場合に、移動元のファイルを削除するかを設定します。
+#　「$true」の場合は移動元のファイルを削除します。(移動先の字幕付きファイルは残ります)
+#　「$false」の場合は削除せず、ダウンロードディレクトリにファイルを残します。(次回のファイル移動処理でも警告が表示されます)
+#　　字幕なしで保存済みの番組に字幕が追加された場合に再ダウンロードして移動先へ移動したいときは、
+#　　上記の`$script:redownloadWhenSubtitleAdded`も有効にしてください。
+$script:deleteSubtitleLessOnMove = $false
 
 # youtube-dlのHTTPヘッダ
 #　youtube-dlがHTTPアクセスをする際に追加のHTTPヘッダを指定することができます。
@@ -449,6 +573,15 @@ $script:stopSchedule = @{
 	'Sun' = @()
 }
 
+# ほかの端末から、ブラウザー版のGUIを開くための、このPCの名前
+#　ふつうは、空のままにしてください。iPadなどのほかの端末から開くには、「番組を見る」の「ほかの端末で開く」で「ほかの端末から開けるようにする」を押します。
+#　この設定は、Tailscale(自分の端末どうしを安全につなぐアプリ)の中継を、自分で設定して使う場合のものです。合言葉を付けたURLで開きます。
+#　このPCの、Tailscaleでの名前を指定します。例えば $script:guiRemoteHost = 'mac-mini.example.ts.net' と設定します。
+#　複数のPCで同じ設定を使う場合は、'mac-mini.example.ts.net;win-pc.example.ts.net' のようにセミコロン区切りで複数指定できます。
+#　あわせて、このPCで tailscale serve --bg 8764 を実行してください。TVerRecは、家のLANやインターネットには開きません。
+#　開いた端末からは、設定の変更を含めて、GUIのほとんどの操作ができます。自分だけが使う端末で開いてください。
+$script:guiRemoteHost = ''
+
 # 言語設定
 #　TVerRecはOSの言語設定に基づき自動的に言語を切り替えますが、自動設定がうまくいかない場合は言語設定を強制できます。
 #　設定可能な値はresources/lang/mesasges.jsonにエントリがある言語コードで、現時点では｢ja-JP｣と｢en-US｣が設定可能です。
@@ -474,10 +607,13 @@ $script:appVersion = Get-Content '../VERSION'
 # デバッグレベル
 $VerbosePreference = 'SilentlyContinue'						#詳細メッセージなし
 $DebugPreference = 'SilentlyContinue'						#デバッグメッセージなし
-$PSStyle.Formatting.Error = $PSStyle.Foreground.BrightRed
-$PSStyle.Formatting.Warning = $PSStyle.Foreground.BrightYellow
-$PSStyle.Formatting.Verbose = $PSStyle.Foreground.BrightBlack
-$PSStyle.Formatting.Debug = $PSStyle.Foreground.BrightBlue
+# * $PSStyleはPowerShell 7.2で追加された。7.0・7.1で参照すると、エラーになり起動できない
+if (Test-Path Variable:PSStyle) {
+	$PSStyle.Formatting.Error = $PSStyle.Foreground.BrightRed
+	$PSStyle.Formatting.Warning = $PSStyle.Foreground.BrightYellow
+	$PSStyle.Formatting.Verbose = $PSStyle.Foreground.BrightBlack
+	$PSStyle.Formatting.Debug = $PSStyle.Foreground.BrightBlue
+}
 
 # ファイルシステムが許容するファイル名の最大長(byte)
 $script:fileNameLengthMax = 255
@@ -490,18 +626,13 @@ $script:listDir = Convert-Path (Join-Path $scriptRoot '../db')
 $script:logDir = Convert-Path (Join-Path $scriptRoot '../log')
 $script:unixDir = Convert-Path (Join-Path $scriptRoot '../unix')
 $script:winDir = Convert-Path (Join-Path $scriptRoot '../win')
-$script:b64Dir = Convert-Path (Join-Path $scriptRoot '../resources/b64')
+$script:broadcasterDir = Convert-Path (Join-Path $scriptRoot '../resources/broadcaster')
 $script:imgDir = Convert-Path (Join-Path $scriptRoot '../resources/img')
 $script:libDir = Convert-Path (Join-Path $scriptRoot '../resources/lib')
 $script:lockDir = Convert-Path (Join-Path $scriptRoot '../resources/lock')
 $script:sampleDir = Convert-Path (Join-Path $scriptRoot '../resources/sample')
-$script:xamlDir = Convert-Path (Join-Path $scriptRoot '../resources/xaml')
 $script:geoIPDir = Convert-Path (Join-Path $scriptRoot '../resources/geoip')
 $script:containerDir = Join-Path $scriptRoot '../container-data'
-
-# アイコンを設定
-$script:iconBase64 = Get-Content (Join-Path $b64Dir 'Icon.b64')
-$script:logoBase64 = Get-Content (Join-Path $b64Dir 'Logo.b64')
 
 # トースト通知用画像のパス
 $script:toastAppLogo = Convert-Path (Join-Path $script:imgDir 'TVerRec-Toast.png')

@@ -15,6 +15,7 @@
 		3. 重複レコードの削除
 		4. 番組ファイルの整合性チェック
 		5. 未検証ファイルの再チェック
+		検証の途中で止まって「チェック中」のまま残っている番組は、検証を始めてから6時間が過ぎると、もう一度検証します。
 
 	.PARAMETER guiMode
 		オプションのパラメータ。GUIモードで実行するかどうかを指定します。
@@ -82,12 +83,12 @@ try {
 	else { $script:scriptRoot = Split-Path -Parent -Path $myInvocation.MyCommand.Definition }
 	Set-Location $script:scriptRoot
 } catch { throw '❌️ カレントディレクトリの設定に失敗しました。Failed to set current directory.' }
-if ($script:scriptRoot.Contains(' ')) { throw '❌️ TVerRecはスペースを含むディレクトリに配置できません。TVerRec cannot be placed in directories containing space' }
 . (Convert-Path (Join-Path $script:scriptRoot '../src/functions/initialize.ps1'))
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # メイン処理
 Invoke-RequiredFileCheck
+Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 Suspend-Process
 
 #======================================================================
@@ -129,7 +130,11 @@ Show-ProgressToast @toastShowParams
 # ダウンロード履歴の重複削除
 Repair-HistoryFile
 
-if ($script:disableValidation) { Write-Warning ($script:msg.DisclaimerForNotValidating) ; exit 0 }
+if ($script:disableValidation) { Write-Warning ($script:msg.DisclaimerForNotValidating) ; Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp)) ; exit 0 }
+
+#======================================================================
+# 前回までの検証の途中で止まった番組を、検証の対象に戻す
+Reset-StalledValidation
 
 #======================================================================
 # 未検証のファイルが0になるまでループ
@@ -140,6 +145,10 @@ if (Test-Path $script:histFilePath -PathType Leaf) {
 	$videoNotValidatedNum = ($latestHists.Where({ ($_.videoPath -ne '-- IGNORED --') -and ($_.videoValidated -eq '0') })).Count
 } else { $videoNotValidatedNum = 0 }
 
+$validationAborted = $false
+# この実行でチェックを試みた番組(同じ番組を、同じ実行の中で繰り返しチェックしないために記録する)
+# * チェックNGなのに削除できなかった番組は「0:未チェック」に戻すため、記録しないと未チェックが0件にならず、処理が終わらなくなる(次回の実行で再チェックする)
+$attemptedVideoPages = [System.Collections.Generic.HashSet[String]]::new()
 while ($videoNotValidatedNum -ne 0) {
 	#======================================================================
 	# ダウンロード履歴から番組チェックが終わっていないものを読み込み
@@ -148,7 +157,10 @@ while ($videoNotValidatedNum -ne 0) {
 	Write-Output ($script:msg.IntegrityCheck)
 
 	$latestHists = Get-LatestHistory
-	$videoHists = $latestHists.Where({ $_.videoPath -ne '-- IGNORED --' }).Where({ $_.videoValidated -eq '0' })
+	$videoHists = @(Select-UnvalidatedHistory -Hist $latestHists -ExcludeVideoPage $attemptedVideoPages)
+
+	# ファイルが存在しない番組はffprobe/ffmpegで検証せず、まとめて「3:チェック失敗」にする
+	$videoHists = @(Update-MissingVideoHistory -VideoHists @($videoHists))
 
 	if (($null -eq $videoHists) -or ($videoHists.Count -eq 0)) {
 		# チェックする番組なし
@@ -182,13 +194,8 @@ while ($videoNotValidatedNum -ne 0) {
 		$validateNum = 0
 		foreach ($videoHist in $videoHists) {
 			# 処理時間の推計
-			$secElapsed = (Get-Date) - $totalStartTime
-			$secRemaining = -1
-			if ($validateNum -ne 0) {
-				$secRemaining = [Int][Math]::Ceiling(($secElapsed.TotalSeconds / $validateNum) * ($validateTotal - $validateNum))
-				$minRemaining = ($script:msg.MinRemaining -f ([Int][Math]::Ceiling($secRemaining / 60)))
-				$progressRate = [Float]($validateNum / $validateTotal)
-			} else { $minRemaining = '' ; $progressRate = 0 }
+			$minRemaining = Get-RemainingTimeText -StartTime $totalStartTime -Current $validateNum -Total $validateTotal
+			$progressRate = [Float]($validateNum / $validateTotal)
 			$validateNum++
 
 			$toastUpdateParams = @{
@@ -206,13 +213,26 @@ while ($videoNotValidatedNum -ne 0) {
 			Write-Output ('{0}/{1} - {2}' -f $validateNum, $validateTotal, $videoHist.videoPath)
 			# 埋め込み字幕の「0秒字幕」を修復(整合性チェック前に実施)
 			if ($script:embedSubtitle -and ($videoHist.videoPath -like '*.mp4')) {
-				if (Repair-SubtitleTiming -VideoPath (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath)) { Write-Output ($script:msg.SubtitleTimingRepaired) }
+				if (Repair-SubtitleTiming -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath))) { Write-Output ($script:msg.SubtitleTimingRepaired) }
 			}
+			# 番組の隣に保存した字幕ファイルの「0秒字幕」も修復
+			if ($script:saveSubtitleFile) { Repair-SubtitleFile -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath)) | Out-Null }
 			# 字幕ありと記録されているが実際には字幕が含まれていない場合(ダウンロードの失敗など)は、字幕なしに訂正して次回以降の再確認の対象にする
+			# * 字幕の追加で再ダウンロード済み(2)の番組は、訂正しない(訂正すると、字幕が入らない番組を、毎回再ダウンロードし続けてしまう)
 			if ((Test-SubtitleTrackingEnabled) -and $videoHist.PSObject.Properties['subtitle'] -and ($videoHist.subtitle -eq '1') -and ($videoHist.videoPath -like '*.mp4')) {
-				if ((Test-VideoFileHasSubtitle -VideoPath (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath)) -eq $false) { Set-HistorySubtitleStatus -VideoHist $videoHist -Status '0' }
+				if ((Test-VideoFileHasSubtitle -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath))) -eq $false) { Set-HistorySubtitleStatus -VideoHist $videoHist -Status '0' }
 			}
-			Invoke-IntegrityCheck -VideoHist $videoHist -DecodeOption $decodeOption
+			$attemptedVideoPages.Add([String]$videoHist.videoPage) | Out-Null
+			try { Invoke-IntegrityCheck -VideoHist $videoHist -DecodeOption $decodeOption }
+			catch {
+				# ffprobe/ffmpegを起動できない場合は、残りの番組も検証できないため中断する(番組ファイルは削除しない)
+				if ($_.FullyQualifiedErrorId -like 'TVerRecValidationToolUnavailable*') {
+					Write-Warning $_.Exception.Message
+					$validationAborted = $true
+					break
+				}
+				throw
+			}
 			Suspend-Process
 			Start-Sleep -Seconds 1
 		}
@@ -239,14 +259,16 @@ while ($videoNotValidatedNum -ne 0) {
 				$_
 			})
 		Wait-FileLock $script:histLockFilePath
-		try { $newRecords | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append ; Start-Sleep -Seconds 1 }
+		try { $newRecords | Add-CsvRecordWithRetry -Path $script:histFilePath ; Start-Sleep -Seconds 1 }
 		catch { throw ($script:msg.UpdateFailed -f $script:msg.HistFile) }
 		finally { Unlock-File $script:histLockFilePath | Out-Null }
 		# videoPageごとに最新のdownloadDateを持つレコードを取得
 		$latestHists = Get-LatestHistory
-		# videoValidatedが「0:未チェック」のものをカウント
-		$videoNotValidatedNum = ($latestHists.Where({ ($_.videoPath -ne '-- IGNORED --') -and ($_.videoValidated -eq '0') -and ($_.videoValidated -ne '3') })).Count
+		# videoValidatedが「0:未チェック」のものをカウント(この実行でチェックを試みた番組は数えない)
+		$videoNotValidatedNum = @(Select-UnvalidatedHistory -Hist $latestHists -ExcludeVideoPage $attemptedVideoPages).Count
 	} else { $videoNotValidatedNum = 0 }
+	# ffprobe/ffmpegを起動できずに中断した場合は、未チェックの番組が残っていても繰り返さない(次回の実行で再検証する)
+	if ($validationAborted) { break }
 }
 
 # ダウンロード履歴の重複削除
@@ -264,11 +286,12 @@ $toastUpdateParams = @{
 }
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, videoNotValidatedNum, videoHists, videoHist, uncheckedVideo, validateTotal, decodeOption, totalStartTime, validateNum, secElapsed, secRemaining, minRemaining, progressRate, toastUpdateParams -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, videoNotValidatedNum, videoHists, videoHist, uncheckedVideo, validateTotal, decodeOption, totalStartTime, validateNum, minRemaining, progressRate, toastUpdateParams, attemptedVideoPages -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 
 Write-Output ('')
 Write-Output ($script:msg.LongBoldBorder)
 Write-Output ($script:msg.IntegrityCheckCompleted)
+Write-Output ($script:msg.ProcessEndedAt -f (Get-TimeStamp))
 Write-Output ($script:msg.LongBoldBorder)

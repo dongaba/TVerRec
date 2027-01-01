@@ -1,0 +1,41 @@
+name: Pester
+
+on:
+  push:
+    branches: [master, beta, dev]
+  pull_request:
+    branches: [master, beta, dev]
+
+jobs:
+  pester:
+    name: Pester (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Run Pester
+        shell: pwsh
+        run: |
+          # * ランナーに入っているPesterは5.xのため、6をインストールしてから使う
+          Install-Module Pester -MinimumVersion 6.0 -Force -Scope CurrentUser -SkipPublisherCheck
+          Import-Module Pester -MinimumVersion 6.0
+          # * Actionsのpwshは、$ErrorActionPreferenceがStopになっている。TVerRecを実行するときと同じContinueに戻してから、テストを実行する
+          $ErrorActionPreference = 'Continue'
+          # * 処理ごとのスクリプト(src直下)なども計測できるように、計測用の写しを作ってからテストを実行する(test/run_coverage.ps1)
+          # * テストがSet-Locationで作業ディレクトリを変えるため、出力先は絶対パスで指定する
+          ./test/run_coverage.ps1 -OutputPath (Join-Path $env:GITHUB_WORKSPACE 'coverage.xml')
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage-${{ matrix.os }}
+          path: coverage.xml
+          if-no-files-found: error

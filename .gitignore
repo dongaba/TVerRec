@@ -19,10 +19,17 @@
 /bin/*.exe
 /bin/ff*
 /bin/yt-dlp
+/bin/macos-*/
+/bin/windows-*/
+/bin/linux-*/
+/bin/unknown-*/
 
 
 #アップデート作業ディレクトリ
 /tverrec-update-temp
+
+#アップデート前の設定と履歴のバックアップ
+/backup
 
 #yt-dlpエクストラクタ
 !/bin/yt-dlp-plugins/*
@@ -35,6 +42,8 @@ linux-*
 mac-*
 win-*
 *.xlsx
+/coverage-artifacts
+/coverage-artifacts/*
 
 #テスト用のファイルなど
 /TestPath
@@ -97,3 +106,10 @@ ignore.conf.*
 
 #Ignore vscode AI rules
 .github/instructions/codacy.instructions.md
+
+#Ignore Claude Code local settings
+.claude/
+
+#画面のテスト(test/web)の道具
+node_modules/
+package-lock.json

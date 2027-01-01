@@ -1,0 +1,60 @@
+name: 不具合の報告 / Bug report
+description: エラーが出る、ダウンロードできないなど、正しく動かないとき
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        報告ありがとうございます。先に、[最新版](https://github.com/dongaba/TVerRec/releases/latest)でも起きるかを確かめてください。
+        English is also welcome.
+
+        **TVerのIDやトークン、パスワードは書かないでください。** この内容は、誰でも読めます。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 起きていること / What happened
+      description: 何をしたときに、どうなりましたか。表示されたエラーは、そのまま貼ってください。画面の画像も付けられます。
+      placeholder: |
+        例: 一括ダウンロードを始めると、「youtube-dlが存在しません」と表示されて止まる
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 起こし方 / Steps to reproduce
+      description: 特定の番組だけで起きるときは、番組のURLも書いてください。
+      placeholder: |
+        1. TVerRecを起動する
+        2. 「一括ダウンロード」を押す
+        3. ……
+  - type: input
+    id: version
+    attributes:
+      label: TVerRecのバージョン / Version
+      placeholder: "例: 4.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 動かしている環境 / Environment
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Docker
+        - そのほか / Other
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: 困ったときの情報 / Support report
+      description: |
+        4.0.0以降では、次のどちらかで集めた内容を貼ってください。原因を早く見つけられます。
+        - 画面: 実行ログの右上の「困ったときは」を押し、「困ったときの情報を集める」の内容をコピーする
+        - コマンド: Windowsは `win/diagnose.cmd`、Mac・Linuxは `unix/diagnose.sh` を実行し、表示された内容をコピーする
+
+        IDやトークン、フォルダの場所は自動で伏せられます。貼る前に、見られて困る内容が残っていないかを確かめてください。
+        3.xでは、エラーの前後の実行ログを貼ってください。
+      render: text

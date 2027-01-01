@@ -23,7 +23,22 @@
 		'PSPossibleIncorrectComparisonWithNull',
 		'PSAvoidDefaultValueForMandatoryParameter',
 		'PSPossibleIncorrectUsageOfRedirectionOperator',
-		'PSUseDeclaredVarsMoreThanAssigments'
+		'PSUseDeclaredVarsMoreThanAssigments',
+		# 危険な書き方の確認
+		'PSAvoidUsingInvokeExpression',
+		'PSAvoidUsingEmptyCatchBlock',
+		'PSAvoidUsingAllowUnencryptedAuthentication',
+		'PSAvoidUsingBrokenHashAlgorithms',
+		'PSAvoidUsingUsernameAndPasswordParams',
+		'PSAvoidUsingComputerNameHardcoded',
+		'PSUsePSCredentialType',
+		# 書き方の確認(設定は、下のRules。引数の名前などは、test/functions/coding_style.Tests.ps1で確認する)
+		'PSPlaceOpenBrace',
+		'PSPlaceCloseBrace',
+		'PSUseConsistentIndentation',
+		'PSUseConsistentWhitespace',
+		'PSAvoidTrailingWhitespace',
+		'PSAvoidSemicolonsAsLineTerminators'
 	)
 	# Use ExcludeRules when you want to run most of the default set of rules except
 	# for a few rules you wish to "exclude".  Note: if a rule is in both IncludeRules
@@ -31,6 +46,14 @@
 	ExcludeRules = @(
 		'PSUseProcessBlockForPipelineCommand'
 	)
+	# 書き方の確認の設定(.vscode/settings.jsonの整形の設定に合わせる)
+	Rules        = @{
+		PSPlaceOpenBrace                    = @{ Enable = $true ; OnSameLine = $true ; NewLineAfter = $false ; IgnoreOneLineBlock = $true }
+		PSPlaceCloseBrace                   = @{ Enable = $true ; NewLineAfter = $false ; IgnoreOneLineBlock = $true ; NoEmptyLineBefore = $false }
+		PSUseConsistentIndentation          = @{ Enable = $true ; Kind = 'tab' ; PipelineIndentation = 'IncreaseIndentationForFirstPipeline' }
+		PSUseConsistentWhitespace           = @{ Enable = $true ; CheckInnerBrace = $true ; CheckOpenBrace = $true ; CheckOpenParen = $true ; CheckOperator = $false ; CheckPipe = $true ; CheckSeparator = $true ; CheckParameter = $false }
+		PSAvoidSemicolonsAsLineTerminators  = @{ Enable = $true }
+	}
 	# You can use the following entry to supply parameters to rules that take parameters.
 	# For instance, the PSAvoidUsingCmdletAliases rule takes a whitelist for aliases you
 	# want to allow.

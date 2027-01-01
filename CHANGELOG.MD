@@ -1,11 +1,296 @@
 # Change Log
 
+## [4.0.0](https://github.com/dongaba/TVerRec/releases/tag/v4.0.0)
+
+### 4.0.0 大きく変わったこと
+
+設定、番組選び、ダウンロード、再生までを、ブラウザーの画面で操作できるようにしたメジャーバージョンアップ。起動ファイルなどの場所も変わるため、更新する前に、下の「アップデートするときの注意」の確認が必要
+
+これまでの利用と、要望・バグ報告・PR・スポンサーでの支援に感謝。GitHubに寄せられた要望とバグ報告は、過去に見送ったものも含めて見直し、可能な限り対応(一覧は、下の「対応した要望とバグ報告」)
+
+- **GUIを、ブラウザーで操作する画面に一新**: Windows・Mac・Linux・Dockerで同じ画面を使えるように変更。Windows専用だった、専用のウィンドウのGUIは廃止
+- **保存した番組を、ブラウザーで再生**: 検索や絞り込み、続きからの再生に加えて、視聴済みの番組だけの移動と、Netflixの視聴履歴の取り込みに対応。[Tailscale](https://tailscale.com/)と組み合わせると、iPadやスマートフォンからも、外出先でも視聴と操作が可能
+- **AIとの連携**: ClaudeやChatGPTなどのAIから、状況の確認、番組探し、ダウンロードの開始に加えて、場面さがし、あらすじ、番組の目次、字幕の翻訳、片付けや設定の相談などが可能
+- **設定ファイルを編集せずに、使い始めることが可能**: フォルダの指定、動作の診断、番組選びまでを、初回起動時に画面で案内。マイページの番組に使う認証情報も、Chrome拡張機能なしで取得
+- **準備の手間を削減**: Mac・Linux(32ビットを除く)で、Pythonとpycryptodomexのインストールが不要。動かない原因と直し方を表示する診断と、質問のときに貼る情報を集める「困ったときは」も追加
+- **ダウンロードを高速化**: 番組探しと字幕の確認にかかる時間を短縮し、配信終了が近い番組から順にダウンロード
+- **ダウンロードする番組を、より細かく選択**: キーワードとジャンルの組み合わせ、本編ではない番組(種類ごと)と再配信の除外、見つからなくなったキーワードの整理に対応。番組の多いタグ、新着、まもなく配信終了の番組も、件数の上限なしで対象
+- **番組ファイルと履歴を失う問題を修正**: 正常な番組ファイルの削除、ダウンロード履歴の破損、同じ番組の二重ダウンロードなど、v3.4.9までの不具合を多数修正
+- **ファイルの場所と名前を変更**: コマンドで使う起動ファイルを`cui`フォルダに、ffmpegとyt-dlpをOSごとのフォルダに移動
+
+### 4.0.0 アップデートするときの注意
+
+- v3.xからv4.0.0への更新は、利用者が選んだ場合だけ進めるように変更。`update_tverrec`を実行すると、変わる点を表示し、`yes`と入力した場合だけ更新(入力できないタスクスケジューラなどからの実行では、更新せずに終了)。元のバージョンに自動で戻す機能はないため、必要に応じて、更新する前にTVerRecのフォルダのコピーを推奨(設定と履歴だけは、更新のたびに`backup`フォルダへ自動で保存)
+- Windowsの、専用のウィンドウのGUIを廃止。`win/TVerRec.cmd`で、ブラウザーで操作するGUIを起動するように変更。設定、キーワード、ダウンロードリスト、ダウンロード履歴は、そのまま引き継ぎ
+- 専用のウィンドウの設定画面(`win/Setting.cmd`)を廃止。設定は、ブラウザーで操作するGUIの設定画面で変更可能
+- 使わなくなった古いファイル(廃止したGUIのファイル、移動前の起動ファイルなど)は、アップデート時に自動で削除
+- コマンドで使う起動ファイル(`start_tverrec`、`stop_tverrec`、`a.download_bulk`～`d.move_video`、`x.generate_list`～`z.download_single`)を、`win`・`unix`フォルダの中の`cui`フォルダに移動。ショートカット、タスクスケジューラ、cronなどに登録している場合は、新しい場所への変更が必要
+- 番組名に含まれる`$`とバッククォートを、ファイル名・フォルダ名では全角(`＄`、`｀`)に置き換えるように変更
+- 移動先の不要ファイルの削除(`$script:cleanupSaveBaseDir`)が有効な場合に、v3.4.6から止まっていた`*.jpg`・`*.webp`・`*.srt`・`*.vtt`などの削除を再開
+- ループ処理の間隔の設定を、秒で指定する`$script:loopCycle`から、分で指定する`$script:loopIntervalMin`に変更(既定は`60`)。`user_setting.ps1`に書かれた秒の設定は、アップデート時に分に書き換え(1分未満の端数は切り上げ)。書き換えていない場合も、秒の設定のまま使用可能
+- ffmpegとyt-dlpの置き場所を、`bin`の直下から`bin/<OS>-<アーキテクチャ>`に変更。使用中のものは、起動時に自動で移動
+- 無限一括ダウンロードのPIDファイルの置き場所を、`win`・`unix`フォルダから`log`フォルダに変更。古いバージョンで起動したままのものも、`stop_tverrec`で停止可能
+- ダウンロード対象外リスト(`ignore.conf`)の`[`と`]`を、ただの文字として扱うように変更(ワイルドカードとして使えるのは、`*`と`?`のみ) ([Issue #190](https://github.com/dongaba/TVerRec/issues/190))
+
+### 4.0.0 Added
+
+- ブラウザーで操作するGUI
+  - Windows・Mac・Linuxで使えるGUIを追加。各処理の実行と強制停止、実行ログの表示、設定、各ファイルの編集に対応。起動ファイルは、Windowsは`win/TVerRec.cmd`、Macは`unix/TVerRec.command`、Linuxは`unix/TVerRec.sh`(はじめは、TVerRecを起動したPCのブラウザーからのみ利用可能)
+  - 初回起動時に、フォルダの指定、診断、試しに1本ダウンロード、番組選びの順に案内する機能を追加(フォルダの初期値は、おすすめの場所)
+  - ダウンロードする番組を、番組名の検索、TVerのページのURL、ジャンルや放送局の一覧、TVerのお気に入り(`mypage/favorite`)から選べる画面を追加(`keyword.conf`の直接の編集は不要)
+  - マイページの番組のダウンロードに使う認証情報を、TVerのページから受け取る「TVerと連携」を追加(Chrome拡張機能は不要。SafariやFirefoxにも対応)
+  - ダウンロードリストとダウンロード履歴を表で表示し、絞り込みと並べ替えができる画面を追加。リストは編集も可能(保存前の内容は`list.csv.bak`に退避)
+  - ダウンロードリストの表に、番組をダウンロードせずに履歴に移す「履歴に移す」ボタンを追加。履歴に残っている間は、リスト作成と一括ダウンロードの対象外 ([Issue #311](https://github.com/dongaba/TVerRec/issues/311)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-18534218)、[Issue #330](https://github.com/dongaba/TVerRec/issues/330))
+  - キーワード、ダウンロード対象外リスト、ユーザー設定ファイルの編集画面で、コメントを色分けして表示する機能を追加
+  - 実行ログに、スクロールを止めるボタン、最新行へ移動するボタン、コピーするボタンを追加
+  - 処理の実行中に、今の段階の名前、何件目か、残り時間と終了見込みの時刻を表示する機能を追加(見込みは、これまでの速さから計算した目安)。ループ実行の待ち時間には、次に開始する時刻を表示
+  - 実行中のyt-dlpとffmpegを、親子関係、番組名、経過時間と一緒に表示する「実行中のプロセス」を追加(開いている間だけ、3秒ごとに更新)。横幅が広い画面では、実行ログの右に並べるか、上に置くかを選択可能
+  - 画面の上に「ダウンロード」「番組を見る」「統計」のタブを追加。いつでも切り替えられ、再生中にほかのタブへ移ると一時停止し、戻ると続きから再生可能
+  - メイン画面の左のメニューを、アイコンだけの細い形にたたむ機能を追加(たたんだままでも、処理やクイックリンクを選べる)。iPadの縦向きなどの幅の狭い画面では、アイコンを横に並べた帯にたたみ、実行ログの場所を広く表示
+  - 週ごとの本数、キーワード・番組・放送局ごとの本数、検証の結果などを表示する、ダウンロードの統計の画面を追加(記録は`db/download_stats.csv`に保存し、外部への送信はなし)
+  - 保存した番組をブラウザーで再生する「番組を見る」画面を追加。早送り、ほかの端末で見た続きからの再生、番組名と説明文での検索、見た状態・放送年・長さなどでの絞り込みに対応(TS形式のファイルは再生不可)
+  - 「番組を見る」画面の一覧に、保存先のフォルダの構成のとおりに並べる「フォルダ」を追加。フォルダごとにたたむことができ、番組のあるフォルダの場所も表示
+  - 「番組を見る」画面に、番組の一覧を最初から作り直す「作り直す」ボタンを追加。作り直している間も、番組の選択と再生が可能(見た記録は維持。番組の追加や削除だけなら、「一覧を更新」で反映)
+  - Netflixで見た番組と同じ番組を、保存した番組から探して、まとめて視聴済みにする機能を追加。「番組を見る」の「Netflixの履歴を取り込む」で、Netflixから保存した視聴履歴(CSVファイル)を選択(ファイルはブラウザーの中だけで読み、外部への送信はなし)
+  - 視聴済みの番組だけを選んで、ダウンロード先から移動先へ移す機能を追加。「番組を見る」の「視聴済みを移動する」で、番組と、移動元・移動先の場所を確かめてから移動し、移動中は本数、容量、残り時間を、どの画面を開いていても表示(移動が終わるまで、TVerRecの終了と自動の電源オフはできない。いまの1本が終わったところで、止めることも可能。移動先に同じ名前のフォルダがなければ、置く場所を選んで作成。同じ名前のファイルがある番組と、検証が終わっていない番組は移動しない)
+  - iPadやスマートフォンなどのほかの端末から、GUIの操作と番組の再生ができる機能を追加。「番組を見る」の「ほかの端末で開く」で使えるようにし、開いてよい端末を1台ずつ許可。端末ごとに「番組を見る」「AIとつなぐ」「操作と設定」から許可する内容を選べ、あとから変更も可能。TVerの認証情報は隠して表示し、隠したまま設定を保存しても、元の値を維持(自分の端末どうしを安全につなぐ別のアプリ[Tailscale](https://tailscale.com/)が必要。家のLANやインターネットには非公開。既定は無効)
+  - ほかの端末やAIが、いまつないでいるかどうかを確認できる画面を追加。上の帯の「接続中」に数を表示し、押すと、端末の名前、見ている番組、AIの最後の操作を表示。許可を待っている端末があるときは、「許可待ち」に変えて表示
+  - ClaudeやChatGPTなどのAIとつなぐ窓口(MCP)を追加。状況、空き容量、警告とエラー、保存した番組、ダウンロードの記録、統計、診断の確認と、TVerの番組の検索、キーワードの追加・無効化、ダウンロードの開始・停止を、AIに頼むことが可能。つなぎ方は「AIとつなぐ」に表示し、Claudeのデスクトップアプリには、開いてインストールするだけでつながるファイル(`TVerRec.mcpb`)を用意。ほかの端末のAIは、ClaudeやMuseなどの種類を選ぶと、そのまま使える設定を表示し、その端末に「AIとつなぐ」を許可した場合だけ利用可能(番組の移動は不可)
+  - 上の窓口から、AIに次のことも頼める機能を追加
+    - 番組を1本だけ選んで保存(ほかの番組のダウンロード中は、いまの番組の次に開始)
+    - 配信がもうすぐ終わるのに、まだ保存していない番組の確認
+    - 保存した番組の字幕から、言葉が出てくる場面を検索し、番組と時刻を表示(TVerの字幕が付いた番組のみ。字幕は`db/subtitle_index.tsv`と`db/subtitle_index.bin`に保存)
+    - 見終わった番組や容量の大きい番組から、消す候補を提案。1本も見ていない番組や番宣から、ダウンロード対象外リストに加える候補を提案。どちらも、TVerRecの画面の「AIからの提案」で確認するまで、変更なし
+    - 保存した番組の字幕を読んで、前回までのあらすじをまとめる、番組の目次を作る(TVerの字幕が付いた番組のみ)。目次は「番組を見る」に表示し、選んだ場面へ移動(`db/chapters.tsv`に保存)
+    - いま「番組を見る」で見ている番組について質問。見ている位置までの字幕だけをAIに渡すので、先の内容は伝えない
+    - 見る番組を選んで並べた「見るリスト」を「番組を見る」に表示し、順番に続けて再生(`db/watch_list.json`に保存)
+    - 見どころの場面を選んで「番組を見る」に表示し、その場面だけを続けて再生(TVerの字幕が付いた番組のみ。`db/highlights.tsv`に保存)
+    - 番組の字幕を、ほかの言語に翻訳して「番組を見る」に表示(TVerの字幕が付いた番組のみ。`db/translations`に保存)
+    - シリーズの話数から、保存していない回を確認
+    - 途中まで見た番組、見ているシリーズの次の回、まだ見ていない番組から、長さや内容に合う番組を提案。見た記録と保存の記録から、好みの傾向も確認
+    - 設定の確認と、変更の提案。提案は「AIからの提案」で確認するまで、変更なし。認証情報、フォルダの場所、自由に書ける項目の内容は、AIに渡さない。番組を消す設定と、更新を止める設定は、提案の対象外
+  - キーワードの画面に、最後の検索で番組が見つからなかったキーワードと、いつから見つからないかを表示し、選んで外せる欄を追加(自動では外さない。記録は`db/keyword_missing.csv`に保存) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-5078202)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12818170))
+  - TVerの番組・タレント・エピソードのページで押すと、その番組をキーワードの画面に追加できるブックマークを追加。エピソードのページから追加した場合は、その回だけのダウンロードも可能 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-4477334))
+  - メイン画面に、実行中の処理(ループ実行は、今の1周)が終わったらPCの電源を切る「電源を切る」を追加。切る前に60秒の猶予があり、取り消しも可能(Dockerを除く) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6651072))
+  - 配色を、OSに合わせる・ライト・ダークから選べる設定を追加
+  - ブラウザーを閉じた後にもう一度起動すると、起動中の画面を開き直す機能を追加(アップデート後などに起動し直す場合は、画面の「終了」ボタンで終了してから起動)
+  - 画面の「終了」ボタンで終了すると、ブラウザーのタブも自動で閉じる機能を追加(ブラウザーが閉じることを許さない場合は、タブを閉じてよいことを表示)
+  - 画面がブラウザーに表示されたら、起動したウィンドウ(コマンドプロンプトやターミナル)を最小化する設定`$script:guiMinimizeWindow`を追加(WindowsとMacのみ)。既定は最小化する(`$true`)。起動に失敗した場合は、開いたまま
+  - 起動時に無限一括ダウンロードを自動で始めるオプション`-StartLoop`を追加(例: `TVerRec.cmd -StartLoop`。PCの起動時の自動実行に利用可能)。エラーで止まった場合は、1分後に再開
+  - 起動時に「ループ実行」を自動で始めるPCを、設定画面から選べる設定`$script:guiStartLoop`を追加。選んだPCだけで始まるので、同じ設定ファイルを複数のPCで使っていても、ほかのPCでは始まらない。既定は始めない
+  - TVerの仕様の変更で急に動かなくなったときなどに、TVerRecの運営からのお知らせを、GUIの画面の上と、コマンドの起動時に表示する機能を追加。GitHubに置いたお知らせを、起動時と3時間ごとに確認(文字とリンクのみ。読めなくても処理は継続)。確認を止める設定`$script:disableCheckNotice`も追加。既定は確認する(`$false`)
+  - TVerRecの新しいバージョンが公開されると、GUIの画面の上にも、更新の方法とリリースへのリンクを自動で表示する機能を追加。閉じると、次の新しいバージョンまで非表示
+  - エラーが出たときに、原因を調べるための情報を集めて質問できる「困ったときは」を追加。診断の結果、変えている設定、最近の警告・エラーと実行ログをまとめて表示し、コピーとファイルへの保存に対応(ユーザー名、フォルダの場所、認証情報、プロキシは伏せて表示。自動での送信はなし)
+- Docker
+  - コンテナで、ブラウザーで操作するGUIを使う機能を追加(無限一括ダウンロードは、従来どおり自動で開始)。GUIを使う場合は、`docker-compose.yaml`に`ports`の`127.0.0.1:8765:8765`を追加し、`docker logs`に表示されるURLを、Dockerを動かしているPCのブラウザーで表示(`ports`を追加しない場合は、従来どおりダウンロードのみ)
+- 準備と診断
+  - TVerRecを動かす準備ができているかを確認し、問題の直し方を表示する診断(`win/diagnose.cmd`、`unix/diagnose.sh`)を追加。結果は、個人の情報を伏せて、GitHubのIssueなどに貼れる形でも表示。変えている設定と、最近の警告・エラー・実行ログも含め、`log/support_report.txt`にも保存
+  - Mac・LinuxでGUIを起動するときに、PowerShellの有無を確認し、ない場合に入れ方を表示する機能を追加。HomebrewのあるMacと、Debian・Ubuntu系のLinuxでは、確認後のインストールにも対応
+  - リリースに、使うだけなら不要なファイルを除いた配布用のzipを追加
+  - アップデートの前に、設定や履歴の入った`conf`フォルダと`db`フォルダを、まるごと`backup`フォルダのzipに自動で保存する機能を追加(新しい5件を保存。保存できない場合は、アップデートを中止)。zipには認証情報も含まれるため、ほかの人に渡さないよう注意 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/1#discussioncomment-4602010)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/69#discussioncomment-8574945))
+- ダウンロードと整理
+  - ダウンロードリストの配信終了日時を過ぎた番組をスキップする設定`$script:skipEndedEpisodeInList`を追加。既定はスキップしない(`$false`) ([Issue #327](https://github.com/dongaba/TVerRec/issues/327))
+  - 番組移動で、移動先に字幕付きの同名のファイルがある場合に、字幕のない移動元のファイルを削除する設定`$script:deleteSubtitleLessOnMove`を追加。既定は削除しない(`$false`) ([Issue #312](https://github.com/dongaba/TVerRec/issues/312))
+  - 同じ番組名のドラマとアニメなどで、移動先に同じ名前のフォルダが複数ある場合に、番組のジャンルで移動先を選ぶ設定`$script:moveDirByGenre`を追加(例: `アニメ=Anime;ドラマ=Drama`)。既定は指定なし(従来どおり、移動せずに警告を表示) ([Issue #314](https://github.com/dongaba/TVerRec/issues/314)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13819317))
+  - 字幕を、番組ファイルとは別の字幕ファイル(`.srt`)としても保存する設定`$script:saveSubtitleFile`を追加。既定は保存しない(`$false`)。番組移動では、番組ファイルと一緒に移動 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19443202))
+  - 動画の中の題名を、拡張子を除いたファイル名に合わせる設定`$script:embedFileNameAsTitle`を追加。既定は合わせない(`$false`)。長くてファイル名が省略される番組でも、題名は省略しない ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711853)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-11653785))
+  - 動画の中のコメントに、番組ページのURLを書き込まない設定`$script:embedWithoutPageUrl`を追加。既定は書き込む(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711853))
+  - 保存済みの番組の、表示時間が0秒で表示されない字幕をまとめて直す処理を追加(GUIのボタンと、`cui/e.repair_subtitle`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19407026))
+  - 予告、番宣、ダイジェスト、解説放送版など、本編ではない番組を、一括ダウンロードとリスト作成の対象から外す設定`$script:skipNonMainEpisode`を追加。外す種類を、予告(`trailer`)、PR・CM(`pr`)、番宣(`promo`)、ダイジェスト(`digest`)、解説放送(`audiodesc`)、手話(`sign`)、スマホ用(`mobile`)から選択(例: `'audiodesc,sign'`。`$true`はすべて)。番組名のかっこの中の言葉で判定し、判定に使う言葉は設定画面に表示。既定は外さない(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-17805556)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-15467649)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-20947500))
+  - 保存済みの話が、放送日を変えて再配信されたときに、ダウンロードの対象から外す設定`$script:skipRebroadcastEpisode`を追加。シリーズ、シーズン、話数、題名で判定し、保存した番組の一覧は`db/saved_episode.csv`に保存。既定は外さない(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711845)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-9997073)、[Issue #190](https://github.com/dongaba/TVerRec/issues/190#issuecomment-6407607698))
+  - キーワードに、ジャンルの条件を付ける機能を追加。`刑事 genre:ドラマ`でドラマだけ、`刑事 -genre:報道`で報道以外を、一括ダウンロードとリスト作成の対象にする ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-4475968))
+  - 不要ファイル削除や、AIの片付けの提案などで削除する番組や画像、字幕を、すぐに消さずに、指定した日数だけ退避用のフォルダ(`.tverrec_trash`)に残す設定`$script:trashRetentionDays`を追加。既定は残さない(`0`) ([Issue #201](https://github.com/dongaba/TVerRec/issues/201))
+  - `z.download_single`に番組のURLを付けて実行すると、入力を待たずにダウンロードする機能を追加(Windowsでは7件まで) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13192330))
+  - 個別ダウンロードがすべて終わったことを、OSの通知で知らせる機能を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12711639))
+  - 処理をしている間、PCが自動でスリープしないようにする設定`$script:preventSleep`を追加。既定は無効(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13116472))
+  - 実行ログを`log`フォルダのファイルに保存する設定`$script:saveExecLog`と、残す日数の設定`$script:execLogRetentionDays`(既定は30日)を追加。既定は保存しない(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-7741160))
+  - 起動時のTVerRecの新しいバージョンの確認を止める設定`$script:disableCheckTVerRecUpdate`を追加。VPNなどでGitHubにつながりにくく、起動に時間がかかる場合に使用。既定は確認する(`$false`) ([元の投稿](https://github.com/dongaba/TVerRec/discussions/216#discussioncomment-12636087))
+  - 起動時のPowerShellの新しいバージョンの確認を止める設定(`$script:disableCheckPowerShellUpdate`)を、GUIの設定画面に追加
+  - キーワードサンプルファイルに、ニュースのジャンルと放送局のtagを追加
+
+### 4.0.0 Changed
+
+- ダウンロード
+  - 一括ダウンロードとリストダウンロードで、配信終了が近い番組から順にダウンロードするように変更
+  - 字幕なしで保存済みの番組の字幕の確認(`$script:redownloadWhenSubtitleAdded`)を、新しい番組のダウンロードの後に行うように変更。画面の進み具合も、ダウンロードと字幕の確認を分けて表示
+  - 一括ダウンロード、リスト作成、不要ファイル削除を高速化(履歴・ダウンロード対象外リスト・検索結果の使い回し、番組情報の並列取得、ダウンロードの空きを確認する間隔の短縮)
+  - キーワードの`series/`などで、シリーズの番組をまとめて取得するように変更(TVerへの通信を約半分に削減。取得できない場合は、シーズンごとに取得)
+  - キーワードの`tag/`で、番組が1,000件を超えるタグでも、すべての番組を対象にするように変更。これまでは、新しい順に1,000件までが対象
+  - キーワードの`new/`(新着)と`end/`(まもなく配信終了)で、すべての番組を対象にするように変更。これまでは、100件までが対象
+  - キーワードのサンプル(`keyword.sample.conf`)に、地方局などの放送局のタグと名作ドラマのタグを追加
+  - 番組情報を、TVerの新しいAPIから取得するように変更(取得できない場合は、従来のAPIを使用)
+  - 字幕の有無を、番組情報から判定するように変更(yt-dlpの起動が不要になり、番組情報をまとめて並列で取得するため、字幕の追加の確認を高速化) ([Discussion #12](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20877154))
+  - 字幕の追加の確認で、TVerの字幕がある番組の一覧を使うように変更(番組を1件ずつ確認せずに済むため、TVerへの通信を大幅に削減。対象が20本以下の場合と、一覧を取得できない場合は、番組情報で確認) ([Discussion #12](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20877154))
+- ffmpeg・yt-dlp
+  - ffmpegとyt-dlpの置き場所を、OSとアーキテクチャごとに分けるように変更(TVerRecのフォルダを複数のOSで共有した場合の上書きを防止) ([PR #329](https://github.com/dongaba/TVerRec/pull/329))
+  - macOS・Linuxで、Pythonを内蔵したyt-dlpを使うように変更。Pythonとpycryptodomexのインストールは不要(32ビットのLinuxを除く) ([Issue #307](https://github.com/dongaba/TVerRec/issues/307)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/292#discussioncomment-17460115))
+  - `ytdl-patched`のサポートを終了(2024年9月から更新がないため)。設定していた場合は、自動で`yt-dlp`に切り替え
+  - ffmpegとyt-dlpの更新で、起動を確認できたものだけを入れ替えるように変更(更新に失敗した場合は、使用中のものを維持)
+- 表示と説明
+  - ロゴとアイコンを変更(テレビと録画の赤い丸)。コマンドで実行したときのロゴにも色を追加
+  - 無限一括ダウンロードの待ち時間に、残り時間(`1時間5分`のような形)と、次に始める時刻を、1分ごとに表示するように変更(これまでは、100秒ごとに残りの秒数を表示)
+  - 各処理の開始日時と終了日時を表示するように変更 ([Issue #288](https://github.com/dongaba/TVerRec/issues/288)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13963474)、[関連する投稿](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-19405520))
+  - 字幕の再確認の対象がある場合に、新規のダウンロードの対象と分けて件数を表示するように変更
+  - 整合性チェックで、番組ファイルがない場合は「ファイルが見つかりません」と表示し、ファイルが壊れている場合と区別するように変更。保存先のフォルダにアクセスできない場合は、チェックを中断 ([Discussion #320](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-20875983))
+  - 設定やツールの不備で終了するときに、確認する場所・直し方・Wikiのリンクを表示するように変更
+  - PowerShellの新しいバージョンの案内に、入れ方に合わせた更新のコマンドを表示するように変更 ([Issue #313](https://github.com/dongaba/TVerRec/issues/313)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-14643351))
+  - Windowsで、yt-dlpとffmpegのウィンドウを最小化で開くとき(`$script:windowShowStyle`が`Minimized`。既定値)に、入力中のウィンドウからフォーカスを移さないように変更 ([Issue #299](https://github.com/dongaba/TVerRec/issues/299)、[同じ内容の要望](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-14853999))
+  - 設定の説明に、既定値と、整合性チェックのハードウェアアクセラレーション・簡素化の注意点を追記
+  - ダウンロードした番組のリネームに失敗した場合に、原因をログに残すように変更
+  - 利用状況の統計で送信する内容に、タイムゾーンの名前(`Asia/Tokyo`など)を追加
+  - 番組検索のエラーの警告に失敗したAPIのURLを、ファイルの削除のときに削除するファイル名を、履歴の更新の失敗の警告に原因を表示するように変更
+- 起動と設定
+  - Windowsの、専用のウィンドウのGUI(`src/gui/gui_main.ps1`、`src/gui/gui_setting.ps1`、`resources/xaml`、`resources/b64`)と、このGUIだけで使っていた設定`$script:guiRefreshIntervalMs`(GUIの更新間隔)を廃止
+  - 設定ファイルの後ろの行にも同じ項目が書かれていて、GUIで保存した値が使われない場合に、設定画面で項目と行番号を知らせるように変更
+  - 設定画面の説明を、短い段落と箇条書きに書き直し、くわしい説明があるWikiのページへのリンクを追加。分類ごとに、すべての説明をまとめて開く・たたむボタンも追加
+  - Windowsで、PowerShellをインストールした後、起動し直さずに、続けて処理を始めるように変更(`update_tverrec.cmd`を除く)。インストールの案内に、英語の表示を追加
+  - Mac・Linuxで、`update_tverrec.sh`をダブルクリックなどで実行した場合に、結果を読めるように、Enterを押すまで端末を閉じないように変更。シェルから実行した場合は、これまでどおりすぐに終了 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/209#discussioncomment-12583613))
+  - 空白を含むパスのフォルダに置いても使えるように変更
+  - Chrome拡張機能「TVerRec Assistant」をv0.2.1に更新。認証情報を、通信からではなく、開いているTVerのページから取得するように変更
+  - デバッグ用コンソールの起動ファイル(`win/debug_console.cmd`、`unix/debug_console.sh`)と、使われていないスクリプトを削除
+
+### 4.0.0 Fixed
+
+- 番組ファイルやデータが失われる問題
+  - ffprobe・ffmpegを起動できない場合に、整合性チェックが正常な番組ファイルを削除する問題を修正(次回の実行で再チェック) ([PR #329](https://github.com/dongaba/TVerRec/pull/329))
+  - ffmpegの出力が30行を超えただけで、整合性チェックが正常な番組ファイルを削除する問題を修正(合否は、ffmpegの終了コードのみで判定)
+  - 処理を強制停止したときに、ダウンロード履歴が途中で切れることがある問題を修正(直前の履歴は`history.csv.bak`に退避。v3.4.9で重複の削除に取り入れた保存方法を、履歴のほかの更新にも適用) ([PR #304](https://github.com/dongaba/TVerRec/pull/304))
+  - ダウンロード履歴を読み込めない場合に、すべての番組を未ダウンロードとして扱う恐れがある問題を修正(エラーを表示して中断)
+  - ダウンロード対象外リストを読み込めない場合に、登録済みの番組がすべて消えることがある問題を修正
+  - ダウンロード対象外リストに`[字]`のような行があると、不要ファイル削除が、名前に「字」を含む無関係な番組のフォルダまで削除する問題を修正
+  - ダウンロード対象外リストの`regex:\d`と`regex:\D`のように、大文字と小文字だけが違う行の片方が消える問題を修正 ([Issue #190](https://github.com/dongaba/TVerRec/issues/190))
+  - 共有フォルダなどで、ダウンロード履歴とダウンロード対象外リストを更新できないことがある問題への対策として、ファイルを置き換えられない場合は、内容をコピーして保存するように変更 ([Discussion #320](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-19543220))
+  - 他のPCなどが履歴を開いていると、履歴の追記に失敗することがある問題を修正(間隔をあけて再試行)
+- ダウンロード
+  - macOSで、ffmpeg 9.0以降に更新するとダウンロードできず、整合性チェックがNGになることがある問題を修正 ([Issue #308](https://github.com/dongaba/TVerRec/issues/308)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/292#discussioncomment-17899128))
+  - 字幕が追加された番組の再ダウンロードで、字幕が入らない番組を、実行のたびに再ダウンロードし続ける問題を修正(再ダウンロードは、1番組につき1回のみ) ([Issue #312](https://github.com/dongaba/TVerRec/issues/312))
+  - 複数のPCなどで同時に実行すると、同じ番組を二重にダウンロードすることがある問題を修正
+  - 帯域制限(`$script:rateLimit`)に小さい値を設定すると、設定より何倍も速くなる問題を修正
+  - Windowsで、ダウンロード先や作業ディレクトリが`D:`のようなドライブ名だけの場合に、正しく扱えない問題を修正
+  - ダウンロードを止める時間帯に23時台を含めると、約24時間後まで待ち続ける問題を修正
+  - 無限一括ダウンロードの待機時間(`$script:loopCycle`)の、100秒未満の分を待っていなかった問題を修正
+  - キーワードの番組が0件の場合や、キーワードに`series/`のようにIDのない行がある場合に、処理全体が止まることがある問題を修正
+  - 字下げした`#`の行を、コメントではなくキーワードとして扱う問題を修正
+  - macOSで、ダウンロード先の空き容量を実際の2倍と判定する問題を修正
+- ファイル名と移動・削除
+  - macOSの共有フォルダ(SMB)で、濁点・半濁点の付いた名前の番組のダウンロード・整合性チェック・移動・削除に失敗する問題を修正
+  - 番組名に`$`・`[`・`]`・絵文字・半角カタカナの濁点を含む場合に、リネームやファイルの検索に失敗したり、名前が正しく変換されなかったりする問題を修正
+  - 番組名の`【再】`などの短い注釈まで削除することがある問題を修正
+  - ファイル名に使えない文字の置き換え方が、OSによって違っていた問題を修正
+  - リネームに失敗したファイルのパスが文字化けし、削除できない警告が出続ける問題を修正
+  - エピソードIDが11文字の番組で、リネームや移動に失敗して残ったファイルが、削除も警告もされない問題を修正
+  - リネームに失敗したファイルの削除で、`episode001.mp4`のような名前の無関係なファイルまで削除する恐れがある問題を修正
+  - 不要ファイル削除で、移動先の不要ファイル(`$script:cleanupSaveBaseDir`)が削除されない問題と、ダウンロード先が空の場合に途中で終了する問題を修正
+  - 番組移動で、ダウンロード先のパスに`$`を含む場合や、シンボリックリンクの場合に、番組が移動されない問題を修正
+  - 番組移動で、並列処理が無効で移動する番組がない場合に、空のフォルダの削除でエラーが表示され続ける問題を修正
+- 整合性チェック
+  - NGになった番組ファイルを削除できない場合に、同じ番組を繰り返しチェックする問題を修正(次回の実行で再チェック)
+  - チェックの途中でTVerRecやPCが止まると、「チェック中」のまま残る問題を修正(6時間が過ぎたら再チェック)
+  - 言語が設定されていない字幕で、表示時間が0秒の字幕を修復できない問題を修正 ([Issue #168](https://github.com/dongaba/TVerRec/issues/168))
+  - 同じ秒に記録された履歴で、古いほうの結果が残ることがある問題を修正
+- 起動・停止・強制終了
+  - yt-dlpが、タイムアウトしても強制終了されない問題を修正。yt-dlpが起動したffmpegなども終了し、終了したことを知らせる警告を表示するように変更
+  - `stop_tverrec`とyt-dlpのタイムアウトで、無関係なプログラムを終了する恐れがある問題を修正
+  - macOS・Linuxで、`stop_tverrec.sh`で停止しても、yt-dlpやffmpegが動き続ける問題と、ターミナルを閉じた後などに停止できない問題を修正 ([Issue #243](https://github.com/dongaba/TVerRec/issues/243))
+  - macOS・Linuxで、`stop_tverrec.sh`やタイムアウトでyt-dlpを終了すると、一時フォルダに約85MBのファイルが残る問題を修正
+  - `start_tverrec`を同じPCで2回実行すると、二重に動く問題を修正
+  - 終了したときに、バックグラウンドの処理が残る問題を修正
+  - macOS・Linuxで、`unix`フォルダ以外から実行すると、シェルスクリプトが動かない問題を修正。エラーで終了した場合は、エラーの終了コードを返すように変更
+  - TVerRecを置いたフォルダのパスに`gui`という文字が含まれると、起動時の更新確認などが行われない問題を修正
+  - PowerShell 7.0・7.1で起動できない問題を修正
+  - 日本のIPアドレスを確かめるサイト(ip-api.com)から応答がないと、処理を始めるたびに約5分待つ問題を修正(最長でも15秒ほどに短縮) ([Issue #277](https://github.com/dongaba/TVerRec/issues/277))
+- 更新
+  - アップデートで、上書きできないファイルがあっても、成功と表示していた問題を修正。配置できなかったファイルを表示し、失敗として終了するように変更(TVerRecを終了してから、もう一度アップデートすれば完了)
+  - ffmpeg・yt-dlpの最新バージョンを確認できない場合に、入っていなくても「最新です」と表示する問題と、ffmpegのバージョンの表記によっては、エラーで終了する問題を修正
+  - 新しいバージョンの判定を修正。バージョンの番号を、区切りごとに数値で比較するように統一(`3.10.0`のような版の変更履歴が表示されない問題、ベータ版を使っていると、同じ番号の正式版の公開が案内されない問題を解消)
+- Docker
+  - `docker-compose.yaml`のサンプルで、コンテナを起動できない問題を修正。時刻と表示を、日本時間・日本語に変更
+- GUIと設定
+  - 「処理強制停止」で処理が止まらず、GUIが固まる問題と、処理の終わりに出力した内容が、実行ログに表示されないことがある問題を、ブラウザーで操作するGUIへの置き換えで解消
+  - 設定画面で、`'`・`$`・`{`・`}`を含む値を保存すると、`user_setting.ps1`を読み込めなくなる問題を修正
+  - 設定画面で、`user_setting.ps1`の手で書き換えた行(引用符で囲んだ値、コメントのある行、式)を読み込んで保存すると、値が変わる問題を修正
+- 利用状況の統計
+  - 送信する設定値に、認証情報を書ける項目(プロキシのURL、youtube-dlの追加オプション、HTTPヘッダ)と、利用者が独自に定義した変数が含まれていた問題を修正
+  - 送信する設定値の数が、Googleアナリティクスの上限を超えていた問題を修正
+- その他
+  - フォルダの作成やファイルの削除などに失敗しても、警告を出さずに続行する問題を修正
+  - 番組情報の表示で、番組名の中の`mp4`などの文字が消える問題を修正
+  - 足りないメッセージや、誤ったメッセージを修正
+  - 画面と実行ログのメッセージのうち、実際の動きと違うものを修正(不要ファイル削除で古いログも削除することが書かれていない、エピソードIDが変わっていないのに「変更になりました」と出る、移動先が未設定でも「移動しています」と出る、など)。英語のメッセージも全体を見直し
+  - ダウンロードリストに、ダウンロードする番組がないときの警告が表示されない問題を修正
+  - 日本語以外の表示で、残り時間の単位が日本語になる問題を修正
+
+### 4.0.0 Internal
+
+- 大きなファイル(`tverrec_functions.ps1`、`common_functions.ps1`、`tver_functions.ps1`)を、用途別のファイルに分割(元の名前のファイルから、分割したファイルを読み込み)
+- 番組のダウンロード、番組情報の取得、ffmpeg・yt-dlpの更新、設定ファイルの読み書きの処理を、テストできる関数に分けて整理
+- 残り時間の計算、フォルダの削除、検証結果の履歴への書き込み、番組集めとダウンロードの繰り返し、設定項目の一覧など、複数の場所にあった同じ処理を共通化
+- ブラウザー版GUIの設定画面の項目を、XAMLを使わずに定義するように変更
+- ブラウザー版GUIの関数(`gui_web_functions.ps1`)とテスト(`tverrec_functions.Tests.ps1`)を、用途別のファイルに分割
+- `master`・`beta`・`dev`用に分かれていたDockerfileを、1つに統合
+- ソースコードの書き方(引数の名前、否定、結果の捨て方、字下げなど)を統一し、GitHub Actionsで確認する決まりを追加
+- 放送局IDと放送局名の対応表(`resources/broadcaster/broadcaster.conf`)を追加。対応表にない放送局は、従来のAPIで調べて、自動で追記
+- 使われていないメッセージとコードを削除
+- `resources/geoip/jp.csv`を、最新の割り当て情報に更新
+- 改行コードをLFにそろえる`.gitattributes`を追加(`cmd`・`bat`・`wsb`はCRLF)
+- テストをPester 6に統一
+- ブラウザー版GUIの画面(`resources/web`)とChrome拡張機能(`resources/crx`)の自動テスト(`test/web`)を追加し、GitHub Actionsで実行
+- 処理ごとのスクリプト(`src`の直下)とブラウザー版GUIの関数(`src/gui`)も、テストのカバレッジを計測するように変更(`test/run_coverage.ps1`)
+- 個別ダウンロードから、廃止したGUI用の入力ダイアログを削除
+- PowerShell 7.0～7.2にない機能を使っていた箇所を修正
+- GitHub Actionsの各アクションを更新し、DependabotのPRを`dev`ブランチに作成するように設定 ([PR #321](https://github.com/dongaba/TVerRec/pull/321)、[#322](https://github.com/dongaba/TVerRec/pull/322)、[#323](https://github.com/dongaba/TVerRec/pull/323)、[#324](https://github.com/dongaba/TVerRec/pull/324)、[#325](https://github.com/dongaba/TVerRec/pull/325)、[#326](https://github.com/dongaba/TVerRec/pull/326))
+
+### 4.0.0 対応した要望とバグ報告
+
+GitHubに寄せられた要望とバグ報告のうち、このバージョンで対応したものの一覧。詳しい内容は、上の各項目に記載
+
+- 要望
+  - 番組を選ぶ
+    - ダウンロードリストの番組を、ダウンロード済みとして扱いたい: 「履歴に移す」ボタンを追加 ([Issue #311](https://github.com/dongaba/TVerRec/issues/311)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-18534218))
+    - 一括ダウンロードの前に、要らない番組を外したい: ダウンロードリストを作り、要らない番組を「履歴に移す」で外す方法で対応 ([Issue #330](https://github.com/dongaba/TVerRec/issues/330))
+    - 再配信された番組を、もう一度ダウンロードしたくない: `$script:skipRebroadcastEpisode`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711845)、[Issue #190](https://github.com/dongaba/TVerRec/issues/190#issuecomment-6407607698))
+    - 予告や解説放送版などを除いて、本編だけをダウンロードしたい: `$script:skipNonMainEpisode`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-17805556)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-15467649))
+    - 解説放送版だけを外すなど、外す種類を選びたい: `$script:skipNonMainEpisode`で、7種類から選べるように変更 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-20947500))
+    - キーワードを、特定のジャンルに絞りたい: `genre:`の条件を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-4475968))
+    - 番組が見つからなくなったキーワードを整理したい: キーワードの画面に、選んで外せる欄を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-5078202)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12818170))
+    - TVerのページから、番組を簡単に追加したい: 「TVerRecに追加」のブックマークを追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-4477334))
+    - 配信が終わった番組を、リストダウンロードで飛ばしたい: `$script:skipEndedEpisodeInList`を追加 ([Issue #327](https://github.com/dongaba/TVerRec/issues/327))
+    - URLを書いたCMDファイルから、個別ダウンロードをしたい: `z.download_single`でURLの指定に対応 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13192330))
+  - 保存する・整理する
+    - 同じ番組名のドラマとアニメなどを、別のフォルダに分けたい: 移動先をジャンルで選ぶ`$script:moveDirByGenre`を追加 ([Issue #314](https://github.com/dongaba/TVerRec/issues/314)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13819317))
+    - 字幕付きのファイルを、字幕のないファイルで上書きしたくない: `$script:deleteSubtitleLessOnMove`を追加(ファイル名への目印の追加は見送り) ([Issue #312](https://github.com/dongaba/TVerRec/issues/312))
+    - 字幕を、別のファイルでも残したい: `$script:saveSubtitleFile`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19443202))
+    - 保存済みの番組の、表示されない字幕を直したい: 字幕をまとめて直す処理を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-19407026))
+    - 動画の中の題名の重複や、余分な情報、URLをなくしたい: `$script:embedFileNameAsTitle`と`$script:embedWithoutPageUrl`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6711853)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-11653785))
+    - 不要ファイル削除を間違って実行しても、元に戻したい: `$script:trashRetentionDays`を追加 ([Issue #201](https://github.com/dongaba/TVerRec/issues/201))
+    - アップデートの前に、設定や履歴を自動で保存したい: `backup`フォルダへの自動保存を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/1#discussioncomment-4602010)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/69#discussioncomment-8574945))
+  - 実行と表示
+    - 処理が終わったら、PCの電源を切りたい: 「電源を切る」を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-6651072))
+    - 処理の途中で、PCをスリープさせたくない: `$script:preventSleep`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-13116472))
+    - 実行ログを、ファイルに残したい: `$script:saveExecLog`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-7741160))
+    - 個別ダウンロードでも、通知がほしい: すべて終わったときの通知を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/13#discussioncomment-12711639))
+    - 処理にかかった時間が分かるように、日時を表示してほしい: 各処理の開始日時と終了日時を表示 ([Issue #288](https://github.com/dongaba/TVerRec/issues/288)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-13963474)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-19405520))
+    - 字幕の追加の確認に、時間がかかりすぎる: 確認の方法を変えて高速化 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20877154))
+    - 入力中に、ダウンロードのウィンドウへフォーカスを移さないでほしい: 最小化で開くときに、フォーカスを移さないように変更 ([Issue #299](https://github.com/dongaba/TVerRec/issues/299)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-14853999))
+    - PowerShellの新しいバージョンを知らせてほしい: 案内に、入れ方に合わせた更新のコマンドを表示 ([Issue #313](https://github.com/dongaba/TVerRec/issues/313)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-14643351))
+    - VPNを使うと起動が遅いので、TVerRecの更新の確認を止めたい: `$script:disableCheckTVerRecUpdate`を追加 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/216#discussioncomment-12636087))
+    - `update_tverrec.sh`の結果を読む前に、端末が閉じてしまう: ダブルクリックなどで実行した場合に、Enterを押すまで待つように変更 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/209#discussioncomment-12583613))
+- バグ報告
+  - macOSで、ffmpeg 9.0以降に更新するとダウンロードできない: 修正 ([Issue #308](https://github.com/dongaba/TVerRec/issues/308)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/292#discussioncomment-17899128))
+  - macOS・Linuxで、pycryptodomexがないとダウンロードできない: Pythonを内蔵したyt-dlpに変更 ([Issue #307](https://github.com/dongaba/TVerRec/issues/307)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/292#discussioncomment-17460115))
+  - macOSで、「ダウンロードの終了を待機しています」から先に進まないことがある: 停止しても、yt-dlpやffmpegが動き続ける問題を修正 ([Issue #243](https://github.com/dongaba/TVerRec/issues/243))
+  - ip-api.comから応答がないと、処理が止まる: 待つ時間を、最長でも15秒ほどに短縮 ([Issue #277](https://github.com/dongaba/TVerRec/issues/277))
+  - 同時に表示される字幕の、一部しか表示されない: 修復できていなかった字幕も直すように修正 ([Issue #168](https://github.com/dongaba/TVerRec/issues/168))
+  - `[`と`]`を含む番組名が、ダウンロード対象外リストに一致しない: ただの文字として扱うように変更 ([Issue #190](https://github.com/dongaba/TVerRec/issues/190))
+  - 整合性検証で、チェックNGが多発する: 番組ファイルがない場合を、壊れている場合と分けて表示 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-20875983))
+  - ダウンロード履歴を更新できず、警告が表示される: ファイルを置き換えられない場合に、別の方法で保存するように変更 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/320#discussioncomment-19543220))
+
 ## [3.4.9](https://github.com/dongaba/TVerRec/releases/tag/v3.4.9)
 
 ### 3.4.9 Added
 
 - TVerの番組URLからエピソードIDを抽出する`Get-EpisodeIDFromURL`を追加
-- TVerのtagを収集してキーワードサンプルファイルとの漏れを確認するスクリプト`test/tools/check_tags.ps1`を追加
+- TVerのtagを収集してキーワードサンプルファイルとの漏れを確認するスクリプト`dev/check_tags.ps1`を追加
 - macOS/Linuxで、yt-dlpが使うPythonにpycryptodomexが導入されていない場合に、起動時に警告を表示する`Test-YtdlCryptoModule`を追加 #307
 - ダウンロード対象外リスト(`ignore.conf`)で、行頭に`regex:`を付けた行を正規表現として扱えるように`Test-IgnoreMatch`を追加(`regex:`で始まらない行の動作は従来どおり) #190
 - 番組移動時に、移動先のファイルに字幕があり、移動元のファイルに字幕がない場合は、字幕が失われるため上書きしないように変更(`$script:moveConflictAction`が`Overwrite`の場合。字幕の有無の確認にffprobeを使用) #312
@@ -16,6 +301,7 @@
 - ダウンロードフォルダに残ったリネームに失敗したファイルを、削除するか残すかを選べる設定`$script:deleteUnrenamedFile`を追加。既定は従来どおり削除(`$true`)。`$false`の場合は削除せず、残したファイルを警告として表示する。あわせて、削除中のメッセージは削除する設定のときだけ表示するように変更 #297
 - ダウンロードしたファイルにサムネイルを埋め込むかを選べる設定`$script:embedThumbnail`を追加。既定は従来どおり埋め込む(`$true`) #315
 - ダウンロード作業ディレクトリがダウンロード先ディレクトリと同じ、またはダウンロード先を含むフォルダの場合、不要ファイル削除でダウンロード済みのファイルを消す恐れがあるため、起動時にエラーで終了するように変更(#315)
+- 埋め込み字幕のうち、表示時間が0秒になって表示されない字幕(同時刻に始まる2行表示の字幕の1つ目)を、整合性チェック時に自動で修復する`Merge-ZeroDurationSubtitle`と`Repair-SubtitleTiming`を追加(`$script:embedSubtitle`が有効な場合のみ。修復に失敗した場合は元のファイルをそのまま使用) #168
 
 ### 3.4.9 Changed
 
@@ -29,6 +315,11 @@
   - テストを配置したパスに`test`や`src`などの文字列が含まれていてもテスト対象を正しく読み込めるように変更
 - `master`ブランチの修正(#272、#273、#275、Dependabotによる更新)を取り込み
 - ファイルロックの取得待ちに60秒の上限を設け、`Lock-File`が失敗理由(`errorMessage`)を返すように変更(`Wait-FileLock`を追加)
+- ダウンロード履歴の整合性チェック(`validate_video.ps1`)で、履歴ファイルのロック待ちに`Wait-FileLock`を使用するように変更
+- 設定ファイルの読み込みに失敗した場合に、例外の詳細とスタックトレースを表示するように変更 #300
+- 状態を変更する関数に`SupportsShouldProcess`を追加し(PSScriptAnalyzerの`PSUseShouldProcessForStateChangingFunctions`の指摘に対応)、コメントベースヘルプ(SYNOPSISなど)がなかった関数にヘルプを追加
+- `return`の後ろにあり実行されない`Remove-Variable`を削除(15か所。関数のローカル変数は関数終了時に破棄されるため動作への影響なし)
+- GitHub Actionsの`actions/checkout`(#298)、`github/codeql-action`(#296)、`peter-evans/dockerhub-description`(#295)を更新
 
 ### 3.4.9 Fixed
 
@@ -53,6 +344,9 @@
 - 番組移動時、移動先に同名のフォルダが複数ある場合に後から見つかったフォルダへ黙って移動していた問題を修正。判断できないため移動せず、候補を警告に表示するように変更(#314)
 - 番組移動時、移動元に同名のフォルダが複数ある場合(放送局別フォルダなど)に最初の1つしか移動されなかった問題を修正(#314)
 - yt-dlp/ffmpegのプロセス数を、プロセス名ではなくTVerRecが使う実行ファイルのパスで数えるように修正。TVerRec以外で動いている同名のプロセスがあると「ダウンロードの終了を待機しています」から進まなくなる問題を解消(#243)
+- `Invoke-ListMatchCheck`などがURLではなくエピソードIDで照合するように修正
+- ダウンロード履歴が1件だけのとき、ダウンロードリストに有効な行がないとき(ヘッダーのみ、またはすべてコメントアウト)、キーワードファイルがないときに、重複チェックや読み込みが正しく動作しない問題を修正
+- 履歴の修復(`videoValidated`が失敗のレコードの削除)中に別のプロセスが追記した履歴が失われることがある問題を修正。読み込みから置換まで同じロックを保持し、一時ファイル経由で置換して直前の履歴を`.bak`に退避するようにした。全件削除でもCSVヘッダーを残す #304
 
 ## [3.4.8](https://github.com/dongaba/TVerRec/releases/tag/v3.4.8)
 
