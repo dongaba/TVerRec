@@ -123,7 +123,7 @@ For details, see [Main features](https://github.com/dongaba/TVerRec/wiki/%E4%B8%
 ## How to use
 
 If this is your first time, see [How to use TVerRec](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) on the Wiki. It covers everything from getting TVerRec to saving your first program.
-If you already know what you want to do, such as saving a weekly program automatically or skipping programs you do not need, see [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) for step-by-step guides by goal.
+If you already know what you want to do, such as saving a weekly program automatically or skipping programs you do not need, see [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/Home#%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) for step-by-step guides by goal.
 
 ### From your web browser
 
@@ -172,7 +172,7 @@ Run the `.cmd` files in the `win` folder on Windows, or the `.sh` files in the `
 
 | Topic | Page |
 | --- | --- |
-| Guides by goal | [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) |
+| Guides by goal | [やりたいことから探す](https://github.com/dongaba/TVerRec/wiki/Home#%E3%82%84%E3%82%8A%E3%81%9F%E3%81%84%E3%81%93%E3%81%A8%E3%81%8B%E3%82%89%E6%8E%A2%E3%81%99) |
 | Using the screen | [GUI版の使い方](https://github.com/dongaba/TVerRec/wiki/GUI%E7%89%88%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9) |
 | Using TVerRec from a tablet or phone | [ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) |
 | Using TVerRec from an AI | [AIから使う](https://github.com/dongaba/TVerRec/wiki/AI%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86) |
