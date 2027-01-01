@@ -181,6 +181,9 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 #btnKillAll:hover:not(:disabled) { background: var(--brand-deep); }
 #btnKillAll:disabled { display: none; }
 
+/* 状態とクイックリンクをたたむボタンと、たたんだときに出す件数。スマートフォンの幅だけで使う */
+#statusFold, .status-count, #linkFold { display: none; }
+
 @keyframes pulse { 50% { opacity: 0.25; } }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -724,10 +727,37 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.nav-more .theme-switch { margin-top: 4px; }
 	.nav-more .theme-switch button { flex: 1; }
 
-	/* たたんだメニューは、1行にして、横に動かす。実行中は、押せない処理を隠す */
-	.main.is-compact .controls { flex-wrap: nowrap; overflow-x: auto; padding: 6px 8px; }
-	.main.is-compact .controls .btn { flex: none; }
-	.main.is-compact .controls .job:disabled:not(.is-running) { display: none; }
+	/* 実行中の状態は、処理の名前、件数、進み具合の棒だけにたたむ。強制停止は、広げてから押す */
+	.status-row[data-kind="running"] { position: sticky; }
+	[data-kind="running"] .status { padding-right: 36px; }
+	[data-kind="running"] #statusFold { display: inline-flex; position: absolute; top: 2px; right: 4px; justify-content: center; min-width: 44px; padding: 0; background: transparent; color: var(--selected-ink); font-size: 20px; }
+	#statusFold::before { content: "›"; transition: transform 0.12s; }
+	#statusFold[aria-expanded="true"]::before { transform: rotate(90deg); }
+	.is-folded[data-kind="running"] { padding-block: 10px; }
+	.is-folded[data-kind="running"] .status-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+	.is-folded[data-kind="running"] .status { padding: 0; }
+	.is-folded[data-kind="running"] .status-count { display: inline; flex: 1; padding-right: 36px; color: var(--selected-ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+	.is-folded[data-kind="running"] .work-progress { flex: 1 1 100%; margin: 0; }
+	.is-folded[data-kind="running"] :is(#workProgressText, .speed, .power-off, #btnKillAll) { display: none; }
+
+	/* 処理とクイックリンクは、見出しの1行にたたむ。広げると、処理を3列のアイコンと名前で並べる(まとまりの見出しと説明は省く) */
+	.controls, .main.is-compact .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0 10px 6px; }
+	.main.is-compact .controls { padding-bottom: 0; }
+	#menuFold, .is-compact #menuFold { grid-column: 1 / -1; justify-content: flex-start; gap: 10px; margin: 0; padding: 10px 8px; background: transparent; color: var(--ink); font-size: var(--title); font-weight: 700; }
+	#menuFold .icon { display: none; }
+	#menuFold::before, #linkFold::before { content: "›"; transition: transform 0.12s; }
+	#menuFold[aria-expanded="true"]::before, #linkFold[aria-expanded="true"]::before { transform: rotate(90deg); }
+	.group, .tools { display: contents; }
+	.main.is-compact .group, .group-title, .job-desc { display: none; }
+	.btn.job, .btn.job-loop { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; min-width: 0; min-height: 58px; margin: 0; padding: 5px 2px; text-align: center; }
+	.btn.job .chip { width: 24px; height: 24px; background: transparent; }
+	.job-name { font-size: min(12px, 3vw); overflow-wrap: anywhere; }
+
+	/* クイックリンクは、さらに別にたたむ。初めは、たたんでおく */
+	#linkFold { display: flex; grid-column: 1 / -1; justify-content: flex-start; gap: 10px; padding: 8px; border: 0; background: transparent; }
+	.links { display: none; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 0 6px; }
+	.is-open .links { display: grid; }
+	.links .btn { gap: 4px; padding: 4px 6px; font-size: 12px; }
 }
 
 /* 指で操作する端末(iPadなど)。ボタンを押しやすい大きさにする。入力欄は、文字が16pxより小さいと、触れたときに画面が拡大されるので、大きくする */

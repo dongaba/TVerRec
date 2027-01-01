@@ -113,8 +113,9 @@
 				<button type="button" class="btn job" data-job="btnRepair"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobRepair"></span></span></button>
 			</div>
 		</section>
-		<section class="group">
+		<section class="group group-links" id="linkGroup">
 			<h2 class="group-title" data-label="lblLink"></h2>
+			<button type="button" class="btn" id="linkFold" data-label="lblLink" data-icon="none" aria-controls="linkGroup"></button>
 			<div class="links">
 				<button type="button" class="btn" data-open="btnWorkOpen" data-label="btnWorkOpen"></button>
 				<button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button>
@@ -131,11 +132,13 @@
 		<div class="status-row" id="statusRow">
 			<div class="status-main">
 				<p id="lblStatus" class="status" role="status" aria-live="polite"></p>
+				<span class="status-count" id="statusCount" aria-hidden="true"></span>
 				<div id="workProgress" class="work-progress" hidden>
 					<p id="workProgressText"></p>
 					<progress id="workProgressBar" max="1" aria-labelledby="workProgressText"></progress>
 				</div>
 			</div>
+			<button type="button" class="btn" id="statusFold" aria-controls="statusRow"></button>
 			<p id="speed" class="speed" hidden><strong><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> <span id="speedValue"></span></strong><span id="speedCount"></span></p>
 			<label class="power-off" id="powerOff" hidden><input type="checkbox" id="powerOffCheck"> <span data-label="WebPowerOff"></span></label>
 			<button type="button" class="btn" id="powerOffCancel" data-label="WebPowerOffCancel" hidden></button>

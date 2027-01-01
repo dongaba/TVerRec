@@ -179,7 +179,7 @@ test('iPadの縦向きの幅でも、メニューをたためて、実行ログ�
 	await page.context().close();
 });
 
-test('スマートフォンの幅では、上のメニューを右上のボタンにまとめ、たたんだメニューを1行にすること', async () => {
+test('スマートフォンの幅では、上のメニューを右上のボタンにまとめ、処理とクイックリンクを見出しの1行にたためること', async () => {
 	const page = await openPage({ viewport: { width: 390, height: 760 } });
 	const height = (selector) => page.evaluate((target) => document.querySelector(target).getBoundingClientRect().height, selector);
 	assert.ok(await height('.brand') < 110);
@@ -200,13 +200,20 @@ test('スマートフォンの幅では、上のメニューを右上のボタ�
 	assert.equal(await mark(), 'none');
 	await page.evaluate(() => { state.stopped = true; showProposalCount(1); });
 	assert.equal(await mark(), '""');
-	// たたむと1行になり、横に動かして、すべての処理を押せる。実行中は、押せない処理を隠す
+	// 処理とクイックリンクは、名前を見出しに出し、たたむと見出しだけになる
+	assert.equal(await page.textContent('#menuFold'), '処理とクイックリンク');
+	assert.equal(await page.locator('#controls .job:visible').count(), 9);
+	assert.ok(await height('#controls') < 320);
+	assert.equal(await page.evaluate(() => [...document.querySelectorAll('.job')].filter((job) => job.scrollWidth > job.clientWidth).length), 0);
+	// クイックリンクは、初めはたたんであり、開くと、開き直しても残る
+	assert.equal(await page.locator('.links .btn:visible').count(), 0);
+	await page.click('#linkFold');
+	assert.equal(await page.locator('.links .btn:visible').count(), 8);
+	assert.equal(await page.evaluate(() => localStorage.getItem('tverrec.links')), 'open');
 	await page.click('#menuFold');
-	assert.ok(await height('#controls') < 70);
+	assert.ok(await height('#controls') < 60);
+	assert.equal(await page.locator('#controls .group .btn:visible').count(), 0);
 	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
-	assert.equal(await page.locator('#controls [data-job]:visible').count(), 9);
-	await page.evaluate(() => showRunning('btnLoop'));
-	assert.equal(await page.locator('#controls [data-job]:visible').count(), 1);
 	await page.click('#navToggle');
 	await page.click('#btnSetting');
 	await page.waitForSelector('#viewSetting:not([hidden])');
@@ -215,7 +222,34 @@ test('スマートフォンの幅では、上のメニューを右上のボタ�
 	await page.setViewportSize({ width: 1280, height: 854 });
 	assert.ok(await page.isVisible('#btnWiki'));
 	assert.equal(await page.isVisible('#navToggle'), false);
-	assert.equal(await page.evaluate(() => document.querySelector('.brand').lastElementChild.id), 'themeSwitch');
+	assert.equal(await page.isVisible('#linkFold'), false);
+	// 幅が変わった知らせは、少し遅れて届く
+	await page.waitForFunction(() => document.querySelector('.brand').lastElementChild.id === 'themeSwitch');
+	await page.context().close();
+});
+
+test('スマートフォンの幅では、実行中の状態を、処理の名前と件数だけにたためること', async () => {
+	const page = await openPage({ viewport: { width: 390, height: 760 } });
+	assert.equal(await page.isVisible('#statusFold'), false);	// 待機中は、たたむものがない
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...await response.json(), running: 'btnLoop', status: 'ループ処理を実行中 ...', statusKind: 'running', progress: { text: '検証中', count: '82/220', rate: 0.37 }, speed: { bps: 82000000, count: 2 } } });
+	});
+	await page.evaluate(() => refresh());
+	assert.ok(await page.isVisible('#btnKillAll'));
+	await page.click('#statusFold');
+	assert.equal(await page.getAttribute('#statusFold', 'aria-expanded'), 'false');
+	assert.ok(await page.evaluate(() => document.getElementById('statusRow').getBoundingClientRect().height) < 70);
+	assert.equal(await page.textContent('#statusCount'), '82/220');
+	for (const id of ['#lblStatus', '#statusCount', '#workProgressBar']) assert.ok(await page.isVisible(id), id);
+	for (const id of ['#workProgressText', '#speed', '#btnKillAll']) assert.equal(await page.isVisible(id), false, id);
+	// 開き直しても、たたんだまま。広い画面では、たたまない
+	await page.reload();
+	await page.waitForFunction(() => document.getElementById('statusRow').dataset.kind === 'running');
+	assert.equal(await page.isVisible('#btnKillAll'), false);
+	await page.setViewportSize({ width: 1280, height: 854 });
+	assert.ok(await page.isVisible('#btnKillAll'));
+	assert.equal(await page.isVisible('#statusFold'), false);
 	await page.context().close();
 });
 
