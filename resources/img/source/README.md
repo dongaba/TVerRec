@@ -7,6 +7,7 @@
 | `TVerRec-Icon.svg` | アイコン |
 | `TVerRec-Logo.svg` | アイコンと文字(明るい背景用)。文字は図形に変換済み |
 | `TVerRec-Logo-Dark.svg` | アイコンと文字(暗い背景用)。文字は図形に変換済み |
+| `TVerRec-Logo-Readme.svg` | READMEとWikiのロゴ。明るい背景でも暗い背景でも読める。文字は図形に変換済み |
 | `TVerRec-Logo-Text.svg` | 文字を打ち直せる版。[Lexend](https://fonts.google.com/specimen/Lexend)のBold(700)のインストールが必要 |
 
 ## 色
@@ -32,5 +33,6 @@
 | 〃 | `resources/img/TVerRec-Logo-Social.png`(白い背景の中央に、高さ240で配置) | 1280x720 |
 | `TVerRec-Logo-Dark.svg` | `resources/img/TVerRec-Logo-Dark.png` | 1928x512 |
 | 〃 | `resources/img/TVerRec-Logo-Small-Dark.png` | 482x128 |
+| `TVerRec-Logo-Readme.svg` | `resources/img/TVerRec-Logo-Readme.png` | 横はSVGの6倍 |
 
 コマンドで実行したときに表示するロゴは、`src/functions/initialize.ps1`の`$script:logoLines`にある。
