@@ -25,6 +25,7 @@ Invoke-Pester ./test/functions/update_tverrec.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/update_tverrec_launcher.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/update_ffmpeg.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/update_youtube-dl.Tests.ps1 -Output Detailed
+Invoke-Pester ./test/functions/update_jp_ip_list.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/setting_migration_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/user_setting_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_functions.Tests.ps1 -Output Detailed

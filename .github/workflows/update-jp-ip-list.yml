@@ -1,0 +1,46 @@
+name: Update JP IP list
+
+# 日本のIPアドレスの一覧(resources/geoip/jp.csv)を作り直し、変更があれば、dev宛てのPRを作る
+# * 予定の実行には、masterにあるこのファイルが使われる。一覧とスクリプトは、devのものを使う
+# * 一覧が急に大きく減るときや、データを取得できないときは、PRを作らずに失敗する
+# * PRを作るには、リポジトリの設定(Settings > Actions > General)の「Allow GitHub Actions to create and approve pull requests」が必要
+on:
+  schedule:
+    # 毎月2日の4:23(日本時間)
+    - cron: "23 19 1 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: update-jp-ip-list
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Update JP IP list
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v7
+        with:
+          ref: dev
+
+      # ip-api.comの回数の制限(1分15回)に合わせて待つため、10分ほどかかる
+      - name: Update list
+        shell: pwsh
+        run: ./.github/scripts/update_jp_ip_list.ps1 -SummaryPath (Join-Path $env:RUNNER_TEMP 'summary.md')
+
+      - name: Show summary
+        if: always()
+        run: cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/open_jp_ip_list_pr.sh "$RUNNER_TEMP/summary.md"
