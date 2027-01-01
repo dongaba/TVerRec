@@ -88,6 +88,25 @@ Describe 'サムネイル埋め込み設定(embedThumbnail)' {
 		$script:capturedYtdlArgs | Should -Match '--embed-chapters'
 		$script:capturedYtdlArgs | Should -Match '--embed-subs'
 	}
+	It 'Discussionsで案内したyoutube-dlオプション「<_>」を、TVerRecの初期値より後ろに、そのまま渡すこと' -ForEach @(
+		'--no-embed-thumbnail'	# #13
+		'-f "best[height<=480] / bestvideo[height<=480]+bestaudio"'	# #93
+		'-f "bv[height<=720]+ba/b[height<=720]"'	# #292
+	) {
+		# * yt-dlpは後ろの指定を優先する。初期値の--formatや--embed-thumbnailより前に渡すと、案内した指定が効かない
+		$savedOption = $script:ytdlOption
+		try {
+			$script:embedThumbnail = $true
+			$script:ytdlOption = $_
+			Invoke-Ytdl -videoInfo $script:videoInfo 6>$null 3>$null
+			$line = $script:capturedYtdlArgs -join ' '
+			$index = $line.IndexOf($_, [StringComparison]::Ordinal)
+			foreach ($default in '--format ', '--embed-thumbnail') {
+				$line.IndexOf($default, [StringComparison]::Ordinal) | Should -BeGreaterOrEqual 0 -Because $default
+				$index | Should -BeGreaterThan ($line.LastIndexOf($default, [StringComparison]::Ordinal)) -Because $default
+			}
+		} finally { $script:ytdlOption = $savedOption }
+	}
 }
 
 Describe 'yt-dlpのプラグインのディレクトリの指定' {
