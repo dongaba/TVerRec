@@ -596,10 +596,20 @@ Describe '処理の起動・監視・停止' {
 		$deadline = [DateTime]::UtcNow.AddSeconds(20)
 		while (!$script:webBridge.Pending -and ([DateTime]::UtcNow -lt $deadline)) { Update-WebJobState ; Start-Sleep -Milliseconds 20 }
 		(Get-WebStateData).input | Should -BeTrue
+		(Get-WebStateData).inputDone | Should -BeFalse -Because 'ダウンロードを始めていない'
+		$script:webBridge.Finished = $true
+		(Get-WebStateData).inputDone | Should -BeTrue
 		(Invoke-TestWebApi -Method 'POST' -Path '/api/input' -Body @{ text = 'https://tver.jp/episodes/abc' }).Status | Should -Be 200
 		(Get-WebStateData).input | Should -BeFalse
+		(Get-WebStateData).inputDone | Should -BeFalse -Because '入力欄を出していない間は、案内も出さない'
 		Wait-TestWebJob
-		@(@($script:webLog).ForEach({ $_.m })) | Should -Be @('got=https://tver.jp/episodes/abc')
+		# 前の回の結果を、次の回に持ち越さない
+		$script:webBridge.Finished = $true
+		Start-WebJob -Name 'btnInput' | Should -Be 'started'
+		$script:webBridge.Finished | Should -BeFalse
+		$script:webBridge.Queue.Enqueue('次の回')
+		Wait-TestWebJob
+		@(@($script:webLog).ForEach({ $_.m })) | Should -Be @('got=https://tver.jp/episodes/abc', 'got=次の回')
 	}
 
 	It '画面からの要求: 知らない処理は400、実行中の起動は409、実行中の終了は409で断ること' {
@@ -2660,7 +2670,10 @@ Describe 'Read-WebGuiUrlInput' {
 		if (-not $funcAst) { throw 'Read-WebGuiUrlInput の定義が見つかりません' }
 		. ([ScriptBlock]::Create($funcAst.Extent.Text))
 	}
-	BeforeEach { Reset-TestWebGui }
+	BeforeEach {
+		Reset-TestWebGui
+		$script:isDownloadStarted = $false
+	}
 
 	It '入力された文字列を、空白と改行で区切ったURLの配列にして返すこと' {
 		Set-StrictMode -Version Latest
@@ -2720,6 +2733,34 @@ Describe 'Read-WebGuiUrlInput' {
 		$script:toastTexts.Count | Should -Be 1
 		$script:toastAt | Should -BeGreaterThan 60
 		$script:isDownloadStarted | Should -BeFalse
+	}
+
+	It '始めたダウンロードがすべて終わったことを、続いている間は知らせず、終わってから画面に知らせること' {
+		Set-StrictMode -Version Latest
+		function Show-SingleDownloadToast { $script:isDownloadStarted = $false }
+		function Get-YtdlProcessCount { return $(if ($script:sleepCount -lt 60) { 1 } else { 0 }) }
+		$script:sleepCount = 0
+		$script:finishedAt = 0
+		$script:isDownloadStarted = $true
+		# 前に終わった分の案内が残っていても、新しく始めたダウンロードが続いている間は消す
+		$script:webBridge.Finished = $true
+		Mock Start-Sleep { $script:sleepCount++ ; if ($script:webBridge.Finished -and !$script:finishedAt) { $script:finishedAt = $script:sleepCount } ; if ($script:sleepCount -eq 200) { $script:webBridge.Queue.Enqueue('not-url') } }
+		Read-WebGuiUrlInput -Bridge $script:webBridge | Out-Null
+		$script:finishedAt | Should -BeGreaterThan 60
+		# URLではない文字を入れただけなら、ダウンロードは始まっていないので、案内を残す
+		$script:sleepCount = 199
+		Read-WebGuiUrlInput -Bridge $script:webBridge | Out-Null
+		$script:webBridge.Finished | Should -BeTrue
+	}
+
+	It 'ダウンロードを始めていなければ、終わったことを知らせないこと' {
+		Set-StrictMode -Version Latest
+		function Get-YtdlProcessCount { return 0 }
+		$script:sleepCount = 0
+		$script:isDownloadStarted = $false
+		Mock Start-Sleep { $script:sleepCount++ ; if ($script:sleepCount -eq 60) { $script:webBridge.Queue.Enqueue('') } }
+		Read-WebGuiUrlInput -Bridge $script:webBridge | Out-Null
+		$script:webBridge.Finished | Should -BeFalse
 	}
 }
 

@@ -275,7 +275,7 @@ Describe 'download_single.ps1' {
 		Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/download_single.ps1') -Raw | Should -Not -Match 'Windows\.Forms'
 	}
 	It 'ブラウザー版GUIからは、URLを付けて始められたらそのURLを使い、そのあとは画面の入力を待って、待つ間にダウンロードが終われば通知すること' {
-		$bridge = [PSCustomObject]@{ Pending = $false ; Queue = [Collections.Concurrent.ConcurrentQueue[String]]::new() ; PendingSeen = $false ; ToastCount = 0 }
+		$bridge = [PSCustomObject]@{ Pending = $false ; Finished = $false ; Queue = [Collections.Concurrent.ConcurrentQueue[String]]::new() ; PendingSeen = $false ; ToastCount = 0 }
 		$bridge.Queue.Enqueue("https://tver.jp/episodes/epone`nhttps://tver.jp/episodes/eptwo")
 		$global:tvTestBridge = $bridge
 		$global:tvTestSleepCount = 0
@@ -290,6 +290,7 @@ Describe 'download_single.ps1' {
 		@($output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST|ERROR) ' }) -replace '^TOAST .*', 'TOAST') | Should -Be @('DOWNLOAD epone', 'DOWNLOAD eptwo')
 		$bridge.ToastCount | Should -Be 1
 		$bridge.PendingSeen | Should -BeTrue
+		$bridge.Finished | Should -BeTrue
 		$bridge.Pending | Should -BeFalse
 	}
 	It 'TVerのURLから番組が分からないときは警告し、ダウンロード先がなければ、理由を表示して終わること' {

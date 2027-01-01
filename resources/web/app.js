@@ -405,6 +405,8 @@ function applyState(data) {
 	showInputPanel(data.input);
 	showProposalCount(data.proposals);
 	showConnectionCount(data.connections);
+	// 始めたダウンロードがすべて終わったら、入力欄の上に、続けるか終えるかの案内を出す
+	$('inputDone').hidden = !data.inputDone;
 	// ページを開き直したときや、ほかの端末で始めた移動も表示する
 	if (data.moving && !move.isMoving) watchMove();
 	showNotices(data.notices || []);

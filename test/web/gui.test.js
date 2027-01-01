@@ -425,6 +425,32 @@ test('AIが提案した対象外リストの行を、画面で確かめてから
 });
 
 // 同じ名前の関数があると、エラーにならずに、後の関数が前の関数を置き換える
+test('個別ダウンロードの入力欄で、ダウンロードが終わったときだけ案内を出し、終えるボタンで終わらせること', async () => {
+	const page = await openPage();
+	const answer = { input: true, inputDone: false };
+	const sent = [];
+	// 待ち受けが返す状態のうち、入力待ちかどうかだけを差し替える
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...(await response.json()), ...answer } });
+	});
+	await page.route('**/api/input', async (route) => { sent.push(route.request().postDataJSON()); answer.input = false; await route.fulfill({ json: { ok: true } }); });
+	await page.waitForSelector('#inputPanel:not([hidden])');
+	assert.equal(await page.textContent('#inputFinish'), '個別ダウンロードを終える');
+	assert.equal(await page.isVisible('#inputDone'), false);
+	await page.fill('#inputUrls', 'https://tver.jp/episodes/ep');
+	answer.inputDone = true;
+	await page.waitForSelector('#inputDone:not([hidden])');
+	assert.match(await page.textContent('#inputDone'), /終わりました.*「個別ダウンロードを終える」/);
+	assert.equal(await page.inputValue('#inputUrls'), 'https://tver.jp/episodes/ep');
+	answer.inputDone = false;
+	await page.waitForSelector('#inputDone', { state: 'hidden' });
+	await page.click('#inputFinish');
+	await page.waitForSelector('#inputPanel', { state: 'hidden' });
+	assert.deepEqual(sent, [{ text: '' }]);
+	await page.context().close();
+});
+
 test('画面のスクリプトに、同じ名前の関数がないこと', () => {
 	const source = fs.readFileSync(path.join(root, 'resources', 'web', 'app.js'), 'utf8');
 	const names = [...source.matchAll(/^(?:async )?function (\w+)/gm)].map(([, name]) => name);

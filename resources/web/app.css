@@ -241,8 +241,11 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 /* 個別ダウンロードのURL入力欄 */
 .input-panel { display: flex; flex-direction: column; gap: 8px; margin: 0 14px 12px; padding: 12px 14px 14px; border: 1.5px solid var(--brand-strong); border-radius: var(--radius-s); }
 .input-panel label { font-weight: 600; }
+.input-done { margin: 0; padding: 8px 12px; border-radius: var(--radius-s); background: var(--btn); font-weight: 600; }
+.input-done[hidden] { display: none; }
 .input-panel textarea, .dialog textarea, #diagReport { width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: 13px/1.5 var(--mono); resize: vertical; }
-.input-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.input-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.input-buttons .btn { white-space: nowrap; }
 
 /* 設定画面 */
 .setting { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 0 20px; padding: 20px 28px 0; }

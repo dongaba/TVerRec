@@ -161,8 +161,9 @@ function Initialize-WebGuiState {
 	$script:webMcpDisk = $null
 	# 個別ダウンロードのURL入力を、処理(スレッドジョブ)と画面の間で受け渡すための入れ物(同じプロセスの中で共有する)
 	$script:webBridge = [Hashtable]::Synchronized(@{
-			Pending = $false
-			Queue   = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
+			Pending  = $false
+			Finished = $false
+			Queue    = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
 		})
 	# 先に保存するよう頼まれた番組の、エピソードIDの待ち行列(処理と共有する)と、画面とAIに見せるための番組名
 	$script:webSaveQueue = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
@@ -461,6 +462,7 @@ function Get-WebStateData {
 		powerOff    = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
 		proposals   = $script:webProposals.Count
 		connections = Get-WebConnectionCount
+		inputDone   = [Boolean]($script:webBridge.Pending -and $script:webBridge.Finished)
 		moving      = Test-WebVideoMoving
 		notices     = @(Get-WebNotice)
 	}
