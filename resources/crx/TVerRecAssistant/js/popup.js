@@ -68,11 +68,11 @@ function showStatus(text) {
 function showResult(result) {
 	// TVer IDにログイン中はmember_sidのみ、未ログインの場合はplatform_uidとplatform_tokenを使用する
 	if (result.login && result.sid) {
-		$("status").textContent = "TVer IDにログイン中です。member_sid を user_settings.ps1 に設定してください。";
+		$("status").textContent = "TVer IDにログイン中です。member_sid を user_setting.ps1 に設定してください。";
 		$("sid").textContent = `member_sid : ${result.sid}`;
 		currentText = `$script:myMemberSID = '${result.sid}'`;
 	} else if (!result.login && result.uid && result.token) {
-		$("status").textContent = "未ログインです。platform_uid と platform_token を user_settings.ps1 に設定してください。";
+		$("status").textContent = "未ログインです。platform_uid と platform_token を user_setting.ps1 に設定してください。";
 		$("uid").textContent = `platform_uid : ${result.uid}`;
 		$("token").textContent = `platform_token : ${result.token}`;
 		currentText = `$script:myPlatformUID = '${result.uid}'\n$script:myPlatformToken = '${result.token}'`;
@@ -144,7 +144,7 @@ $("copy").addEventListener("click", async () => {
 		await navigator.clipboard.writeText(currentText);
 		$("copy").textContent = "コピーしました";
 		setTimeout(() => {
-			$("copy").textContent = "user_settings.ps1用にコピー";
+			$("copy").textContent = "user_setting.ps1用にコピー";
 		}, 1500);
 	} catch (e) {
 		showStatus(`コピーに失敗しました。${e}`);

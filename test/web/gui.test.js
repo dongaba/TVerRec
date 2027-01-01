@@ -699,6 +699,9 @@ test('ほかの端末のClaude用の中継は、TVerRecの応答をそのまま�
 		reply = () => [502, ''];
 		answers = await askBundle(dir, askAll);
 		assert.match(answers[2].result.content[0].text, /Tailscaleにつながっているか/);
+		// 知らない名前の要求には、JavaScriptにもとからある名前(constructorなど)でも、知らないと答える
+		answers = await askBundle(dir, [{ id: 1, method: 'unknown' }, { id: 2, method: 'constructor' }]);
+		assert.deepEqual(answers.map(({ error }) => error?.code), [-32601, -32601]);
 		// TVerRecが答えないままでも、つなぐときの要求には、Claudeが待つのをやめる前に応答を返す
 		const started = Date.now();
 		reply = () => null;
