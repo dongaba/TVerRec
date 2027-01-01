@@ -33,6 +33,7 @@ Write-Host ('　テスト対象の読み込みを行いました')
 $script:downloadBaseDir = Join-Path $TestDrive 'download'
 $script:sortVideoByMedia = $false
 $script:sortVideoBySeries = $false
+$script:addSeriesIdToDir = $false
 $script:addSeriesName = $false
 $script:addSeasonName = $false
 $script:addBroadcastDate = $false

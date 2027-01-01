@@ -257,14 +257,15 @@ Describe 'AI専用の窓口' {
 		}
 
 		It '24時間の間の本数と、検証に失敗した本数を数えること' {
-			$line = { Param ($Hours, $Kind, $Id) '"{0}","{1}","https://tver.jp/episodes/{2}","k","番組A","第1話","局","1","60"' -f [DateTime]::Now.AddHours(-$Hours).ToString('yyyy-MM-dd HH:mm:ss'), $Kind, $Id }
+			$now = [DateTime]::Now	# 途中で分が変わっても、記録と期待する値がずれないように、1回だけ調べる
+			$line = { Param ($Hours, $Kind, $Id) '"{0}","{1}","https://tver.jp/episodes/{2}","k","番組A","第1話","局","1","60"' -f $now.AddHours(-$Hours).ToString('yyyy-MM-dd HH:mm:ss'), $Kind, $Id }
 			[System.IO.File]::WriteAllText($script:statsFilePath, ((@('"time","event","videoPage","keyword","series","title","media","size","duration"', (& $line 30 'download' 'e1'), (& $line 3 'download' 'e2'), (& $line 2 'download' 'e3'), (& $line 1 'ng' 'e2')) -join "`n") + "`n"))
 			$script:webRunning = 'btnLoop'
 			$script:webActiveAt = [DateTime]::UtcNow
 			$data = (Invoke-TestTool -Name 'check_health').Data
 			$data.downloads_24h | Should -Be 2
 			$data.validation_failed_24h | Should -Be 1
-			$data.last_download | Should -Be ([DateTime]::Now.AddHours(-2).ToString('yyyy-MM-dd HH:mm'))
+			$data.last_download | Should -Be ($now.AddHours(-2).ToString('yyyy-MM-dd HH:mm'))
 			$data.reasons | Should -Be 'validation_failed_in_24h'
 		}
 	}

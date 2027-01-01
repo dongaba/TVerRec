@@ -87,6 +87,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 :root:not([data-theme="dark"]) .logo-dark, :root[data-theme="dark"] .logo-light { display: none; }
 .brand-meta { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: baseline; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .top-nav { flex: none; display: flex; gap: 2px; }
+.nav-more { display: contents; }
+#navToggle { display: none; }
 .top-nav .btn { padding: 6px 10px; background: transparent; font-weight: 400; white-space: nowrap; }
 .top-nav .btn:hover:not(:disabled) { background: var(--btn); }
 
@@ -164,6 +166,9 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .work-progress ::-webkit-progress-bar { background: var(--line-strong); }
 .work-progress ::-webkit-progress-value { background: var(--brand-strong); }
 .work-progress ::-moz-progress-bar { background: var(--brand-strong); }
+.speed { flex: none; color: var(--selected-ink); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+.speed[hidden] { display: none; }
+.speed strong { display: block; font-size: var(--title-view); line-height: 1.25; }
 .status-row[data-kind="stopped"] .status { color: var(--log-Warning); }
 
 /* 終わったら電源を切る(実行中だけ表示する) */
@@ -176,7 +181,24 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 #btnKillAll:hover:not(:disabled) { background: var(--brand-deep); }
 #btnKillAll:disabled { display: none; }
 
+/* 状態とクイックリンクをたたむボタンと、たたんだときに出す件数。スマートフォンの幅だけで使う */
+#statusFold, .status-count, #linkFold { display: none; }
+
 @keyframes pulse { 50% { opacity: 0.25; } }
+
+/* 裏で動いている処理を待つ間の表示(app.jsのsetBusy)。文の前と、押したボタンの中に、回る印を出す */
+.is-busy:not(:empty, button)::before, span.is-busy:empty::before, button.is-busy::after { content: ""; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 0.5em; border: 2px solid; border-right-color: transparent; border-radius: 50%; vertical-align: -0.15em; animation: spin 0.8s linear infinite; }
+span.is-busy:empty::before { margin: 0; }
+button.is-busy, button.is-busy:disabled { position: relative; color: transparent; }
+button.is-busy > * { opacity: 0; }
+button.is-busy::after { position: absolute; inset: 0; margin: auto; color: var(--ink); }
+button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #fff; }
+/* 中身が空の一覧には、流れる仮の枠を出す。前の中身が残っているときは、薄くする */
+:is(.diag-list, .stats-body, .video-list, #moveBody, #kwGroups).is-busy { opacity: 0.5; }
+:is(.diag-list, .stats-body, .video-list, #moveBody, #kwGroups).is-busy::before { content: none; }
+:is(.diag-list, .stats-body, .video-list, #moveBody, #kwGroups).is-busy:empty { display: block; height: 168px; margin: 12px; opacity: 1; border-radius: var(--radius-s); background: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--ink) 14%, transparent) 50%, transparent 65%) 0 0 / 300% 100% var(--btn); mask: repeating-linear-gradient(var(--ink) 0 32px, transparent 32px 45.3px); animation: shimmer 1.5s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
@@ -216,6 +238,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .process-row { display: flex; gap: 12px; align-items: baseline; min-height: 28px; padding: 3px 0; }
 .process-name { flex: none; color: var(--ink); font-weight: 600; }
 .process-target { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.process-speed { flex: none; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .process-id, .process-time { flex: none; font-variant-numeric: tabular-nums; }
 .process-time { min-width: 4.5em; text-align: right; }
 
@@ -237,8 +260,11 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 /* 個別ダウンロードのURL入力欄 */
 .input-panel { display: flex; flex-direction: column; gap: 8px; margin: 0 14px 12px; padding: 12px 14px 14px; border: 1.5px solid var(--brand-strong); border-radius: var(--radius-s); }
 .input-panel label { font-weight: 600; }
+.input-done { margin: 0; padding: 8px 12px; border-radius: var(--radius-s); background: var(--btn); font-weight: 600; }
+.input-done[hidden] { display: none; }
 .input-panel textarea, .dialog textarea, #diagReport { width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: 13px/1.5 var(--mono); resize: vertical; }
-.input-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.input-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.input-buttons .btn { white-space: nowrap; }
 
 /* 設定画面 */
 .setting { flex: 1; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 0 20px; padding: 20px 28px 0; }
@@ -355,6 +381,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .kw-list label:hover { background: var(--btn); }
 .kw-list span { min-width: 0; overflow-wrap: anywhere; }
 .kw-list small { color: var(--muted); font-size: 12px; }
+.kw-list .kw-num { flex: none; margin-left: auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.kw-list .kw-num.is-zero { opacity: .7; }
 #kwFavorite { grid-template-columns: 1fr; }
 #kwFoundText { margin-top: 10px; }
 #kwConnectOpen { margin-top: 10px; }
@@ -650,7 +678,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 }
 
 /* 移動中、接続中、AIからの提案のボタンが出ているときは、もっと広い幅でも1段に収まらない */
-@media (max-width: 1800px) {
+@media (min-width: 1361px) and (max-width: 1800px) {
 	.brand:has(#btnMoving:not([hidden]), #btnConnection:not([hidden]), #btnProposal:not([hidden])) { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
 	.brand:has(#btnMoving:not([hidden]), #btnConnection:not([hidden]), #btnProposal:not([hidden])) .top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
 	.brand:has(#btnMoving:not([hidden]), #btnConnection:not([hidden]), #btnProposal:not([hidden])) .top-tabs { margin-right: auto; padding-right: 0; border-right: 0; }
@@ -674,6 +702,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.work { display: contents; }
 	.status-row { order: 1; position: sticky; top: 8px; z-index: 2; flex-wrap: wrap; }
 	.status-row > :first-child { flex: 1 1 100%; }
+	.speed { display: flex; flex: 1 1 100%; gap: 8px; align-items: baseline; }
+	.speed[hidden] { display: none; }
 	.controls { order: 2; overflow: visible; padding: 14px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
 
 	/* たたんだメニューは、アイコンを横に並べた帯にする(iPadの縦向きなどで、実行ログの場所を広く取る) */
@@ -693,6 +723,55 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.item .field:not(.is-short), .connect .field { max-width: none; }
 	.setting-head { flex-wrap: wrap; }
 	.setting-file { flex-basis: 100%; }
+}
+
+/* スマートフォンの幅。上のメニューは、主な画面のタブだけを残し、ほかは右上のボタンで開く(配色の切り替えも、app.jsが中に移す) */
+@media (max-width: 600px) {
+	.brand.has-nav { position: relative; gap: 0 8px; padding: 6px 12px 0; }
+	.has-nav #navToggle { display: inline-flex; order: 2; flex: none; justify-content: center; position: relative; min-width: 44px; min-height: 44px; }
+	#navToggle .icon { width: 22px; height: 22px; }
+
+	/* 返事や確認を待つもの(AIからの提案、許可待ちの端末、移動中)があるときの印 */
+	.brand:has(.nav-more .btn-primary:not([hidden])) #navToggle::after { content: ""; position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--brand-strong); }
+	.brand .top-tabs { flex: 1; margin: 0; gap: 0; }
+	.top-tabs .btn { flex: 1 1 auto; justify-content: center; padding: 6px 4px; }
+	.nav-more { display: none; position: absolute; top: 54px; right: 10px; z-index: 20; flex-direction: column; gap: 2px; width: min(270px, calc(100vw - 20px)); padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); box-shadow: 0 12px 32px rgb(0 0 0 / 35%); }
+	.nav-more.is-open { display: flex; }
+	.nav-more .btn { justify-content: flex-start; width: 100%; padding: 8px 12px; }
+	.nav-more .theme-switch { margin-top: 4px; }
+	.nav-more .theme-switch button { flex: 1; }
+
+	/* 実行中の状態は、処理の名前、件数、進み具合の棒だけにたたむ。強制停止は、広げてから押す */
+	.status-row[data-kind="running"] { position: sticky; }
+	[data-kind="running"] .status { padding-right: 36px; }
+	[data-kind="running"] #statusFold { display: inline-flex; position: absolute; top: 2px; right: 4px; justify-content: center; min-width: 44px; padding: 0; background: transparent; color: var(--selected-ink); font-size: 20px; }
+	#statusFold::before { content: "›"; transition: transform 0.12s; }
+	#statusFold[aria-expanded="true"]::before { transform: rotate(90deg); }
+	.is-folded[data-kind="running"] { padding-block: 10px; }
+	.is-folded[data-kind="running"] .status-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+	.is-folded[data-kind="running"] .status { padding: 0; }
+	.is-folded[data-kind="running"] .status-count { display: inline; flex: 1; padding-right: 36px; color: var(--selected-ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+	.is-folded[data-kind="running"] .work-progress { flex: 1 1 100%; margin: 0; }
+	.is-folded[data-kind="running"] :is(#workProgressText, .speed, .power-off, #btnKillAll) { display: none; }
+
+	/* 処理とクイックリンクは、見出しの1行にたたむ。広げると、処理を3列のアイコンと名前で並べる(まとまりの見出しと説明は省く) */
+	.controls, .main.is-compact .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0 10px 6px; }
+	.main.is-compact .controls { padding-bottom: 0; }
+	#menuFold, .is-compact #menuFold { grid-column: 1 / -1; justify-content: flex-start; gap: 10px; margin: 0; padding: 10px 8px; background: transparent; color: var(--ink); font-size: var(--title); font-weight: 700; }
+	#menuFold .icon { display: none; }
+	#menuFold::before, #linkFold::before { content: "›"; transition: transform 0.12s; }
+	#menuFold[aria-expanded="true"]::before, #linkFold[aria-expanded="true"]::before { transform: rotate(90deg); }
+	.group, .tools { display: contents; }
+	.main.is-compact .group, .group-title, .job-desc { display: none; }
+	.btn.job, .btn.job-loop { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; min-width: 0; min-height: 58px; margin: 0; padding: 5px 2px; text-align: center; }
+	.btn.job .chip { width: 24px; height: 24px; background: transparent; }
+	.job-name { font-size: min(12px, 3vw); overflow-wrap: anywhere; }
+
+	/* クイックリンクは、さらに別にたたむ。初めは、たたんでおく */
+	#linkFold { display: flex; grid-column: 1 / -1; justify-content: flex-start; gap: 10px; padding: 8px; border: 0; background: transparent; }
+	.links { display: none; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 0 6px; }
+	.is-open .links { display: grid; }
+	.links .btn { gap: 4px; padding: 4px 6px; font-size: 12px; }
 }
 
 /* 指で操作する端末(iPadなど)。ボタンを押しやすい大きさにする。入力欄は、文字が16pxより小さいと、触れたときに画面が拡大されるので、大きくする */

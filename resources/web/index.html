@@ -30,6 +30,7 @@
 	<symbol id="i-table" viewBox="0 0 24 24"><path d="M4.5 4.5h15a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-13a1 1 0 0 1 1-1z"/><path d="M3.5 9.5h17"/><path d="M3.5 14.5h17"/><path d="M9.5 9.5v10"/></symbol>
 	<symbol id="i-history" viewBox="0 0 24 24"><path d="M4.6 8a8.5 8.5 0 1 1-1.1 4"/><path d="M4 3.8V8.3h4.5"/><path d="M12 7.5V12l3.2 2"/></symbol>
 	<symbol id="i-settings-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/><path d="M10 11.5L7.8 14.5l2.2 3"/><path d="M14 11.5l2.2 3-2.2 3"/></symbol>
+	<symbol id="i-nav" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></symbol>
 	<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9"/><path d="M18 7h2"/><path d="M15.5 4.7a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z"/><path d="M4 17h2"/><path d="M11 17h9"/><path d="M8.5 14.7a2.3 2.3 0 1 0 0 4.6 2.3 2.3 0 0 0 0-4.6z"/></symbol>
 	<symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.4 3.5 4.7v13.5c3.5-.3 6.5.3 8.5 1.8 2-1.5 5-2.1 8.5-1.8V4.7C17 4.4 14 5 12 6.5z"/><path d="M12 6.5V20"/></symbol>
 	<symbol id="i-guide" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M15.8 8.2l-2.3 5.3-5.3 2.3 2.3-5.3z"/></symbol>
@@ -64,20 +65,23 @@
 	<img class="logo-light" src="/logo.png" alt="TVerRec" width="151" height="40">
 	<img class="logo-dark" src="/logo-dark.png" alt="TVerRec" width="151" height="40">
 	<div class="brand-meta"><span id="hostName"></span><span id="lblVersion"></span></div>
+	<button type="button" class="btn" id="navToggle" data-label="WebNavMenu" data-icon="only" aria-expanded="false" aria-controls="navMore"></button>
 	<nav class="top-nav">
 		<div class="top-tabs">
 			<button type="button" class="btn" id="btnMain" data-label="WebTabMain"></button>
 			<button type="button" class="btn" id="btnVideo" data-label="WebVideoOpen"></button>
 			<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
 		</div>
-		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
-		<button type="button" class="btn btn-primary" id="btnProposal" hidden></button>
-		<button type="button" class="btn btn-primary" id="btnMoving" hidden></button>
-		<button type="button" class="btn" id="btnConnection" hidden></button>
-		<button type="button" class="btn" id="btnMcp" data-label="McpOpen" hidden></button>
-		<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
-		<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
-		<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
+		<div class="nav-more" id="navMore">
+			<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
+			<button type="button" class="btn btn-primary" id="btnProposal" hidden></button>
+			<button type="button" class="btn btn-primary" id="btnMoving" hidden></button>
+			<button type="button" class="btn" id="btnConnection" hidden></button>
+			<button type="button" class="btn" id="btnMcp" data-label="McpOpen" hidden></button>
+			<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
+			<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
+			<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
+		</div>
 	</nav>
 	<div class="theme-switch" id="themeSwitch" role="group" data-aria-label="WebTheme">
 		<button type="button" data-theme-choice="auto" data-label="WebThemeAuto" data-icon="only"></button>
@@ -109,8 +113,9 @@
 				<button type="button" class="btn job" data-job="btnRepair"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobRepair"></span></span></button>
 			</div>
 		</section>
-		<section class="group">
+		<section class="group group-links" id="linkGroup">
 			<h2 class="group-title" data-label="lblLink"></h2>
+			<button type="button" class="btn" id="linkFold" data-label="lblLink" data-icon="none" aria-controls="linkGroup"></button>
 			<div class="links">
 				<button type="button" class="btn" data-open="btnWorkOpen" data-label="btnWorkOpen"></button>
 				<button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button>
@@ -127,11 +132,14 @@
 		<div class="status-row" id="statusRow">
 			<div class="status-main">
 				<p id="lblStatus" class="status" role="status" aria-live="polite"></p>
+				<span class="status-count" id="statusCount" aria-hidden="true"></span>
 				<div id="workProgress" class="work-progress" hidden>
 					<p id="workProgressText"></p>
 					<progress id="workProgressBar" max="1" aria-labelledby="workProgressText"></progress>
 				</div>
 			</div>
+			<button type="button" class="btn" id="statusFold" aria-controls="statusRow"></button>
+			<p id="speed" class="speed" hidden><strong><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg> <span id="speedValue"></span></strong><span id="speedCount"></span></p>
 			<label class="power-off" id="powerOff" hidden><input type="checkbox" id="powerOffCheck"> <span data-label="WebPowerOff"></span></label>
 			<button type="button" class="btn" id="powerOffCancel" data-label="WebPowerOffCancel" hidden></button>
 			<button type="button" class="btn" id="btnKillAll" data-label="btnKillAll" data-icon="none" disabled></button>
@@ -159,6 +167,7 @@
 			</div>
 			<p class="notice support-hint" id="supportHint" data-label="WebSupportHint" role="status" hidden></p>
 			<form id="inputPanel" class="input-panel" hidden>
+				<p class="input-done" id="inputDone" data-label="WebInputDone" role="status" hidden></p>
 				<label for="inputUrls" data-label="SingleDownloadGUIMessage"></label>
 				<textarea id="inputUrls" rows="3" spellcheck="false" autocomplete="off" placeholder="https://tver.jp/episodes/..."></textarea>
 				<div class="input-buttons">
@@ -250,7 +259,7 @@
 			<button type="button" class="btn btn-small" id="videoRebuild" data-label="WebVideoRebuild"></button>
 		</div>
 		<div class="video-filters" id="videoFilters" hidden></div>
-		<p class="video-status" id="videoStatus" hidden></p>
+		<p class="video-status is-busy" id="videoStatus" hidden></p>
 		<div class="video-watchlist" id="videoWatchList" hidden>
 			<div class="video-chapters-head">
 				<h4 id="videoWatchListName"></h4>
@@ -337,6 +346,7 @@
 			<div id="keywordPicker">
 				<h2 data-label="WebKeywordTitle"></h2>
 				<p data-label="WebKeywordIntro"></p>
+				<p data-label="WebKeywordEpisodesText"></p>
 				<p class="notice" id="kwCount" role="status"></p>
 				<details class="notice kw-missing" id="kwMissingBox" hidden>
 					<summary><span data-label="WebKeywordMissingTitle"></span> <span id="kwMissingCount"></span></summary>
@@ -557,7 +567,7 @@
 		<h3 data-label="WebMoveOpen"></h3>
 		<p data-label="WebMoveText"></p>
 		<div id="moveProgress" class="work-progress" hidden>
-			<span id="moveProgressText"></span>
+			<span id="moveProgressText" class="is-busy"></span>
 			<progress id="moveProgressBar" max="1" value="0" aria-labelledby="moveProgressText"></progress>
 		</div>
 		<p id="moveNote" role="status"></p>

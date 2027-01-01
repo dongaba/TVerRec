@@ -170,6 +170,71 @@ function Get-WebMissingKeyword {
 }
 
 #----------------------------------------------------------------------
+# キーワードごとの番組の数
+#----------------------------------------------------------------------
+function Get-WebKeywordCount {
+	<#
+		.SYNOPSIS
+			キーワードに合う番組の数のうち、分かっているものを返します。残りは、裏で1つずつ調べます。
+
+		.DESCRIPTION
+			画面は、すべての数が分かるまで、残りのキーワードを渡して、この関数をくり返し呼び出します。
+			調べるのは別のスレッド(gui_count_keyword.ps1)なので、この関数はすぐに終わります。呼び出されなくなると、調べるのをやめます。
+			調べた結果は30分間使い回します。
+
+		.PARAMETER Keyword
+			数を知りたいキーワード。先のものから順に調べます。
+
+		.PARAMETER Start
+			画面を開いて最初の呼び出しかどうか。前に失敗したキーワードを、もう一度調べます。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			counts(キーワードごとの番組の数。調べられなかったものは-1。まだのものは含まない)、stopped(調べられないので、やめたか)。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][String[]]$Keyword,
+		[Switch]$Start
+	)
+	$state = $script:webKeywordCount
+	$shared = $state.Shared
+	$isEnded = ($null -ne $state.Job) -and ([String]$state.Job.State -in 'Completed', 'Failed', 'Stopped')
+	# 初期化などの例外で終わったときは、画面を開き直すまで、くり返さない
+	$isFailed = $isEnded -and ([String]$state.Job.State -ne 'Completed')
+	if ($isEnded -and (!$isFailed -or $Start)) { Remove-Job -Job $state.Job -Force ; $state.Job = $null ; $isFailed = $false }
+	if ($Start) {
+		foreach ($key in @($shared.Found.Keys)) { if (($shared.Found[$key].Count -lt 0) -or (([DateTime]::UtcNow - $shared.Found[$key].At).TotalMinutes -ge 30)) { $shared.Found.Remove($key) } }
+		$shared.IsBlocked = $false
+		# 画面が渡すキーワードは、行の最初の語だけなので、空白の後に続く語やジャンルの条件を、ファイルの行から補う
+		$state.Rule = @{}
+		$file = Get-WebFileContent -Name 'btnKeywordOpen'
+		if ($file.exists) {
+			foreach ($line in ($file.text -split '\r\n|\r|\n')) {
+				$entry = ConvertFrom-WebKeywordLine -Line $line
+				if (($null -eq $entry) -or ($state.Rule.ContainsKey($entry.Keyword) -and !$entry.Enabled)) { continue }
+				$rest = (($line -replace '^\s*#+\s*', '').Trim() -split '#', 2)[0] -replace '^\S+', ''
+				$state.Rule[$entry.Keyword] = ('{0} {1}' -f $entry.Keyword, ($rest -replace '\s+', ' ').Trim()).Trim()
+			}
+		}
+	}
+	$counts = [System.Collections.Specialized.OrderedDictionary]::new([StringComparer]::Ordinal)
+	$queue = [System.Collections.Generic.List[String]]::new()
+	foreach ($item in $Keyword) {
+		$query = if ($state.Rule.ContainsKey($item)) { $state.Rule[$item] } else { $item }
+		$found = $shared.Found[$query]
+		if ($null -ne $found) { $counts[$item] = $found.Count } else { $queue.Add($query) }
+	}
+	$shared.Queue = $queue.ToArray()
+	$shared.AskedAt = [DateTime]::UtcNow
+	$isStopped = $isFailed -or $shared.IsBlocked -or (Test-WebSettingRequired)
+	if (($queue.Count -gt 0) -and !$isStopped -and ($null -eq $state.Job)) {
+		$state.Job = Start-ThreadJob -Name 'keywordcount' -ArgumentList (Join-Path $script:scriptRoot 'gui/gui_count_keyword.ps1'), $shared -ScriptBlock { & $args[0] -Shared $args[1] *>$null }
+	}
+	return [Ordered]@{ counts = $counts ; stopped = $isStopped }
+}
+
+#----------------------------------------------------------------------
 # マイページを読むための認証情報があるか
 #----------------------------------------------------------------------
 function Test-WebMyPageSetting {

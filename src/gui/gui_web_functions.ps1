@@ -161,8 +161,9 @@ function Initialize-WebGuiState {
 	$script:webMcpDisk = $null
 	# 個別ダウンロードのURL入力を、処理(スレッドジョブ)と画面の間で受け渡すための入れ物(同じプロセスの中で共有する)
 	$script:webBridge = [Hashtable]::Synchronized(@{
-			Pending = $false
-			Queue   = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
+			Pending  = $false
+			Finished = $false
+			Queue    = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
 		})
 	# 先に保存するよう頼まれた番組の、エピソードIDの待ち行列(処理と共有する)と、画面とAIに見せるための番組名
 	$script:webSaveQueue = [System.Collections.Concurrent.ConcurrentQueue[String]]::new()
@@ -172,6 +173,8 @@ function Initialize-WebGuiState {
 	# 運営からのお知らせ。Atは、控えを読んだ日時、Itemsは、画面に出すお知らせ、Jobは、取得し直している処理
 	$script:webNotice = @{ At = [DateTime]::MinValue ; IsEnabled = $false ; Items = @() ; Job = $null }
 	$script:webExpiringJob = $null
+	# キーワードごとの番組の数(gui_web_keyword_functions.ps1)。Sharedは、調べている処理と共有する入れ物、Ruleは、ファイルの行の、コメントを除いた内容
+	$script:webKeywordCount = @{ Job = $null ; Rule = @{} ; Shared = [Hashtable]::Synchronized(@{ Queue = @() ; AskedAt = [DateTime]::MinValue ; Found = [Hashtable]::Synchronized(@{}) ; IsBlocked = $false }) }
 	$script:webProposals = [System.Collections.Generic.List[Object]]::new()
 	$script:webSavedEpisode = $null
 	$script:webVideoItems = $null
@@ -185,6 +188,8 @@ function Initialize-WebGuiState {
 	$script:webProgress = New-WebProgressHolder
 	# 実行中のプロセスの一覧(gui_web_process_functions.ps1)。少しの間、使い回す
 	$script:webProcessCache = $null
+	# ダウンロードの速度の計算(gui_web_process_functions.ps1)。Samplesは、番組ごとの、調べた日時と大きさ、Ratesは、計算した速度、Knownは、調べ終わった分割ファイルの大きさ、NextAtは、次に調べる日時、StartedAtとBackgroundは、裏で調べている処理
+	$script:webDownloadRate = @{ Samples = @{} ; Rates = @{} ; Known = @{} ; NextAt = [DateTime]::MinValue ; StartedAt = [DateTime]::MinValue ; Background = $null }
 }
 
 #----------------------------------------------------------------------
@@ -421,7 +426,7 @@ function Get-WebStateData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff、proposals(確認を待っている、AIからの提案の数)、connections(つないでいる端末とAIの数)、moving(視聴済みの番組を移動している途中かどうか)。
+			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、speed(ダウンロードの速度)、input、powerOff、proposals(確認を待っている、AIからの提案の数)、connections(つないでいる端末とAIの数)、moving(視聴済みの番組を移動している途中かどうか)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -452,10 +457,12 @@ function Get-WebStateData {
 		status      = if ($script:webStatusKey) { [String]$script:msg.($script:webStatusKey) } else { '' }
 		statusKind  = [String]$script:webStatusKind
 		progress    = Get-WebProgressData
+		speed       = Get-WebDownloadSpeedData
 		input       = [Boolean]$script:webBridge.Pending
 		powerOff    = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
 		proposals   = $script:webProposals.Count
 		connections = Get-WebConnectionCount
+		inputDone   = [Boolean]($script:webBridge.Pending -and $script:webBridge.Finished)
 		moving      = Test-WebVideoMoving
 		notices     = @(Get-WebNotice)
 	}

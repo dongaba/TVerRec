@@ -17,7 +17,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	# 設定画面の項目の定義が、本編ではない番組の種類(選択肢)を読むために使う
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
-	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
+	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_process_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	# Tailscaleのコマンドの代わり。serveの設定は、本物と同じ形のJSONで、ファイルに残す
@@ -440,6 +440,8 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$windows = ($remotes.Where({ $_.id -eq 'ClaudeWindows' })[0].text | ConvertFrom-Json).mcpServers.tverrec
 			$windows.command | Should -Be 'cmd'
 			$windows.args | Should -Be @('/c', 'npx', '-y', 'mcp-remote@0.1.38', $url)
+			$remotes.Where({ $_.id -eq 'GrokBuild' })[0].text | Should -Be ('grok mcp add --transport http tverrec {0}' -f $url)
+			($remotes.Where({ $_.id -eq 'LmStudio' })[0].text | ConvertFrom-Json).mcpServers.tverrec.url | Should -Be $url
 		}
 
 		It 'Claude用の配布ファイルに、ほかの端末ではURLを、このPCではコマンドを入れること' {

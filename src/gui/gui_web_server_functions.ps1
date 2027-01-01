@@ -500,6 +500,11 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
+		'POST /api/keyword/count' {
+			# 1行に収まるキーワードだけを受け付ける
+			$keywords = @(@($body['keywords']).Where({ ($_ -is [String]) -and ($_ -match '\A[^\s#]+\z') }) | Select-Object -First 500)
+			return (New-WebJsonResponse -Data (Get-WebKeywordCount -Keyword $keywords -Start:($body['start'] -eq $true)))
+		}
 		'POST /api/keyword/find' {
 			$text = ([String]$body['text']).Trim()
 			# アドレスでなければ、番組名として検索する

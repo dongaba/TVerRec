@@ -86,13 +86,13 @@ while ($true) {
 	$nextStartText = $nextStart.ToString($(if ($nextStart.Date -eq (Get-Date).Date) { 'H:mm' } else { 'M/d H:mm' }), [CultureInfo]::InvariantCulture)
 	Write-Output ($script:msg.LoopWaiting -f (Format-WaitMinute -Minutes ([Math]::Ceiling($waitSec / 60))), $nextStartText)
 	Set-WorkProgress -Text $script:msg.WebProgressWait -WaitSec $waitSec
-	# 残りがちょうど「何分」になるところで区切って待ち、1分ごとに残り時間を表示する
+	# 残りがちょうど「何分」になるところで区切って待ち、残りが5分の倍数になるたびに残り時間を表示する
 	$remainingWaitTime = $waitSec
 	while (($remainingWaitTime -gt 0) -and !(Test-WorkStopRequested)) {
 		$stepSec = if ($remainingWaitTime % 60) { $remainingWaitTime % 60 } else { 60 }
 		Wait-SaveRequest -Seconds $stepSec
 		$remainingWaitTime -= $stepSec
-		if ($remainingWaitTime -gt 0) {
+		if (($remainingWaitTime -gt 0) -and ($remainingWaitTime % 300 -eq 0)) {
 			$progressRatio = [Int]($remainingWaitTime / $waitSec * 50)
 			Write-Output ($script:msg.LoopWaitRemaining -f $('█' * $(50 - $progressRatio)), $('▁' * $progressRatio), (Format-WaitMinute -Minutes ($remainingWaitTime / 60)), $nextStartText)
 		}

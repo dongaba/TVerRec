@@ -19,7 +19,27 @@ function label(key, ...values) {
 	return text.replace(/\{(\d)\}/g, (mark, index) => (values[index] === undefined ? mark : values[index]));
 }
 
-async function api(method, path, body, isKeepAlive = false) {
+// 裏で動いている処理を待つ間の表示。文の前に回る印を、中身が空の一覧には、流れる仮の枠を出す(見た目はapp.cssのis-busy)
+function setBusy(isBusy, ...ids) { for (const id of ids) $(id).classList.toggle('is-busy', isBusy); }
+
+// いま押したボタン。押してすぐに始まる要求の返事が遅いときに、そのボタンに回る印を出す
+const BUSY_DELAY = 300;
+let pressed = null;
+
+document.addEventListener('click', (event) => {
+	// 画面の切り替えと期間の選択は、移った先の画面に表示を出すので、除く
+	pressed = event.target.closest?.('button:not(.theme-switch *, #btnMain, #btnVideo, #btnStats)') || null;
+	setTimeout(() => { pressed = null; }, 0);
+}, true);
+
+async function api(...request) {
+	const button = pressed;
+	if (!button) return callApi(...request);
+	const timer = setTimeout(() => button.classList.add('is-busy'), BUSY_DELAY);
+	try { return await callApi(...request); } finally { clearTimeout(timer); button.classList.remove('is-busy'); }
+}
+
+async function callApi(method, path, body, isKeepAlive = false) {
 	// X-TVerRecヘッダーは、この画面からの要求であることを示す(TVerRecは、このヘッダーの無い変更の要求を断る)
 	const options = { method, cache: 'no-store', headers: { 'X-TVerRec': '1' }, keepalive: isKeepAlive };
 	if (body !== undefined) { options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
@@ -80,7 +100,7 @@ const ICONS = {
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
 	WebTrialDone: 'ok', WebTrialNotFound: 'warning', WebTrialFailed: 'error',
-	WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
+	WebNavMenu: 'nav', WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
 	WebThemeAuto: 'display', WebThemeLight: 'sun', WebThemeDark: 'moon',
 };
 const SVG = 'http://www.w3.org/2000/svg';
@@ -236,6 +256,7 @@ function describeEnd(endAt) {
 // 実行中の処理の進み具合と、終わる見込み。件数の分からない処理では、処理の名前だけを表示する
 function showWorkProgress(progress) {
 	$('workProgress').hidden = !progress;
+	$('statusCount').textContent = progress?.count || '';
 	if (!progress) return;
 	const parts = [progress.text, progress.count];
 	if (progress.endAt && progress.endAt <= Date.now()) { if (!progress.waiting) parts.push(label('WebProgressSoon')); }
@@ -246,13 +267,31 @@ function showWorkProgress(progress) {
 	$('workProgressBar').value = progress.rate;
 }
 
+// ダウンロードの速度(「82 Mbps」の形)。単位は、ダウンロード帯域制限の設定に合わせる
+function formatSpeed(bps) {
+	const mbps = bps / 1000000;
+	return `${mbps >= 10 ? Math.round(mbps) : mbps.toFixed(1)} Mbps`;
+}
+
+// 速度の合計と、ダウンロード中の本数。分からない間は表示しない
+function showSpeed(speed) {
+	$('speed').hidden = !speed;
+	if (!speed) return;
+	$('speed').title = label('WebSpeedHint');
+	$('speedValue').textContent = formatSpeed(speed.bps);
+	$('speedCount').textContent = label('WebSpeedCount', speed.count);
+}
+
 // ---------------------------------------------------------------- メイン画面の並べ方(左のメニューをたたむ、実行中のプロセスの位置)
 // 選んだ並べ方は、配色と同じように、このブラウザーに覚えさせる
 const MENU_KEY = 'tverrec.menu';
 const LAYOUT_KEY = 'tverrec.layout';
-const layoutChoice = { isCompact: false, isStack: false };
+const STATUS_KEY = 'tverrec.status';
+const LINK_KEY = 'tverrec.links';
+const layoutChoice = { isCompact: false, isStack: false, isFolded: false, isLinkOpen: false };
 // 縦に並べる狭い画面(iPadの縦向きなど)では、たたんだメニューを、アイコンの帯にする(app.css)。左右に並べるのは、実行ログの幅も十分に残るときだけにする
 const menuQuery = window.matchMedia('(min-width: 901px)');
+const phoneQuery = window.matchMedia('(max-width: 600px)');
 const sideQuery = window.matchMedia('(min-width: 1400px)');
 const compactSideQuery = window.matchMedia('(min-width: 1040px)');
 
@@ -271,7 +310,14 @@ function applyLayout() {
 	const fold = $('menuFold');
 	fold.setAttribute('aria-expanded', String(!isCompact));
 	fold.title = label(isCompact ? 'WebMenuUnfold' : 'WebMenuFold');
-	fold.replaceChildren(buildIcon('menu', fold.title));
+	// スマートフォンの幅では、見出しの形にする(app.css)
+	fold.replaceChildren(...(phoneQuery.matches ? [label('WebMenuTitle')] : [buildIcon('menu', fold.title)]));
+	$('linkGroup').classList.toggle('is-open', layoutChoice.isLinkOpen);
+	$('linkFold').setAttribute('aria-expanded', String(layoutChoice.isLinkOpen));
+	$('statusRow').classList.toggle('is-folded', layoutChoice.isFolded);
+	$('statusFold').setAttribute('aria-expanded', String(!layoutChoice.isFolded));
+	$('statusFold').title = label(layoutChoice.isFolded ? 'WebStatusUnfold' : 'WebStatusFold');
+	$('statusFold').setAttribute('aria-label', $('statusFold').title);
 	$('menuTip').hidden = true;
 }
 
@@ -298,13 +344,47 @@ function bindLayout() {
 	try {
 		layoutChoice.isCompact = localStorage.getItem(MENU_KEY) === 'compact';
 		layoutChoice.isStack = localStorage.getItem(LAYOUT_KEY) === 'stack';
+		layoutChoice.isLinkOpen = localStorage.getItem(LINK_KEY) === 'open';
+		layoutChoice.isFolded = localStorage.getItem(STATUS_KEY) === 'folded';
 	} catch (error) { /* はじめの並べ方にする */ }
+	$('linkFold').addEventListener('click', () => { layoutChoice.isLinkOpen = !layoutChoice.isLinkOpen; saveLayout(LINK_KEY, layoutChoice.isLinkOpen ? 'open' : ''); });
+	$('statusFold').addEventListener('click', () => { layoutChoice.isFolded = !layoutChoice.isFolded; saveLayout(STATUS_KEY, layoutChoice.isFolded ? 'folded' : ''); });
 	$('menuFold').addEventListener('click', () => { layoutChoice.isCompact = !layoutChoice.isCompact; saveLayout(MENU_KEY, layoutChoice.isCompact ? 'compact' : ''); });
 	for (const button of document.querySelectorAll('[data-layout]')) button.addEventListener('click', () => { layoutChoice.isStack = button.dataset.layout === 'stack'; saveLayout(LAYOUT_KEY, button.dataset.layout); });
 	for (const type of ['pointerover', 'focusin']) $('controls').addEventListener(type, showMenuTip);
 	for (const type of ['pointerleave', 'focusout', 'scroll', 'click']) $('controls').addEventListener(type, () => { $('menuTip').hidden = true; });
-	for (const query of [menuQuery, sideQuery, compactSideQuery]) query.addEventListener('change', applyLayout);
+	for (const query of [menuQuery, phoneQuery, sideQuery, compactSideQuery]) query.addEventListener('change', applyLayout);
 	applyLayout();
+}
+
+// ---------------------------------------------------------------- 上のメニュー(スマートフォンの幅では、主な画面のほかを、右上のボタンで開く)
+function toggleNav(isOpen) {
+	$('navMore').classList.toggle('is-open', isOpen);
+	$('navToggle').setAttribute('aria-expanded', String(isOpen));
+}
+
+// 配色の切り替えは、スマートフォンの幅では、メニューの中に移す
+function applyNav() {
+	const hasNav = !document.querySelector('.top-nav').hidden;
+	const brand = document.querySelector('.brand');
+	brand.classList.toggle('has-nav', hasNav);
+	(hasNav && phoneQuery.matches ? $('navMore') : brand).append($('themeSwitch'));
+	toggleNav(false);
+}
+
+function bindNav() {
+	$('navToggle').addEventListener('click', () => toggleNav($('navToggle').getAttribute('aria-expanded') !== 'true'));
+	// メニューの外か、メニューの項目を押したら閉じる。配色は、見比べながら選べるように、開いたままにする
+	document.addEventListener('click', (event) => {
+		if (!event.target.closest('#navToggle, #themeSwitch')) toggleNav(false);
+	});
+	document.addEventListener('keydown', (event) => {
+		if (event.key !== 'Escape' || !$('navMore').classList.contains('is-open')) return;
+		toggleNav(false);
+		$('navToggle').focus();
+	});
+	phoneQuery.addEventListener('change', applyNav);
+	applyNav();
 }
 
 // ---------------------------------------------------------------- 実行中のプロセス(yt-dlpとffmpeg)
@@ -319,10 +399,11 @@ function formatElapsed(seconds) {
 	return parts.map((part, index) => (index ? String(part).padStart(2, '0') : part)).join(':');
 }
 
-function buildProcessRow(name, target, id, seconds) {
+function buildProcessRow(name, target, id, seconds, bps) {
 	return el('div', { className: 'process-row' }, [
 		el('span', { className: 'process-name', textContent: name }),
 		el('span', { className: 'process-target', textContent: target, title: target }),
+		...(typeof bps === 'number' ? [el('span', { className: 'process-speed', textContent: formatSpeed(bps), title: label('WebSpeedHint') })] : []),
 		el('span', { className: 'process-id', textContent: id ? `PID ${id}` : '' }),
 		el('span', { className: 'process-time', textContent: seconds === undefined ? '' : formatElapsed(seconds) }),
 	]);
@@ -332,7 +413,7 @@ function buildProcessRow(name, target, id, seconds) {
 function buildProcessTree(processes, all) {
 	return el('ul', {}, processes.map((item) => {
 		const children = all.filter((child) => child.parent === item.id);
-		return el('li', {}, [buildProcessRow(item.name, item.target, item.id, item.seconds), ...(children.length ? [buildProcessTree(children, all)] : [])]);
+		return el('li', {}, [buildProcessRow(item.name, item.target, item.id, item.seconds, item.bps), ...(children.length ? [buildProcessTree(children, all)] : [])]);
 	}));
 }
 
@@ -385,9 +466,12 @@ function applyState(data) {
 	showStatus(data);
 	showPowerOff(data);
 	showWorkProgress(data.progress);
+	showSpeed(data.speed);
 	showInputPanel(data.input);
 	showProposalCount(data.proposals);
 	showConnectionCount(data.connections);
+	// 始めたダウンロードがすべて終わったら、入力欄の上に、続けるか終えるかの案内を出す
+	$('inputDone').hidden = !data.inputDone;
 	// ページを開き直したときや、ほかの端末で始めた移動も表示する
 	if (data.moving && !move.isMoving) watchMove();
 	showNotices(data.notices || []);
@@ -1297,6 +1381,7 @@ async function startDiagnosis() {
 	$('diagItems').replaceChildren();
 	$('diagReportBox').hidden = true;
 	$('diagSummary').textContent = label('WebDiagnosisRunning');
+	setBusy(true, 'diagSummary', 'diagItems');
 	try {
 		await api('POST', '/api/diagnosis', {});
 		let data;
@@ -1310,6 +1395,7 @@ async function startDiagnosis() {
 		$('diagReport').value = data.report;
 		$('diagReportBox').hidden = !data.report;
 	} catch (error) { $('diagSummary').textContent = error.message; }
+	setBusy(false, 'diagSummary', 'diagItems');
 	$('diagRetry').disabled = false;
 	wizard.diagnosing = false;
 }
@@ -1359,6 +1445,7 @@ async function startTrial() {
 // 状態が届くたびに呼び出し、試しのダウンロードが終わっていれば、結果を表示する
 async function updateTrial() {
 	$('trialStart').disabled = Boolean(state.running);
+	setBusy(Boolean(wizard.trial && state.running), 'trialResult');
 	$('trialStop').hidden = !(wizard.trial && state.running);
 	if (!wizard.trial || wizard.starting) return;
 	if (state.running) { showTrialResult($('lblStatus').textContent); return; }
@@ -1380,7 +1467,7 @@ function nextWizardStep() {
 }
 
 // ---------------------------------------------------------------- キーワードを選ぶ画面(初期設定の案内の最後と、メイン画面の両方から使う)
-const picker = { data: null, items: [] };
+const picker = { data: null, items: [], counting: false };
 
 // アドレスなら追加、それ以外は番組名として検索する(判定は、サーバーの側と同じ)
 const isAddress = (text) => /^(?:https?:|(?:www\.)?tver\.jp\/)/i.test(text.trim());
@@ -1395,7 +1482,60 @@ function buildKeywordItem(item) {
 	item.box = box;
 	const text = el('span', { textContent: item.name || item.keyword });
 	if (item.name) text.append(' ', el('small', { textContent: item.keyword }));
-	return el('li', {}, el('label', {}, [box, text]));
+	item.num = el('span', { className: 'kw-num' });
+	showEpisodeCount(item);
+	return el('li', {}, el('label', {}, [box, text, item.num]));
+}
+
+// 配信中の番組の数。分かったものから、順に出す
+function showEpisodeCount(item) {
+	const isKnown = item.count >= 0;
+	item.num.textContent = isKnown ? label('WebKeywordEpisodes', item.count.toLocaleString()) : (item.count === undefined ? '' : '—');
+	item.num.title = item.count < 0 ? label('WebKeywordEpisodesFailed') : '';
+	item.num.classList.toggle('is-zero', item.count === 0);
+}
+
+// 数を調べるキーワード。選んでいるものと、開いている見出しの中のものだけを、いま画面に見えているもの、選んでいるもの、残りの順に調べる
+// お気に入りは問い合わせが多いので最後にする。トップページとサイトマップは、番組が多すぎるので調べない
+function listUncounted() {
+	const rank = (item) => {
+		if (item.keyword.startsWith('mypage/')) return 3;
+		const { top, bottom, height } = item.box.getBoundingClientRect();
+		if (height && bottom > 0 && top < window.innerHeight) return 0;
+		return item.on ? 1 : 2;
+	};
+	const items = picker.items.filter((item) => {
+		if (item.count !== undefined || /^(?:sitemap|toppage)$/.test(item.keyword)) return false;
+		if (item.keyword.startsWith('mypage/')) return item.on && picker.data.connected;
+		const group = item.box.closest('details');
+		return item.on || !group || group.open;
+	});
+	return items.map((item) => [rank(item), item]).sort((a, b) => a[0] - b[0]).map((pair) => pair[1]);
+}
+
+// 画面を開いている間だけ、分かった数を受け取って表示する。問い合わせをやめると、TVerRecも調べるのをやめる
+async function countEpisodes(start = false) {
+	if (picker.counting || !picker.data) return;
+	picker.counting = true;
+	const data = picker.data;
+	let isFirst = start;
+	try {
+		while (picker.data === data && $('keywordPicker').offsetParent) {
+			const items = listUncounted();
+			if (!items.length) break;
+			const { counts, stopped } = await api('POST', '/api/keyword/count', { keywords: items.slice(0, 500).map((item) => item.keyword), start: isFirst });
+			isFirst = false;
+			for (const item of items) {
+				if (counts[item.keyword] !== undefined) item.count = counts[item.keyword];
+				else if (stopped) item.count = -1;
+				showEpisodeCount(item);
+			}
+			await new Promise((resolve) => { setTimeout(resolve, 1000); });
+		}
+	} catch (error) { /* 数が出ないだけで、番組は選べるので、何も出さない */ }
+	picker.counting = false;
+	// 待っている間に画面を開き直したときは、新しい画面の分を調べる
+	if (picker.data && picker.data !== data) countEpisodes(true);
 }
 
 function updateKeywordCount() {
@@ -1447,7 +1587,8 @@ async function loadKeyword(host) {
 	for (const id of ['kwCount', 'kwMissing', 'kwFound', 'kwFavorite', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = true;
 	let data;
-	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; }
+	setBusy(true, 'kwGroups');
+	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; } finally { setBusy(false, 'kwGroups'); }
 	picker.data = data;
 	picker.items = [data.favorite].concat(data.others, ...data.groups.map((group) => group.items));
 	for (const item of picker.items) item.saved = item.on;
@@ -1458,7 +1599,9 @@ async function loadKeyword(host) {
 		group.summary = el('summary');
 		// 最初の見出しと、選んでいるものがある見出しだけ、開いておく
 		const open = index === 0 || group.items.some((item) => item.on);
-		$('kwGroups').append(el('details', { className: 'kw-group', open }, [group.summary, el('ul', { className: 'kw-list' }, group.items.map(buildKeywordItem))]));
+		const details = el('details', { className: 'kw-group', open }, [group.summary, el('ul', { className: 'kw-list' }, group.items.map(buildKeywordItem))]);
+		details.addEventListener('toggle', () => countEpisodes());
+		$('kwGroups').append(details);
 	});
 	const missing = data.missing.map(buildMissingItem).filter(Boolean);
 	$('kwMissing').append(...missing);
@@ -1466,6 +1609,7 @@ async function loadKeyword(host) {
 	$('kwMissingBox').hidden = !missing.length;
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = false;
 	updateKeywordCount();
+	countEpisodes(true);
 }
 
 // 番組・タレントを、選んだ状態で一覧に足す。すでにあるものなら、選んだ状態にするだけ
@@ -1479,6 +1623,7 @@ function pickKeyword(found) {
 	item.on = true;
 	item.box.checked = true;
 	updateKeywordCount();
+	countEpisodes();
 }
 
 function buildFoundItem(found) {
@@ -1690,11 +1835,13 @@ async function loadStats(period) {
 	for (const button of $('statsPeriod').children) button.setAttribute('aria-pressed', String(button.dataset.period === period));
 	const request = ++stats.request;
 	$('statsNote').textContent = label('WebStatsLoading');
+	setBusy(true, 'statsNote', 'statsBody');
 	try {
 		const data = await api('GET', `/api/stats?period=${period}`);
 		// 続けて期間を選び直したときは、最後に選んだものだけを表示する
 		if (request === stats.request) showStats(data);
 	} catch (error) { if (request === stats.request) { $('statsNote').textContent = ''; showMessage(error.message); } }
+	if (request === stats.request) setBusy(false, 'statsNote', 'statsBody');
 }
 
 // ---------------------------------------------------------------- 番組を見る
@@ -2069,6 +2216,8 @@ async function loadVideos(mode = '') {
 	if (video.loading) return;
 	video.loading = true;
 	$('videoRefresh').disabled = $('videoRebuild').disabled = true;
+	const waiting = video.loaded ? [mode === 'rebuild' ? 'videoRebuild' : 'videoRefresh'] : ['videoCount', 'videoList'];
+	setBusy(true, ...waiting);
 	if (video.loaded) showVideos(true); else $('videoCount').textContent = label('WebVideoScanning');
 	try {
 		// 起動した直後は、前に残した一覧が先に届き、探し終わると、新しい一覧に変わる
@@ -2083,6 +2232,7 @@ async function loadVideos(mode = '') {
 				const items = await api('GET', '/api/videos/list');
 				const isUpdate = video.loaded;
 				Object.assign(video, { items, version: data.version, loaded: true });
+				setBusy(false, 'videoList');
 				buildVideoFilters();
 				showVideos(isUpdate);
 			}
@@ -2091,6 +2241,7 @@ async function loadVideos(mode = '') {
 			data = await api('GET', '/api/videos');
 		}
 	} catch (error) { showMessage(error.message); }
+	setBusy(false, ...waiting);
 	video.loading = false;
 	video.rebuilding = false;
 	$('videoRefresh').disabled = $('videoRebuild').disabled = false;
@@ -2406,7 +2557,8 @@ function splitNetflixTitle(title) {
 function splitVideoName(item) {
 	const name = plainText(item.name);
 	const mark = name.match(/\s(?:(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:放送|配信)?|\d{4}-\d{1,2}-\d{1,2}\S*)(?:\s+Ep(\d+))?(?=\s|$)|\sEp(\d+)(?=\s|$)/);
-	const folder = plainText(item.series);
+	// フォルダの名前の最後に付けた番組ID(addSeriesIdToDir)は、番組名に含めない
+	const folder = plainText(item.series).replace(/\s*\(sr[0-9a-z]+\)$/, '');
 	let series = folder;
 	let rest = folder && name.startsWith(folder) ? name.slice(folder.length) : name;
 	if (mark) { series = name.slice(0, mark.index); rest = name.slice(mark.index + mark[0].length); }
@@ -2626,7 +2778,7 @@ function showMoveProgress(state) {
 	if ($('moveNote').textContent !== note) $('moveNote').textContent = note;
 	$('videoMove').lastChild.textContent = label('WebMoveProgress', now, total);
 	$('videoMove').classList.add('btn-primary');
-	$('btnMoving').replaceChildren(buildIcon('folder-move'), el('span', { textContent: [label('WebMoveProgress', now, total), ...(state.endAt && !state.stopping ? [remain] : [])].join(' · ') }));
+	$('btnMoving').replaceChildren(el('span', { className: 'is-busy' }), el('span', { textContent: [label('WebMoveProgress', now, total), ...(state.endAt && !state.stopping ? [remain] : [])].join(' · ') }));
 	if (!move.isMoving) { move.isMoving = true; updateNav(); }
 }
 
@@ -2658,8 +2810,9 @@ async function watchMove() {
 
 async function openMove() {
 	if (!video.loaded && !move.isMoving) { showMessage(label('WebVideoScanning')); return; }
-	$('moveNote').textContent = '';
+	$('moveNote').textContent = label('WebMoveChecking');
 	$('moveBody').replaceChildren();
+	setBusy(true, 'moveNote', 'moveBody');
 	$('moveError').textContent = '';
 	$('moveStart').hidden = $('moveFold').hidden = true;
 	$('dlgMove').showModal();
@@ -2667,6 +2820,7 @@ async function openMove() {
 		const { state, plan } = await api('GET', '/api/videos/move?plan=1');
 		if (state.moving) watchMove(); else showMovePlan(plan);
 	} catch (error) { $('moveNote').textContent = error.message; }
+	setBusy(false, 'moveNote', 'moveBody');
 }
 
 // 画面を開いたあとで、番組の一覧が変わっていた。選んだ内容を残して、候補を取り直す
@@ -2812,6 +2966,7 @@ function showRemote(data) {
 async function changeRemote(enable) {
 	for (const id of ['remoteOn', 'remoteOff']) $(id).disabled = true;
 	$('remoteNote').textContent = label('WebRemoteWorking');
+	setBusy(true, 'remoteNote');
 	try { showRemote(await api('POST', '/api/remote', { enable })); }
 	catch (error) {
 		$('remoteNote').textContent = error.message;
@@ -2822,6 +2977,7 @@ async function changeRemote(enable) {
 			$('remoteLink').hidden = false;
 		}
 	}
+	setBusy(false, 'remoteNote');
 	for (const id of ['remoteOn', 'remoteOff']) $(id).disabled = false;
 }
 
@@ -3248,6 +3404,7 @@ async function start() {
 	bindLog();
 	bindProcess();
 	bindLayout();
+	bindNav();
 	bindSetting();
 	bindInput();
 	if (init.videoOnly) { openVideo(); return; }

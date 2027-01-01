@@ -54,6 +54,7 @@ function Start-WebJob {
 	if ($Name -eq 'btnLoop') { $script:webLoopStartAt = $null }
 	$script:webForceStopRequested = $false
 	$script:webBridge.Pending = $false
+	$script:webBridge.Finished = $false
 	$script:webBridge.Queue.Clear()
 	if ($Url.Count -ne 0) {
 		# 続けて空の入力を渡して、1回で終わらせる

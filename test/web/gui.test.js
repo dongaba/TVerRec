@@ -125,6 +125,29 @@ test('「AIからの提案」のボタンは、メニューの中でも、色の
 	await page.context().close();
 });
 
+test('ダウンロード中は、速度の合計と本数を状態の帯に、番組ごとの速度をプロセスの一覧に表示すること', async () => {
+	const page = await openPage();
+	let speed = { bps: 82400000, count: 2 };
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...await response.json(), speed } });
+	});
+	await page.route('**/api/processes', (route) => route.fulfill({ json: { id: 1, processes: [
+		{ id: 2, parent: 0, name: 'yt-dlp', target: '番組A.mp4', seconds: 5, own: true, bps: 4740000 },
+		{ id: 3, parent: 0, name: 'yt-dlp', target: '番組B.mp4', seconds: 5, own: true, bps: null },
+	] } }));
+	await page.evaluate(() => refresh());
+	assert.equal(await page.textContent('#speedValue'), '82 Mbps');
+	assert.equal(await page.textContent('#speedCount'), '2本をダウンロード中');
+	await page.click('#processPanel summary');
+	await page.waitForSelector('.process-speed');
+	assert.deepEqual(await page.locator('.process-speed').allTextContents(), ['4.7 Mbps']);
+	speed = null;
+	await page.evaluate(() => refresh());
+	assert.equal(await page.isVisible('#speed'), false);
+	await page.context().close();
+});
+
 test('左のメニューをたたむと、アイコンだけになり、開き直しても、たたんだままであること', async () => {
 	const page = await openPage();
 	const width = () => page.evaluate(() => document.getElementById('controls').getBoundingClientRect().width);
@@ -153,6 +176,110 @@ test('iPadの縦向きの幅でも、メニューをたためて、実行ログ�
 	// たたんでも、すべての処理のボタンを押せる
 	assert.equal(await page.locator('#controls [data-job]:visible').count(), 9);
 	await page.click('#menuFold');
+	await page.context().close();
+});
+
+test('スマートフォンの幅では、上のメニューを右上のボタンにまとめ、処理とクイックリンクを見出しの1行にたためること', async () => {
+	const page = await openPage({ viewport: { width: 390, height: 760 } });
+	const height = (selector) => page.evaluate((target) => document.querySelector(target).getBoundingClientRect().height, selector);
+	assert.ok(await height('.brand') < 110);
+	for (const id of ['#btnMain', '#btnVideo', '#btnStats', '#navToggle']) assert.ok(await page.isVisible(id), id);
+	for (const id of ['#btnWiki', '#btnSetting', '#themeSwitch']) assert.equal(await page.isVisible(id), false, id);
+	// 開いて、配色を変えても、開いたまま。Escapeか、外を押すと閉じる
+	await page.click('#navToggle');
+	assert.equal(await page.getAttribute('#navToggle', 'aria-expanded'), 'true');
+	await page.click('[data-theme-choice=dark]');
+	assert.ok(await page.isVisible('#btnSetting'));
+	await page.keyboard.press('Escape');
+	assert.equal(await page.isVisible('#btnSetting'), false);
+	await page.click('#navToggle');
+	await page.mouse.click(4, 400);
+	assert.equal(await page.isVisible('#btnSetting'), false);
+	// 返事を待つものがあるときは、ボタンに印を付ける
+	const mark = () => page.evaluate(() => getComputedStyle(document.getElementById('navToggle'), '::after').content);
+	assert.equal(await mark(), 'none');
+	await page.evaluate(() => { state.stopped = true; showProposalCount(1); });
+	assert.equal(await mark(), '""');
+	// 処理とクイックリンクは、名前を見出しに出し、たたむと見出しだけになる
+	assert.equal(await page.textContent('#menuFold'), '処理とクイックリンク');
+	assert.equal(await page.locator('#controls .job:visible').count(), 9);
+	assert.ok(await height('#controls') < 320);
+	assert.equal(await page.evaluate(() => [...document.querySelectorAll('.job')].filter((job) => job.scrollWidth > job.clientWidth).length), 0);
+	// クイックリンクは、初めはたたんであり、開くと、開き直しても残る
+	assert.equal(await page.locator('.links .btn:visible').count(), 0);
+	await page.click('#linkFold');
+	assert.equal(await page.locator('.links .btn:visible').count(), 8);
+	assert.equal(await page.evaluate(() => localStorage.getItem('tverrec.links')), 'open');
+	await page.click('#menuFold');
+	assert.ok(await height('#controls') < 60);
+	assert.equal(await page.locator('#controls .group .btn:visible').count(), 0);
+	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+	await page.click('#navToggle');
+	await page.click('#btnSetting');
+	await page.waitForSelector('#viewSetting:not([hidden])');
+	assert.equal(await page.isVisible('#btnWiki'), false);
+	// 幅を広げると、これまでの並びに戻る
+	await page.setViewportSize({ width: 1280, height: 854 });
+	assert.ok(await page.isVisible('#btnWiki'));
+	assert.equal(await page.isVisible('#navToggle'), false);
+	assert.equal(await page.isVisible('#linkFold'), false);
+	// 幅が変わった知らせは、少し遅れて届く
+	await page.waitForFunction(() => document.querySelector('.brand').lastElementChild.id === 'themeSwitch');
+	await page.context().close();
+});
+
+test('スマートフォンの幅では、実行中の状態を、処理の名前と件数だけにたためること', async () => {
+	const page = await openPage({ viewport: { width: 390, height: 760 } });
+	assert.equal(await page.isVisible('#statusFold'), false);	// 待機中は、たたむものがない
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...await response.json(), running: 'btnLoop', status: 'ループ処理を実行中 ...', statusKind: 'running', progress: { text: '検証中', count: '82/220', rate: 0.37 }, speed: { bps: 82000000, count: 2 } } });
+	});
+	await page.evaluate(() => refresh());
+	assert.ok(await page.isVisible('#btnKillAll'));
+	await page.click('#statusFold');
+	assert.equal(await page.getAttribute('#statusFold', 'aria-expanded'), 'false');
+	assert.ok(await page.evaluate(() => document.getElementById('statusRow').getBoundingClientRect().height) < 70);
+	assert.equal(await page.textContent('#statusCount'), '82/220');
+	for (const id of ['#lblStatus', '#statusCount', '#workProgressBar']) assert.ok(await page.isVisible(id), id);
+	for (const id of ['#workProgressText', '#speed', '#btnKillAll']) assert.equal(await page.isVisible(id), false, id);
+	// 開き直しても、たたんだまま。広い画面では、たたまない
+	await page.reload();
+	await page.waitForFunction(() => document.getElementById('statusRow').dataset.kind === 'running');
+	assert.equal(await page.isVisible('#btnKillAll'), false);
+	await page.setViewportSize({ width: 1280, height: 854 });
+	assert.ok(await page.isVisible('#btnKillAll'));
+	assert.equal(await page.isVisible('#statusFold'), false);
+	await page.context().close();
+});
+
+test('裏の処理を待つ間は、押したボタンと案内に、動いている印を出し、終わると消すこと', async () => {
+	const page = await openPage();
+	const busy = () => page.locator('.is-busy:visible').evaluateAll((items) => items.map((item) => item.id));
+	let release;
+	const hold = async (route) => { await new Promise((resolve) => { release = resolve; }); await route.continue(); };
+	// 返事が遅いときだけ、押したボタンに出す
+	await page.route('**/api/settings', hold);
+	await page.click('#btnSetting');
+	assert.deepEqual(await busy(), []);
+	await page.waitForSelector('#btnSetting.is-busy');
+	release();
+	await page.waitForSelector('#viewSetting:not([hidden])');
+	assert.equal(await page.locator('#btnSetting.is-busy').count(), 0);
+	await page.click('#btnCancel');
+	// 統計は、集計の案内と、中身の仮の枠に出す。タブには出さない
+	await page.route('**/api/stats*', hold);
+	await page.click('#btnStats');
+	await page.waitForTimeout(400);
+	assert.deepEqual(await busy(), ['statsNote', 'statsBody']);
+	release();
+	await page.waitForFunction(() => document.getElementById('statsBody').childElementCount > 0);
+	assert.deepEqual(await busy(), []);
+	// 失敗したときも、消える
+	await page.unroute('**/api/stats*');
+	await page.route('**/api/stats*', (route) => route.abort());
+	await page.click('#statsPeriod [data-period=all]');
+	await page.waitForFunction(() => !document.querySelector('#statsBody.is-busy'));
 	await page.context().close();
 });
 
@@ -343,6 +470,40 @@ test('ダウンロードする番組を、一覧から選んで保存できる�
 	await page.context().close();
 });
 
+test('番組を選ぶ画面に、配信中の回の数を、分かったものから順に表示すること', async () => {
+	const file = path.join(root, 'conf', 'keyword.conf');
+	const before = fs.readFileSync(file, 'utf8');
+	fs.writeFileSync(file, 'series/srended\t#終わった番組\nseries/srfail\t#調べられない番組\nフリーワード\n');
+	const page = await openPage();
+	const asked = [];
+	page.on('request', (request) => { if (request.url().endsWith('/api/keyword/count')) asked.push(request.postDataJSON()); });
+	await page.click('#btnKeywordOpen');
+	// 数を待たずに、一覧が表示されて、選べること
+	await page.waitForSelector('#kwSave:not([disabled])');
+	const number = (text) => page.locator('#kwOthers li', { hasText: text }).locator('.kw-num');
+	await page.waitForFunction(() => [...document.querySelectorAll('#kwOthers .kw-num')].every((node) => node.textContent), null, { timeout: 30000 });
+	assert.equal(await number('終わった番組').textContent(), '0件');
+	assert.equal(await number('調べられない番組').textContent(), '—');
+	assert.equal(await number('フリーワード').textContent(), '1,234件');
+	// 選んでいるものから調べ、閉じた見出しの中は、開くまで調べない
+	assert.equal(asked[0].start, true);
+	assert.deepEqual(asked[0].keywords.slice(0, 3), ['series/srended', 'series/srfail', 'フリーワード']);
+	const closed = page.locator('.kw-group:not([open])').first();
+	const title = await closed.locator('summary').textContent();
+	assert.equal(await closed.locator('.kw-num').first().textContent(), '');
+	await closed.locator('summary').click();
+	const opened = page.locator('.kw-group', { has: page.locator('summary', { hasText: title }) }).first();
+	await opened.locator('.kw-num', { hasText: '1,234件' }).first().waitFor({ timeout: 30000 });
+	// 画面を閉じたら、問い合わせをやめること
+	await page.click('#kwCancel');
+	await page.waitForTimeout(1500);
+	const count = asked.length;
+	await page.waitForTimeout(2500);
+	assert.equal(asked.length, count);
+	await page.context().close();
+	fs.writeFileSync(file, before);
+});
+
 test('AIが提案した対象外リストの行を、画面で確かめてから加えられること', async () => {
 	const page = await openPage();
 	const { origin, searchParams } = new URL(gui.url);
@@ -368,6 +529,32 @@ test('AIが提案した対象外リストの行を、画面で確かめてから
 });
 
 // 同じ名前の関数があると、エラーにならずに、後の関数が前の関数を置き換える
+test('個別ダウンロードの入力欄で、ダウンロードが終わったときだけ案内を出し、終えるボタンで終わらせること', async () => {
+	const page = await openPage();
+	const answer = { input: true, inputDone: false };
+	const sent = [];
+	// 待ち受けが返す状態のうち、入力待ちかどうかだけを差し替える
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...(await response.json()), ...answer } });
+	});
+	await page.route('**/api/input', async (route) => { sent.push(route.request().postDataJSON()); answer.input = false; await route.fulfill({ json: { ok: true } }); });
+	await page.waitForSelector('#inputPanel:not([hidden])');
+	assert.equal(await page.textContent('#inputFinish'), '個別ダウンロードを終える');
+	assert.equal(await page.isVisible('#inputDone'), false);
+	await page.fill('#inputUrls', 'https://tver.jp/episodes/ep');
+	answer.inputDone = true;
+	await page.waitForSelector('#inputDone:not([hidden])');
+	assert.match(await page.textContent('#inputDone'), /終わりました.*「個別ダウンロードを終える」/);
+	assert.equal(await page.inputValue('#inputUrls'), 'https://tver.jp/episodes/ep');
+	answer.inputDone = false;
+	await page.waitForSelector('#inputDone', { state: 'hidden' });
+	await page.click('#inputFinish');
+	await page.waitForSelector('#inputPanel', { state: 'hidden' });
+	assert.deepEqual(sent, [{ text: '' }]);
+	await page.context().close();
+});
+
 test('画面のスクリプトに、同じ名前の関数がないこと', () => {
 	const source = fs.readFileSync(path.join(root, 'resources', 'web', 'app.js'), 'utf8');
 	const names = [...source.matchAll(/^(?:async )?function (\w+)/gm)].map(([, name]) => name);
@@ -407,6 +594,8 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 		'TVアニメ「まぼろし☆学園」 第2期': ['TVアニメ「まぼろし☆学園」 第2期 2026年07月01日放送 Ep13 HOT LINE'],
 		'まだ帰れない男': ['まだ帰れない男 2026年05月01日放送 Ep10 #10'],
 		'まぼろし学園': ['まぼろし学園 2026年01月08日放送 Ep01 第一話'],
+		// 放送日などをファイル名に付けず、フォルダの名前に番組IDを付ける設定のとき
+		'遠い町の灯台 (sraaaa1111)': ['第1話 出発の日'],
 	};
 	for (const [folder, names] of Object.entries(videos)) {
 		fs.mkdirSync(path.join(root, 'save', folder), { recursive: true });
@@ -426,22 +615,23 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 		'"架空の刑事: シーズン1: 第3話 本当の題名","2026/12/3"',
 		'"まぼろし☆学園: 第2期: HOT LINE","2026/12/4"',
 		'"帰れない男: まだ帰れない男: 第10話","2026/12/5"',
+		'"遠い町の灯台: シーズン1: 第1話「出発の日」","2026/12/7"',
 		'"見ていない ""引用"" の番組, その2: シーズン1: 第1話","2026/12/6"',
 		''].join('\r\n'));
 	await page.waitForSelector('#netflixSave:not([hidden])');
 	const names = (level) => page.locator(`#netflixBody section:nth-child(${level}) .proposal-name`).allTextContents();
-	assert.deepEqual(await names(1), [videos['TVアニメ「まぼろし☆学園」 第2期'][0], videos['まだ帰れない男'][0], videos['架空の刑事 シーズン1'][0], videos['架空の刑事 シーズン1'][1]]);
+	assert.deepEqual(await names(1), [videos['TVアニメ「まぼろし☆学園」 第2期'][0], videos['まだ帰れない男'][0], videos['架空の刑事 シーズン1'][0], videos['架空の刑事 シーズン1'][1], videos['遠い町の灯台 (sraaaa1111)'][0]]);
 	assert.deepEqual(await names(2), [videos['架空の刑事 シーズン1'][2]]);
 	// 確かでないものは、選ぶまで印を付けない
-	assert.match(await page.textContent('#netflixSave'), /4本/);
+	assert.match(await page.textContent('#netflixSave'), /5本/);
 	await page.click('#netflixSave');
 	await page.waitForSelector('#netflixUndo:not([hidden])');
 	const saved = () => fs.readFileSync(path.join(root, 'db', 'watch_history.csv'), 'utf8');
-	assert.equal(saved().match(/"watched"/g).length, 4);
-	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 4);
+	assert.equal(saved().match(/"watched"/g).length, 5);
+	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 5);
 	await page.click('#netflixUndo');
 	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 0);
-	assert.equal(saved().match(/"none"/g).length, 4);
+	assert.equal(saved().match(/"none"/g).length, 5);
 	await page.context().close();
 });
 

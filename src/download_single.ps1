@@ -106,11 +106,11 @@ function Read-WebGuiUrlInput {
 
 		.DESCRIPTION
 			入力待ちであることをGUIに知らせ、画面で入力されるまで待ちます。
-			GUIとは、同じプロセスの中で共有する入れ物(入力待ちの目印と、入力を受け取る待ち行列)でやり取りします。
+			GUIとは、同じプロセスの中で共有する入れ物(入力待ちの目印、ダウンロードがすべて終わった目印、入力を受け取る待ち行列)でやり取りします。
 			複数のURLは、改行または空白で区切って入力できます。
 
 		.PARAMETER Bridge
-			GUIと共有する入れ物。Pending(入力待ちなら$true)と、Queue(入力された文字列を受け取るConcurrentQueue)を持ちます。
+			GUIと共有する入れ物。Pending(入力待ちなら$true)、Finished(始めたダウンロードがすべて終わっていれば$true)、Queue(入力された文字列を受け取るConcurrentQueue)を持ちます。
 
 		.OUTPUTS
 			[String[]]
@@ -121,19 +121,21 @@ function Read-WebGuiUrlInput {
 
 		.NOTES
 			強制停止を受け付けられるよう、短い間隔で確認しながら待ちます。
-			待っている間に、先に始めたダウンロードがすべて終われば、トースト通知で知らせます(終わったかどうかは、5秒ごとに確かめます)。
+			待っている間に、先に始めたダウンロードがすべて終われば、トースト通知と、画面の入力欄の案内で知らせます(終わったかどうかは、5秒ごとに確かめます)。
 	#>
 	[OutputType([String[]])]
 	Param ([Parameter(Mandatory = $true)]$Bridge)
 	$text = ''
 	# 画面から、URLを付けて始められたときは、入力欄を出さずに、そのURLを使う
 	if ($Bridge.Queue.TryDequeue([Ref]$text)) { return @(([String]$text -split '\s+').Where({ $_ -ne '' })) }
+	# 新しく始めたダウンロードがあれば、前に終わった分の案内を消す
+	if ($script:isDownloadStarted) { $Bridge.Finished = $false }
 	$Bridge.Pending = $true
 	$waitCount = 0
 	while (!$Bridge.Queue.TryDequeue([Ref]$text)) {
 		Start-Sleep -Milliseconds 200
 		$waitCount++
-		if ((($waitCount % 25) -eq 0) -and $script:isDownloadStarted -and ((Get-YtdlProcessCount) -eq 0)) { Show-SingleDownloadToast }
+		if ((($waitCount % 25) -eq 0) -and $script:isDownloadStarted -and ((Get-YtdlProcessCount) -eq 0)) { $Bridge.Finished = $true ; Show-SingleDownloadToast }
 	}
 	$Bridge.Pending = $false
 	return @(([String]$text -split '\s+').Where({ $_ -ne '' }))
