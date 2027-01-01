@@ -65,6 +65,11 @@ Describe 'ConvertTo-CurrentUserSetting' {
 		ConvertTo-CurrentUserSetting -Text $text | Should -BeExactly $expected
 		ConvertTo-CurrentUserSetting -Text $expected | Should -BeExactly $expected
 	}
+	It 'lib・img・listのフォルダの設定は、移す前の場所が書かれた行だけを削除し、今の場所や、自分で決めた場所の行は残すこと' {
+		$old = "`$script:libDir = Convert-Path (Join-Path `$scriptRoot '../lib')`n`$script:imgDir = Convert-Path (Join-Path `$scriptRoot '../img')`n`$script:listDir = Convert-Path (Join-Path `$scriptRoot '../list')`n`$script:wpfDir = Convert-Path (Join-Path `$scriptRoot '../resources')`n"
+		$keep = "`$script:libDir = Convert-Path (Join-Path `$scriptRoot '../resources/lib')`n`$script:imgDir = '/my/img'`n`$script:listDir = Convert-Path (Join-Path `$scriptRoot '../list2')`n"
+		ConvertTo-CurrentUserSetting -Text ($old + $keep) | Should -BeExactly $keep
+	}
 }
 
 #----------------------------------------------------------------------

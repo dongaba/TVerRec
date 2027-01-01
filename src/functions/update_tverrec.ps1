@@ -705,7 +705,7 @@ if (Test-Path -LiteralPath (Join-Path $script:scriptRoot '../src/gui/gui_web.ps1
 	Remove-IfExist -Path (Join-Path $script:scriptRoot '../test/functions/gui_setting.Tests.ps1')
 }
 
-# 廃止したGUIだけで使っていた設定の行を、削除する(v3.4.9→v4.0.0)
+# 廃止したGUIだけで使っていた設定の行と、なくなったフォルダを読む設定の行を、削除する(v2.9.7→v2.9.8、v3.4.9→v4.0.0)
 # * system_setting.ps1をコピーして作ったuser_setting.ps1には、上で削除したフォルダを読む行が残り、起動できなくなるため
 # * 配置した版に関数がない場合(v4.0.0)にも直せるよう、setting_migration_functions.ps1のConvertTo-CurrentUserSettingと同じ置き換えを、ここに書く
 $userSettingPath = Join-Path $script:scriptRoot '../conf/user_setting.ps1'
@@ -713,7 +713,7 @@ if ((Test-Path -LiteralPath $userSettingPath) -and !(Test-Path -LiteralPath (Joi
 	try {
 		$userSettingPath = Convert-Path -LiteralPath $userSettingPath
 		$currentSetting = [IO.File]::ReadAllText($userSettingPath)
-		$newSetting = $currentSetting -replace '(?m)^[ \t]*\$script:(?:b64Dir|xamlDir|iconBase64|logoBase64)[ \t]*=.*\n?', ''
+		$newSetting = $currentSetting -replace '(?m)^[ \t]*\$script:(?:(?:b64Dir|xamlDir|iconBase64|logoBase64|wpfDir)[ \t]*=|(?:libDir|imgDir|listDir)[ \t]*=[ \t]*Convert-Path \(Join-Path \$scriptRoot ''\.\./(?:lib|img|list)''\)).*\n?', ''
 		if ($newSetting -cne $currentSetting) {
 			[IO.File]::WriteAllText($userSettingPath, $newSetting, [Text.UTF8Encoding]::new($false))
 			Write-Output ('user_setting.ps1に残っていた、廃止した設定の行を、削除しました')
