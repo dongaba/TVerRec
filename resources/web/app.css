@@ -92,6 +92,9 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .top-nav .btn-primary { background: var(--brand-strong); }
 .top-nav .btn-primary:hover:not(:disabled) { background: var(--brand-deep); }
 .top-nav .btn[aria-current], .top-nav .btn[aria-current]:disabled { background: var(--selected); color: var(--selected-ink); font-weight: 600; }
+/* 画面を切り替えるタブ。いま開いている画面に、下線を引く */
+.top-tabs { display: flex; gap: 2px; margin-right: 12px; padding-right: 12px; border-right: 1px solid var(--line); }
+.top-nav .top-tabs .btn[aria-current] { background: transparent; box-shadow: inset 0 -3px var(--brand-strong); border-radius: var(--radius-s) var(--radius-s) 0 0; opacity: 1; }
 .theme-switch { flex: none; display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-s); background: var(--btn); }
 .theme-switch button { appearance: none; min-height: 28px; padding: 3px 11px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
 .theme-switch button[data-icon="only"] { min-width: 34px; padding: 3px 8px; font-size: 14px; }
@@ -634,6 +637,14 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 @media (max-width: 1360px) {
 	.brand { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
 	.top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
+	.top-tabs { margin-right: auto; padding-right: 0; border-right: 0; }
+}
+
+/* 移動中、接続中、AIからの提案のボタンが出ているときは、もっと広い幅でも1段に収まらない */
+@media (max-width: 1800px) {
+	.brand:has(#btnMoving:not([hidden]), #btnConnection:not([hidden]), #btnProposal:not([hidden])) { height: auto; flex-wrap: wrap; gap: 6px 12px; padding: 8px 12px; }
+	.brand:has(#btnMoving:not([hidden]), #btnConnection:not([hidden]), #btnProposal:not([hidden])) .top-nav { order: 3; flex: 1 1 100%; flex-wrap: wrap; }
+	.brand:has(#btnMoving:not([hidden]), #btnConnection:not([hidden]), #btnProposal:not([hidden])) .top-tabs { margin-right: auto; padding-right: 0; border-right: 0; }
 }
 
 /* 幅の狭いウィンドウ。状態と強制停止を上に固定し、処理の一覧、実行ログの順に縦に並べる */

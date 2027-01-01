@@ -74,7 +74,7 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
+	WebTabMain: 'download', WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save', WebSettingExpandAll: 'expand-all', WebSettingCollapseAll: 'collapse-all',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
@@ -1153,7 +1153,8 @@ async function openSetting(received, returnTo = '') {
 }
 
 function closeSetting() {
-	showView(state.settingReturn || 'viewMain');
+	showView(state.settingReturn || state.tab || 'viewMain');
+	if (!$('viewVideo').hidden) openVideo();
 	updateConnected();
 }
 
@@ -1174,20 +1175,26 @@ async function saveSetting() {
 // ---------------------------------------------------------------- 初期設定の案内(フォルダ、診断、試しに1本ダウンロード、番組を選ぶ)
 const wizard = { step: 1, ready: false, picking: false, creating: false, diagnosing: false, trial: false, starting: false };
 
+// 上のタブで、いつでも切り替えられる画面
+const TABS = { btnMain: 'viewMain', btnVideo: 'viewVideo', btnStats: 'viewStats' };
+
 function showView(id) {
+	// 「番組を見る」から離れるときは、止めて、見た位置を残す。戻ると、続きから見られる
+	if (id !== 'viewVideo' && !$('viewVideo').hidden) { $('videoScreen').pause(); saveWatch(); }
+	if (Object.values(TABS).includes(id)) state.tab = id;
 	for (const view of ['viewMain', 'viewSetting', 'viewWizard', 'viewKeyword', 'viewStats', 'viewVideo']) $(view).hidden = view !== id;
 	updateNav();
 }
 
-// 上のメニュー。設定や初期設定の画面を開いている間は、その画面を閉じるまで、ほかの画面へ移れないようにする(入力中の内容を、誤って捨てないため)
+// 上のタブとメニュー。設定や初期設定の画面を開いている間は、その画面を閉じるまで、ほかの画面へ移れないようにする(入力中の内容を、誤って捨てないため)
 function updateNav() {
-	const onMain = !$('viewMain').hidden;
-	for (const [button, view] of [['btnVideo', 'viewVideo'], ['btnStats', 'viewStats'], ['btnWizard', 'viewWizard'], ['btnSetting', 'viewSetting']]) {
-		$(button).disabled = !onMain;
+	const onTab = Object.values(TABS).some((id) => !$(id).hidden);
+	for (const [button, view] of [...Object.entries(TABS), ['btnWizard', 'viewWizard'], ['btnSetting', 'viewSetting']]) {
+		$(button).disabled = !onTab;
 		if ($(view).hidden) $(button).removeAttribute('aria-current'); else $(button).setAttribute('aria-current', 'page');
 	}
 	// 処理の実行中と、番組の移動中は終了できない
-	$('btnExit').disabled = !onMain || Boolean(state.running) || move.isMoving;
+	$('btnExit').disabled = !onTab || Boolean(state.running) || move.isMoving;
 	$('btnExit').title = move.isMoving ? label('WebMoveExit') : '';
 	// 「番組を見る」の画面では、右上の「視聴済みを移動する」が、移動中の表示に変わる
 	$('btnMoving').hidden = !move.isMoving || !$('viewVideo').hidden;
@@ -2112,17 +2119,6 @@ function stopVideo() {
 	screen.hidden = true;
 }
 
-function closeVideo() {
-	stopVideo();
-	$('videoBlank').hidden = false;
-	$('videoName').textContent = '';
-	$('videoNote').textContent = '';
-	$('videoPath').textContent = '';
-	$('videoText').textContent = '';
-	showVideoNotes([], [], []);
-	showView('viewMain');
-}
-
 function showVideoNotes(chapters, highlights, languages) {
 	showChapters(chapters);
 	showHighlights(highlights);
@@ -2308,6 +2304,8 @@ function startVideo(from) {
 }
 
 function watchVideo(screen) {
+	// 読み込んでいる間にほかのタブへ移ったときは、始めずに止めておく
+	screen.addEventListener('play', () => { if ($('viewVideo').hidden) screen.pause(); });
 	screen.addEventListener('loadedmetadata', () => { if (video.start) { screen.currentTime = Math.min(video.start, screen.duration - 1); video.start = 0; } });
 	screen.addEventListener('timeupdate', () => { stepDigest(); markScenes(); reportNow(); if (Date.now() - video.savedAt > 30000) saveWatch(); });
 	screen.addEventListener('pause', () => { saveWatch(); reportNow(true); });
@@ -3080,7 +3078,7 @@ async function loadInit() {
 	$('connectionRemote').hidden = $('connectionAllow').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
 	document.querySelector('.top-nav').hidden = init.videoOnly;
-	$('videoClose').hidden = $('videoRebuild').hidden = $('videoChapterClear').hidden = $('videoHighlightClear').hidden = $('videoWatchListClear').hidden = $('videoNetflix').hidden = $('videoMove').hidden = init.videoOnly;
+	$('videoRebuild').hidden = $('videoChapterClear').hidden = $('videoHighlightClear').hidden = $('videoWatchListClear').hidden = $('videoNetflix').hidden = $('videoMove').hidden = init.videoOnly;
 	applyLabels();
 	return init;
 }
@@ -3147,13 +3145,13 @@ function bindKeyword() {
 
 // 「番組を見る」の画面
 function bindVideo() {
-	$('btnVideo').addEventListener('click', openVideo);
+	$('btnMain').addEventListener('click', () => showView('viewMain'));
+	$('btnVideo').addEventListener('click', () => { if ($('viewVideo').hidden) openVideo(); });
 	$('videoChapterClear').addEventListener('click', () => clearScenes('chapters', showChapters));
 	$('videoHighlightClear').addEventListener('click', () => { if (video.isDigest) stopDigest(); clearScenes('highlights', showHighlights); });
 	$('videoHighlightPlay').addEventListener('click', () => { if (video.isDigest) stopDigest(); else startDigest(); });
 	$('videoCaptionLang').addEventListener('change', () => { video.caption = $('videoCaptionLang').value; showCaption(); });
 	$('videoWatchListClear').addEventListener('click', clearWatchList);
-	$('videoClose').addEventListener('click', closeVideo);
 	$('videoRefresh').addEventListener('click', () => loadVideos('refresh'));
 	$('videoRebuild').addEventListener('click', () => { $('rebuildText').textContent = label('WebVideoRebuildText'); $('dlgRebuild').showModal(); });
 	$('rebuildOk').addEventListener('click', () => { $('dlgRebuild').close(); loadVideos('rebuild'); });
@@ -3186,7 +3184,6 @@ function bindVideo() {
 function bindStats() {
 	$('btnStats').addEventListener('click', () => { showView('viewStats'); loadStats(stats.period); });
 	for (const button of $('statsPeriod').children) button.addEventListener('click', () => loadStats(button.dataset.period));
-	$('statsClose').addEventListener('click', () => showView('viewMain'));
 }
 
 // 初期設定の画面

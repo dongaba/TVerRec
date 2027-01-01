@@ -296,14 +296,27 @@ test('除外リストを画面で編集して、保存できること', async ()
 	await page.context().close();
 });
 
-test('「番組を見る」と「統計」の画面を開けること', async () => {
+test('「ダウンロード」「番組を見る」「統計」を、タブで切り替えられること', async () => {
 	const page = await openPage();
 	await page.click('#btnVideo');
 	await page.waitForSelector('#viewVideo:not([hidden])');
-	await page.goBack().catch(() => null);
-	const again = await openPage({ context: page.context() });
-	await again.click('#btnStats');
-	await again.waitForSelector('#viewStats:not([hidden])');
+	// タブは、いつでも切り替えられる。設定を閉じると、元のタブに戻る
+	await page.click('#btnStats');
+	await page.waitForSelector('#viewStats:not([hidden])');
+	assert.equal(await page.getAttribute('#btnStats', 'aria-current'), 'page');
+	await page.click('#btnSetting');
+	await page.waitForSelector('#viewSetting:not([hidden])');
+	assert.equal(await page.isDisabled('#btnMain'), true, '入力中の内容を捨てないように、設定を閉じるまで切り替えられない');
+	await page.click('#btnCancel');
+	await page.waitForSelector('#viewStats:not([hidden])');
+	await page.click('#btnMain');
+	await page.waitForSelector('#viewMain:not([hidden])');
+	// 「番組を見る」で選んだ番組は、ほかのタブに移っても残る
+	await page.click('#btnVideo');
+	await page.evaluate(() => { document.getElementById('videoName').textContent = '選んだ番組'; });
+	await page.click('#btnMain');
+	await page.click('#btnVideo');
+	assert.equal(await page.textContent('#videoName'), '選んだ番組');
 	await page.context().close();
 });
 
@@ -421,7 +434,7 @@ test('視聴済みの番組を選んで、移動先へ移せること', async ()
 	await page.route('**/api/state*', async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...await response.json(), moving: isMoving } }); });
 	await page.click('#dlgMove button[type=submit]');
 	assert.equal(await page.isVisible('#btnMoving'), false, '「番組を見る」では、右上のボタンだけに表示する');
-	await page.click('#videoClose');
+	await page.click('#btnMain');
 	assert.match(await page.textContent('#btnMoving'), /移動中\(1\/2本\) · 残り約10分/);
 	assert.equal(await page.isDisabled('#btnExit'), true);
 	assert.match(await page.getAttribute('#btnExit', 'title'), /移動が終わるまで/);

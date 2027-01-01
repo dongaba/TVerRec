@@ -65,8 +65,11 @@
 	<img class="logo-dark" src="/logo-dark.png" alt="TVerRec" width="151" height="40">
 	<div class="brand-meta"><span id="hostName"></span><span id="lblVersion"></span></div>
 	<nav class="top-nav">
-		<button type="button" class="btn" id="btnVideo" data-label="WebVideoOpen"></button>
-		<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
+		<div class="top-tabs">
+			<button type="button" class="btn" id="btnMain" data-label="WebTabMain"></button>
+			<button type="button" class="btn" id="btnVideo" data-label="WebVideoOpen"></button>
+			<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
+		</div>
 		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
 		<button type="button" class="btn btn-primary" id="btnProposal" hidden></button>
 		<button type="button" class="btn btn-primary" id="btnMoving" hidden></button>
@@ -203,7 +206,6 @@
 		<button type="button" class="btn" id="videoMove" data-label="WebMoveOpen"></button>
 		<button type="button" class="btn" id="videoNetflix" data-label="WebNetflixOpen"></button>
 		<button type="button" class="btn" id="videoRemote" data-label="WebRemoteOpen"></button>
-		<button type="button" class="btn" id="videoClose" data-label="WebWizardClose"></button>
 	</div>
 	<section class="panel video-player" id="videoPlayer">
 		<video id="videoScreen" controls playsinline preload="metadata" hidden></video>
@@ -269,7 +271,6 @@
 			<button type="button" data-period="1y" data-label="WebStatsPeriod1y"></button>
 			<button type="button" data-period="all" data-label="WebStatsPeriodAll"></button>
 		</div>
-		<button type="button" class="btn" id="statsClose" data-label="WebWizardClose"></button>
 	</div>
 	<div class="stats-body" id="statsBody"></div>
 </main>
