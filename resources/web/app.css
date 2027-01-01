@@ -138,6 +138,15 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .links .btn { justify-content: flex-start; min-height: 34px; padding: 4px 9px; overflow: hidden; background: transparent; box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; font-weight: 400; white-space: nowrap; }
 .links .btn:hover { background: var(--btn); }
 
+/* 新しく入れた人には、基本の操作だけを見せ、ほかの処理とクイックリンクは、見出しのボタンで広げる(is-guidedとis-basicは、app.jsが付ける。前から使っている人には、どちらも付かない) */
+#moreFold, #linkFold { display: none; }
+.is-guided #moreFold, .is-guided:not(.is-compact) #linkFold { display: flex; justify-content: flex-start; gap: 10px; width: 100%; padding: 8px; border: 0; background: transparent; font-weight: 600; }
+#moreFold::before, #linkFold::before { content: "›"; transition: transform 0.12s; }
+#moreFold[aria-expanded="true"]::before, #linkFold[aria-expanded="true"]::before { transform: rotate(90deg); }
+#moreFold .icon, .is-guided .group-links .group-title { display: none; }
+.is-basic .btn.job:not([data-basic], .is-running), .is-basic .group-tidy:not(:has(.is-running)), .is-basic .group-tidy .group-title { display: none; }
+.is-guided:not(.is-compact) .group-links:not(.is-open) .links .btn:not([data-basic]), .is-compact.is-basic .links .btn:not([data-basic]) { display: none; }
+
 /* 左のメニューをたたむボタン。広げているときは、最初の見出しの右に置く */
 #menuFold { align-self: flex-end; margin-bottom: -44px; padding: 2px 6px; font-size: 15px; z-index: 1; }
 
@@ -150,6 +159,10 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .is-compact .btn.job { position: relative; grid-template-columns: 36px; justify-content: center; min-height: 40px; padding: 2px; }
 .is-compact .links { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0; }
 .is-compact .links .btn { position: relative; justify-content: center; min-height: 32px; padding: 4px; box-shadow: none; font-size: 15px; }
+.is-compact.is-guided #moreFold { justify-content: center; min-height: 32px; padding: 4px; font-size: 15px; }
+.is-compact #moreFold::before { content: none; }
+.is-compact #moreFold .icon { display: block; }
+.is-compact #moreFold span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .menu-tip { position: fixed; left: 68px; z-index: 5; max-width: 440px; padding: 6px 12px; border-radius: var(--radius-s); background: var(--ink); color: var(--panel); font-size: 13px; pointer-events: none; transform: translateY(-50%); }
 .menu-tip strong, .menu-tip span { display: block; }
 
@@ -183,8 +196,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 #btnKillAll:hover:not(:disabled) { background: var(--brand-deep); }
 #btnKillAll:disabled { display: none; }
 
-/* 状態とクイックリンクをたたむボタンと、たたんだときに出す件数。スマートフォンの幅だけで使う */
-#statusFold, .status-count, #linkFold { display: none; }
+/* 状態をたたむボタンと、たたんだときに出す件数。スマートフォンの幅だけで使う */
+#statusFold, .status-count { display: none; }
 
 @keyframes pulse { 50% { opacity: 0.25; } }
 
@@ -779,8 +792,8 @@ button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #ff
 	.main.is-compact .controls { padding-bottom: 0; }
 	#menuFold, .is-compact #menuFold { grid-column: 1 / -1; justify-content: flex-start; gap: 10px; margin: 0; padding: 10px 8px; background: transparent; color: var(--ink); font-size: var(--title); font-weight: 700; }
 	#menuFold .icon { display: none; }
-	#menuFold::before, #linkFold::before { content: "›"; transition: transform 0.12s; }
-	#menuFold[aria-expanded="true"]::before, #linkFold[aria-expanded="true"]::before { transform: rotate(90deg); }
+	#menuFold::before { content: "›"; transition: transform 0.12s; }
+	#menuFold[aria-expanded="true"]::before { transform: rotate(90deg); }
 	.group, .tools { display: contents; }
 	.main.is-compact .group, .group-title, .job-desc { display: none; }
 	.btn.job, .btn.job-loop { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; min-width: 0; min-height: 58px; margin: 0; padding: 5px 2px; text-align: center; }
@@ -790,7 +803,8 @@ button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #ff
 	/* クイックリンクは、さらに別にたたむ。初めは、たたんでおく */
 	#linkFold { display: flex; grid-column: 1 / -1; justify-content: flex-start; gap: 10px; padding: 8px; border: 0; background: transparent; }
 	.links { display: none; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 0 6px; }
-	.is-open .links { display: grid; }
+	.is-open .links, .is-guided .links { display: grid; }
+	.is-guided #moreFold { grid-column: 1 / -1; }
 	.links .btn { gap: 4px; padding: 4px 6px; font-size: 12px; }
 }
 

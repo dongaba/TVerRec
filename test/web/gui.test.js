@@ -128,6 +128,41 @@ test('ダウンロードの失敗が続いたときの案内に、ボタンを�
 	await page.context().close();
 });
 
+test('新しく入れた人には、基本の操作だけを見せ、広げると覚えておくこと', async () => {
+	const page = await openPage();
+	const jobs = () => page.locator('[data-job]:visible').evaluateAll((nodes) => nodes.map((node) => node.dataset.job));
+	// 前から使っている人の画面は、これまでと同じ
+	assert.equal((await jobs()).length, 9);
+	assert.equal(await page.isVisible('#moreFold'), false);
+	assert.equal(await page.isVisible('#linkFold'), false);
+	assert.equal(await page.locator('.links .btn:visible').count(), 8);
+	// 保存するフォルダを決めていない状態で開く
+	const isNew = async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...await response.json(), needSetting: true } }); };
+	await page.route('**/api/init', isNew);
+	await page.reload();
+	await page.waitForSelector('#viewWizard:not([hidden])');
+	await page.unroute('**/api/init', isNew);
+	await page.reload();
+	await page.waitForSelector('#moreFold');
+	assert.deepEqual(await jobs(), ['btnLoop', 'btnSingle', 'btnBulk']);
+	assert.deepEqual(await page.locator('.links .btn:visible').evaluateAll((nodes) => nodes.map((node) => node.id)), ['btnKeywordOpen']);
+	assert.equal(await page.getAttribute('#moreFold', 'aria-expanded'), 'false');
+	// ほかの端末などから始めた、たたんだ中の処理は、実行している間だけ見せる
+	await page.evaluate(() => showRunning('btnMove'));
+	assert.deepEqual(await jobs(), ['btnLoop', 'btnSingle', 'btnBulk', 'btnMove']);
+	await page.evaluate(() => showRunning(''));
+	await page.click('#linkFold');
+	assert.equal(await page.locator('.links .btn:visible').count(), 8);
+	await page.click('#moreFold');
+	assert.equal((await jobs()).length, 9);
+	await page.reload();
+	await page.waitForSelector('#moreFold[aria-expanded=true]');
+	assert.equal((await jobs()).length, 9);
+	await page.click('#moreFold');
+	assert.deepEqual(await jobs(), ['btnLoop', 'btnSingle', 'btnBulk']);
+	await page.context().close();
+});
+
 test('「AIからの提案」のボタンは、メニューの中でも、色のついたボタンとして見えること', async () => {
 	const page = await openPage();
 	await page.route('**/api/state*', async (route) => {

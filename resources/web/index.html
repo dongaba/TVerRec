@@ -59,6 +59,7 @@
 	<symbol id="i-side" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M13.5 4.5v15"/></symbol>
 	<symbol id="i-stack" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M3.5 10.5h17"/></symbol>
 	<symbol id="i-display" viewBox="0 0 24 24"><path d="M4.5 4.5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M12 16.5V20"/><path d="M8 20h8"/></symbol>
+	<symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01"/><path d="M12 12h.01"/><path d="M18.5 12h.01"/></symbol>
 	<symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="M12 2.8v2"/><path d="M12 19.2v2"/><path d="M2.8 12h2"/><path d="M19.2 12h2"/><path d="M5.5 5.5l1.4 1.4"/><path d="M17.1 17.1l1.4 1.4"/><path d="M5.5 18.5l1.4-1.4"/><path d="M17.1 6.9l1.4-1.4"/></symbol>
 	<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.2z"/></symbol>
 	<symbol id="i-ai" viewBox="0 0 24 24"><path d="M7 8h10a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z"/><path d="M12 8V4.2"/><path d="M12 3.6h.01"/><path d="M2.6 12.3v3"/><path d="M21.4 12.3v3"/><path d="M9.3 12.2v.6"/><path d="M14.7 12.2v.6"/><path d="M9.8 16.2h4.4"/></symbol>
@@ -99,14 +100,15 @@
 		<section class="group">
 			<h2 class="group-title" data-label="WebGroupDownload"></h2>
 			<div class="tools">
-				<button type="button" class="btn job job-loop" data-job="btnLoop"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobLoop"></span></span></button>
-				<button type="button" class="btn job" data-job="btnSingle"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobSingle"></span></span></button>
-				<button type="button" class="btn job" data-job="btnBulk"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobBulk"></span></span></button>
+				<button type="button" class="btn job job-loop" data-job="btnLoop" data-basic><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobLoop"></span></span></button>
+				<button type="button" class="btn job" data-job="btnSingle" data-basic><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobSingle"></span></span></button>
+				<button type="button" class="btn job" data-job="btnBulk" data-basic><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobBulk"></span></span></button>
+				<button type="button" class="btn" id="moreFold" data-label="WebMoreJobs" aria-controls="controls"></button>
 				<button type="button" class="btn job" data-job="btnListGen"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobListGen"></span></span></button>
 				<button type="button" class="btn job" data-job="btnList"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobList"></span></span></button>
 			</div>
 		</section>
-		<section class="group">
+		<section class="group group-tidy">
 			<h2 class="group-title" data-label="WebGroupTidy"></h2>
 			<div class="tools">
 				<button type="button" class="btn job" data-job="btnDelete"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobDelete"></span></span></button>
@@ -122,7 +124,7 @@
 				<button type="button" class="btn" data-open="btnWorkOpen" data-label="btnWorkOpen"></button>
 				<button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button>
 				<button type="button" class="btn" data-open="btnSaveOpen" data-label="btnSaveOpen"></button>
-				<button type="button" class="btn" id="btnKeywordOpen" data-label="btnKeywordOpen"></button>
+				<button type="button" class="btn" id="btnKeywordOpen" data-label="btnKeywordOpen" data-basic></button>
 				<button type="button" class="btn" data-file="btnIgnoreOpen" data-label="btnIgnoreOpen"></button>
 				<button type="button" class="btn" data-table="btnListOpen" data-label="btnListOpen"></button>
 				<button type="button" class="btn" data-table="btnHistoryOpen" data-label="btnHistoryOpen"></button>

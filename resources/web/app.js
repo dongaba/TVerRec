@@ -100,7 +100,7 @@ const ICONS = {
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
 	WebTrialDone: 'ok', WebTrialNotFound: 'warning', WebTrialFailed: 'error',
-	WebNavMenu: 'nav', WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
+	WebNavMenu: 'nav', WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebMoreJobs: 'more', WebProcSide: 'side', WebProcStack: 'stack',
 	WebThemeAuto: 'display', WebThemeLight: 'sun', WebThemeDark: 'moon',
 };
 const SVG = 'http://www.w3.org/2000/svg';
@@ -288,7 +288,9 @@ const MENU_KEY = 'tverrec.menu';
 const LAYOUT_KEY = 'tverrec.layout';
 const STATUS_KEY = 'tverrec.status';
 const LINK_KEY = 'tverrec.links';
-const layoutChoice = { isCompact: false, isStack: false, isFolded: false, isLinkOpen: false };
+const MORE_KEY = 'tverrec.more';
+const layoutChoice = { isCompact: false, isStack: false, isFolded: false, isLinkOpen: false, more: '' };
+// moreは、基本の操作のほかの処理を、たたんでいるか('folded')、広げているか('open')。前から使っている人は空で、すべての処理をそのまま見せる
 // 縦に並べる狭い画面(iPadの縦向きなど)では、たたんだメニューを、アイコンの帯にする(app.css)。左右に並べるのは、実行ログの幅も十分に残るときだけにする
 const menuQuery = window.matchMedia('(min-width: 901px)');
 const phoneQuery = window.matchMedia('(max-width: 600px)');
@@ -312,6 +314,9 @@ function applyLayout() {
 	fold.title = label(isCompact ? 'WebMenuUnfold' : 'WebMenuFold');
 	// スマートフォンの幅では、見出しの形にする(app.css)
 	fold.replaceChildren(...(phoneQuery.matches ? [label('WebMenuTitle')] : [buildIcon('menu', fold.title)]));
+	$('viewMain').classList.toggle('is-guided', layoutChoice.more !== '');
+	$('viewMain').classList.toggle('is-basic', layoutChoice.more === 'folded');
+	$('moreFold').setAttribute('aria-expanded', String(layoutChoice.more === 'open'));
 	$('linkGroup').classList.toggle('is-open', layoutChoice.isLinkOpen);
 	$('linkFold').setAttribute('aria-expanded', String(layoutChoice.isLinkOpen));
 	$('statusRow').classList.toggle('is-folded', layoutChoice.isFolded);
@@ -324,6 +329,13 @@ function applyLayout() {
 function saveLayout(key, value) {
 	try { localStorage.setItem(key, value); } catch (error) { /* 保存できないブラウザーでは、覚えないだけ */ }
 	applyLayout();
+}
+
+// 新しく入れた人には、はじめは基本の操作(ループ実行、個別・一括ダウンロード、キーワード)だけを見せる。一度決めたら、そのブラウザーでは変えない
+function startBasic() {
+	if (layoutChoice.more) return;
+	layoutChoice.more = 'folded';
+	saveLayout(MORE_KEY, layoutChoice.more);
 }
 
 // たたんだメニューのボタンの名前と説明を、ボタンの右に表示する
@@ -346,7 +358,10 @@ function bindLayout() {
 		layoutChoice.isStack = localStorage.getItem(LAYOUT_KEY) === 'stack';
 		layoutChoice.isLinkOpen = localStorage.getItem(LINK_KEY) === 'open';
 		layoutChoice.isFolded = localStorage.getItem(STATUS_KEY) === 'folded';
+		const more = localStorage.getItem(MORE_KEY);
+		layoutChoice.more = ['folded', 'open'].includes(more) ? more : '';
 	} catch (error) { /* はじめの並べ方にする */ }
+	$('moreFold').addEventListener('click', () => { layoutChoice.more = layoutChoice.more === 'open' ? 'folded' : 'open'; saveLayout(MORE_KEY, layoutChoice.more); });
 	$('linkFold').addEventListener('click', () => { layoutChoice.isLinkOpen = !layoutChoice.isLinkOpen; saveLayout(LINK_KEY, layoutChoice.isLinkOpen ? 'open' : ''); });
 	$('statusFold').addEventListener('click', () => { layoutChoice.isFolded = !layoutChoice.isFolded; saveLayout(STATUS_KEY, layoutChoice.isFolded ? 'folded' : ''); });
 	$('menuFold').addEventListener('click', () => { layoutChoice.isCompact = !layoutChoice.isCompact; saveLayout(MENU_KEY, layoutChoice.isCompact ? 'compact' : ''); });
@@ -3527,6 +3542,7 @@ async function start() {
 	bindSetting();
 	bindInput();
 	if (init.videoOnly) { openVideo(); return; }
+	if (init.needSetting) startBasic();
 	poll();
 	const received = takeConnectValues();
 	const addUrl = takeAddUrl();
