@@ -2377,26 +2377,9 @@ function readEpisode(text) {
 // 番組名だけにする(シーズンと、放送枠などの言葉を除く)
 const seriesKey = (text) => matchText(plainText(text).replace(SLOT_PATTERN, '').replace(SEASON_PATTERN, ' ').replace(/\s本編\s*$/, ''));
 
-// CSVを、行と列に分ける(引用符の中のコンマ、改行、2つ重ねた引用符に対応)
-function parseCsv(text) {
-	const rows = [];
-	let row = [];
-	// 引用符で囲んだ値か、囲んでいない値と、その後ろの区切り
-	const pattern = /(?:"((?:[^"]|"")*)"|([^",\r\n]*))(,|\r?\n|$)/y;
-	const source = text.replace(/^\uFEFF/, '');
-	while (pattern.lastIndex < source.length) {
-		const found = pattern.exec(source);
-		if (!found) return [];
-		row.push(found[1] === undefined ? found[2] : found[1].replace(/""/g, '"'));
-		if (found[3] !== ',') { rows.push(row); row = []; }
-	}
-	if (row.length) rows.push(row);
-	return rows;
-}
-
 // Netflixの視聴履歴を読む。見出しが「Title,Date」でなければnull。同じ回を何度か見ていれば、最初(いちばん新しい日付)の行を使う
 function readNetflixHistory(text) {
-	const [head = [], ...rows] = parseCsv(text);
+	const [head = [], ...rows] = parseCsv(text.replace(/^\uFEFF/, '')).map((record) => record.fields);
 	if (head.length !== 2 || head[0].trim() !== 'Title' || head[1].trim() !== 'Date') return null;
 	const found = new Map();
 	for (const [title = '', date = ''] of rows) if (title.trim() && !found.has(title)) found.set(title, { title, date });
