@@ -405,6 +405,12 @@ Describe 'Find-ExpiringEpisode' {
 		# 保存してある番組は、ジャンルを調べない
 		Should -Invoke Select-EpisodeByGenre -Times 1 -Exactly -ParameterFilter { (($EpisodeID -join ',') -eq 'epFar,epSoon') -and ($Include -eq 'ドラマ') }
 	}
+	It '終わる日時の分からない番組が多くても、もうすぐ終わると分かっている番組を落とさないこと' {
+		Mock Read-KeywordList { 'tag/drama' }
+		Mock Get-VideoLinksFromKeyword { @(1..400 | ForEach-Object { "epNone$_" }) + 'epSoon' }
+		$script:videoInfoPrefetch = @{}
+		(Find-ExpiringEpisode -Days 14).Episodes.EpisodeID | Should -Be @('epSoon')
+	}
 	It '合う番組がなければ、空の一覧を返すこと' {
 		Mock Get-VideoLinksFromKeyword {}
 		(Find-ExpiringEpisode -Days 14).Episodes.Count | Should -Be 0

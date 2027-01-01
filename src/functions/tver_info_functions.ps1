@@ -216,6 +216,102 @@ function Clear-VideoInfoPrefetch {
 }
 
 #----------------------------------------------------------------------
+# タグの番組の一覧の取得
+#----------------------------------------------------------------------
+function ConvertFrom-TagEndLabel {
+	<#
+		.SYNOPSIS
+			タグの一覧にある、配信終了日時の表示(「1/8(金)8:59 終了」など)を、UNIX秒に変換します。
+
+		.DESCRIPTION
+			一覧には、配信終了まで1週間未満の番組だけ、終了する日時(日本時間)が書かれています。
+			年は書かれていないため、今に最も近い年とみなします。
+
+		.PARAMETER Label
+			配信終了日時の表示を指定します。
+
+		.PARAMETER Now
+			今の日時を指定します。
+
+		.OUTPUTS
+			[Int64] 配信終了日時(UNIX秒)。「終了まで1週間以上」など、日時が分からないものは0
+	#>
+	[OutputType([Int64])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Label,
+		[Parameter(Mandatory = $false)][DateTimeOffset]$Now = [DateTimeOffset]::UtcNow
+	)
+	if ($Label -notmatch '^([0-9]{1,2})/([0-9]{1,2})\([^)]*\)\s*([0-9]{1,2}):([0-9]{2})\s*終了$') { return [Int64]0 }
+	$jst = [TimeSpan]::FromHours(9)
+	try {
+		$endAt = [DateTimeOffset]::new($Now.ToOffset($jst).Year, [Int]$Matches[1], [Int]$Matches[2], [Int]$Matches[3], [Int]$Matches[4], 0, $jst)
+		if (($Now - $endAt).TotalDays -gt 180) { $endAt = $endAt.AddYears(1) }
+		elseif (($endAt - $Now).TotalDays -gt 180) { $endAt = $endAt.AddYears(-1) }
+		return $endAt.ToUnixTimeSeconds()
+	} catch { return [Int64]0 }
+}
+
+function Get-TagEpisodeList {
+	<#
+		.SYNOPSIS
+			TVerのタグが付いた番組を、件数の上限なしで取得します。
+
+		.DESCRIPTION
+			新世代API(contents-api.tver.jp)の一覧を、100件ずつ最後まで取得します。
+			途中で失敗したときは、そこまでに取得できた番組を返します。全部そろったかどうかは、IsCompleteで分かります。
+
+		.PARAMETER Tag
+			タグのIDを指定します。
+
+		.PARAMETER KnownCount
+			すでに分かっている番組の数を指定します。TVerの示す件数がこの数以下なら、一覧を取得しません。
+
+		.OUTPUTS
+			[PSCustomObject]
+			EpisodeLinks(エピソードIDと配信終了日時(UNIX秒、0は不明)のハッシュテーブル。IDの大文字小文字は区別しない)、TotalCount(TVerの示す件数。不明なら0)、IsComplete(全部そろったかどうか)。
+
+		.EXAMPLE
+			Get-TagEpisodeList -Tag 'drama'
+	#>
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Tag,
+		[Parameter(Mandatory = $false)][Int]$KnownCount = 0
+	)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Tag)
+	$tagURL = 'https://contents-api.tver.jp/contents/api/v2/page/tags/{0}' -f [Uri]::EscapeDataString($Tag)
+	$query = 'type=episode&sort=newest'
+	$requestParams = @{ Method = 'GET' ; Headers = $script:commonHttpHeader ; TimeoutSec = $script:timeoutSec ; ErrorAction = 'Stop' }
+	$maxPageNum = 200	# 続きの位置が終わらない応答が返ったときに、止まらなくなるのを防ぐ
+	$result = [PSCustomObject]@{ EpisodeLinks = @{} ; TotalCount = 0 ; IsComplete = $false }
+	try {
+		# 一覧の応答には全体の件数がないため、タグの画面の応答から取得する
+		$tagPage = Invoke-RestMethod -Uri ('{0}?{1}' -f $tagURL, $query) @requestParams
+		$summary = @(Get-JsonProperty $tagPage @('floor', 'sections')).Where({ (Get-JsonProperty $_ @('section_id')) -eq 'tag-episode-summary-section' })
+		if ($summary.Count -gt 0) { $result.TotalCount = [Int](Get-JsonProperty $summary[0] @('total_count')) }
+		if ($result.TotalCount -le 0) { Write-Debug ('{0} - total_count not found' -f $MyInvocation.MyCommand.Name) ; return $result }
+		if ($result.TotalCount -le $KnownCount) { $result.IsComplete = $true ; return $result }
+		$cursor = ''
+		for ($pageNum = 1 ; $pageNum -le $maxPageNum ; $pageNum++) {
+			$listURL = '{0}/list?{1}' -f $tagURL, $query
+			if ($cursor) { $listURL += ('&cursor={0}' -f [Uri]::EscapeDataString($cursor)) }
+			$listPage = Invoke-RestMethod -Uri $listURL @requestParams
+			foreach ($section in @(Get-JsonProperty $listPage @('floor', 'sections'))) {
+				foreach ($item in @(Get-JsonProperty $section @('items'))) {
+					$id = [String](Get-JsonProperty $item @('id'))
+					if ($id -and ((Get-JsonProperty $item @('item_type')) -eq 'episode')) { $result.EpisodeLinks[$id] = ConvertFrom-TagEndLabel -Label ([String](Get-JsonProperty $item @('sub_caption'))) }
+				}
+			}
+			$cursor = [String](Get-JsonProperty $listPage @('floor', 'cursor'))
+			if (!$cursor) { break }
+		}
+		$result.IsComplete = !$cursor -and ($result.EpisodeLinks.Count -ge $result.TotalCount)
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	if (!$result.IsComplete) { Write-Debug ('{0} - incomplete {1}/{2}' -f $MyInvocation.MyCommand.Name, $result.EpisodeLinks.Count, $result.TotalCount) }
+	return $result
+}
+
+#----------------------------------------------------------------------
 # 字幕がある番組の一覧の取得
 #----------------------------------------------------------------------
 function Get-SubtitledEpisodeIDSet {
@@ -235,33 +331,9 @@ function Get-SubtitledEpisodeIDSet {
 	[OutputType([System.Collections.Generic.HashSet[String]])]
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$tagURL = 'https://contents-api.tver.jp/contents/api/v2/page/tags/texttrackon'
-	$query = 'type=episode&sort=newest'
-	$requestParams = @{ Method = 'GET' ; Headers = $script:commonHttpHeader ; TimeoutSec = $script:timeoutSec ; ErrorAction = 'Stop' }
-	$maxPageNum = 200	# 続きの位置が終わらない応答が返ったときに、止まらなくなるのを防ぐ
-	$idSet = [System.Collections.Generic.HashSet[String]]::new([System.StringComparer]::OrdinalIgnoreCase)
-	try {
-		# 一覧の応答には全体の件数がないため、タグの画面の応答から取得する
-		$tagPage = Invoke-RestMethod -Uri ('{0}?{1}' -f $tagURL, $query) @requestParams
-		$summary = @(Get-JsonProperty $tagPage @('floor', 'sections')).Where({ (Get-JsonProperty $_ @('section_id')) -eq 'tag-episode-summary-section' })
-		$totalCount = if ($summary.Count -gt 0) { [Int](Get-JsonProperty $summary[0] @('total_count')) } else { 0 }
-		if ($totalCount -le 0) { Write-Debug ('{0} - total_count not found' -f $MyInvocation.MyCommand.Name) ; return $null }
-		$cursor = ''
-		for ($pageNum = 1 ; $pageNum -le $maxPageNum ; $pageNum++) {
-			$listURL = '{0}/list?{1}' -f $tagURL, $query
-			if ($cursor) { $listURL += ('&cursor={0}' -f [Uri]::EscapeDataString($cursor)) }
-			$listPage = Invoke-RestMethod -Uri $listURL @requestParams
-			foreach ($section in @(Get-JsonProperty $listPage @('floor', 'sections'))) {
-				foreach ($item in @(Get-JsonProperty $section @('items'))) {
-					$id = [String](Get-JsonProperty $item @('id'))
-					if ($id -and ((Get-JsonProperty $item @('item_type')) -eq 'episode')) { $idSet.Add($id) | Out-Null }
-				}
-			}
-			$cursor = [String](Get-JsonProperty $listPage @('floor', 'cursor'))
-			if (!$cursor) { break }
-		}
-	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) ; return $null }
-	if ($cursor -or ($idSet.Count -lt $totalCount)) { Write-Debug ('{0} - incomplete {1}/{2}' -f $MyInvocation.MyCommand.Name, $idSet.Count, $totalCount) ; return $null }
+	$tagList = Get-TagEpisodeList -Tag 'texttrackon'
+	if (!$tagList.IsComplete) { return $null }
+	$idSet = [System.Collections.Generic.HashSet[String]]::new([String[]]@($tagList.EpisodeLinks.Keys), [System.StringComparer]::OrdinalIgnoreCase)
 	return , $idSet
 }
 

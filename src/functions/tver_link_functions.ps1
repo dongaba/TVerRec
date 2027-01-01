@@ -242,7 +242,18 @@ function Get-LinkFromKeyword {
 	}
 	# 検索結果の取得
 	Get-SearchResult -BaseURL $baseURL -Type $type -Keyword $keyword -LinkCollection ([Ref]$LinkCollection)
-	Remove-Variable -Name id, linkType, type, baseURL, keyword -ErrorAction SilentlyContinue
+	# タグのAPIは、新しい順に1,000件までしか返さない。上限に達していそうなら、残りの番組を一覧のAPIで足す
+	# * 上限に達していても、1,000件より少し少なく返ることがあるため、余裕を持って判断する
+	if (($LinkType -eq 'tag') -and ($LinkCollection.episodeLinks.Count -ge 900)) {
+		$tagList = Get-TagEpisodeList -Tag $Id -KnownCount $LinkCollection.episodeLinks.Count
+		foreach ($entry in $tagList.EpisodeLinks.GetEnumerator()) {
+			if (!$LinkCollection.episodeLinks.ContainsKey($entry.Name)) { $LinkCollection.episodeLinks[$entry.Name] = $entry.Value }
+		}
+		# * 取得している間に番組の配信が終わると、件数が少し足りなくなる。警告は、目立って足りないときだけ出す
+		$foundCount = $LinkCollection.episodeLinks.Count
+		if (!$tagList.IsComplete -and (($tagList.TotalCount -eq 0) -or ($foundCount -lt ($tagList.TotalCount * 0.99)))) { Write-Warning ($script:msg.TagListIncomplete -f $Id) }
+	}
+	Remove-Variable -Name id, linkType, type, baseURL, keyword, tagList, entry, foundCount -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------

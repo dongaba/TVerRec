@@ -458,6 +458,47 @@ Describe 'シリーズの番組の取得' {
 }
 
 #----------------------------------------------------------------------
+# タグの番組が、1回で返る上限に達したときの取得
+#----------------------------------------------------------------------
+Describe 'タグの番組の取得' {
+	BeforeEach {
+		Mock Write-Warning {}
+		Mock Invoke-StatisticsCheck {}
+		$script:tgNum = 999	# 上限は1,000件だが、それより少し少なく返ることがある
+		$script:tgList = [PSCustomObject]@{ TotalCount = 1001 ; IsComplete = $true ; EpisodeLinks = @{ ep1 = 0 ; epNew1 = 50 ; epNew2 = 0 } }
+		Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = @(1..$script:tgNum | ForEach-Object { New-Item 'episode' "ep$_" (1000 + $_) }) } } }
+		Mock Get-TagEpisodeList { $script:tgList }
+	}
+
+	It '上限に達したときは、一覧にしかない番組を足すこと(終了日時は、分かっているものを残す)' {
+		$result = @(Get-VideoLinksFromKeyword 'tag/drama')
+		$result.Count | Should -Be 1001
+		$result | Should -Contain 'epNew2'
+		$script:videoEndAtMap['ep1'] | Should -Be 1001
+		$script:videoEndAtMap['epNew1'] | Should -Be 50
+		Should -Invoke Get-TagEpisodeList -Times 1 -Exactly -ParameterFilter { ($Tag -eq 'drama') -and ($KnownCount -eq 999) }
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '上限に達していないときは、一覧を取得しないこと' {
+		$script:tgNum = 800
+		@(Get-VideoLinksFromKeyword 'tag/sports').Count | Should -Be 800
+		Should -Invoke Get-TagEpisodeList -Times 0 -Exactly
+	}
+	It '一覧を取得している間に番組が少し減っただけなら、警告を出さないこと' {
+		$script:tgList.IsComplete = $false
+		$script:tgList.TotalCount = 1002
+		@(Get-VideoLinksFromKeyword 'tag/drama').Count | Should -Be 1001
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '一覧を最後まで取得できず、件数が<total>のときは、警告を出し、取得できた番組だけを足すこと' -ForEach @(@{ total = 4000 } ; @{ total = 0 }) {
+		$script:tgList.IsComplete = $false
+		$script:tgList.TotalCount = $total
+		@(Get-VideoLinksFromKeyword 'tag/drama').Count | Should -Be 1001
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.TagListIncomplete -f 'drama') }
+	}
+}
+
+#----------------------------------------------------------------------
 # トップページから番組ページのLinkを取得
 #----------------------------------------------------------------------
 Describe 'Get-LinkFromTopPage' {
@@ -856,6 +897,60 @@ Describe 'Get-VideoInfo(新世代API)' {
 			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { [PSCustomObject]@{ code = 4002 } } else { New-LegacyApiResponse -uri $Uri } }
 			(Get-VideoInfo -episodeID 'ep1').mediaName | Should -BeExactly '旧API放送局名'
 		}
+	}
+}
+
+#----------------------------------------------------------------------
+# タグの番組の一覧
+#----------------------------------------------------------------------
+Describe 'Get-TagEpisodeList' {
+	BeforeEach {
+		$script:tlURLs = [System.Collections.Generic.List[String]]::new()
+		$script:tlPages = @{ '' = @{ ids = @('ep1', 'ep2') ; next = 'a+b=' } ; 'a+b=' = @{ ids = @('ep3') ; next = $null } }
+		Mock Invoke-RestMethod {
+			$script:tlURLs.Add([String]$Uri)
+			if ($Uri -notmatch '/list\?') { return [PSCustomObject]@{ floor = [PSCustomObject]@{ sections = @([PSCustomObject]@{ section_id = 'tag-episode-summary-section' ; total_count = 3 }) } } }
+			$page = $script:tlPages[$(if ($Uri -match 'cursor=([^&]+)') { [Uri]::UnescapeDataString($Matches[1]) } else { '' })]
+			if (!$page) { throw 'network' }
+			$items = @($page.ids | ForEach-Object { [PSCustomObject]@{ item_type = 'episode' ; id = $_ ; sub_caption = $(if ($_ -eq 'ep1') { '1/2(土)23:59 終了' } else { '終了まで1週間以上' }) } })
+			[PSCustomObject]@{ floor = [PSCustomObject]@{ sections = @([PSCustomObject]@{ items = $items }) ; cursor = $page.next } }
+		}
+	}
+
+	It '指定したタグの番組と終了日時を、最後のページまで返すこと' {
+		$result = Get-TagEpisodeList -Tag 'drama'
+		$result.IsComplete | Should -BeTrue
+		$result.TotalCount | Should -Be 3
+		@($result.EpisodeLinks.Keys | Sort-Object) | Should -Be @('ep1', 'ep2', 'ep3')
+		$result.EpisodeLinks['ep1'] | Should -BeGreaterThan 0
+		$result.EpisodeLinks['ep2'] | Should -Be 0
+		$script:tlURLs[0] | Should -BeExactly 'https://contents-api.tver.jp/contents/api/v2/page/tags/drama?type=episode&sort=newest'
+	}
+	It '件数が、すでに分かっている番組の数を超えていなければ、一覧を取得しないこと' {
+		$result = Get-TagEpisodeList -Tag 'drama' -KnownCount 3
+		$result.IsComplete | Should -BeTrue
+		$result.EpisodeLinks.Count | Should -Be 0
+		$script:tlURLs.Count | Should -Be 1
+	}
+	It '途中で失敗したら、そこまでの番組を、最後まで取得できていないものとして返すこと' {
+		$script:tlPages.Remove('a+b=')
+		$result = Get-TagEpisodeList -Tag 'drama'
+		$result.IsComplete | Should -BeFalse
+		@($result.EpisodeLinks.Keys | Sort-Object) | Should -Be @('ep1', 'ep2')
+	}
+}
+
+Describe 'ConvertFrom-TagEndLabel' {
+	It '「<label>」(今は<now>)は、<expected>になること' -ForEach @(
+		@{ label = '1/8(金)8:59 終了' ; now = '2027-01-01T03:00:00Z' ; expected = '2027-01-07T23:59:00Z' }
+		@{ label = '1/2(土)0:59 終了' ; now = '2026-12-30T03:00:00Z' ; expected = '2027-01-01T15:59:00Z' }
+		@{ label = '1/1(金)9:00 終了' ; now = '2027-01-01T03:00:00Z' ; expected = '2027-01-01T00:00:00Z' }
+		@{ label = '12/31(木)23:59 終了' ; now = '2026-12-31T15:00:30Z' ; expected = '2026-12-31T14:59:00Z' }
+	) {
+		ConvertFrom-TagEndLabel -Label $label -Now ([DateTimeOffset]$now) | Should -Be ([DateTimeOffset]$expected).ToUnixTimeSeconds()
+	}
+	It '「<label>」のように、日時が分からないものは0になること' -ForEach @(@{ label = '終了まで1週間以上' } ; @{ label = '' } ; @{ label = '2/30(火)1:00 終了' } ; @{ label = '13/1(金)1:00 終了' }) {
+		ConvertFrom-TagEndLabel -Label $label | Should -Be 0
 	}
 }
 
@@ -1377,7 +1472,7 @@ Describe 'TVerとの接続確認' -Tag 'TVer' {
 		@{ keyword = 'new/all' }
 		@{ keyword = 'end/all' }
 		@{ keyword = 'ranking/all' }
-		@{ keyword = 'tag/drama' }
+		@{ keyword = 'tag/texttrackon' }
 		@{ keyword = 'カンブリア' }
 	) {
 		$result = @(Get-VideoLinksFromKeyword -keyword $keyword)
@@ -1399,6 +1494,9 @@ Describe 'TVerとの接続確認' -Tag 'TVer' {
 		$lc = New-TestLinkCollection
 		Get-LinkFromKeyword -id 'sre2549ef6' -linkType 'seriesLinks' -LinkCollection ([Ref]$lc)
 		$lc.episodeLinks.Count | Should -BeGreaterOrEqual 1
+	}
+	It 'タグの一覧を、2ページ目以降も取得できること' {
+		(Get-TagEpisodeList -Tag 'texttrackon').EpisodeLinks.Count | Should -BeGreaterThan 100
 	}
 	It '番組情報が取得できること' {
 		$info = Get-VideoInfo -episodeID $script:liveEpisodeID

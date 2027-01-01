@@ -326,7 +326,8 @@ function Find-ExpiringEpisode {
 			# 終わる日時が分からないもの(0)は、番組情報で確かめる
 			if (($endAt -eq 0) -or (($endAt -gt $now.ToUnixTimeSeconds()) -and ($endAt -le $limit))) { [PSCustomObject]@{ ID = $id ; EndAt = $endAt } }
 		})
-	$targets = @($targets | Sort-Object -Property EndAt | Select-Object -First 300)
+	# 終わる日時が分からないものは後に回す(多いときに、もうすぐ終わると分かっている番組が、件数の上限からあふれないように)
+	$targets = @($targets | Sort-Object -Property { $_.EndAt -eq 0 }, EndAt | Select-Object -First 300)
 	$ignoreTitles = @(Read-IgnoreList)
 	$chunkSize = 20
 	$episodes = @(for ($i = 0 ; $i -lt $targets.Count ; $i += $chunkSize) {
