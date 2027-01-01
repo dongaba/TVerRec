@@ -258,6 +258,7 @@ else { $script:ytdlPath = Join-Path (Get-YtdlBinDir) 'yt-dlp' }
 # * macOSとLinuxは同じ名前の実行ファイルを使うため、OS・アーキテクチャごとの配置先(bin/<OS>-<アーキテクチャ>)を使う
 Initialize-FfmpegBinDir
 Initialize-YtdlBinDir
+Remove-ObsoleteYtdlPlugin
 $script:ffmpegBinDir = Get-FfmpegBinDir
 if ($IsWindows) { $script:ffmpegPath = Join-Path $script:ffmpegBinDir 'ffmpeg.exe' }
 else { $script:ffmpegPath = Join-Path $script:ffmpegBinDir 'ffmpeg' }

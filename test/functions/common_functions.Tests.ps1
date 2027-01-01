@@ -1073,6 +1073,32 @@ Describe 'Get-YtdlPluginArgument' {
 	}
 }
 
+Describe 'Remove-ObsoleteYtdlPlugin' {
+	BeforeEach {
+		$script:opBin = Join-Path $TestDrive ('bin{0}' -f [Guid]::NewGuid().ToString('N'))
+		$script:opPath = Join-Path $script:opBin 'yt-dlp-plugins/tver/yt_dlp_plugins/extractor/tver.py'
+		New-Item -ItemType Directory -Path (Split-Path $script:opPath -Parent) -Force | Out-Null
+		$script:opText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../settings/tver.py.3.3.9.txt')).Replace("`r`n", "`n")
+	}
+	It 'v3.3.9に同梱していたtver.pyは、改行コードが<Name>でも削除して知らせ、ほかのプラグインは残すこと' -ForEach @(@{ Name = 'LF' ; Newline = "`n" }, @{ Name = 'CRLF' ; Newline = "`r`n" }) {
+		[IO.File]::WriteAllText($script:opPath, $script:opText.Replace("`n", $Newline))
+		$other = Join-Path (Split-Path $script:opPath -Parent) 'other.py'
+		Set-Content -LiteralPath $other -Value 'x'
+		Remove-ObsoleteYtdlPlugin -BaseDir $script:opBin | Should -Be ($script:msg.YtdlPluginRemoved -f (Join-Path (Get-YtdlPluginDir -BaseDir $script:opBin) 'tver/yt_dlp_plugins/extractor/tver.py'))
+		$script:opPath | Should -Not -Exist
+		$other | Should -Exist
+		Remove-ObsoleteYtdlPlugin -BaseDir $script:opBin | Should -BeNullOrEmpty
+	}
+	It '利用者が書き換えたtver.pyは、削除しないこと' {
+		[IO.File]::WriteAllText($script:opPath, $script:opText + "# my change`n")
+		Remove-ObsoleteYtdlPlugin -BaseDir $script:opBin | Should -BeNullOrEmpty
+		$script:opPath | Should -Exist
+	}
+	It '起動時に呼び出すこと' {
+		(Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../src/functions/initialize.ps1')) | Should -Contain 'Remove-ObsoleteYtdlPlugin'
+	}
+}
+
 Describe 'Initialize-YtdlBinDir' -Skip:$IsWindows {
 	BeforeAll {
 		# 偽物のyt-dlp: バージョンを表示するだけのシェルスクリプト

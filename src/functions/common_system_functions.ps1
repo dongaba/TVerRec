@@ -456,6 +456,51 @@ function Get-YtdlPluginArgument {
 }
 
 #----------------------------------------------------------------------
+# TVerRecに同梱していた、古いyt-dlpのプラグインの削除
+#----------------------------------------------------------------------
+function Remove-ObsoleteYtdlPlugin {
+	<#
+		.SYNOPSIS
+			以前のTVerRecに同梱していた、TVer用のyt-dlpのプラグイン(tver.py)が残っていれば、削除します。
+
+		.DESCRIPTION
+			v3.3.9に同梱し、yt-dlpがTVerの仕様変更に対応したため、v3.4.0でなくしたものです。
+			残っていると、yt-dlpに入っている新しい処理の代わりに使われ、ダウンロードできなくなります。
+			中身が、TVerRecで配布したものと同じときだけ削除します(改行コードの違いは無視します)。利用者が自分で置いたり、書き換えたりしたものは、削除しません。
+			削除に失敗した場合は、警告せずに残して、次回の起動でやり直します。
+
+		.PARAMETER BaseDir
+			binディレクトリのパスを指定します。省略時は$script:binDirを使います。
+
+		.OUTPUTS
+			[String]
+			削除したときだけ、そのことを知らせるメッセージ。
+
+		.EXAMPLE
+			Remove-ObsoleteYtdlPlugin
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$pluginPath = Join-Path (Get-YtdlPluginDir -BaseDir $BaseDir) 'tver/yt_dlp_plugins/extractor/tver.py'
+	if (!(Test-Path -LiteralPath $pluginPath -PathType Leaf)) { return }
+	# 配布したtver.pyのSHA256(改行コードをLFにそろえたもの)。v3.3.9に入っていたものと、その前にmasterブランチに入っていたもの
+	$distributedHashes = @(
+		'd2a48f9d85a42b8d823785f62e18fdebd0d8bec37d72dffdaa268d7d10c0f596'
+		'cfe1a35a997d247c221ff203d02c5b4f804eaa04e25a447904046179f3b3850c'
+	)
+	try {
+		$text = [IO.File]::ReadAllText($pluginPath).Replace("`r`n", "`n")
+		$sha256 = [System.Security.Cryptography.SHA256]::Create()
+		try { $hash = [BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($text))).Replace('-', '').ToLowerInvariant() }
+		finally { $sha256.Dispose() }
+		if ($hash -notin $distributedHashes) { return }
+		Remove-Item -LiteralPath $pluginPath -Force -ErrorAction Stop
+		Write-Output ($script:msg.YtdlPluginRemoved -f $pluginPath)
+	} catch { Write-Debug ('Failed to remove {0}: {1}' -f $pluginPath, $_.Exception.Message) }
+}
+
+#----------------------------------------------------------------------
 # yt-dlpの配置先ディレクトリの準備(旧配置からの引き継ぎ)
 #----------------------------------------------------------------------
 function Initialize-YtdlBinDir {
