@@ -179,6 +179,46 @@ test('iPadの縦向きの幅でも、メニューをたためて、実行ログ�
 	await page.context().close();
 });
 
+test('スマートフォンの幅では、上のメニューを右上のボタンにまとめ、たたんだメニューを1行にすること', async () => {
+	const page = await openPage({ viewport: { width: 390, height: 760 } });
+	const height = (selector) => page.evaluate((target) => document.querySelector(target).getBoundingClientRect().height, selector);
+	assert.ok(await height('.brand') < 110);
+	for (const id of ['#btnMain', '#btnVideo', '#btnStats', '#navToggle']) assert.ok(await page.isVisible(id), id);
+	for (const id of ['#btnWiki', '#btnSetting', '#themeSwitch']) assert.equal(await page.isVisible(id), false, id);
+	// 開いて、配色を変えても、開いたまま。Escapeか、外を押すと閉じる
+	await page.click('#navToggle');
+	assert.equal(await page.getAttribute('#navToggle', 'aria-expanded'), 'true');
+	await page.click('[data-theme-choice=dark]');
+	assert.ok(await page.isVisible('#btnSetting'));
+	await page.keyboard.press('Escape');
+	assert.equal(await page.isVisible('#btnSetting'), false);
+	await page.click('#navToggle');
+	await page.mouse.click(4, 400);
+	assert.equal(await page.isVisible('#btnSetting'), false);
+	// 返事を待つものがあるときは、ボタンに印を付ける
+	const mark = () => page.evaluate(() => getComputedStyle(document.getElementById('navToggle'), '::after').content);
+	assert.equal(await mark(), 'none');
+	await page.evaluate(() => { state.stopped = true; showProposalCount(1); });
+	assert.equal(await mark(), '""');
+	// たたむと1行になり、横に動かして、すべての処理を押せる。実行中は、押せない処理を隠す
+	await page.click('#menuFold');
+	assert.ok(await height('#controls') < 70);
+	assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+	assert.equal(await page.locator('#controls [data-job]:visible').count(), 9);
+	await page.evaluate(() => showRunning('btnLoop'));
+	assert.equal(await page.locator('#controls [data-job]:visible').count(), 1);
+	await page.click('#navToggle');
+	await page.click('#btnSetting');
+	await page.waitForSelector('#viewSetting:not([hidden])');
+	assert.equal(await page.isVisible('#btnWiki'), false);
+	// 幅を広げると、これまでの並びに戻る
+	await page.setViewportSize({ width: 1280, height: 854 });
+	assert.ok(await page.isVisible('#btnWiki'));
+	assert.equal(await page.isVisible('#navToggle'), false);
+	assert.equal(await page.evaluate(() => document.querySelector('.brand').lastElementChild.id), 'themeSwitch');
+	await page.context().close();
+});
+
 test('配色を切り替えられること', async () => {
 	const page = await openPage();
 	// アイコンだけを表示し、名前は、マウスを乗せたときの説明と、読み上げ用の名前で伝える

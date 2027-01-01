@@ -80,7 +80,7 @@ const ICONS = {
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
 	WebTrialDone: 'ok', WebTrialNotFound: 'warning', WebTrialFailed: 'error',
-	WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
+	WebNavMenu: 'nav', WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
 	WebThemeAuto: 'display', WebThemeLight: 'sun', WebThemeDark: 'moon',
 };
 const SVG = 'http://www.w3.org/2000/svg';
@@ -320,6 +320,38 @@ function bindLayout() {
 	for (const type of ['pointerleave', 'focusout', 'scroll', 'click']) $('controls').addEventListener(type, () => { $('menuTip').hidden = true; });
 	for (const query of [menuQuery, sideQuery, compactSideQuery]) query.addEventListener('change', applyLayout);
 	applyLayout();
+}
+
+// ---------------------------------------------------------------- 上のメニュー(スマートフォンの幅では、主な画面のほかを、右上のボタンで開く)
+const phoneQuery = window.matchMedia('(max-width: 600px)');
+
+function toggleNav(isOpen) {
+	$('navMore').classList.toggle('is-open', isOpen);
+	$('navToggle').setAttribute('aria-expanded', String(isOpen));
+}
+
+// 配色の切り替えは、スマートフォンの幅では、メニューの中に移す
+function applyNav() {
+	const hasNav = !document.querySelector('.top-nav').hidden;
+	const brand = document.querySelector('.brand');
+	brand.classList.toggle('has-nav', hasNav);
+	(hasNav && phoneQuery.matches ? $('navMore') : brand).append($('themeSwitch'));
+	toggleNav(false);
+}
+
+function bindNav() {
+	$('navToggle').addEventListener('click', () => toggleNav($('navToggle').getAttribute('aria-expanded') !== 'true'));
+	// メニューの外か、メニューの項目を押したら閉じる。配色は、見比べながら選べるように、開いたままにする
+	document.addEventListener('click', (event) => {
+		if (!event.target.closest('#navToggle, #themeSwitch')) toggleNav(false);
+	});
+	document.addEventListener('keydown', (event) => {
+		if (event.key !== 'Escape' || !$('navMore').classList.contains('is-open')) return;
+		toggleNav(false);
+		$('navToggle').focus();
+	});
+	phoneQuery.addEventListener('change', applyNav);
+	applyNav();
 }
 
 // ---------------------------------------------------------------- 実行中のプロセス(yt-dlpとffmpeg)
@@ -3325,6 +3357,7 @@ async function start() {
 	bindLog();
 	bindProcess();
 	bindLayout();
+	bindNav();
 	bindSetting();
 	bindInput();
 	if (init.videoOnly) { openVideo(); return; }
