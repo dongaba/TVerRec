@@ -1,5 +1,11 @@
 # Change Log
 
+## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
+
+### 4.0.2 Changed
+
+- yt-dlpの個人用の設定ファイル(`~/.config/yt-dlp/config`など)とプラグイン、PowerShellのプロファイルを読み込まないように変更。TVerRecとは別に使っているyt-dlpやPowerShellの設定で、保存先や動きが変わることを防止。yt-dlpの設定ファイルを使い続ける場合は、「youtube-dlオプション」に`--config-locations "設定ファイルの場所"`を指定し、プラグインは`bin/yt-dlp-plugins`に配置
+
 ## [4.0.1](https://github.com/dongaba/TVerRec/releases/tag/v4.0.1)
 
 ### 4.0.1 Added
