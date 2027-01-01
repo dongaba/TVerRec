@@ -2467,34 +2467,69 @@ function countMove() {
 	$('moveStart').textContent = label('WebMoveStart', formatNumber(chosen.length), formatGb(chosen.reduce((sum, item) => sum + item.size, 0)));
 }
 
-function buildMoveGroup({ name, matches, videos }, parents) {
+// Macのフォルダの名前は、濁点が離れて表示されることがあるので、そろえて表示する
+const showPath = (path) => path.normalize('NFC');
+
+function buildMoveGroup({ name, source, matches, videos }, parents) {
 	const choices = matches.length ? matches : parents;
 	const group = { videos, folder: matches.length === 1 ? matches[0].path : '' };
 	const all = el('input', { type: 'checkbox' });
-	group.inputs = videos.map(() => el('input', { type: 'checkbox', onchange: countMove }));
+	// 一部だけ選んでいるときは、見出しのチェックを「-」にする(たたんでいても分かるように)
+	const countGroup = () => {
+		const count = group.inputs.filter((input) => input.checked).length;
+		all.checked = count === videos.length;
+		all.indeterminate = count > 0 && count < videos.length;
+		countMove();
+	};
+	group.inputs = videos.map(() => el('input', { type: 'checkbox', onchange: countGroup }));
 	// 移動先が決まるまでは、選べないようにする
 	const setFolder = (folder) => {
 		group.folder = folder;
-		for (const input of [all, ...group.inputs]) { input.disabled = !folder; input.checked = Boolean(folder); }
+		for (const input of [all, ...group.inputs]) { input.disabled = !folder; input.checked = Boolean(folder); input.indeterminate = false; }
 	};
 	all.addEventListener('change', () => { for (const input of group.inputs) input.checked = all.checked; countMove(); });
 	setFolder(group.folder);
 	move.groups.push(group);
-	const to = el('div', { className: 'pick-to' });
-	if (matches.length === 1) to.textContent = label('WebMoveTo', matches[0].text);
-	else {
-		const select = el('select', { onchange: () => { setFolder(select.value); countMove(); } }, [el('option', { value: '', textContent: label('WebMoveChoose') }), ...choices.map(({ path, text }) => el('option', { value: path, textContent: matches.length ? text : `${text}/${name}` }))]);
+	const target = el('span');
+	const to = el('div', { className: 'pick-to' }, el('span', { textContent: label('WebMoveFrom', showPath(source)) }));
+	if (matches.length !== 1) {
+		const select = el('select', { onchange: () => { setFolder(select.value); showTarget(); countMove(); } }, [el('option', { value: '', textContent: label('WebMoveChoose') }), ...choices.map(({ path, text }) => el('option', { value: path, textContent: matches.length ? text : `${text}/${name}` }))]);
 		select.setAttribute('aria-label', label('WebMoveTo', name));
 		to.append(label(matches.length ? 'WebMoveMany' : 'WebMoveNew'), select);
 	}
-	return el('section', {}, [
-		el('label', { className: 'pick-head' }, [all, label('WebMoveGroup', name, formatNumber(videos.length))]),
+	// 移動先の場所。新しいフォルダを作るときは、そのフォルダまで
+	const showTarget = () => {
+		const separator = source.includes('\\') ? '\\' : '/';
+		const path = matches.length || !group.folder ? group.folder : `${group.folder.endsWith(separator) ? group.folder.slice(0, -1) : group.folder}${separator}${name}`;
+		target.textContent = path ? label('WebMoveTo', showPath(path)) : '';
+	};
+	showTarget();
+	to.append(target);
+	all.setAttribute('aria-label', name);
+	// 見出しを押すと、たたむ。チェックボックスは、たたんだままでも押せる
+	return el('details', { className: 'pick-group', open: true }, [
+		el('summary', { className: 'pick-head' }, [all, el('span', { textContent: label('WebMoveGroup', name, formatNumber(videos.length)) })]),
 		to,
 		...videos.map((item, index) => el('label', { className: 'pick-item' }, [group.inputs[index], el('span', { className: 'proposal-name', textContent: item.name }), el('span', { className: 'pick-note', textContent: `${formatGb(item.size)} GB` })])),
 	]);
 }
 
-const buildMoveRest = (key, names) => el('details', { className: 'pick-rest' }, [el('summary', { textContent: label(key, formatNumber(names.length)) }), el('ul', {}, names.map((name) => el('li', { textContent: name })))]);
+// 移動しない番組(name、source、target)。同じフォルダの番組は、場所を1回だけ表示する
+function buildMoveRest(key, items) {
+	const folders = new Map();
+	for (const item of items) {
+		const id = JSON.stringify([item.source, item.target]);
+		if (!folders.has(id)) folders.set(id, []);
+		folders.get(id).push(item);
+	}
+	const parts = [...folders.values()].flatMap((list) => [
+		el('div', { className: 'pick-to' }, [['WebMoveFrom', list[0].source], ['WebMoveTo', list[0].target]].filter(([, path]) => path).map(([name, path]) => el('span', { textContent: label(name, showPath(path)) }))),
+		el('ul', {}, list.map(({ name }) => el('li', { textContent: name }))),
+	]);
+	return el('details', { className: 'pick-rest' }, [el('summary', { textContent: label(key, formatNumber(items.length)) }), ...parts]);
+}
+
+const foldMoveGroups = (open) => { for (const group of $('moveBody').querySelectorAll('.pick-group')) group.open = open; };
 
 function showMovePlan({ groups, parents, blocked }) {
 	move.groups = [];
@@ -2502,7 +2537,31 @@ function showMovePlan({ groups, parents, blocked }) {
 	$('moveBody').replaceChildren(...groups.map((group) => buildMoveGroup(group, parents)), ...rest.map(([key, names]) => buildMoveRest(key, names)));
 	$('moveNote').textContent = groups.length ? '' : label('WebMoveNone');
 	$('moveStart').hidden = !groups.length;
+	$('moveFold').hidden = groups.length < 2;
 	countMove();
+}
+
+// 移動の進み具合。画面を閉じても分かるように、画面を開くボタンにも、何本目かを表示する
+function showMoveProgress(state) {
+	// 最後の番組が終わった直後に、本数が全体を超えないようにする
+	const now = formatNumber(Math.min(state.done + 1, state.total));
+	const total = formatNumber(state.total);
+	let remain = label('WebProgressCalculating');
+	if (state.endAt) remain = state.endAt <= Date.now() ? label('WebProgressSoon') : label('WebProgressRemain', ...describeEnd(state.endAt));
+	$('moveProgress').hidden = false;
+	$('moveProgressText').textContent = [label('WebMoveProgress', now, total), `${formatGb(state.doneBytes)}/${formatGb(state.bytes)} GB`, remain].join(' · ');
+	$('moveProgressBar').value = state.bytes ? state.doneBytes / state.bytes : 0;
+	const note = [state.current, label('WebMoveFrom', showPath(state.source)), label('WebMoveTo', showPath(state.target)), '', label('WebMoveHint')].join('\n');
+	// 読み上げが毎秒繰り返されないように、変わったときだけ書き換える
+	if ($('moveNote').textContent !== note) $('moveNote').textContent = note;
+	$('videoMove').lastChild.textContent = label('WebMoveProgress', now, total);
+	$('videoMove').classList.add('btn-primary');
+}
+
+function endMoveProgress() {
+	$('moveProgress').hidden = true;
+	setLabel($('videoMove'), 'WebMoveOpen');
+	$('videoMove').classList.remove('btn-primary');
 }
 
 // 移動の進み具合を、終わるまで繰り返し確かめる。画面を閉じても続け、終わったら、番組の一覧を新しくする
@@ -2511,21 +2570,22 @@ async function watchMove() {
 	try {
 		const { state } = await api('GET', '/api/videos/move');
 		if (state.moving) {
-			$('moveNote').textContent = `${label('WebMoveProgress', formatNumber(state.done + 1), formatNumber(state.total), state.current)}\n${label('WebMoveHint')}`;
+			showMoveProgress(state);
 			move.timer = setTimeout(watchMove, 1000);
 			return;
 		}
+		endMoveProgress();
 		$('moveNote').textContent = label('WebMoveDone', formatNumber(state.moved));
 		$('moveBody').replaceChildren(...[['WebMoveExists', state.exists], ['WebMoveFailed', state.failed]].filter(([, names]) => names.length).map(([key, names]) => buildMoveRest(key, names)));
 		loadVideos('refresh');
-	} catch (error) { $('moveNote').textContent = error.message; }
+	} catch (error) { endMoveProgress(); $('moveNote').textContent = error.message; }
 }
 
 async function openMove() {
 	if (!video.loaded) { showMessage(label('WebVideoScanning')); return; }
 	$('moveNote').textContent = '';
 	$('moveBody').replaceChildren();
-	$('moveStart').hidden = true;
+	$('moveStart').hidden = $('moveFold').hidden = true;
 	$('dlgMove').showModal();
 	try {
 		const { state, plan } = await api('GET', '/api/videos/move?plan=1');
@@ -2538,7 +2598,7 @@ async function startMove() {
 	try {
 		await api('POST', '/api/videos/move', { items: moveChosen().map(({ id, folder }) => ({ id, folder })) });
 		$('moveBody').replaceChildren();
-		$('moveStart').hidden = true;
+		$('moveStart').hidden = $('moveFold').hidden = true;
 		watchMove();
 	} catch (error) { $('moveNote').textContent = error.message; $('moveStart').disabled = false; }
 }
@@ -2925,6 +2985,8 @@ function bindVideo() {
 	$('videoRemote').addEventListener('click', openRemote);
 	$('videoMove').addEventListener('click', openMove);
 	$('moveStart').addEventListener('click', startMove);
+	$('moveExpand').addEventListener('click', () => foldMoveGroups(true));
+	$('moveCollapse').addEventListener('click', () => foldMoveGroups(false));
 	$('videoNetflix').addEventListener('click', openNetflix);
 	$('netflixChoose').addEventListener('click', () => $('netflixFile').click());
 	$('netflixFile').addEventListener('change', readNetflixFile);

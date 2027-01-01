@@ -650,9 +650,13 @@ Describe '視聴済みの番組の移動' {
 		$plan.groups[1].matches.text | Sort-Object | Should -Be 'save/アニメ/番組B', 'save/ドラマ/2026/番組B' -Because '空のフォルダも候補にする'
 		$plan.groups[2].matches.Count | Should -Be 0
 		$plan.parents.text | Should -Be 'save', 'save/アニメ', 'save/ドラマ', 'save/ドラマ/2026'
-		$plan.blocked.exists | Should -Be '番組A 第1話'
-		$plan.blocked.unchecked | Should -Be '番組A 検証前'
-		$plan.blocked.noFolder | Should -Be '直下'
+		$plan.groups[0].source | Should -Be (Join-Path $script:downloadBaseDir '番組A')
+		$plan.blocked.exists.name | Should -Be '番組A 第1話'
+		$plan.blocked.exists.source | Should -Be (Join-Path $script:downloadBaseDir '番組A')
+		$plan.blocked.exists.target | Should -Be (Join-Path $script:tvSave '番組A')
+		$plan.blocked.unchecked.name | Should -Be '番組A 検証前'
+		$plan.blocked.noFolder.name | Should -Be '直下'
+		$plan.blocked.noFolder.source | Should -Be $script:downloadBaseDir
 	}
 
 	It '履歴のファイルがまだなくても、移動できる番組を返すこと' {
@@ -674,6 +678,8 @@ Describe '視聴済みの番組の移動' {
 		$state = Wait-TestMove
 		$state.moved | Should -Be 2
 		$state.failed | Should -BeNullOrEmpty
+		$state.bytes | Should -BeGreaterThan 0
+		$state.doneBytes | Should -Be $state.bytes
 		@(Get-ChildItem -LiteralPath (Join-Path $script:tvSave '番組A') -Name) | Sort-Object | Should -Be (@('番組A 第1話.mp4', '番組A 第2話.ja.vtt', '番組A 第2話.mp4', '番組A 第2話.srt') | Sort-Object)
 		[System.IO.File]::ReadAllText((Join-Path $script:tvSave '番組C/番組C.ts')) | Should -Be '番組C/番組C.ts'
 		@(Get-ChildItem -LiteralPath (Join-Path $script:downloadBaseDir '番組A') -Name) | Should -Be '番組A 第20話.srt'
@@ -691,7 +697,9 @@ Describe '視聴済みの番組の移動' {
 		Start-WebVideoMove -Item @(@{ id = $group.videos[0].id ; folder = $group.matches[0].path }) | Should -Be 200
 		$state = Wait-TestMove
 		$state.moved | Should -Be 0
-		$state.exists | Should -Be '番組A 第2話'
+		$state.exists.name | Should -Be '番組A 第2話'
+		$state.exists.target | Should -Be (Join-Path $script:tvSave '番組A')
+		$state.bytes | Should -Be 0 -Because '移動しなかった番組は、全体の大きさに入れない'
 		[System.IO.File]::ReadAllText($target) | Should -Be '先にあった番組'
 		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir '番組A/番組A 第2話.mp4') | Should -BeTrue
 	}
@@ -702,8 +710,24 @@ Describe '視聴済みの番組の移動' {
 		$group = (Get-WebMovePlan).groups[0]
 		Remove-Item -LiteralPath (Join-Path $script:downloadBaseDir '番組A/番組A 第2話.mp4')
 		Start-WebVideoMove -Item @(@{ id = $group.videos[0].id ; folder = $group.matches[0].path }) | Should -Be 200
-		(Wait-TestMove).failed | Should -BeLike '番組A 第2話: *'
+		(Wait-TestMove).failed.name | Should -BeLike '番組A 第2話: *'
 		@(Get-ChildItem -LiteralPath (Join-Path $script:tvSave '番組A') -Name) | Should -Be '番組A 第1話.mp4'
+	}
+
+	It '移動している途中は、書きかけのファイルの大きさまで数え、終わる見込みを返すこと' -Skip:$IsWindows {
+		$temp = Join-Path $script:tvSave '途中.mp4.moving'
+		[System.IO.File]::WriteAllBytes($temp, [Byte[]]::new(50))
+		$shared = @{ Total = 2 ; Done = 1 ; Moved = 1 ; Current = '途中' ; Source = 'a' ; Target = 'b' ; Temp = $temp ; Bytes = [Int64]400 ; DoneBytes = [Int64]150 ; Exists = [System.Collections.ArrayList]::new() ; Failed = [System.Collections.ArrayList]::new() }
+		$script:webVideoMove = @{ Shared = $shared ; StartedAt = [DateTimeOffset]::UtcNow.AddSeconds(-60) ; Background = @{ Handle = @{ IsCompleted = $false } } }
+		try {
+			$state = Get-WebMoveState
+			$state.moving | Should -BeTrue
+			$state.doneBytes | Should -Be 200
+			($state.endAt - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) / 1000 | Should -BeGreaterThan 55
+			($state.endAt - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) / 1000 | Should -BeLessThan 65
+			$script:webVideoMove.StartedAt = [DateTimeOffset]::UtcNow
+			(Get-WebMoveState).endAt | Should -Be 0 -Because '始めてすぐは、見込みがあてにならない'
+		} finally { $script:webVideoMove = $null }
 	}
 
 	It '候補にない移動先と、移動できない番組は、断ること。移動している途中は409にすること' {

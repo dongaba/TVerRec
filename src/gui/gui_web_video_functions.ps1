@@ -1013,7 +1013,7 @@ function Get-WebMovePlan {
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
 			groups(name、source、matches(path、text)、videos(id、name、size))、parents(path、text)、
-			blocked(unchecked、exists、noFolder。番組の名前の配列)。
+			blocked(unchecked、exists、noFolder。それぞれ name、source、target(同じ名前のファイルがあるフォルダ)の配列)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
@@ -1035,7 +1035,7 @@ function Get-WebMovePlan {
 
 	$unchecked = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::Ordinal)
 	foreach ($record in @(if (Test-Path -LiteralPath $script:histFilePath -PathType Leaf) { Get-LatestHistory })) { if ($record.videoValidated -ne '1') { $unchecked.Add([System.IO.Path]::GetFileName(([String]$record.videoPath).Replace('\', '/')).Normalize($form)) | Out-Null } }
-	$blocked = [Ordered]@{ unchecked = [System.Collections.Generic.List[String]]::new() ; exists = [System.Collections.Generic.List[String]]::new() ; noFolder = [System.Collections.Generic.List[String]]::new() }
+	$blocked = [Ordered]@{ unchecked = [System.Collections.Generic.List[Object]]::new() ; exists = [System.Collections.Generic.List[Object]]::new() ; noFolder = [System.Collections.Generic.List[Object]]::new() }
 	$sources = [System.Collections.Generic.SortedDictionary[String, Object]]::new([StringComparer]::Ordinal)
 	foreach ($item in @(Get-WebVideoItem)) {
 		if ($item.watched -ne 'yes') { continue }
@@ -1043,8 +1043,8 @@ function Get-WebMovePlan {
 		$root = & $findRoot $path
 		if (!$root -or ($root -cin $saveRoots)) { continue }
 		$folder = [System.IO.Path]::GetDirectoryName($path)
-		if ($unchecked.Contains([System.IO.Path]::GetFileName($path).Normalize($form))) { $blocked.unchecked.Add($item.name) ; continue }
-		if ($folder -ceq $root) { $blocked.noFolder.Add($item.name) ; continue }
+		if ($unchecked.Contains([System.IO.Path]::GetFileName($path).Normalize($form))) { $blocked.unchecked.Add([Ordered]@{ name = $item.name ; source = $folder ; target = '' }) ; continue }
+		if ($folder -ceq $root) { $blocked.noFolder.Add([Ordered]@{ name = $item.name ; source = $folder ; target = '' }) ; continue }
 		if (!$sources.ContainsKey($folder)) { $sources[$folder] = [System.Collections.Generic.List[Object]]::new() }
 		$sources[$folder].Add($item)
 	}
@@ -1061,7 +1061,8 @@ function Get-WebMovePlan {
 			$targets = @(if ($byName.ContainsKey($name)) { $byName[$name] })
 			$videos = @(foreach ($item in $sources[$folder]) {
 					$fileName = [System.IO.Path]::GetFileName([String]$index.Paths[$item.id])
-					if (($targets.Count -gt 0) -and ($targets.Where({ $existing.Contains([System.IO.Path]::Combine($_, $fileName).Normalize($form)) }).Count -gt 0)) { $blocked.exists.Add($item.name) ; continue }
+					$sameName = @($targets.Where({ $existing.Contains([System.IO.Path]::Combine($_, $fileName).Normalize($form)) }))
+					if ($sameName.Count -gt 0) { $blocked.exists.Add([Ordered]@{ name = $item.name ; source = $folder ; target = $sameName[0] }) ; continue }
 					[Ordered]@{ id = $item.id ; name = $item.name ; size = $item.size }
 				})
 			if ($videos.Count -eq 0) { continue }
@@ -1095,10 +1096,10 @@ function Move-WebVideoFile {
 			同じ名前のファイルが移動先にあれば、移動しません。
 
 		.PARAMETER Item
-			移動する番組(name、path、folder)。
+			移動する番組(name、path、folder、size)。
 
 		.PARAMETER Shared
-			待ち受けのループと共有する状態。Current、Done、Moved、Exists、Failed、Stop。
+			待ち受けのループと共有する状態。Current、Source、Target、Temp、Done、Moved、Bytes、DoneBytes、Exists、Failed、Stop。
 
 		.OUTPUTS
 			[Void]
@@ -1113,7 +1114,10 @@ function Move-WebVideoFile {
 	foreach ($video in $Item) {
 		if ($Shared.Stop) { return }
 		$Shared.Current = $video.name
+		$Shared.Source = [System.IO.Path]::GetDirectoryName($video.path)
+		$Shared.Target = $video.folder
 		$temp = ''
+		$isMoved = $false
 		$source = [String]$video.path
 		try {
 			$source = Resolve-WebVideoPath -Path $source
@@ -1121,11 +1125,13 @@ function Move-WebVideoFile {
 			$fileName = [System.IO.Path]::GetFileName($source)
 			$names = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::OrdinalIgnoreCase)
 			foreach ($file in [System.IO.Directory]::EnumerateFiles($video.folder)) { $names.Add([System.IO.Path]::GetFileName($file).Normalize($form)) | Out-Null }
-			if ($names.Contains($fileName.Normalize($form))) { $Shared.Exists.Add($video.name) | Out-Null ; continue }
+			if ($names.Contains($fileName.Normalize($form))) { $Shared.Exists.Add([Ordered]@{ name = $video.name ; source = $Shared.Source ; target = $video.folder }) | Out-Null ; continue }
 			$target = [System.IO.Path]::Combine($video.folder, $fileName)
 			$temp = $target + '.moving'
+			$Shared.Temp = $temp
 			[System.IO.File]::Move($source, $temp, $true)
 			[System.IO.File]::Move($temp, $target, $false)
+			$isMoved = $true
 			$Shared.Moved++
 			# 字幕のファイルは「番組の名前.srt」か「番組の名前.言語.srt」。移動できなくても、番組の移動は済んでいる
 			$base = [System.IO.Path]::GetFileNameWithoutExtension($source).Normalize($form)
@@ -1133,16 +1139,21 @@ function Move-WebVideoFile {
 				$subtitleName = [System.IO.Path]::GetFileName($file)
 				if ($subtitleName.Normalize($form) -notmatch ('^{0}(\.[A-Za-z0-9_-]{{1,20}})?\.(srt|vtt)$' -f [Regex]::Escape($base))) { continue }
 				try { [System.IO.File]::Move($file, [System.IO.Path]::Combine($video.folder, $subtitleName), $false) }
-				catch { $Shared.Failed.Add(('{0}: {1}' -f $subtitleName, $_.Exception.InnerException.Message)) | Out-Null }
+				catch { $Shared.Failed.Add([Ordered]@{ name = ('{0}: {1}' -f $subtitleName, $_.Exception.InnerException.Message) ; source = $Shared.Source ; target = $video.folder }) | Out-Null }
 			}
 		} catch {
 			$reason = if ($null -ne $_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
-			$Shared.Failed.Add(('{0}: {1}' -f $video.name, $reason)) | Out-Null
+			$Shared.Failed.Add([Ordered]@{ name = ('{0}: {1}' -f $video.name, $reason) ; source = $Shared.Source ; target = $video.folder }) | Out-Null
 			# 元のファイルがあれば書きかけを消し、なければ(名前だけ変えられなかったとき)元に戻す
 			try {
 				if (($temp -ne '') -and [System.IO.File]::Exists($temp)) { if ([System.IO.File]::Exists($source)) { [System.IO.File]::Delete($temp) } else { [System.IO.File]::Move($temp, $source, $false) } }
-			} catch { $Shared.Failed.Add($temp) | Out-Null }
-		} finally { $Shared.Done++ }
+			} catch { $Shared.Failed.Add([Ordered]@{ name = [System.IO.Path]::GetFileName($temp) ; source = $Shared.Source ; target = $video.folder }) | Out-Null }
+		} finally {
+			# 移動しなかった番組は、終わる見込みがずれないように、全体の大きさから除く
+			if ($isMoved) { $Shared.DoneBytes += $video.size } else { $Shared.Bytes -= $video.size }
+			$Shared.Temp = ''
+			$Shared.Done++
+		}
 	}
 }
 
@@ -1179,12 +1190,12 @@ function Start-WebVideoMove {
 		if ($folder -cin @($found.group.matches.ForEach({ $_.path }))) { $target = $folder }
 		elseif (($found.group.matches.Count -eq 0) -and ($folder -cin $parents)) { $target = [System.IO.Path]::Combine($folder, $found.group.name) }
 		else { return 400 }
-		$moves.Add([PSCustomObject]@{ name = $found.video.name ; path = [String]$script:webVideoIndex.Paths[$found.video.id] ; folder = $target })
+		$moves.Add([PSCustomObject]@{ name = $found.video.name ; path = [String]$script:webVideoIndex.Paths[$found.video.id] ; folder = $target ; size = [Int64]$found.video.size })
 		$known.Remove([String]$entry['id'])
 	}
-	$shared = [Hashtable]::Synchronized(@{ Total = $moves.Count ; Done = 0 ; Moved = 0 ; Current = '' ; Exists = [System.Collections.ArrayList]::Synchronized([System.Collections.ArrayList]::new()) ; Failed = [System.Collections.ArrayList]::Synchronized([System.Collections.ArrayList]::new()) ; Stop = $false })
+	$shared = [Hashtable]::Synchronized(@{ Total = $moves.Count ; Done = 0 ; Moved = 0 ; Current = '' ; Source = '' ; Target = '' ; Temp = '' ; Bytes = [Int64]($moves | Measure-Object -Property size -Sum).Sum ; DoneBytes = [Int64]0 ; Exists = [System.Collections.ArrayList]::Synchronized([System.Collections.ArrayList]::new()) ; Failed = [System.Collections.ArrayList]::Synchronized([System.Collections.ArrayList]::new()) ; Stop = $false })
 	Add-WebLog -Type 'Information' -Text ([String]$script:msg.WebMoveStarted -f $moves.Count)
-	$script:webVideoMove = @{ Shared = $shared ; Background = (Start-WebBackground -Name 'Move-WebVideoFile', 'Resolve-WebVideoPath' -Arguments @{ Item = $moves.ToArray() ; Shared = $shared }) }
+	$script:webVideoMove = @{ Shared = $shared ; StartedAt = [DateTimeOffset]::UtcNow ; Background = (Start-WebBackground -Name 'Move-WebVideoFile', 'Resolve-WebVideoPath' -Arguments @{ Item = $moves.ToArray() ; Shared = $shared }) }
 	return 200
 }
 
@@ -1199,21 +1210,34 @@ function Get-WebMoveState {
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
 			moving(移動している途中かどうか)、total、done、moved(移動した数)、current(いま移動している番組)、
-			exists(同じ名前のファイルがあって移動しなかった番組)、failed(移動できなかった番組と理由)。
+			source・target(いま移動している番組の、移動元と移動先のフォルダ)、bytes(全体の大きさ)、doneBytes(移動した大きさ)、
+			endAt(終わる見込みの時刻。UNIX時刻のミリ秒。まだ分からなければ0)、
+			exists(同じ名前のファイルがあって移動しなかった番組)、failed(移動できなかった番組と理由)。どちらも name、source、target の配列。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
 	$move = $script:webVideoMove
-	if ($null -eq $move) { return [Ordered]@{ moving = $false ; total = 0 ; done = 0 ; moved = 0 ; current = '' ; exists = @() ; failed = @() } }
+	if ($null -eq $move) { return [Ordered]@{ moving = $false ; total = 0 ; done = 0 ; moved = 0 ; current = '' ; source = '' ; target = '' ; bytes = 0 ; doneBytes = 0 ; endAt = 0 ; exists = @() ; failed = @() } }
 	$shared = $move.Shared
 	if (($null -ne $move.Background) -and $move.Background.Handle.IsCompleted) {
 		try { $move.Background.PowerShell.EndInvoke($move.Background.Handle) | Out-Null }
-		catch { $shared.Failed.Add($_.Exception.Message) | Out-Null }
+		catch { $shared.Failed.Add([Ordered]@{ name = $_.Exception.Message ; source = '' ; target = '' }) | Out-Null }
 		finally { $move.Background.PowerShell.Dispose() ; $move.Background = $null }
 		Add-WebLog -Type 'Information' -Text ([String]$script:msg.WebMoveDone -f $shared.Moved)
-		foreach ($text in $shared.Failed.ToArray()) { Add-WebLog -Type 'Warning' -Text $text }
+		foreach ($entry in $shared.Failed.ToArray()) { Add-WebLog -Type 'Warning' -Text $entry.name }
 	}
-	return [Ordered]@{ moving = $null -ne $move.Background ; total = $shared.Total ; done = $shared.Done ; moved = $shared.Moved ; current = $shared.Current ; exists = $shared.Exists.ToArray() ; failed = $shared.Failed.ToArray() }
+	# いま移動している番組は、書きかけのファイルの大きさで数える。Windowsは、はじめに全体の大きさのファイルを作るので、終わるまで数えない
+	$doneBytes = [Int64]$shared.DoneBytes
+	$temp = [String]$shared.Temp
+	if (!$IsWindows -and ($temp -ne '')) {
+		try { $doneBytes += [System.IO.FileInfo]::new($temp).Length }
+		catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	}
+	$doneBytes = [Math]::Min($doneBytes, [Int64]$shared.Bytes)
+	$now = [DateTimeOffset]::UtcNow
+	$elapsed = ($now - $move.StartedAt).TotalMilliseconds
+	$endAt = if (($doneBytes -gt 0) -and ($elapsed -ge 5000)) { $now.ToUnixTimeMilliseconds() + [Int64]($elapsed * ($shared.Bytes - $doneBytes) / $doneBytes) } else { 0 }
+	return [Ordered]@{ moving = $null -ne $move.Background ; total = $shared.Total ; done = $shared.Done ; moved = $shared.Moved ; current = $shared.Current ; source = $shared.Source ; target = $shared.Target ; bytes = $shared.Bytes ; doneBytes = $doneBytes ; endAt = $endAt ; exists = $shared.Exists.ToArray() ; failed = $shared.Failed.ToArray() }
 }
 
 #endregion 視聴済みの番組の移動

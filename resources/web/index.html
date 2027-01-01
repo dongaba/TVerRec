@@ -532,7 +532,15 @@
 	<form method="dialog">
 		<h3 data-label="WebMoveOpen"></h3>
 		<p data-label="WebMoveText"></p>
+		<div id="moveProgress" class="work-progress" hidden>
+			<span id="moveProgressText"></span>
+			<progress id="moveProgressBar" max="1" value="0" aria-labelledby="moveProgressText"></progress>
+		</div>
 		<p id="moveNote" role="status"></p>
+		<div id="moveFold" class="pick-tools" hidden>
+			<button type="button" class="btn btn-small" id="moveExpand" data-label="WebSettingExpandAll"></button>
+			<button type="button" class="btn btn-small" id="moveCollapse" data-label="WebSettingCollapseAll"></button>
+		</div>
 		<div id="moveBody" class="proposal-list"></div>
 		<div class="dialog-buttons">
 			<button type="submit" class="btn" data-label="WebWizardClose"></button>

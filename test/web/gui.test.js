@@ -370,8 +370,37 @@ test('視聴済みの番組を選んで、移動先へ移せること', async ()
 	assert.match(await page.textContent('#moveStart'), /1本/);
 	await page.selectOption('#moveBody select', { label: 'save/ドラマ/新しい番組' });
 	assert.match(await page.textContent('#moveStart'), /2本を移動する\(0\.0 GB\)/);
+	// 移動元と移動先の場所を、フォルダの名前まで表示する
+	const text = await page.textContent('#moveBody');
+	for (const folder of ['download/移動の番組', 'save/移動の番組', 'download/新しい番組', 'save/ドラマ/新しい番組']) assert.ok(text.includes(path.join(root, folder)), folder);
+	// 見出しを押すと、たたむ。たたんだまま、チェックボックスでまとめて選べる
+	const group = page.locator('.pick-group', { hasText: name });
+	await group.locator('summary span').click();
+	assert.equal(await group.locator('.pick-item').isVisible(), false);
+	await group.locator('summary input').click();
+	assert.match(await page.textContent('#moveStart'), /1本/);
+	assert.equal(await group.locator('.pick-item').isVisible(), false);
+	await group.locator('summary input').click();
+	await page.click('#moveExpand');
+	assert.equal(await group.locator('.pick-item').isVisible(), true);
+	// 途中の進み具合は、TVerRecの返事を差し替えて確かめる
+	let isMoving = true;
+	await page.route('**/api/videos/move', async (route) => {
+		if (route.request().method() === 'POST' || !isMoving) { await route.continue(); return; }
+		await route.fulfill({ json: { state: { moving: true, total: 2, done: 0, moved: 0, current: name, source: 'FROM', target: 'TO', bytes: 4 * 1024 ** 3, doneBytes: 1024 ** 3, endAt: Date.now() + 10 * 60000 - 1000, exists: [], failed: [] } } });
+	});
 	await page.click('#moveStart');
+	await page.waitForSelector('#moveProgress:not([hidden])');
+	assert.match(await page.textContent('#moveProgressText'), /移動中\(1\/2本\) · 1\.0\/4\.0 GB · 残り約10分/);
+	assert.equal(await page.evaluate(() => document.getElementById('moveProgressBar').value), 0.25);
+	assert.match(await page.textContent('#moveNote'), /移動元: FROM\n移動先: TO/);
+	assert.match(await page.textContent('#videoMove'), /移動中\(1\/2本\)/);
+	assert.equal(await page.locator('#videoMove.btn-primary').count(), 1, '移動中は、目立つ色にする');
+	isMoving = false;
 	await page.waitForFunction(() => document.getElementById('moveNote').textContent.includes('2本を移動しました'));
+	assert.equal(await page.isVisible('#moveProgress'), false);
+	assert.match(await page.textContent('#videoMove'), /視聴済みを移動する/);
+	assert.equal(await page.locator('#videoMove.btn-primary').count(), 0);
 	assert.ok(fs.existsSync(path.join(root, 'save', '移動の番組', `${name}.mp4`)));
 	assert.ok(fs.existsSync(path.join(root, 'save', 'ドラマ', '新しい番組', `${other}.mp4`)));
 	assert.ok(!fs.existsSync(path.join(root, 'download', '移動の番組', `${name}.mp4`)));

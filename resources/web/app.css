@@ -544,6 +544,19 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .pick-to { display: grid; gap: 4px; padding: 7px 4px 7px 28px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .pick-to select { width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; font-size: 14px; }
 .pick-rest { margin-top: 10px; }
+.pick-rest summary { cursor: pointer; font-weight: 600; }
+.pick-rest .pick-to { padding-left: 18px; border-bottom: 0; }
+.pick-rest ul { margin: 0 0 8px; padding-left: 52px; }
+.pick-group summary { align-items: baseline; list-style: none; }
+.pick-group summary::-webkit-details-marker { display: none; }
+.pick-group summary::before { content: "›"; transition: transform 0.12s; }
+.pick-group[open] summary::before { transform: rotate(90deg); }
+.pick-group summary span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pick-group summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pick-group .pick-to { padding-left: 44px; }
+.pick-group .pick-item { padding-left: 52px; }
+#moveNote { white-space: pre-line; overflow-wrap: anywhere; }
+#moveNote:empty { margin: 0; }
 @media (max-width: 600px) {
 	.proposal-item { grid-template-columns: auto 1fr; gap: 0 10px; }
 	.proposal-note { grid-column: 2; }
