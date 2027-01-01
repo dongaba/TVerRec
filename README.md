@@ -86,7 +86,10 @@ Windows、Mac、Linuxで動きます。操作はブラウザーの画面でも�
 ### 保存した番組を見る
 
 - 保存した番組を、ブラウザーの画面で探して再生します。途中まで見た番組は、続きから見られます。
+- 見終わった番組だけを選んで、別のフォルダへまとめて移せます。
 - iPadやスマートフォンからも、外出先でも、番組を見たり、TVerRecを操作したりできます。(自分の端末どうしを安全につなぐ[Tailscale](https://tailscale.com/)と組み合わせて使います)
+
+<img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Video.png" alt="保存した番組を見る画面" width="800">
 
 ### AIに頼む
 
@@ -97,7 +100,7 @@ ClaudeやChatGPTなどの**AI**とつなぐと、ふだんの言葉で頼めま�
 - 保存した番組の字幕から、「あの話が出てきた場面」を探す。あらすじ、番組の目次、字幕の翻訳も頼める。
 - 見終わった番組の片付けや、設定の見直しを相談する。AIの提案は、画面で確認するまで反映されません。
 
-くわしくは、Wikiの[AIから使う](https://github.com/dongaba/TVerRec/wiki/AI%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86)を参照してください。
+くわしくは、Wikiの[AIから使う](https://github.com/dongaba/TVerRec/wiki/AI%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86)へ。
 
 ### 動かし続ける
 
@@ -109,7 +112,7 @@ ClaudeやChatGPTなどの**AI**とつなぐと、ふだんの言葉で頼めま�
 - TVerの仕様の変更などで急に動かなくなったときは、お知らせを画面に表示します。
 - 日本国内からの接続かどうかの確認(Geo IPチェック)を避けるために、プロキシを指定できます。
 
-くわしくは、Wikiの[主な機能](https://github.com/dongaba/TVerRec/wiki/%E4%B8%BB%E3%81%AA%E6%A9%9F%E8%83%BD)を参照してください。
+くわしくは、Wikiの[主な機能](https://github.com/dongaba/TVerRec/wiki/%E4%B8%BB%E3%81%AA%E6%A9%9F%E8%83%BD)へ。
 
 ## 必要なもの
 
@@ -120,7 +123,7 @@ ClaudeやChatGPTなどの**AI**とつなぐと、ふだんの言葉で頼めま�
 
 - Windowsに最初から入っている「Windows PowerShell」では動きません。
 - [Tailscale](https://tailscale.com/download)を入れると、iPadやスマートフォンからも使えて、さらに便利になります(別の会社のサービスで、個人の非商用の利用なら無料)。入れなくても、TVerRecを動かしているPCでは、すべての機能を使えます。
-- Dockerでも動かせます。ブラウザーで操作するGUIも、Dockerを動かしているPCから使えます。くわしくは、Wikiの[Dockerコンテナ](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A)を参照してください。
+- Dockerでも動かせます。ブラウザーで操作するGUIも、Dockerを動かしているPCから使えます。くわしくは、Wikiの[Dockerコンテナ](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A)へ。
 
 ## 使い方
 
@@ -140,8 +143,6 @@ ClaudeやChatGPTなどの**AI**とつなぐと、ふだんの言葉で頼めま�
 - TVerRecを更新したあとなどに起動し直すときは、先に画面の「終了」ボタンで終了してください。
 - Windowsの、専用のウィンドウで開く画面(v3.4.9まで)は、v4.0.0で廃止しました。設定、キーワード、ダウンロード履歴は、そのまま引き継がれます。
 
-<img src="https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Setting.png" alt="設定画面" width="800">
-
 ### iPadやスマートフォンからも使う
 
 Tailscaleを入れると、TVerRecはPCで動かしたまま、番組を見るのも、ダウンロードを始めるのも、手元の端末でできます。TVerRecは、家のLANにもインターネットにも公開しません。開けるのは、Tailscaleでつながっていて、自分が許可した端末だけです。
@@ -150,7 +151,7 @@ Tailscaleを入れると、TVerRecはPCで動かしたまま、番組を見る�
 2. PCの画面で「番組を見る」→「ほかの端末で開く」→「ほかの端末から開けるようにする」を押します。
 3. 表示されたURLを使いたい端末で開き、PCの画面に出た端末の名前の横の「許可」を押します。許可は、端末ごとに1回だけです。
 
-くわしくは、Wikiの[ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86)を参照してください。Dockerで動かしているTVerRecでは、この方法は使えません。
+くわしくは、Wikiの[ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86)へ。Dockerで動かしているTVerRecでは、この方法は使えません。
 
 ### コマンドで使う
 
