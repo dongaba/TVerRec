@@ -441,11 +441,15 @@ test('視聴済みの番組を選んで、移動先へ移せること', async ()
 	await page.reload();
 	await page.click('#btnMoving');
 	await page.waitForSelector('#moveProgress:not([hidden])');
+	const stop = page.waitForRequest(/videos\/move\/stop/);
+	await page.click('#moveStop');
+	await stop;
 	isMoving = false;
 	await page.waitForFunction(() => document.getElementById('moveNote').textContent.includes('2本を移動しました'));
 	assert.equal(await page.isVisible('#moveProgress'), false);
 	assert.match(await page.textContent('#videoMove'), /視聴済みを移動する/);
 	assert.equal(await page.locator('#videoMove.btn-primary').count(), 0);
+	assert.equal(await page.isVisible('#moveStop'), false);
 	assert.equal(await page.isVisible('#btnMoving'), false);
 	assert.equal(await page.isDisabled('#btnExit'), false);
 	assert.ok(fs.existsSync(path.join(root, 'save', '移動の番組', `${name}.mp4`)));

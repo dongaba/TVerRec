@@ -699,6 +699,38 @@ Describe '視聴済みの番組の移動' {
 		(Get-WebMovePlan).groups.Count | Should -Be 0
 	}
 
+	It '止めるよう頼んだら、次の番組から移動しないこと。使用中のファイルは、待ってやり直すこと' {
+		Add-TestWatched -Path '番組A/番組A 第2話.mp4'
+		Wait-TestVideoList | Out-Null
+		$video = (Get-WebMovePlan).groups[0].videos[0]
+		$shared = @{ Stop = $true ; Done = 0 ; Moved = 0 ; Bytes = 1 ; DoneBytes = 0 ; Exists = [System.Collections.ArrayList]::new() ; Failed = [System.Collections.ArrayList]::new() }
+		$item = [PSCustomObject]@{ name = $video.name ; path = [String]$script:webVideoIndex.Paths[$video.id] ; folder = (Join-Path $script:tvSave '番組A') ; size = 1 }
+		Move-WebVideoFile -Item $item -Shared $shared
+		$shared.Done | Should -Be 0
+		# 移動先の親がファイルなら、フォルダを作れない。待っている間に直れば、そのまま続ける
+		$blocker = Join-Path $script:tvSave 'ふさぐ'
+		[System.IO.File]::WriteAllText($blocker, 'x')
+		$item.folder = Join-Path $blocker '番組A'
+		$shared.Stop = $false
+		$script:moveWait = 0
+		Mock Start-Sleep { $script:moveWait++ ; [System.IO.File]::Delete($blocker) } -ParameterFilter { $Seconds -eq 2 }
+		Move-WebVideoFile -Item $item -Shared $shared
+		$script:moveWait | Should -Be 1
+		$shared.Failed | Should -BeNullOrEmpty
+		$shared.Moved | Should -Be 1
+	}
+
+	It '移動の停止は、移動している途中だけ受け付け、画面に伝えること' {
+		{ Stop-WebVideoMove } | Should -Not -Throw
+		$shared = @{ Total = 2 ; Done = 0 ; Moved = 0 ; Current = '' ; Source = '' ; Target = '' ; Temp = '' ; Bytes = [Int64]1 ; DoneBytes = [Int64]0 ; Exists = [System.Collections.ArrayList]::new() ; Failed = [System.Collections.ArrayList]::new() ; Stop = $false }
+		$script:webVideoMove = @{ Shared = $shared ; StartedAt = [DateTimeOffset]::UtcNow ; Background = @{ Handle = @{ IsCompleted = $false } } }
+		try {
+			(Get-WebMoveState).stopping | Should -BeFalse
+			Stop-WebVideoMove
+			(Get-WebMoveState).stopping | Should -BeTrue
+		} finally { $script:webVideoMove = $null }
+	}
+
 	It '移動が終わるまで、スリープを防ぐこと。ほかの処理が動いていれば、移動が終わっても続けること' {
 		Mock Start-SleepPrevention {}
 		Mock Stop-SleepPrevention {}
@@ -749,7 +781,7 @@ Describe '視聴済みの番組の移動' {
 	It '移動している途中は、書きかけのファイルの大きさまで数え、終わる見込みを返すこと' -Skip:$IsWindows {
 		$temp = Join-Path $script:tvSave '途中.mp4.moving'
 		[System.IO.File]::WriteAllBytes($temp, [Byte[]]::new(50))
-		$shared = @{ Total = 2 ; Done = 1 ; Moved = 1 ; Current = '途中' ; Source = 'a' ; Target = 'b' ; Temp = $temp ; Bytes = [Int64]400 ; DoneBytes = [Int64]150 ; Exists = [System.Collections.ArrayList]::new() ; Failed = [System.Collections.ArrayList]::new() }
+		$shared = @{ Total = 2 ; Done = 1 ; Moved = 1 ; Current = '途中' ; Source = 'a' ; Target = 'b' ; Temp = $temp ; Bytes = [Int64]400 ; DoneBytes = [Int64]150 ; Exists = [System.Collections.ArrayList]::new() ; Failed = [System.Collections.ArrayList]::new() ; Stop = $false }
 		$script:webVideoMove = @{ Shared = $shared ; StartedAt = [DateTimeOffset]::UtcNow.AddSeconds(-60) ; Background = @{ Handle = @{ IsCompleted = $false } } }
 		try {
 			$state = Get-WebMoveState

@@ -2632,8 +2632,10 @@ function showMoveProgress(state) {
 	const now = formatNumber(Math.min(state.done + 1, state.total));
 	const total = formatNumber(state.total);
 	let remain = label('WebProgressCalculating');
-	if (state.endAt) remain = state.endAt <= Date.now() ? label('WebProgressSoon') : label('WebProgressRemain', ...describeEnd(state.endAt));
-	$('moveProgress').hidden = false;
+	if (state.stopping) remain = label('WebMoveStopping');
+	else if (state.endAt) remain = state.endAt <= Date.now() ? label('WebProgressSoon') : label('WebProgressRemain', ...describeEnd(state.endAt));
+	$('moveProgress').hidden = $('moveStop').hidden = false;
+	$('moveStop').disabled = Boolean(state.stopping);
 	$('moveProgressText').textContent = [label('WebMoveProgress', now, total), `${formatGb(state.doneBytes)}/${formatGb(state.bytes)} GB`, remain].join(' · ');
 	$('moveProgressBar').value = state.bytes ? state.doneBytes / state.bytes : 0;
 	const note = [state.current, label('WebMoveFrom', showPath(state.source)), label('WebMoveTo', showPath(state.target)), '', label('WebMoveHint')].join('\n');
@@ -2641,12 +2643,12 @@ function showMoveProgress(state) {
 	if ($('moveNote').textContent !== note) $('moveNote').textContent = note;
 	$('videoMove').lastChild.textContent = label('WebMoveProgress', now, total);
 	$('videoMove').classList.add('btn-primary');
-	$('btnMoving').replaceChildren(buildIcon('folder-move'), el('span', { textContent: [label('WebMoveProgress', now, total), ...(state.endAt ? [remain] : [])].join(' · ') }));
+	$('btnMoving').replaceChildren(buildIcon('folder-move'), el('span', { textContent: [label('WebMoveProgress', now, total), ...(state.endAt && !state.stopping ? [remain] : [])].join(' · ') }));
 	if (!move.isMoving) { move.isMoving = true; updateNav(); }
 }
 
 function endMoveProgress() {
-	$('moveProgress').hidden = true;
+	$('moveProgress').hidden = $('moveStop').hidden = true;
 	setLabel($('videoMove'), 'WebMoveOpen');
 	$('videoMove').classList.remove('btn-primary');
 	move.isMoving = false;
@@ -2664,7 +2666,8 @@ async function watchMove() {
 			return;
 		}
 		endMoveProgress();
-		$('moveNote').textContent = label('WebMoveDone', formatNumber(state.moved));
+		const rest = state.total - state.done;
+		$('moveNote').textContent = [label('WebMoveDone', formatNumber(state.moved)), ...(rest > 0 ? [label('WebMoveRest', formatNumber(rest))] : [])].join('\n');
 		$('moveBody').replaceChildren(...[['WebMoveExists', state.exists], ['WebMoveFailed', state.failed]].filter(([, names]) => names.length).map(([key, names]) => buildMoveRest(key, names)));
 		if (video.loaded) loadVideos('refresh');
 	} catch (error) { endMoveProgress(); $('moveNote').textContent = error.message; }
@@ -3161,6 +3164,10 @@ function bindVideo() {
 	$('videoMove').addEventListener('click', openMove);
 	$('btnMoving').addEventListener('click', openMove);
 	$('moveStart').addEventListener('click', startMove);
+	$('moveStop').addEventListener('click', async () => {
+		$('moveStop').disabled = true;
+		try { await api('POST', '/api/videos/move/stop', {}); } catch (error) { $('moveStop').disabled = false; $('moveError').textContent = error.message; }
+	});
 	$('moveExpand').addEventListener('click', () => foldMoveGroups(true));
 	$('moveCollapse').addEventListener('click', () => foldMoveGroups(false));
 	$('videoNetflix').addEventListener('click', openNetflix);

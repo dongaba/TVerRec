@@ -560,6 +560,10 @@ function Invoke-WebRequestHandler {
 			$status = Start-WebVideoMove -Item @(@($body['items']).Where({ $_ -is [System.Collections.IDictionary] }))
 			return (New-WebJsonResponse -Status $status -Data $(if ($status -eq 200) { @{ ok = $true } } else { @{ error = [String]$(if ($status -eq 409) { $script:msg.WebMoveBusy } else { $script:msg.WebMoveChanged }) } }))
 		}
+		'POST /api/videos/move/stop' {
+			Stop-WebVideoMove
+			return (New-WebJsonResponse -Data @{ ok = $true })
+		}
 		'GET /api/mcp' {
 			# このPCのフォルダの場所を含むので、設定に書いた名前(合言葉)で開いた端末には返さない
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }

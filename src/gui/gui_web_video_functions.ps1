@@ -1096,6 +1096,7 @@ function Move-WebVideoFile {
 
 		.DESCRIPTION
 			別の実行空間で動きます。移動先が別のディスクや共有フォルダのときは、1本に何分もかかることがあるためです。
+			共有フォルダでは、読み書きが続いているときに、一時的なエラーになることがあるので、少し待ってやり直します。
 			途中で止まっても、書きかけのファイルが番組として残らないように、移動している間は、名前の後ろに「.moving」を付けます。
 			同じ名前のファイルが移動先にあれば、移動しません。
 
@@ -1115,6 +1116,18 @@ function Move-WebVideoFile {
 		[Parameter(Mandatory = $true)][Hashtable]$Shared
 	)
 	$form = [System.Text.NormalizationForm]::FormC
+	# 一時的なエラーなら、2秒待って、2回までやり直す。使用中を表す番号は、macOSとLinuxが16、Windowsが0x80070020
+	$invokeRetry = {
+		Param ([ScriptBlock]$Action, [Switch]$AnyError)
+		for ($try = 1 ; $true ; $try++) {
+			try { & $Action ; return }
+			catch {
+				$reason = $_.Exception.InnerException
+				if (($try -ge 3) -or $Shared.Stop -or ($reason -isnot [System.IO.IOException]) -or (!$AnyError -and ($reason.HResult -notin 16, 0x80070020))) { throw }
+				Start-Sleep -Seconds 2
+			}
+		}
+	}
 	foreach ($video in $Item) {
 		if ($Shared.Stop) { return }
 		$Shared.Current = $video.name
@@ -1125,7 +1138,8 @@ function Move-WebVideoFile {
 		$source = [String]$video.path
 		try {
 			$source = Resolve-WebVideoPath -Path $source
-			[System.IO.Directory]::CreateDirectory($video.folder) | Out-Null
+			# あるフォルダを、ないと誤って伝えてくることがあり、そのときは「すでにある」というエラーになる
+			& $invokeRetry -AnyError { [System.IO.Directory]::CreateDirectory($video.folder) | Out-Null }
 			$fileName = [System.IO.Path]::GetFileName($source)
 			$names = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::OrdinalIgnoreCase)
 			foreach ($file in [System.IO.Directory]::EnumerateFiles($video.folder)) { $names.Add([System.IO.Path]::GetFileName($file).Normalize($form)) | Out-Null }
@@ -1133,8 +1147,8 @@ function Move-WebVideoFile {
 			$target = [System.IO.Path]::Combine($video.folder, $fileName)
 			$temp = $target + '.moving'
 			$Shared.Temp = $temp
-			[System.IO.File]::Move($source, $temp, $true)
-			[System.IO.File]::Move($temp, $target, $false)
+			& $invokeRetry { [System.IO.File]::Move($source, $temp, $true) }
+			& $invokeRetry { [System.IO.File]::Move($temp, $target, $false) }
 			$isMoved = $true
 			$Shared.Moved++
 			# 字幕のファイルは「番組の名前.srt」か「番組の名前.言語.srt」。移動できなくても、番組の移動は済んでいる
@@ -1205,6 +1219,20 @@ function Start-WebVideoMove {
 }
 
 #----------------------------------------------------------------------
+# 番組の移動を、いまの番組が終わったら止める
+#----------------------------------------------------------------------
+function Stop-WebVideoMove {
+	<#
+		.SYNOPSIS
+			番組の移動を、いま移動している番組が終わったところで止めます。残りの番組は、移動元に残ります。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面のボタンからのみ呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	if (Test-WebVideoMoving) { $script:webVideoMove.Shared.Stop = $true }
+}
+
+#----------------------------------------------------------------------
 # 番組を移動している途中かどうか
 #----------------------------------------------------------------------
 function Test-WebVideoMoving {
@@ -1230,7 +1258,7 @@ function Get-WebMoveState {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			moving(移動している途中かどうか)、total、done、moved(移動した数)、current(いま移動している番組)、
+			moving(移動している途中かどうか)、stopping(いまの番組が終わったら止めるかどうか)、total、done、moved(移動した数)、current(いま移動している番組)、
 			source・target(いま移動している番組の、移動元と移動先のフォルダ)、bytes(全体の大きさ)、doneBytes(移動した大きさ)、
 			endAt(終わる見込みの時刻。UNIX時刻のミリ秒。まだ分からなければ0)、
 			exists(同じ名前のファイルがあって移動しなかった番組)、failed(移動できなかった番組と理由)。どちらも name、source、target の配列。
@@ -1238,7 +1266,7 @@ function Get-WebMoveState {
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
 	$move = $script:webVideoMove
-	if ($null -eq $move) { return [Ordered]@{ moving = $false ; total = 0 ; done = 0 ; moved = 0 ; current = '' ; source = '' ; target = '' ; bytes = 0 ; doneBytes = 0 ; endAt = 0 ; exists = @() ; failed = @() } }
+	if ($null -eq $move) { return [Ordered]@{ moving = $false ; stopping = $false ; total = 0 ; done = 0 ; moved = 0 ; current = '' ; source = '' ; target = '' ; bytes = 0 ; doneBytes = 0 ; endAt = 0 ; exists = @() ; failed = @() } }
 	$shared = $move.Shared
 	if (($null -ne $move.Background) -and $move.Background.Handle.IsCompleted) {
 		try { $move.Background.PowerShell.EndInvoke($move.Background.Handle) | Out-Null }
@@ -1260,7 +1288,7 @@ function Get-WebMoveState {
 	$now = [DateTimeOffset]::UtcNow
 	$elapsed = ($now - $move.StartedAt).TotalMilliseconds
 	$endAt = if (($doneBytes -gt 0) -and ($elapsed -ge 5000)) { $now.ToUnixTimeMilliseconds() + [Int64]($elapsed * ($shared.Bytes - $doneBytes) / $doneBytes) } else { 0 }
-	return [Ordered]@{ moving = $null -ne $move.Background ; total = $shared.Total ; done = $shared.Done ; moved = $shared.Moved ; current = $shared.Current ; source = $shared.Source ; target = $shared.Target ; bytes = $shared.Bytes ; doneBytes = $doneBytes ; endAt = $endAt ; exists = $shared.Exists.ToArray() ; failed = $shared.Failed.ToArray() }
+	return [Ordered]@{ moving = $null -ne $move.Background ; stopping = [Boolean]$shared.Stop ; total = $shared.Total ; done = $shared.Done ; moved = $shared.Moved ; current = $shared.Current ; source = $shared.Source ; target = $shared.Target ; bytes = $shared.Bytes ; doneBytes = $doneBytes ; endAt = $endAt ; exists = $shared.Exists.ToArray() ; failed = $shared.Failed.ToArray() }
 }
 
 #endregion 視聴済みの番組の移動
