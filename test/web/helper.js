@@ -10,7 +10,8 @@ const repoRoot = path.resolve(__dirname, '../..');
 
 // リポジトリのうち、起動に要るフォルダを、仮のフォルダに写す
 function copyApp() {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tverrec-web-'));
+	// Windowsの短い名前(RUNNER~1など)を、TVerRecが表示する、長い名前にそろえる
+	const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tverrec-web-')));
 	for (const name of ['conf', 'db', 'list', 'resources', 'src', 'unix', 'win']) {
 		const from = path.join(repoRoot, name);
 		if (fs.existsSync(from)) fs.cpSync(from, path.join(root, name), { recursive: true, filter: (file) => !/[\\/]conf[\\/](user_setting\.ps1|keyword\.conf|ignore\.conf)$/.test(file) });

@@ -465,9 +465,10 @@ test('視聴済みの番組を選んで、移動先へ移せること', async ()
 	// たたんだままでも、移動先を選べる
 	const other2 = page.locator('.pick-group', { hasText: other });
 	await other2.locator('summary span').click();
-	await other2.locator('select').click();
+	// 本当に押すと、選ぶ一覧が開く。閉じるためのEscapeが、macOSでは画面のほうを閉じるので、押した合図だけを送る
+	const isCanceled = await other2.locator('select').evaluate((node) => !node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+	assert.equal(isCanceled, true, '選ぶときに、たたむ動きを止めること');
 	assert.equal(await other2.locator('.pick-item').isVisible(), false);
-	await page.keyboard.press('Escape');
 	await page.selectOption('#moveBody select', { label: 'save/ドラマ/新しい番組' });
 	assert.equal(await other2.locator('.pick-item').isVisible(), false);
 	assert.match(await page.textContent('#moveStart'), /2本を移動する\(0\.0 GB\)/);
