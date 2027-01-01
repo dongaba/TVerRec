@@ -1069,7 +1069,7 @@ Describe 'コンテナの中で動かすとき' {
 
 	It 'すべてのアドレスで待ち受け、Cookieの名前を、コンテナごとに分けること' {
 		Set-StrictMode -Version Latest
-		$web = Start-WebListener -Port (Get-Random -Minimum 20000 -Maximum 50000)
+		$web = Start-WebListener -Port (Get-Random -Minimum 20000 -Maximum 49000)
 		try {
 			@($web.Listener.Prefixes) | Should -Be @('http://*:{0}/' -f $web.Port)
 			$script:webCookieName | Should -Match '^tverrec_token_[0-9a-f]{8}$'
@@ -1128,7 +1128,7 @@ Describe '待ち受け' {
 	}
 	BeforeEach {
 		Reset-TestWebGui
-		$script:twWeb = Start-WebListener -Port (Get-Random -Minimum 20000 -Maximum 50000)
+		$script:twWeb = Start-WebListener -Port (Get-Random -Minimum 20000 -Maximum 49000)
 		$script:twCookie = '{0}={1}' -f $script:webCookieName, $script:webToken
 		# * 環境変数のプロキシを使わず、Cookieと移動(リダイレクト)は自分で扱う
 		$handler = [System.Net.Http.HttpClientHandler]::new()
