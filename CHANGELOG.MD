@@ -10,10 +10,12 @@
 ### 4.0.2 Changed
 
 - yt-dlpの個人用の設定ファイル(`~/.config/yt-dlp/config`など)とプラグイン、PowerShellのプロファイルを読み込まないように変更。TVerRecとは別に使っているyt-dlpやPowerShellの設定で、保存先や動きが変わることを防止。yt-dlpの設定ファイルを使い続ける場合は、「youtube-dlオプション」に`--config-locations "設定ファイルの場所"`を指定し、プラグインは`bin/yt-dlp-plugins`に配置
+- ダウンロード履歴の保持日数(`$script:histRetentionPeriod`)の既定を、`30`から`100`に変更。30日を超えて配信される番組を、もう一度ダウンロードすることを減らすため。`user_setting.ps1`に日数を書いている場合は、その日数のまま
 
 ### 4.0.2 Fixed
 
 - v3.3.9に同梱していた、TVer用のyt-dlpのプラグイン(`bin/yt-dlp-plugins`の`tver.py`)が残っていると、ダウンロードに失敗する問題を修正。起動時に、TVerRecに同梱していたものと同じ場合だけ、自動で削除
+- 保存済みの番組を、履歴から消えたあとに、もう一度ダウンロードする問題を修正。一括ダウンロードとリストダウンロードで、履歴になく、同じ名前のファイルがある番組は、ダウンロードせずに、履歴に登録して整合性検証だけをするように変更。個別ダウンロードでは、これまでどおりもう一度ダウンロード。番組の多いタグ(`tag/drama`など)を使っていると、v4.0.0以降への更新の直後に、大量の番組がもう一度ダウンロードされることがあった ([元の投稿](https://github.com/dongaba/TVerRec/discussions/349#discussioncomment-20984226))
 
 ## [4.0.1](https://github.com/dongaba/TVerRec/releases/tag/v4.0.1)
 
