@@ -2324,7 +2324,7 @@ Describe '画面のファイルと、メッセージの対応' {
 		$script:pgHtml | Should -Not -Match '\sstyle='
 		$script:pgHtml | Should -Not -Match '\son\w+='
 		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
-		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、Netflixの視聴履歴だけ'
+		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://www.amazon.co.jp/hz/privacy-central/data-requests/preview.html', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、NetflixとAmazonの視聴履歴だけ'
 		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
 		# TVerのページから移ってくる、受け取り用のページ
 		$connectHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.html') -Raw -Encoding UTF8

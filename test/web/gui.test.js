@@ -605,10 +605,10 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 	await page.click('#btnVideo');
 	await page.click('#videoRefresh');
 	await page.waitForFunction(() => /^8本/.test(document.getElementById('videoCount').textContent) || document.querySelectorAll('.video-item').length >= 7);
-	await page.click('#videoNetflix');
-	const choose = (text) => page.setInputFiles('#netflixFile', { name: 'NetflixViewingHistory.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+	await page.click('#videoVod');
+	const choose = (text) => page.setInputFiles('#vodFile', { name: 'NetflixViewingHistory.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
 	await choose('"Profile Name","Start Time","Title"\n"a","b","c"\n');
-	await page.waitForFunction(() => document.getElementById('netflixNote').textContent.includes('読めませんでした'));
+	await page.waitForFunction(() => document.getElementById('vodNote').textContent.includes('読めませんでした'));
 	await choose(['\uFEFFTitle,Date',
 		'"架空の刑事: シーズン1: 第1話「はじまりの朝」","2026/12/1"',
 		'"架空の刑事: シーズン1: エピソード２","2026/12/2"',
@@ -618,20 +618,64 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 		'"遠い町の灯台: シーズン1: 第1話「出発の日」","2026/12/7"',
 		'"見ていない ""引用"" の番組, その2: シーズン1: 第1話","2026/12/6"',
 		''].join('\r\n'));
-	await page.waitForSelector('#netflixSave:not([hidden])');
-	const names = (level) => page.locator(`#netflixBody section:nth-child(${level}) .proposal-name`).allTextContents();
+	await page.waitForSelector('#vodSave:not([hidden])');
+	const names = (level) => page.locator(`#vodBody section:nth-child(${level}) .proposal-name`).allTextContents();
 	assert.deepEqual(await names(1), [videos['TVアニメ「まぼろし☆学園」 第2期'][0], videos['まだ帰れない男'][0], videos['架空の刑事 シーズン1'][0], videos['架空の刑事 シーズン1'][1], videos['遠い町の灯台 (sraaaa1111)'][0]]);
 	assert.deepEqual(await names(2), [videos['架空の刑事 シーズン1'][2]]);
 	// 確かでないものは、選ぶまで印を付けない
-	assert.match(await page.textContent('#netflixSave'), /5本/);
-	await page.click('#netflixSave');
-	await page.waitForSelector('#netflixUndo:not([hidden])');
+	assert.match(await page.textContent('#vodSave'), /5本/);
+	await page.click('#vodSave');
+	await page.waitForSelector('#vodUndo:not([hidden])');
 	const saved = () => fs.readFileSync(path.join(root, 'db', 'watch_history.csv'), 'utf8');
 	assert.equal(saved().match(/"watched"/g).length, 5);
 	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 5);
-	await page.click('#netflixUndo');
+	await page.click('#vodUndo');
 	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 0);
 	assert.equal(saved().match(/"none"/g).length, 5);
+	await page.context().close();
+});
+
+test('Prime Videoの視聴履歴から、保存した番組に、視聴済みの印を付けられること', async () => {
+	// 列の名前と値の書き方は、公開されている視聴履歴の例に合わせた。日本語の題名の形は、実物で未確認。番組は、架空のもの
+	const videos = {
+		'海辺の探偵 シーズン1': ['海辺の探偵 シーズン1 2026年04月05日放送 Ep01 第1話 白い-波', '海辺の探偵 シーズン1 2026年04月12日放送 Ep02 第2話 消えた船', '海辺の探偵 シーズン1 2026年04月19日放送 Ep03 第3話 予告だけの回', '海辺の探偵 シーズン1 2026年04月26日放送 Ep04 第4話 消した回', '海辺の探偵 シーズン1 2026年05月03日放送 Ep05 第5話 一瞬だけの回'],
+		'海辺の探偵 シーズン2': ['海辺の探偵 シーズン2 2026年10月04日放送 Ep02 第2話 別の船'],
+		'雪国の映画': ['雪国の映画 2026年05月01日放送 雪国の映画'],
+	};
+	for (const [folder, names] of Object.entries(videos)) {
+		fs.mkdirSync(path.join(root, 'save', folder), { recursive: true });
+		for (const name of names) fs.writeFileSync(path.join(root, 'save', folder, `${name}.mp4`), 'x');
+	}
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.click('#videoRefresh');
+	await page.waitForFunction(() => document.querySelector('#videoList').textContent.includes('海辺の探偵') && document.querySelector('#videoList').textContent.includes('雪国の映画'));
+	await page.click('#videoVod');
+	// 実物で確かめるまで、ベータ版と明記する
+	assert.match(await page.textContent('#dlgVod'), /Prime Video\(ベータ版\)/);
+	assert.equal(await page.locator('#videoVod .icon, #dlgVod .pick-tools .icon').count(), 4);
+	const row = (type, start, seconds, title, deleted = 'No') => `"""東京""","""${deleted}""","""${type}""",${start},${seconds},"""${title}"""`;
+	await page.setInputFiles('#vodFile', { name: 'PrimeVideo.ViewingHistory.csv', mimeType: 'text/csv', buffer: Buffer.from(['\uFEFFCity,Is Deleted,Material Type Description,Playback Start Datetime (UTC),Seconds Viewed,Title',
+		row('Full', '2026-11-30T03:00:00Z', 400, '第1話 白い-波-海辺の探偵【TBSオンデマンド】 - シーズン1'),
+		row('Full', '2026-12-01 03:00:00', 2000.5, '第1話 白い-波-海辺の探偵【TBSオンデマンド】 - シーズン1'),
+		row('Full', '2026-12-02T03:00:00Z', 300, '第2話 消えた船-海辺の探偵 - シーズン1'),
+		row('Trailer', '2026-12-03T03:00:00Z', 2700, '第3話 予告だけの回-海辺の探偵 - シーズン1'),
+		row('Full', '2026-12-04T03:00:00Z', 2700, '第4話 消した回-海辺の探偵 - シーズン1', 'Yes'),
+		row('Full', '2026-12-05T03:00:00Z', 20, '第5話 一瞬だけの回-海辺の探偵 - シーズン1'),
+		row('Feature', '2026-12-06T03:00:00Z', 6000, '雪国の映画(字幕版)'),
+		''].join('\r\n')) });
+	await page.waitForSelector('#vodSave:not([hidden])');
+	const names = (level) => page.locator(`#vodBody section:nth-child(${level}) .proposal-name`).allTextContents();
+	assert.deepEqual(await names(1), [videos['海辺の探偵 シーズン1'][0]]);
+	// 10分も見ていない番組と、映画は、確かめてもらう
+	assert.deepEqual(await names(2), [videos['海辺の探偵 シーズン1'][1], videos['雪国の映画'][0]]);
+	// 何度かに分けて見た時間は足し、日付はいちばん新しいものにする
+	assert.match(await page.locator('#vodBody .pick-note').first().textContent(), /^Prime Video: .* · 2026\/12\/1 · 40分$/);
+	assert.match(await page.textContent('#vodNote'), /3件のうち/);
+	await page.click('#vodSave');
+	await page.waitForSelector('#vodUndo:not([hidden])');
+	await page.click('#vodUndo');
+	await page.waitForSelector('#vodUndo[hidden]', { state: 'attached' });
 	await page.context().close();
 });
 
