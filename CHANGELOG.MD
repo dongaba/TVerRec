@@ -17,7 +17,7 @@
 
 ### 4.0.1 Fixed
 
-- `system_setting.ps1`を丸ごとコピーして作った`user_setting.ps1`を使っていると、v4.0.0に更新したあとに起動できない問題を修正。廃止したGUIだけで使っていた設定の行(`$script:b64Dir`、`$script:xamlDir`、`$script:iconBase64`、`$script:logoBase64`)を、更新時と起動時に自動でコメントに変更 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/349#discussioncomment-20981071))
+- `system_setting.ps1`を丸ごとコピーして作った`user_setting.ps1`を使っていると、v4.0.0に更新したあとに起動できない問題を修正。廃止したGUIだけで使っていた設定の行(`$script:b64Dir`、`$script:xamlDir`、`$script:iconBase64`、`$script:logoBase64`)を、更新時と起動時に自動で削除 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/349#discussioncomment-20981071))
 
 ## [4.0.0](https://github.com/dongaba/TVerRec/releases/tag/v4.0.0)
 
