@@ -1113,6 +1113,8 @@ function Get-WebMcpRemoteSetup {
 		[Ordered]@{ id = 'Codex' ; text = 'codex mcp add tverrec --url {0}' -f $Url }
 		[Ordered]@{ id = 'Antigravity' ; text = $Url }
 		[Ordered]@{ id = 'Muse' ; text = [String]$script:msg.McpMuseRequest -f $Url }
+		[Ordered]@{ id = 'GrokBuild' ; text = 'grok mcp add --transport http tverrec {0}' -f $Url }
+		[Ordered]@{ id = 'LmStudio' ; text = [String](ConvertTo-Json -InputObject @{ mcpServers = @{ tverrec = @{ url = $Url } } } -Depth 5) }
 		[Ordered]@{ id = 'Other' ; text = $Url }
 	)
 }
