@@ -419,6 +419,38 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 			}
 		}
 	}
+	It 'Invoke-Ytdl: 記号を含む名前でも、ダウンロード後に、エピソードIDの名前から番組名に変える命令を、正しく組み立てること(<FileName>)' -ForEach @(
+		@{ FileName = "It's Dad's & co [新] 100%.mp4" }
+		@{ FileName = 'あ{}い #1 (字).mp4' }
+	) {
+		$dir = (Join-Path $TestDrive "King & Prince's [1]").Replace('\', '/')
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = $dir ; filePath = ('{0}/{1}' -f $dir, $FileName) ; fileName = $FileName ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		$match = [Regex]::Match($script:spParams['ArgumentList'], '--exec "after_video:pwsh -NoProfile -Command \\"(?<command>.+?)\\""')
+		$match.Success | Should -BeTrue
+		$parseErrors = $null
+		$ast = [System.Management.Automation.Language.Parser]::ParseInput($match.Groups['command'].Value, [Ref]$null, [Ref]$parseErrors)
+		@($parseErrors).Count | Should -Be 0
+		$commands = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true))
+		$commands.ForEach({ $_.GetCommandName() }) | Should -Be @('Remove-Item', 'Rename-Item')
+		# 同じ名前の古いファイルを消してから、エピソードIDの名前のファイルの名前を変える。角かっこを文字として扱うよう、-LiteralPathを使う
+		$commands.ForEach({ $_.CommandElements[1].ParameterName }) | Should -Be @('LiteralPath', 'LiteralPath')
+		$commands[0].CommandElements[2].Value | Should -BeExactly ('{0}/{1}' -f $dir, $FileName)
+		$commands[1].CommandElements[2].Value | Should -BeExactly ('{0}/epabcd1234.mp4' -f $dir)
+		$commands[1].CommandElements[4].Value | Should -BeExactly $FileName
+		$script:spParams['ArgumentList'] | Should -Match '--output "epabcd1234\.mp4"'
+	}
+	It '<Name>: 「youtube-dlオプション」の引用符と角かっこを変えずに、URLより前に渡すこと' -ForEach @(@{ Name = 'Invoke-Ytdl' ; Url = 'https://tver.jp/episodes/epabcd1234' }, @{ Name = 'Invoke-NonTverYtdl' ; Url = 'https://example.com/video' }) {
+		$saved = $script:ytdlOption
+		$script:ytdlOption = '-f "bv[height<=480]+ba/b[height<=480]"'
+		try { Invoke-YtdlVariant -Name $Name 6>$null } finally { $script:ytdlOption = $saved }
+		$script:spParams['ArgumentList'] | Should -BeLike ('* {0} {1} *' -f [WildcardPattern]::Escape('-f "bv[height<=480]+ba/b[height<=480]"'), $Url)
+	}
+	It 'Invoke-NonTverYtdl: TVer以外の番組のファイル名の設定を、そのまま渡すこと' {
+		$saved = $script:ytdlNonTVerFileName
+		$script:ytdlNonTVerFileName = '%(title)s [%(id)s].%(ext)s'
+		try { Invoke-YtdlVariant -Name 'Invoke-NonTverYtdl' 6>$null } finally { $script:ytdlNonTVerFileName = $saved }
+		$script:spParams['ArgumentList'] | Should -BeLike ('*--output "{0}"' -f [WildcardPattern]::Escape('%(title)s [%(id)s].%(ext)s'))
+	}
 	It 'Invoke-Ytdl: mp4以外では、マージ形式や埋め込みのオプションを渡さないこと' {
 		$script:videoContainerFormat = 'ts'
 		Invoke-YtdlVariant -Name 'Invoke-Ytdl' 6>$null

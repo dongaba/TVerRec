@@ -558,6 +558,38 @@ Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 		$dirName = ($videoInfo.fileDir -split '/')[-1]
 		{ $dirName.Normalize([Text.NormalizationForm]::FormD) } | Should -Not -Throw
 	}
+	It '放送局と番組のフォルダの設定の組み合わせごとに、保存先と履歴に書く相対パスが決まること(放送局: <Media>、番組: <Series>)' -ForEach @(
+		@{ Media = $true ; Series = $true ; Expected = '日テレ/S/' }
+		@{ Media = $true ; Series = $false ; Expected = '日テレ/' }
+		@{ Media = $false ; Series = $true ; Expected = 'S/' }
+		@{ Media = $false ; Series = $false ; Expected = '' }
+	) {
+		$script:sortVideoByMedia = $Media
+		$script:sortVideoBySeries = $Series
+		$videoInfo = [PSCustomObject]@{ mediaName = '日テレ' ; seriesName = 'S' ; seasonName = '' ; episodeName = 'E' ; broadcastDate = '' ; episodeNum = '01' }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		$videoInfo.fileRelPath | Should -BeExactly ('{0}{1}' -f $Expected, $videoInfo.fileName)
+		('{0}/' -f $videoInfo.fileDir) | Should -BeExactly ('{0}/{1}' -f $script:downloadBaseDir.Replace('\', '/'), $Expected)
+	}
+	It 'フォルダ名の末尾のピリオドを取り除き、ファイル名には残すこと(<Name>)' -ForEach @(@{ Name = '日曜の夜ぐらいは...' }, @{ Name = '日曜の夜ぐらいは. ' }) {
+		# * Windowsは、フォルダ名の末尾のピリオドを取り除くので、付けたままだと履歴のパスと実際のフォルダが食い違う
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = $Name ; seasonName = '' ; episodeName = '第1話' ; broadcastDate = '' ; episodeNum = '01' }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		Split-Path -Leaf $videoInfo.fileDir | Should -BeExactly '日曜の夜ぐらいは'
+		$videoInfo.fileName | Should -BeLike '日曜の夜ぐらいは.*第1話.mp4'
+	}
+	It '「#」で始まる名前や、角かっこ、「&」「%」を含む名前を、そのまま使うこと' {
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = '#居酒屋新幹線' ; seasonName = '' ; episodeName = '[字]x & y 100%' ; broadcastDate = '' ; episodeNum = '01' }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		Split-Path -Leaf $videoInfo.fileDir | Should -BeExactly '#居酒屋新幹線'
+		$videoInfo.fileName | Should -BeExactly '#居酒屋新幹線 Ep01 [字]x & y 100%.mp4'
+	}
+	It '番組名とエピソード名が同じなら、ファイル名で番組名を繰り返さないこと' {
+		$name = 'ドラマ特別企画「がん消滅の罠～完全寛解の謎～」'
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = $name ; seasonName = '' ; episodeName = $name ; broadcastDate = '2026年04月02日放送' ; episodeNum = '01' }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		$videoInfo.fileName | Should -BeExactly ('{0} 2026年04月02日放送 Ep01.mp4' -f $name)
+	}
 	It '上限が0以下(fileNameLengthMaxが30以下)でも、例外にならないこと' {
 		$script:fileNameLengthMax = 20
 		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'Series' ; seasonName = '' ; episodeName = 'Episode' ; broadcastDate = '' ; episodeNum = 1 }

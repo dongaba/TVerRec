@@ -255,6 +255,12 @@ Describe 'ファイル名・ディレクトリ名に禁止文字の削除' {
 		$validName = 'valid-file_name.txt'
 		Get-FileNameWoInvalidChar -Name $validName | Should -BeExactly $validName
 	}
+	It '「-」が続く名前は1つにまとめ、2回通しても結果が変わらないこと(<Name>)' -ForEach @(@{ Name = 'A---B--C' ; Expected = 'A-B-C' }, @{ Name = 'A-／-B' ; Expected = 'A-／-B' }) {
+		# * 処理によって通す回数が違うと、フォルダ名がそろわず、番組を移動できない
+		$once = Get-FileNameWoInvalidChar -Name $Name
+		$once | Should -BeExactly $Expected
+		Get-FileNameWoInvalidChar -Name $once | Should -BeExactly $once
+	}
 	It '無効なファイル名文字をすべて削除すること' {
 		$nameWithInvalidChars = 'Invalid:Name*/?<>|'
 		$result = Get-FileNameWoInvalidChar -Name $nameWithInvalidChars
@@ -461,6 +467,7 @@ Describe '設定ファイルの行末コメントを削除' {
 		@{Target = 'series/srz38rt0a3	#情熱大陸' ; Expected = 'series/srz38rt0a3' }
 		@{Target = 'series/srz38rt0a3  #情熱大陸' ; Expected = 'series/srz38rt0a3' }
 		@{Target = 'series/srz38rt0a3 #情熱大陸' ; Expected = 'series/srz38rt0a3' }
+		@{Target = 'series/sr9nwp97r5 #相棒#22' ; Expected = 'series/sr9nwp97r5' }
 		@{Target = 'toppage		#トップページに表示される動画' ; Expected = 'toppage' }
 		@{Target = 'toppage	#トップページに表示される動画' ; Expected = 'toppage' }
 		@{Target = 'toppage  #トップページに表示される動画' ; Expected = 'toppage' }

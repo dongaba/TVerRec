@@ -177,6 +177,14 @@ Describe 'Get-VideoLinksFromKeyword' {
 			Get-VideoLinksFromKeyword -keyword $keyword | Out-Null
 			Should -Invoke Get-LinkFromKeyword -Times 1 -Exactly -ParameterFilter { $id -eq $expectedId -and $linkType -eq $expectedLinkType }
 		}
+		It '「#」が2つあるコメントや、コピーしたURLの「?」以降とメモを除いて、IDを取り出すこと(<keyword>)' -ForEach @(
+			@{ keyword = 'series/sr9nwp97r5 #相棒#22' ; id = 'sr9nwp97r5' ; linkType = 'seriesLinks' }
+			@{ keyword = 'series/sr9nwp97r5?a=b メモ' ; id = 'sr9nwp97r5' ; linkType = 'seriesLinks' }
+		) {
+			$expectedId = $id ; $expectedLinkType = $linkType
+			Get-VideoLinksFromKeyword -keyword $keyword | Out-Null
+			Should -Invoke Get-LinkFromKeyword -Times 1 -Exactly -ParameterFilter { $id -eq $expectedId -and $linkType -eq $expectedLinkType }
+		}
 		It 'フリーワードはkeywordとして処理されること' {
 			Get-VideoLinksFromKeyword -keyword 'カンブリア' | Out-Null
 			Should -Invoke Get-LinkFromKeyword -Times 1 -Exactly -ParameterFilter { $id -eq 'カンブリア' -and $linkType -eq 'keyword' }
@@ -573,6 +581,13 @@ Describe 'Get-LinkFromTopPage' {
 			Get-LinkFromTopPage ([Ref]$lc)
 			Should -Invoke Write-Warning -Times 1 -Exactly
 		}
+		It 'コンポーネントのcontentsが<State>でも、ほかのコンポーネントの番組を取得すること' -ForEach @(@{ State = 'ない状態' ; Component = [PSCustomObject]@{ type = 'newer' } }, @{ State = 'null' ; Component = [PSCustomObject]@{ type = 'newer' ; contents = $null } }) {
+			$script:lackComponent = $Component
+			Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ components = @($script:lackComponent, [PSCustomObject]@{ type = 'newer' ; contents = @((New-Item 'episode' 'ep2')) }) } } }
+			$lc = New-TestLinkCollection
+			{ Get-LinkFromTopPage ([Ref]$lc) } | Should -Not -Throw
+			$lc.episodeLinks.Keys | Should -Be @('ep2')
+		}
 		It 'resultが空(v1廃止時の挙動)でも例外にならず警告を出すこと' {
 			Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{} } }
 			$lc = New-TestLinkCollection
@@ -730,6 +745,35 @@ Describe 'Format-VideoInfoText' {
 		}
 		It 'シリーズ名がシーズン名を含むときはシーズン名がクリアされること' {
 			(Format-VideoInfoText -seriesName 'ドラマ season2' -seasonName 'season2' -episodeName 'T' -episodeNum '3' -broadcastDate '').seasonName | Should -BeExactly ''
+		}
+		It 'シリーズ名とシーズン名が同じなら、シーズン名がクリアされること(<_>)' -ForEach @('勇者ヨシヒコと悪霊の鍵', 'a[b', 'C++(仮)') {
+			# * 名前に正規表現の記号があっても、例外にならないこと
+			(Format-VideoInfoText -seriesName $_ -seasonName $_ -episodeName 'T' -episodeNum '3' -broadcastDate '').seasonName | Should -BeExactly ''
+		}
+		It 'シーズン名がシリーズ名より詳しいときは、シーズン名を残すこと' {
+			(Format-VideoInfoText -seriesName '相棒' -seasonName '相棒 season22' -episodeName 'T' -episodeNum '3' -broadcastDate '').seasonName | Should -BeExactly '相棒 season22'
+		}
+		It 'TVerの話数が1か10の倍数のときは、エピソード名の話数に直すこと(<Num>、<Name> → <Expected>)' -ForEach @(
+			# * TVerは、話数を1や10の倍数で返すことがある(第1話が10、第2話が20など)
+			@{ Num = '10' ; Name = '第1話 最悪の出会い' ; Expected = '01' }
+			@{ Num = '20' ; Name = '第2話' ; Expected = '02' }
+			@{ Num = '1' ; Name = '第12話' ; Expected = '12' }
+			@{ Num = '0' ; Name = '第3話' ; Expected = '03' }
+			@{ Num = '1' ; Name = '#7 誘拐された少女!' ; Expected = '07' }
+			@{ Num = '1' ; Name = 'episode2' ; Expected = '02' }
+			@{ Num = '1' ; Name = 'シーズン1 第18話(字)密輸' ; Expected = '18' }
+		) {
+			(Format-VideoInfoText -seriesName 'S' -seasonName '' -episodeName $Name -episodeNum $Num -broadcastDate '').episodeNum | Should -BeExactly $Expected
+		}
+		It '話数を直す必要がないときや、エピソード名に話数がないときは、TVerの話数のままにすること(<Num>、<Name> → <Expected>)' -ForEach @(
+			@{ Num = '10' ; Name = '第10話' ; Expected = '10' }
+			@{ Num = '10' ; Name = '最終回' ; Expected = '10' }
+			@{ Num = '11' ; Name = '第1話の振り返り' ; Expected = '11' }
+			@{ Num = '100' ; Name = '第100回 20年の歩み' ; Expected = '100' }
+			@{ Num = '1' ; Name = '第十話' ; Expected = '01' }
+			@{ Num = '1' ; Name = '100人に聞く' ; Expected = '01' }
+		) {
+			(Format-VideoInfoText -seriesName 'S' -seasonName '' -episodeName $Name -episodeNum $Num -broadcastDate '').episodeNum | Should -BeExactly $Expected
 		}
 		It '《》で挟まれた長い注記が設定有効時に除去されること' {
 			$script:removeSpecialNote = $true
@@ -896,6 +940,27 @@ Describe 'Get-VideoInfo(新世代API)' {
 		It '新世代APIのレスポンスにepisodeがないときは旧APIにフォールバックすること' {
 			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { [PSCustomObject]@{ code = 4002 } } else { New-LegacyApiResponse -uri $Uri } }
 			(Get-VideoInfo -episodeID 'ep1').mediaName | Should -BeExactly '旧API放送局名'
+		}
+		It '新世代APIの項目が<State>でも、番組名があれば、例外にならず、ほかは空の値と話数00で返し、旧APIを呼ばないこと' -ForEach @(@{ State = 'null' }, @{ State = 'ない状態' }) {
+			$script:lackState = $State
+			Mock Invoke-RestMethod {
+				$response = New-ContentsApiResponse
+				foreach ($name in 'title', 'production_provider', 'broadcast_date_label', 'description', 'index_no', 'genres') {
+					if ($script:lackState -eq 'null') { $response.episode.$name = $null } else { $response.episode.PSObject.Properties.Remove($name) }
+				}
+				if ($script:lackState -eq 'null') { $response.season = $null } else { $response.PSObject.Properties.Remove('season') }
+				return $response
+			}
+			$info = Get-VideoInfo -episodeID 'ep1'
+			$info.episodeID | Should -BeExactly 'ep1'
+			$info.episodeNum | Should -BeExactly '00'
+			$info.seriesName | Should -BeExactly (New-ContentsApiResponse).series.title
+			foreach ($name in 'seasonName', 'episodeName', 'broadcastDate') { $info.$name | Should -BeExactly '' -Because $name }
+			Should -Invoke Invoke-RestMethod -Times 0 -Exactly -ParameterFilter { $Uri -like '*platform-api*' }
+		}
+		It '配信終了日時のview_statusがなければ、end_atを使うこと' {
+			Mock Invoke-RestMethod { $response = New-ContentsApiResponse ; $response.episode.PSObject.Properties.Remove('view_status') ; $response }
+			(Get-VideoInfo -episodeID 'ep1').endTime.ToString('yyyy-MM-dd HH:mm:ss') | Should -Be '2027-01-22 21:59:59'
 		}
 	}
 }

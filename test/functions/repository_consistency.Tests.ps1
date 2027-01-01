@@ -110,6 +110,17 @@ Describe 'メッセージ' {
 		@($script:enKeys.Where({ $_ -cnotin $script:jaKeys })) | Should -BeNullOrEmpty
 	}
 
+	It 'スクリプトで使っているメッセージ($script:msg.名前)が、すべてmessages.jsonにあること' {
+		# * 名前を間違えると、その表示をするときに初めてエラーになり、処理が止まる
+		$used = @(foreach ($file in $script:sourceFiles) {
+				# 説明(コメント)の中の例は除き、実際に使っているところだけを調べる
+				$ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [Ref]$null, [Ref]$null)
+				@($ast.FindAll({ ($args[0] -is [System.Management.Automation.Language.MemberExpressionAst]) -and ($args[0].Expression.Extent.Text -eq '$script:msg') -and ($args[0].Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) }, $true)).ForEach({ $_.Member.Value })
+			}) | Sort-Object -Unique
+		$used.Count | Should -BeGreaterThan 100
+		@($used.Where({ ($_ -cne 'PSObject') -and ($_ -cnotin $script:jaKeys) })) | Should -BeNullOrEmpty
+	}
+
 	It '日本語と英語で、埋め込む値の番号({0}など)が同じであること' {
 		$getNumbers = { Param ($Text) (@([Regex]::Matches([String]$Text, '\{(\d+)[^{}]*\}').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique) -join ',') }
 		@($script:jaKeys.Where({ ($_ -cin $script:enKeys) -and ((& $getNumbers $script:ja[$_]) -cne (& $getNumbers $script:en[$_])) })) | Should -BeNullOrEmpty

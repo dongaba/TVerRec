@@ -102,6 +102,11 @@ Describe 'win/common.cmd(Windowsの起動ファイルの共通処理)' {
 		}
 	}
 
+	It 'winの起動ファイルは、すべて、改行がCRLFだけであること(LFが混ざると、コマンドプロンプトが正しく読めない)' {
+		$script:winText.Count | Should -BeGreaterThan 10
+		@($script:winText.Keys).Where({ $script:winText[$_] -match "(?<!`r)`n" }) | Should -BeNullOrEmpty
+	}
+
 	It '改行がすべてCRLFで、実行される範囲のコメントに、日本語を書かないこと' {
 		$text = $script:winText['common.cmd']
 		[Regex]::Matches($text, "(?<!`r)`n").Count | Should -Be 0

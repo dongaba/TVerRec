@@ -582,6 +582,14 @@ Describe 'ダウンロード履歴ファイルの整理' {
 			$rows[1].videoValidated | Should -Be '3'
 			$rows[0].downloadDate | Should -Be $date
 		}
+		It 'BOMとCRLFで保存し直した履歴も、列と番組を正しく読み、番組を消さないこと' {
+			$date = $script:now.ToString($script:dateFormat)
+			$text = (@($script:histTestHeader, (Get-TestHistRow -Id 'epAAAAAAAA' -Date $date), (Get-TestHistRow -Id 'epBBBBBBBB' -Date $date)) -join "`r`n") + "`r`n"
+			[IO.File]::WriteAllText($script:histFilePath, $text, [Text.UTF8Encoding]::new($true))
+			Test-HistorySubtitleColumn | Should -BeTrue
+			Optimize-HistoryFile 3>$null
+			@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).videoPage | Should -Be @('https://tver.jp/episodes/epAAAAAAAA', 'https://tver.jp/episodes/epBBBBBBBB')
+		}
 		It '処理の前後でロックを取得・解除する' {
 			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:histTestHeader, (Get-TestHistRow -Id 'epAAAAAAAA' -Date $script:now.ToString($script:dateFormat)))
 			Optimize-HistoryFile 3>$null
