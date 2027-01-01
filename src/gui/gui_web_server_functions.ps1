@@ -565,6 +565,14 @@ function Invoke-WebRequestHandler {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote))
 		}
+		'GET /api/mcp/bundle' {
+			# Claudeのデスクトップアプリ用の配布ファイル。このPCで使うものには、フォルダの場所が入るので、ほかの端末には渡さない
+			$isLocal = [String]$Request.Query['for'] -ceq 'local'
+			if ($script:webContainer -or ($isRemote -and (!$Request.Peer -or $isLocal))) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			$url = if ($isLocal) { '' } else { [String](Get-WebMcpState -Remote:$isRemote).url }
+			if (!$isLocal -and !$url) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.McpRemoteOff }) }
+			return (New-WebResponse -ContentType 'application/octet-stream' -Headers @{ 'Content-Disposition' = 'attachment; filename="TVerRec.mcpb"' } -Bytes (New-WebMcpBundle -Url $url))
+		}
 		'GET /api/proposals' { return (New-WebJsonResponse -Data @{ items = $script:webProposals.ToArray() ; trashDays = (Get-WebTrashDay) }) }
 		'POST /api/proposals' {
 			$result = Complete-WebProposal -Id ([String]$body['id']) -Accept ($body['accept'] -eq $true) -Item @(@($body['items']).Where({ $_ -is [String] }))

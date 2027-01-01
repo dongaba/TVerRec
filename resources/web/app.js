@@ -74,7 +74,7 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
+	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save', WebSettingExpandAll: 'expand-all', WebSettingCollapseAll: 'collapse-all',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
@@ -2817,7 +2817,10 @@ async function openConnections() {
 function showMcpSetup(remotes) {
 	const item = remotes.find((remote) => remote.id === $('mcpPick').value);
 	$('mcpHint').textContent = label(`McpHint${item.id}`);
-	$('mcpSetup').replaceChildren(copyRow(item.text, label(`McpAi${item.id}`), 'McpCopy'));
+	// Claudeのデスクトップアプリには、コピーする内容の代わりに、開くだけで設定できるファイルを渡す
+	$('mcpSetup').replaceChildren(item.id === 'Claude'
+		? el('p', { className: 'mcp-bundle' }, [setLabel(el('a', { className: 'btn', href: '/api/mcp/bundle', download: 'TVerRec.mcpb' }), 'McpBundleGet')])
+		: copyRow(item.text, label(`McpAi${item.id}`), 'McpCopy'));
 }
 
 async function openMcp() {

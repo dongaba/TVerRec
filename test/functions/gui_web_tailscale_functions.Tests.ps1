@@ -421,7 +421,8 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$messages = Get-Content -Path (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json
 			$remotes = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/mcp' -Headers $script:tsLocal).Data.remotes
 			foreach ($item in $remotes) {
-				$item.text | Should -Match ('{0}("|\s|\z)' -f [Regex]::Escape($url)) -Because $item.id
+				# Claudeのデスクトップアプリには、設定する内容の代わりに、配布ファイルを渡す
+				if ($item.id -eq 'Claude') { $item.text | Should -BeNullOrEmpty } else { $item.text | Should -Match ('{0}("|\s|\z)' -f [Regex]::Escape($url)) -Because $item.id }
 				foreach ($lang in 'ja-JP', 'en-US') { foreach ($key in 'McpAi', 'McpHint') { $messages.$lang.($key + $item.id) | Should -Not -BeNullOrEmpty -Because $item.id } }
 			}
 			$mac = ($remotes.Where({ $_.id -eq 'ClaudeMac' })[0].text | ConvertFrom-Json).mcpServers.tverrec
@@ -430,6 +431,36 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$windows = ($remotes.Where({ $_.id -eq 'ClaudeWindows' })[0].text | ConvertFrom-Json).mcpServers.tverrec
 			$windows.command | Should -Be 'cmd'
 			$windows.args | Should -Be @('/c', 'npx', '-y', 'mcp-remote@0.1.38', $url)
+		}
+
+		It 'Claude用の配布ファイルに、ほかの端末ではURLを、このPCではコマンドを入れること' {
+			$readConfig = {
+				Param ($Response)
+				$Response.Status | Should -Be 200
+				$Response.Headers['Content-Disposition'] | Should -Be 'attachment; filename="TVerRec.mcpb"'
+				$zip = [System.IO.Compression.ZipArchive]::new([System.IO.MemoryStream]::new([Byte[]]$Response.Bytes))
+				try { return ([System.IO.StreamReader]::new($zip.GetEntry('config.json').Open()).ReadToEnd() | ConvertFrom-Json) } finally { $zip.Dispose() }
+			}
+			$request = @{ Method = 'GET' ; Path = '/api/mcp/bundle' ; Query = @{} ; Host = 'mini.example.ts.net' ; Origin = '' ; FetchSite = '' ; ClientHeader = '' ; Token = '' ; Authorization = '' ; BodyTooLarge = $false ; RemoteHost = 'mini.example.ts.net' ; Peer = '100.64.0.2' ; IsFunnel = $false }
+			Mock Test-WebRequestAllowed { $true }
+			Mock Test-WebRequestAuthorized { $true }
+			Mock Test-WebRemoteDevice { $true }
+			(& $readConfig (Invoke-WebRequestHandler -Request ([PSCustomObject]$request))).url | Should -Be 'https://mini.example.ts.net/mcp'
+			# このPCで使うファイルには、フォルダの場所が入るので、ほかの端末には渡さない
+			$request.Query = @{ for = 'local' }
+			(Invoke-WebRequestHandler -Request ([PSCustomObject]$request)).Status | Should -Be 403
+			$request.RemoteHost = ''
+			$request.Peer = ''
+			$local = & $readConfig (Invoke-WebRequestHandler -Request ([PSCustomObject]$request))
+			$local.args[-1] | Should -Be (Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')
+			$local.PSObject.Properties.Name | Should -Not -Contain 'url'
+		}
+
+		It 'Claude用の配布ファイルも、許可していない端末と、「番組を見る」だけの端末には渡さないこと' {
+			(Invoke-TestPeer -Path '/api/mcp/bundle').Status | Should -Be 401
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/mcp/bundle').Status | Should -Be 403
 		}
 
 		It 'AIに設定したURLの最後の「/mcp」が抜けていたら、<Path>への要求に、直し方を返すこと' -ForEach @(

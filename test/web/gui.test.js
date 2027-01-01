@@ -2,7 +2,9 @@
 // 本物のTVerRecを仮のフォルダで起動し、ブラウザーで主な操作を確かめる。TVerやGitHubとは通信しない
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const { chromium } = require('playwright');
 const { copyApp, prepareApp, startGui } = require('./helper.js');
@@ -411,9 +413,12 @@ test('「AIとつなぐ」で、ほかの端末のAIを選ぶと、そのAIに�
 	const page = await openPage();
 	// Tailscaleがないところでも確かめられるように、TVerRecの返事だけを差し替える
 	const url = 'https://mini.example.ts.net/mcp';
-	const answer = { config: '{}', command: 'pwsh', url, remotes: [{ id: 'ClaudeMac', text: `{\n  "url": "${url}"\n}` }, { id: 'Muse', text: `URL: ${url}\n` }, { id: 'ChatGpt', text: url }] };
+	const answer = { config: '{}', command: 'pwsh', url, remotes: [{ id: 'Claude', text: '' }, { id: 'ClaudeMac', text: `{\n  "url": "${url}"\n}` }, { id: 'Muse', text: `URL: ${url}\n` }, { id: 'ChatGpt', text: url }] };
 	await page.route('**/api/mcp', (route) => route.fulfill({ json: answer }));
 	await page.click('#btnMcp');
+	// Claudeのデスクトップアプリには、ファイルを渡す
+	assert.equal(await page.getAttribute('#mcpSetup a[download]', 'href'), '/api/mcp/bundle');
+	await page.selectOption('#mcpPick', 'ClaudeMac');
 	assert.match(await page.inputValue('#mcpSetup textarea'), /^\{\n {2}"url"/);
 	assert.match(await page.textContent('#mcpHint'), /claude_desktop_config\.json/);
 	await page.selectOption('#mcpPick', { label: 'ChatGPT デスクトップアプリ' });
@@ -447,6 +452,104 @@ test('AIがつなぐと、上の帯に数を出し、一覧に、名乗った名
 	await page.waitForSelector('#dlgRemote[open]');
 	assert.equal(await page.isVisible('#dlgConnection'), false);
 	await page.context().close();
+});
+
+// 「AIとつなぐ」でダウンロードした、Claude用の配布ファイルを展開する
+async function getBundle(page, selector, name) {
+	const [download] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);
+	assert.equal(download.suggestedFilename(), 'TVerRec.mcpb');
+	const zip = path.join(root, `${name}.zip`);
+	await download.saveAs(zip);
+	const dir = path.join(root, name);
+	const quote = (text) => `'${text.replace(/'/g, "''")}'`;
+	spawnSync(process.env.PWSH || 'pwsh', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath ${quote(zip)} -DestinationPath ${quote(dir)}`]);
+	return dir;
+}
+
+// Claudeのアプリの代わりに、配布ファイルの中継を動かし、要求を1つずつ送って、応答を返す
+async function askBundle(dir, messages) {
+	const child = spawn(process.execPath, [path.join(dir, 'server.js')]);
+	let output = '';
+	child.stdout.on('data', (data) => { output += data; });
+	const exited = new Promise((resolve) => child.on('close', resolve));
+	for (const message of messages) child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+	child.stdin.end();
+	assert.equal(await exited, 0);
+	return output.trim().split('\n').map((line) => JSON.parse(line)).sort((a, b) => a.id - b.id);
+}
+
+const askAll = [
+	{ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } } },
+	{ method: 'notifications/initialized' },
+	{ id: 2, method: 'tools/list' },
+	{ id: 3, method: 'tools/call', params: { name: 'get_status', arguments: {} } },
+];
+
+test('このPCのClaude用の配布ファイルをダウンロードして動かすと、起動中のTVerRecにつながること', async () => {
+	const page = await openPage();
+	await page.click('#btnMcp');
+	const dir = await getBundle(page, '#mcpLocal a[download]', 'bundle-local');
+	const answers = await askBundle(dir, askAll);
+	assert.deepEqual(answers.map(({ id }) => id), [1, 2, 3]);
+	assert.equal(answers[0].result.serverInfo.name, 'tverrec');
+	assert.ok(answers[1].result.tools.length > 30);
+	assert.equal(answers[2].result.isError, false);
+	await page.context().close();
+});
+
+test('ほかの端末のClaude用の中継は、TVerRecの応答をそのまま返し、つながらないときは、一覧と理由を返すこと', async () => {
+	const page = await openPage();
+	await page.click('#btnMcp');
+	const dir = await getBundle(page, '#mcpLocal a[download]', 'bundle-remote');
+	await page.context().close();
+	// TVerRecの代わり。送られてきた要求を覚えて、決めた応答を返す
+	const requests = [];
+	let reply = (message) => [200, JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { echo: message.method } })];
+	const server = http.createServer((request, response) => {
+		let body = '';
+		request.on('data', (data) => { body += data; });
+		request.on('end', () => {
+			const message = JSON.parse(body);
+			requests.push({ headers: request.headers, message });
+			const answer = message.id === undefined ? [202, ''] : reply(message);
+			if (answer) response.writeHead(answer[0]).end(answer[1]);
+		});
+	});
+	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+	fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ url: `http://127.0.0.1:${server.address().port}/mcp` }));
+	try {
+		let answers = await askBundle(dir, askAll);
+		assert.deepEqual(answers.map(({ result }) => result.echo), ['initialize', 'tools/list', 'tools/call']);
+		assert.equal(requests.length, 4);
+		// 2026-07-28版では、ヘッダーにも同じ内容を付ける
+		const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} };
+		await askBundle(dir, [{ id: 1, method: 'tools/call', params: { name: 'get_status', arguments: {}, _meta: meta } }]);
+		const { headers } = requests.at(-1);
+		assert.equal(headers['mcp-protocol-version'], '2026-07-28');
+		assert.equal(headers['mcp-method'], 'tools/call');
+		assert.equal(Buffer.from(headers['mcp-name'].slice(9, -2), 'base64').toString(), 'get_status');
+		// まだ許可されていないとき
+		reply = () => [403, JSON.stringify({ jsonrpc: '2.0', error: { code: 403, message: '許可を待っています' } })];
+		answers = await askBundle(dir, askAll);
+		assert.equal(answers[0].result.protocolVersion, '2025-06-18');
+		assert.ok(answers[1].result.tools.length > 30);
+		assert.equal(answers[2].result.isError, true);
+		assert.equal(answers[2].result.content[0].text, '許可を待っています');
+		// TVerRecが起動していないと、Tailscaleが502を返す
+		reply = () => [502, ''];
+		answers = await askBundle(dir, askAll);
+		assert.match(answers[2].result.content[0].text, /Tailscaleにつながっているか/);
+		// TVerRecが答えないままでも、つなぐときの要求には、Claudeが待つのをやめる前に応答を返す
+		const started = Date.now();
+		reply = () => null;
+		answers = await askBundle(dir, askAll.slice(0, 3));
+		assert.equal(answers[0].result.serverInfo.name, 'tverrec');
+		assert.ok(Date.now() - started < 4000);
+	} finally { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
+	// Tailscaleにつながっていないとき
+	const answers = await askBundle(dir, askAll);
+	assert.equal(answers[0].result.serverInfo.name, 'tverrec');
+	assert.match(answers[2].result.content[0].text, /Tailscaleにつながっているか/);
 });
 
 test('画面で、スクリプトのエラーが起きていないこと', () => {

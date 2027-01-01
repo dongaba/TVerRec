@@ -456,6 +456,34 @@ Describe 'AI専用の窓口' {
 			((Get-WebMcpState).config | ConvertFrom-Json).mcpServers.tverrec.command | Should -Be ([Environment]::ProcessPath)
 		}
 
+		It 'ほかの端末から開けるようにしていなければ、ほかの端末のClaude用の配布ファイルは作らず、理由を返すこと' {
+			Mock Get-WebRemoteState { @{ url = '' } }
+			Mock Test-WebRequestAuthorized { $true }
+			$answer = Invoke-TestMcp -Method 'ping' -Change @{ Method = 'GET' ; Path = '/api/mcp/bundle' ; Body = '' }
+			$answer.Status | Should -Be 409
+			$answer.Data.error | Should -Be $script:msg.McpRemoteOff
+		}
+
+		It 'Claude用の配布ファイルに、中継と、つながらないときの応答を入れ、合言葉は入れないこと' {
+			$zip = [System.IO.Compression.ZipArchive]::new([System.IO.MemoryStream]::new((New-WebMcpBundle -Url 'https://mini.example.ts.net/mcp')))
+			$files = @{}
+			try { foreach ($entry in $zip.Entries) { $files[$entry.FullName] = [System.IO.StreamReader]::new($entry.Open()).ReadToEnd() } } finally { $zip.Dispose() }
+			@($files.Keys | Sort-Object) | Should -Be @('config.json', 'icon.png', 'manifest.json', 'offline.json', 'server.js')
+			$files.Values -join '' | Should -Not -Match ([Regex]::Escape($script:webToken))
+			$manifest = $files['manifest.json'] | ConvertFrom-Json
+			$manifest.version | Should -Be $script:appVersion
+			$manifest.server.mcp_config.args | Should -Be @('${__dirname}/server.js')
+			$manifest.tools.Count | Should -Be @(Get-WebMcpTool).Count
+			foreach ($tool in $manifest.tools) { $tool.description | Should -Not -BeNullOrEmpty -Because $tool.name }
+			$offline = $files['offline.json'] | ConvertFrom-Json -AsHashtable
+			foreach ($kind in 'old', 'modern') {
+				$offline[$kind]['tools/list'].tools.Count | Should -Be @(Get-WebMcpTool).Count
+				$offline[$kind]['tools/call'].isError | Should -BeTrue
+			}
+			$offline.old.initialize.serverInfo.name | Should -Be 'tverrec'
+			$offline.modern['server/discover'].supportedVersions | Should -Contain '2026-07-28'
+		}
+
 		It 'GUIが起動していなくても、一覧を返し、操作には起動していないことを知らせること' {
 			# 起動中の、本当のGUIにつながないように、写しで試す(GUIの情報のファイル名は、TVerRecの場所から決まる)
 			$copy = Join-Path $script:mcpRoot 'TVerRec'

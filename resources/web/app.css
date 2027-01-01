@@ -487,6 +487,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 #dlgMcp .remote-url { margin-bottom: 12px; }
 .mcp-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 10px; }
 .mcp-pick select { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; font-size: 14px; }
+#dlgMcp .mcp-bundle { margin: 10px 0; }
+.mcp-bundle .btn { text-decoration: none; }
 #mcpHint { margin-top: 8px; white-space: pre-line; }
 .remote-url input { flex: 1; min-width: 0; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: 13px var(--mono); }
 .remote-devices { margin: 4px 0 0; padding: 0; list-style: none; }
