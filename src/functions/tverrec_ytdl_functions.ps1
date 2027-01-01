@@ -670,7 +670,7 @@ function Wait-DownloadCompletion () {
 
 		.DESCRIPTION
 			youtube-dlプロセスが終了するまで待機します。
-			1分ごとにプロセス数を確認し、すべてのプロセスが終了するまで待機します。
+			10秒ごとにプロセス数を確認し、すべてのプロセスが終了するまで待機します。
 			確認のたびと、すべてのプロセスが終了したあとに、タイムアウト監視ジョブが出した警告を表示します。
 
 		.OUTPUTS
@@ -680,7 +680,7 @@ function Wait-DownloadCompletion () {
 		.NOTES
 			この関数は以下の処理を行います：
 			1. 現在のyoutube-dlプロセス数を取得
-			2. プロセス数が0になるまで1分ごとに確認
+			2. プロセス数が0になるまで10秒ごとに確認
 			3. プロセス数をコンソールに表示
 			4. タイムアウト監視ジョブが出した警告を表示(確認のたびと、すべてのプロセスが終了したあと)
 	#>
@@ -695,7 +695,7 @@ function Wait-DownloadCompletion () {
 	while ($ytdlCount -ne 0) {
 		# Write-Information ($script:msg.NumDownloadProc -f (Get-Date), ($ytdlCount + $ffmpegCount))
 		Write-Information ($script:msg.NumDownloadProc -f (Get-Date), $ytdlCount)
-		Start-Sleep -Seconds 60
+		Start-Sleep -Seconds 10
 		# タイムアウトで強制終了したものがあれば、その警告を表示
 		Receive-YtdlMonitorJob
 		$ytdlCount = [Int](Get-YtdlProcessCount)
@@ -718,7 +718,7 @@ function Wait-YtdlProcess {
 
 		.DESCRIPTION
 			youtube-dlプロセスの数を監視し、指定された並列ダウンロード数以下になるまで
-			待機します。定期的にプロセス数を表示しながら、10秒間隔でチェックします。
+			待機します。定期的にプロセス数を表示しながら、5秒間隔でチェックします。
 			チェックのたびに、タイムアウト監視ジョブが出した警告を表示します。
 
 		.PARAMETER ParallelDownloadFileNum
@@ -732,7 +732,7 @@ function Wait-YtdlProcess {
 			1. youtube-dlプロセスの数を取得
 			2. 指定された数以下になるまで待機
 			3. プロセス数を表示
-			4. 10秒間隔でチェックを繰り返す
+			4. 5秒間隔でチェックを繰り返す
 			5. チェックのたびに、タイムアウト監視ジョブが出した警告を表示
 	#>
 	[OutputType([Void])]
@@ -749,7 +749,7 @@ function Wait-YtdlProcess {
 		Write-Output ($script:msg.WaitingNumDownloadProc -f $ParallelDownloadFileNum)
 		# Write-Information ($script:msg.NumDownloadProc -f (Get-Date), ($ytdlCount + $ffmpegCount))
 		Write-Information ($script:msg.NumDownloadProc -f (Get-Date), $ytdlCount)
-		Start-Sleep -Seconds 10
+		Start-Sleep -Seconds 5
 	}
 	Remove-Variable -Name parallelDownloadFileNum, ytdlCount -ErrorAction SilentlyContinue
 }

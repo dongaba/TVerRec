@@ -276,12 +276,12 @@ Describe 'Wait-YtdlProcess' {
 		Wait-YtdlProcess 5 6>$null | Out-Null
 		($script:wypCalls -join ',') | Should -Be 'receive,count,receive,count,receive,count'
 	}
-	It '同時実行数が上限に達している間は、10秒間隔で空きを確認する' {
+	It '同時実行数が上限に達している間は、5秒間隔で空きを確認する' {
 		$script:ytdlCountQueue = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(5, 5, 0))
 		Mock Get-YtdlProcessCount { $script:ytdlCountQueue.Dequeue() }
 		Mock Start-Sleep {}
 		Wait-YtdlProcess 5 6>$null | Out-Null
-		Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 10 }
+		Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 5 }
 	}
 	It '上限未満なら待たない' {
 		Mock Get-YtdlProcessCount { 4 }
@@ -318,11 +318,11 @@ Describe 'Wait-DownloadCompletion' {
 		Should -Invoke Start-Sleep -Times 0 -Exactly
 		Should -Invoke Write-Information -Times 0 -Exactly
 	}
-	It 'プロセスが0になるまで、60秒ごとに確認し、プロセス数を表示すること' {
+	It 'プロセスが0になるまで、10秒ごとに確認し、プロセス数を表示すること' {
 		$script:wdcQueue = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(3, 2, 0))
 		Mock Get-YtdlProcessCount { $script:wdcQueue.Dequeue() }
 		Wait-DownloadCompletion
-		Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 60 }
+		Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 10 }
 		Should -Invoke Write-Information -Times 2 -Exactly
 		Should -Invoke Get-YtdlProcessCount -Times 3 -Exactly
 	}

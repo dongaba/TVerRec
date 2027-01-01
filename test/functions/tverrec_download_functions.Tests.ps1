@@ -323,6 +323,22 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 			$rows[0].videoName | Should -Be '-- SKIPPED --'
 			$rows[0].videoValidated | Should -Be '0'
 		}
+		It '始めたダウンロードだけを覚え、保存できていなければ、終わったときに履歴から外すこと(ダウンロードしない番組は覚えない)' {
+			$script:startedDownloads = [Ordered]@{}
+			$savedDir = $script:saveBaseDir ; $script:saveBaseDir = ''
+			try {
+				New-Item -ItemType File -Path $script:vbFilePath -Force | Out-Null
+				Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false -SkipIfRegistered 6>$null
+				$script:startedDownloads.Count | Should -Be 0
+				Remove-Item -LiteralPath $script:vbFilePath
+				Set-Content -LiteralPath $script:histFilePath -Value $script:vbHistHeader -Encoding UTF8
+				$script:videoInfoToReturn = New-VbVideoInfo 'ep00000001'
+				Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false -SkipIfRegistered 6>$null
+				@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 1
+				Complete-StartedDownload | Should -Be ($script:msg.DownloadResult -f 1, 0, 1)
+				@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 0
+			} finally { $script:saveBaseDir = $savedDir ; Remove-Variable -Name startedDownloads -Scope Script }
+		}
 		It '一括ダウンロードでも、別のエピソードIDで履歴にあれば、実ファイルがあってもダウンロードすること' {
 			Add-VbHistoryRow -Id 'ep_old' -RelPath $script:vbRelPath
 			New-Item -ItemType File -Path $script:vbFilePath -Force | Out-Null
@@ -914,6 +930,117 @@ Describe 'Start-VideoDownloadProcess' {
 }
 
 #----------------------------------------------------------------------
+# ダウンロードの結果の表示と、保存できなかった番組の履歴からの除外
+#----------------------------------------------------------------------
+Describe 'Complete-StartedDownload' {
+	BeforeAll {
+		$script:csSaved = @{}
+		foreach ($n in 'downloadBaseDir', 'saveBaseDir', 'histFilePath', 'histLockFilePath', 'videoContainerFormat', 'startedDownloads') {
+			$script:csSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
+		}
+		function script:Add-CsDownload {
+			Param ([String]$Id, [String]$Validated = '0', [String]$HistDate = '2026-12-01 07:00:00', [Switch]$File)
+			$relPath = '番組/{0} [字].mp4' -f $Id
+			$hist = [PSCustomObject]@{
+				videoPage = 'https://tver.jp/episodes/{0}' -f $Id ; videoSeriesPage = '' ; genre = 'k' ; series = '番組' ; season = '' ; title = $Id ; media = 'm' ; broadcastDate = ''
+				downloadDate = '2026-12-01 07:00:00' ; videoDir = '' ; videoName = [IO.Path]::GetFileName($relPath) ; videoPath = $relPath ; videoValidated = '0' ; subtitle = ''
+			}
+			$row = $hist.PSObject.Copy() ; $row.videoValidated = $Validated ; $row.downloadDate = $HistDate
+			$row | Export-Csv -LiteralPath $script:histFilePath -Encoding UTF8 -Append
+			$path = '{0}/{1}' -f $script:downloadBaseDir, $relPath
+			if ($File) { New-Item -ItemType File -Path $path -Force | Out-Null }
+			$script:startedDownloads[$hist.videoPage] = [PSCustomObject]@{ Hist = $hist ; FilePath = $path ; Saved = $false }
+		}
+		function script:Get-CsHistoryId { @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).ForEach({ $_.videoPage.Split('/')[-1] }) }
+	}
+	AfterAll {
+		foreach ($n in $script:csSaved.Keys) {
+			if ($script:csSaved[$n] -is [String] -and $script:csSaved[$n] -eq '__unset__') { Remove-Variable -Name $n -Scope Script -ErrorAction Ignore }
+			else { Set-Variable -Name $n -Scope Script -Value $script:csSaved[$n] }
+		}
+	}
+	BeforeEach {
+		$root = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		$script:downloadBaseDir = Join-Path $root 'dl'
+		$script:saveBaseDir = Join-Path $root 'save'
+		New-Item -ItemType Directory -Path $script:downloadBaseDir, $script:saveBaseDir -Force | Out-Null
+		$script:histFilePath = Join-Path $root 'history.csv'
+		$script:histLockFilePath = Join-Path $root 'history.lock'
+		New-Item -ItemType File -Path $script:histLockFilePath | Out-Null
+		$script:videoContainerFormat = 'mp4'
+		$script:startedDownloads = [Ordered]@{}
+		Mock Write-Warning {}
+		Mock Start-Sleep {}
+		Mock Wait-FileLock {}
+		Mock Unlock-File { $true }
+		Mock Initialize-DownloadStats {}
+		Mock Add-DownloadStats {}
+		Mock Remove-SavedEpisode {}
+	}
+
+	It '保存できなかった番組だけを履歴から外し、番組名と本数を表示すること' {
+		Add-CsDownload -Id 'ok' -File
+		Add-CsDownload -Id 'ng'
+		$output = @(Complete-StartedDownload)
+		$output | Should -Be @($script:msg.DownloadResult -f 2, 1, 1)
+		Get-CsHistoryId | Should -Be @('ok')
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like ('{0}*ng `[字`].mp4' -f $script:msg.ValidationFileNotFound) }
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.DownloadFailedRemoved }
+	}
+	It 'この実行で始めていない番組は、ファイルがなくても履歴に残すこと' {
+		Add-CsDownload -Id 'old'
+		$script:startedDownloads.Clear()
+		Add-CsDownload -Id 'ng'
+		Complete-StartedDownload | Should -Be ($script:msg.DownloadResult -f 1, 0, 1)
+		Get-CsHistoryId | Should -Be @('old')
+	}
+	It 'すべて保存できたら、履歴を書き換えず、警告も出さないこと' {
+		Add-CsDownload -Id 'ok' -File
+		Mock Repair-HistoryFile {}
+		Complete-StartedDownload | Should -Be ($script:msg.DownloadResult -f 1, 1, 0)
+		Should -Invoke Repair-HistoryFile -Times 0 -Exactly
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '実行中に保存を確かめた番組は、そのあとで移動したり消したりしても、失敗と数えないこと' {
+		Add-CsDownload -Id 'ok' -File
+		Update-StartedDownload
+		Remove-Item -LiteralPath $script:startedDownloads[0].FilePath
+		Complete-StartedDownload | Should -Be ($script:msg.DownloadResult -f 1, 1, 0)
+		Get-CsHistoryId | Should -Be @('ok')
+	}
+	It '別の処理が移動先に移した番組は、失敗と数えず、履歴に残すこと' {
+		Add-CsDownload -Id 'moved'
+		New-Item -ItemType File -Path (Join-Path $script:saveBaseDir 'ドラマ/番組/moved [字].mp4') -Force | Out-Null
+		Complete-StartedDownload | Should -Be ($script:msg.DownloadResult -f 1, 1, 0)
+		Get-CsHistoryId | Should -Be @('moved')
+	}
+	It '別の処理が検証を始めた番組は、履歴から外さないこと' {
+		Add-CsDownload -Id 'checking' -Validated '2' -HistDate '2026-12-01 07:10:00'
+		Add-CsDownload -Id 'restarted' -HistDate '2026-12-01 07:10:00'
+		Complete-StartedDownload | Should -Be ($script:msg.DownloadResult -f 2, 0, 2)
+		Get-CsHistoryId | Should -Be @('checking', 'restarted')
+		Should -Invoke Write-Warning -Times 2 -Exactly
+	}
+	It '移動先にアクセスできなければ、移動済みかを確かめられないので、履歴を変えないこと' {
+		Add-CsDownload -Id 'ng'
+		$script:saveBaseDir = Join-Path $TestDrive 'not-exist'
+		Complete-StartedDownload | Should -Be ($script:msg.DownloadResult -f 1, 0, 1)
+		Get-CsHistoryId | Should -Be @('ng')
+		Should -Invoke Write-Warning -Times 0 -Exactly -ParameterFilter { $Message -eq $script:msg.DownloadFailedRemoved }
+	}
+	It 'ダウンロード先にアクセスできなければ、警告だけを出して、履歴を変えないこと' {
+		Add-CsDownload -Id 'ng'
+		$script:downloadBaseDir = Join-Path $TestDrive 'not-exist'
+		Complete-StartedDownload | Should -BeNullOrEmpty
+		Get-CsHistoryId | Should -Be @('ng')
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.DownloadDirNotAccessible }
+	}
+	It '始めたダウンロードがなければ、何も表示しないこと' {
+		Complete-StartedDownload | Should -BeNullOrEmpty
+	}
+}
+
+#----------------------------------------------------------------------
 # 複数の番組を順にダウンロード
 #----------------------------------------------------------------------
 Describe 'Invoke-EpisodeDownload' {
@@ -960,6 +1087,14 @@ Describe 'Invoke-EpisodeDownload' {
 		$output | Should -Contain '2/2 - ep1'
 		Should -Invoke Invoke-VideoDownload -Times 2 -Exactly -ParameterFilter { ($force -eq $false) -and $skipIfRegistered }
 		Should -Invoke Update-ProgressToast -Times 1 -Exactly -ParameterFilter { ($Title -eq 'ep2') -and ($Group -eq 'Bulk') }
+	}
+	It '片付けのあとで結果を表示し、表示に失敗しても警告だけにすること' {
+		Mock Complete-StartedDownload { $script:edCalls.Add('result') ; throw 'x' }
+		Mock Write-Warning {}
+		Invoke-EpisodeDownload -EpisodeID @('ep1') -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		$script:edCalls | Should -Be @('ep1:', 'wait', 'clear', 'cleanup', 'result')
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq 'x' }
+		Test-Path Variable:Script:startedDownloads | Should -BeFalse
 	}
 	It '再配信を飛ばす指定を、番組ごとの処理に渡すこと' {
 		Invoke-EpisodeDownload -EpisodeID @('ep1') -StartTime (Get-Date) -ToastGroup 'Bulk' -SkipRebroadcast | Out-Null

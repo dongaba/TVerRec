@@ -19,38 +19,6 @@ Set-StrictMode -Version Latest
 
 #region 整合性チェック関連処理
 #----------------------------------------------------------------------
-# ダウンロードプロセスの待機
-#----------------------------------------------------------------------
-function Wait-DownloadProcess {
-	<#
-		.SYNOPSIS
-			ダウンロードプロセスが完了するまで待機します。
-
-		.DESCRIPTION
-			現在実行中のダウンロードプロセス（yt-dlpとffmpeg）が
-			すべて完了するまで待機します。
-
-		.NOTES
-			この関数は以下の処理を行います：
-			1. 現在のダウンロードプロセス数を取得
-			2. プロセス数が0になるまで60秒ごとにチェック
-			3. プロセス数が0になったら待機を終了
-	#>
-	Param ()
-	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$ytdlCount = [Int](Get-YtdlProcessCount)
-	# ffmpegでのダウンロード機能を有効化時に必要
-	$ffmpegCount = [Int](Get-FfmpegProcessCount)
-	while (($ytdlCount + $ffmpegCount) -ne 0) {
-		Write-Output ($script:msg.WaitingDownloadProcess -f ($ytdlCount + $ffmpegCount))
-		Start-Sleep -Seconds 60
-		$ytdlCount = [Int](Get-YtdlProcessCount)
-		# ffmpegでのダウンロード機能を有効化時に必要
-		$ffmpegCount = [Int](Get-FfmpegProcessCount)
-	}
-}
-
-#----------------------------------------------------------------------
 # ffmpeg/ffprobeプロセスの起動
 #----------------------------------------------------------------------
 function Invoke-FFmpegProcess {
