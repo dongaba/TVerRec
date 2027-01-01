@@ -1,7 +1,10 @@
-name: 機能の要望 / Feature request
-description: 新しい機能や、今の機能の改善の提案
-labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **要望1件につき、1つの投稿にしてください。** タイトルには、ほしい機能を短く書いてください。
+        同じ要望がすでにあるときは、新しく書かずに、その投稿の「↑」を押してください。押された数を、対応する順番の参考にします。
+        English is also welcome.
   - type: textarea
     id: problem
     attributes:
@@ -23,3 +26,8 @@ body:
     attributes:
       label: 今のやり方 / Current workaround
       description: 今はどうしのいでいるか、似た機能を試したかなどがあれば、書いてください。
+  - type: input
+    id: environment
+    attributes:
+      label: バージョンと環境 / Version and environment
+      placeholder: "例: 4.0.0、Windows 11"

@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: 機能の要望 / Feature request
+    url: https://github.com/dongaba/TVerRec/discussions/new?category=ideas
+    about: 新しい機能や改善の要望は、Discussionsへどうぞ。1件につき1つの投稿にしてください。
   - name: 使い方の質問 / Questions
     url: https://github.com/dongaba/TVerRec/discussions/categories/q-a
     about: 使い方が分からないときや、不具合かどうか分からないときは、Discussionsへどうぞ。
