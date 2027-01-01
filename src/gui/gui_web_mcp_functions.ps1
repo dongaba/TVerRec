@@ -77,7 +77,7 @@ function Invoke-WebMcpRequest {
 	if ([String]$Request.Method -cne 'POST') { return (New-WebResponse -Status 405 -ContentType 'text/plain; charset=utf-8' -Headers @{ Allow = 'POST' }) }
 	if ([String]$Request.ContentType -notmatch '\Aapplication/json\s*(;|\z)') { return (New-WebMcpError -Status 415 -Code -32600 -Message 'Content-Type must be application/json') }
 	if ($Request.BodyTooLarge -or (([String]$Request.Body).Length -gt $script:webMcpMaxBody)) { return (New-WebMcpError -Status 413 -Code -32600 -Message 'Request is too large') }
-	return (Invoke-WebMcpMessage -Text ([String]$Request.Body) -Version ([String]$Request.McpVersion) -Method ([String]$Request.McpMethod) -Name ([String]$Request.McpName))
+	return (Invoke-WebMcpMessage -Text ([String]$Request.Body) -Version ([String]$Request.McpVersion) -Method ([String]$Request.McpMethod) -Name ([String]$Request.McpName) -Address ([String]$Request.Peer))
 }
 
 #----------------------------------------------------------------------
@@ -100,6 +100,9 @@ function Invoke-WebMcpMessage {
 		.PARAMETER Name
 			Mcp-Nameヘッダー。2026-07-28版では、本文と同じかどうかを確かめます。
 
+		.PARAMETER Address
+			AIが動いている端末のアドレス(要求のPeer)。このPCなら空。つないでいるAIを、画面に出すために使います。
+
 		.PARAMETER Offline
 			GUIが起動していないとき(mcp_bridge.ps1)。操作の一覧だけを返し、操作はしません。
 
@@ -113,6 +116,7 @@ function Invoke-WebMcpMessage {
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Version = '',
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Method = '',
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Name = '',
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Address = '',
 		[Switch]$Offline
 	)
 	$message = $null
@@ -152,6 +156,15 @@ function Invoke-WebMcpMessage {
 		if ($meta['io.modelcontextprotocol/clientCapabilities'] -isnot [System.Collections.IDictionary]) { return (New-WebMcpError -Status 400 -Code -32602 -Message 'Missing io.modelcontextprotocol/clientCapabilities in _meta' -Id $id) }
 	}
 
+	$toolName = if ($methodName -ceq 'tools/call') { [String]$params['name'] } else { '' }
+	$isKnownTool = $toolName -cin @((Get-WebMcpTool).ForEach({ $_.name }))
+	if (!$Offline) {
+		# AIのアプリは、前の版ではinitializeのときだけ、2026-07-28版では要求ごとに名乗る
+		$client = if ($methodName -ceq 'initialize') { $params['clientInfo'] } else { $meta['io.modelcontextprotocol/clientInfo'] }
+		$app = if ($client -isnot [System.Collections.IDictionary]) { '' } elseif ($client['title']) { [String]$client['title'] } else { [String]$client['name'] }
+		Add-WebConnection -Kind ai -Address $Address -App $app -Tool $(if ($isKnownTool) { $toolName } else { '' })
+	}
+
 	$server = [Ordered]@{ name = 'tverrec' ; title = 'TVerRec' ; version = [String]$script:appVersion }
 	$capabilities = @{ tools = @{} }
 	$result = $null
@@ -174,8 +187,7 @@ function Invoke-WebMcpMessage {
 			if ($isModern) { $result.ttlMs = 300000 ; $result.cacheScope = 'private' }
 		}
 		'tools/call' {
-			$toolName = [String]$params['name']
-			if ($toolName -cnotin @((Get-WebMcpTool).ForEach({ $_.name }))) { return (New-WebMcpError -Code -32602 -Message 'Unknown tool' -Id $id) }
+			if (!$isKnownTool) { return (New-WebMcpError -Code -32602 -Message 'Unknown tool' -Id $id) }
 			$arguments = if ($params['arguments'] -is [System.Collections.IDictionary]) { $params['arguments'] } else { @{} }
 			if ($Offline) { $result = New-WebMcpToolResult -Data ([String]$script:msg.McpNotRunning) -IsError }
 			else {
@@ -1018,13 +1030,13 @@ function Set-WebMcpKeyword {
 function Start-WebMcpDownload {
 	<#
 		.SYNOPSIS
-			画面のボタンと同じように、無限一括ダウンロードか、1回だけの一括ダウンロードを始めます。
+			画面のボタンと同じように、ループ実行か、1回だけの一括ダウンロードを始めます。
 
 		.DESCRIPTION
 			始められるのは、この2つだけです。削除や移動だけの処理は、AIからは始められません。
 
 		.PARAMETER Mode
-			loop(無限一括ダウンロード)か、once(1回だけの一括ダウンロード)。空文字列なら、loop。
+			loop(ループ実行)か、once(1回だけの一括ダウンロード)。空文字列なら、loop。
 
 		.OUTPUTS
 			[Object]
@@ -1065,6 +1077,146 @@ function Stop-WebMcpDownload {
 }
 
 #----------------------------------------------------------------------
+# ほかの端末のAIに設定する内容
+#----------------------------------------------------------------------
+function Get-WebMcpRemoteSetup {
+	<#
+		.SYNOPSIS
+			ほかの端末のAIに設定する内容を、AIごとに、URLを入れた完成形で返します。
+
+		.DESCRIPTION
+			Claudeのデスクトップアプリは、設定ファイルにURLを書けず、コネクタの画面に入れたURLにはAnthropicのサーバーからつなぐので、
+			その端末で動く中継ソフト(mcp-remote)を通します。ほかのソフトなので、つながることを確かめた版に固定します。
+
+		.PARAMETER Url
+			AI専用の窓口のURL。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary[]]
+			id(AIの種類。文言のキーの一部)とtext(設定する内容)の一覧。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary[]])]
+	Param ([Parameter(Mandatory = $true)][String]$Url)
+	$relay = 'npx', '-y', 'mcp-remote@0.1.38', $Url
+	$toConfig = { Param ($Command, $Arguments) ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = [Ordered]@{ command = $Command ; args = $Arguments } } }) -Depth 5 }
+	return @(
+		# 配布ファイル(New-WebMcpBundle)を使うので、コピーする内容はない
+		[Ordered]@{ id = 'Claude' ; text = '' }
+		# Macのアプリは、ターミナルと違うPATHで動くことがあるので、ログインシェルに、Node.jsの主な入れ場所も加えて探させる
+		[Ordered]@{ id = 'ClaudeMac' ; text = [String](& $toConfig '/bin/zsh' @('-lc', ('export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin; exec {0}' -f ($relay -join ' ')))) }
+		# Windowsのnpxは、バッチファイルなので、cmdから動かす
+		[Ordered]@{ id = 'ClaudeWindows' ; text = [String](& $toConfig 'cmd' (@('/c') + $relay)) }
+		[Ordered]@{ id = 'ClaudeCode' ; text = 'claude mcp add --transport http --scope user tverrec {0}' -f $Url }
+		[Ordered]@{ id = 'ChatGpt' ; text = $Url }
+		[Ordered]@{ id = 'Codex' ; text = 'codex mcp add tverrec --url {0}' -f $Url }
+		[Ordered]@{ id = 'Antigravity' ; text = $Url }
+		[Ordered]@{ id = 'Muse' ; text = [String]$script:msg.McpMuseRequest -f $Url }
+		[Ordered]@{ id = 'Other' ; text = $Url }
+	)
+}
+
+#----------------------------------------------------------------------
+# このPCのAIアプリから、起動中のGUIにつなぐコマンド
+#----------------------------------------------------------------------
+function Get-WebMcpLocalCommand {
+	<#
+		.SYNOPSIS
+			このPCのAIアプリが、起動中のGUIにつなぐためのコマンド(mcp_bridge.ps1)を返します。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			command(PowerShellの場所)とargs(引数の一覧)。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	# AIのアプリは、PATHの設定を読まずに起動することがあるので、PowerShellの場所を書く
+	# 動いているものの場所は、版の番号を含むことがあり(HomebrewやMicrosoft Store)、PowerShellを更新すると使えなくなるので、PATHにある場所を優先する
+	# PowerShellは、起動すると、自分の場所($PSHOME)をPATHの先頭に加えるので、それは除いて探す
+	$command = @(Get-Command -Name 'pwsh' -CommandType Application -All -ErrorAction SilentlyContinue).Where({ (Split-Path -Parent -Path $_.Source) -ne $PSHOME }, 'First')
+	$shell = if ($command.Count -gt 0) { [String]$command[0].Source } else { [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName }
+	$arguments = @('-NoProfile') + @(if ($IsWindows) { '-ExecutionPolicy', 'Bypass' }) + @('-File', [System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')))
+	return [Ordered]@{ command = $shell ; args = $arguments }
+}
+
+#----------------------------------------------------------------------
+# Claudeのデスクトップアプリ用の配布ファイル
+#----------------------------------------------------------------------
+function New-WebMcpBundle {
+	<#
+		.SYNOPSIS
+			Claudeのデスクトップアプリに、TVerRecとのつなぎ方を入れる配布ファイル(TVerRec.mcpb)を作り、その中身を返します。
+
+		.DESCRIPTION
+			.mcpbは、Claudeのデスクトップアプリの拡張機能の形式で、manifest.jsonと中継(resources/mcpb/server.js)を入れたzipです。
+			開いてインストールするだけで使え、設定ファイルの編集も、Node.jsのインストールも要りません(アプリの中のNode.jsで動くため)。
+			つなぐ相手(URLか、このPCのコマンド)は、作るときに入れます。合言葉や認証情報は入れません。
+			相手につながらないときに返す操作の一覧は、mcp_bridge.ps1と同じ応答を、作るときに入れます。
+
+		.PARAMETER Url
+			AI専用の窓口のURL。省略すると、このPCのClaude用のファイルを作ります。
+
+		.OUTPUTS
+			[Byte[]]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'ファイルの中身を作るだけで、システムの状態は変更しない')]
+	[OutputType([Byte[]])]
+	Param ([Parameter(Mandatory = $false)][AllowEmptyString()][String]$Url = '')
+	# つながらないときの応答。前の版の手順と、2026-07-28版の手順では、形が違う
+	$offline = [Ordered]@{ versions = $script:webMcpOldVersions ; reason = [String]$script:msg.McpBundleOffline ; old = [Ordered]@{} ; modern = [Ordered]@{} }
+	$meta = @{ 'io.modelcontextprotocol/protocolVersion' = $script:webMcpVersion ; 'io.modelcontextprotocol/clientCapabilities' = @{} }
+	$toolName = [String]@(Get-WebMcpTool)[0].name
+	foreach ($item in @('old', 'initialize'), @('old', 'ping'), @('old', 'tools/list'), @('old', 'tools/call'), @('modern', 'server/discover'), @('modern', 'tools/list'), @('modern', 'tools/call')) {
+		$params = @{}
+		$header = @{}
+		if ($item[1] -eq 'tools/call') { $params.name = $toolName }
+		if ($item[0] -eq 'modern') {
+			$params._meta = $meta
+			$header = @{ Version = $script:webMcpVersion ; Method = $item[1] ; Name = [String]$params['name'] }
+		}
+		$text = ConvertTo-Json -InputObject @{ jsonrpc = '2.0' ; id = 1 ; method = $item[1] ; params = $params } -Depth 5 -Compress
+		$answer = [System.Text.Encoding]::UTF8.GetString((Invoke-WebMcpMessage -Text $text -Offline @header).Bytes) | ConvertFrom-Json -AsHashtable
+		$offline[$item[0]][$item[1]] = $answer['result']
+	}
+
+	$manifest = [Ordered]@{
+		manifest_version = '0.3' ; name = 'tverrec' ; display_name = 'TVerRec'
+		version          = $(if ([String]$script:appVersion -match '\A\d+\.\d+\.\d+\z') { [String]$script:appVersion } else { '0.0.0' })
+		description      = [String]$script:msg.McpBundleText
+		author           = [Ordered]@{ name = 'dongaba' ; url = 'https://github.com/dongaba' }
+		repository       = [Ordered]@{ type = 'git' ; url = 'https://github.com/dongaba/TVerRec' }
+		homepage         = 'https://github.com/dongaba/TVerRec' ; license = 'MIT' ; icon = 'icon.png'
+		server           = [Ordered]@{
+			type       = 'node' ; entry_point = 'server.js'
+			mcp_config = [Ordered]@{ command = 'node' ; args = @('${__dirname}/server.js') ; env = @{} }
+		}
+		tools            = @((Get-WebMcpTool).ForEach({ [Ordered]@{ name = $_.name ; description = [String]$_.title } }))
+		tools_generated  = $true
+		compatibility    = [Ordered]@{ platforms = @('darwin', 'win32', 'linux') ; runtimes = @{ node = '>=18.0.0' } }
+	}
+	$resourceDir = Join-Path $script:scriptRoot '../resources'
+	$files = [Ordered]@{
+		'manifest.json' = ConvertTo-Json -InputObject $manifest -Depth 6
+		'config.json'   = ConvertTo-Json -InputObject $(if ($Url) { @{ url = $Url } } else { Get-WebMcpLocalCommand }) -Depth 3
+		'offline.json'  = ConvertTo-Json -InputObject $offline -Depth 20 -Compress
+		'server.js'     = [System.IO.File]::ReadAllBytes((Join-Path $resourceDir 'mcpb/server.js'))
+		'icon.png'      = [System.IO.File]::ReadAllBytes((Join-Path $resourceDir 'img/TVerRec-Toast.png'))
+	}
+	$stream = [System.IO.MemoryStream]::new()
+	try {
+		# zipの目次は、閉じたときに書かれる
+		$zip = [System.IO.Compression.ZipArchive]::new($stream, [System.IO.Compression.ZipArchiveMode]::Create, $true)
+		try {
+			foreach ($name in $files.Keys) {
+				$bytes = if ($files[$name] -is [String]) { [System.Text.UTF8Encoding]::new($false).GetBytes($files[$name]) } else { $files[$name] }
+				$entry = $zip.CreateEntry($name).Open()
+				try { $entry.Write($bytes, 0, $bytes.Length) } finally { $entry.Dispose() }
+			}
+		} finally { $zip.Dispose() }
+		return , $stream.ToArray()
+	} finally { $stream.Dispose() }
+}
+
+#----------------------------------------------------------------------
 # 「AIとつなぐ」の画面に表示する内容
 #----------------------------------------------------------------------
 function Get-WebMcpState {
@@ -1077,23 +1229,21 @@ function Get-WebMcpState {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			config(AIのアプリの設定ファイルに書く内容)、command(同じ内容のコマンド)、url(ほかの端末のAIに設定するURL。使えなければ空文字列)。
+			config(AIのアプリの設定ファイルに書く内容)、command(同じ内容のコマンド)、url(ほかの端末のAIに設定するURL。使えなければ空文字列)、remotes(ほかの端末のAIごとの、設定する内容)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ([Switch]$Remote)
-	$data = [Ordered]@{ config = '' ; command = '' ; url = '' }
+	$data = [Ordered]@{ config = '' ; command = '' ; url = '' ; remotes = @() }
 	if (!$Remote) {
-		# AIのアプリは、PATHの設定を読まずに起動することがあるので、PowerShellの場所を書く
-		# 動いているものの場所は、版の番号を含むことがあり(HomebrewやMicrosoft Store)、PowerShellを更新すると使えなくなるので、PATHにある場所を優先する
-		# PowerShellは、起動すると、自分の場所($PSHOME)をPATHの先頭に加えるので、それは除いて探す
-		$command = @(Get-Command -Name 'pwsh' -CommandType Application -All -ErrorAction SilentlyContinue).Where({ (Split-Path -Parent -Path $_.Source) -ne $PSHOME }, 'First')
-		$shell = if ($command.Count -gt 0) { [String]$command[0].Source } else { [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName }
-		$arguments = @('-NoProfile') + @(if ($IsWindows) { '-ExecutionPolicy', 'Bypass' }) + @('-File', [System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot 'gui/mcp_bridge.ps1')))
-		$data.config = ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = [Ordered]@{ command = $shell ; args = $arguments } } }) -Depth 5
-		$data.command = @(@($shell) + $arguments).ForEach({ if ($_ -match '[^\w./:\\-]') { '"{0}"' -f $_ } else { $_ } }) -join ' '
+		$local = Get-WebMcpLocalCommand
+		$data.config = ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = $local } }) -Depth 5
+		$data.command = @(@($local.command) + $local.args).ForEach({ if ($_ -match '[^\w./:\\-]') { '"{0}"' -f $_ } else { $_ } }) -join ' '
 	}
 	$remoteState = if ($Remote) { Get-WebRemoteState -Remote } else { Get-WebRemoteState }
-	if ($remoteState.url) { $data.url = '{0}mcp' -f $remoteState.url }
+	if ($remoteState.url) {
+		$data.url = '{0}mcp' -f $remoteState.url
+		$data.remotes = @(Get-WebMcpRemoteSetup -Url $data.url)
+	}
 	return $data
 }
 

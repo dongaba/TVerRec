@@ -31,7 +31,8 @@
 
 		削除対象:
 		1. 一時ファイル
-		- ログファイル（半日以上前のもの）
+		- ログファイル（1日以上前のもの）
+		- 実行ログのファイル（$script:execLogRetentionDaysで指定した日数より古いもの）
 		- ダウンロード中断ファイル（*.ytdl, *.part*）
 		- サムネイル画像（*.jpg, *.webp）
 		- 字幕ファイル（*.srt, *.vtt）
@@ -91,7 +92,7 @@ Invoke-RequiredFileCheck
 Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 
 #======================================================================
-# 1/3ダウンロードが中断した際にできたゴミファイルは削除
+# 1/3古いログと、ダウンロードの途中で残ったファイルを削除
 Write-Output ('')
 Write-Output ($script:msg.LongBoldBorder)
 Write-Output ($script:msg.DeleteTrashFiles)
@@ -128,6 +129,9 @@ $getChildItemParams = @{
 	ErrorAction = 'SilentlyContinue'
 }
 Get-ChildItem @getChildItemParams -ErrorAction SilentlyContinue | Remove-File -DelPeriod 1
+# 残す日数(execLogRetentionDays)を過ぎた実行ログを削除
+# * 処理を始めるときにも削除しているが、連続実行を止めずに続けると、始めるときの削除が行われないため、ここでも削除する
+Remove-OldExecLog
 
 # 前に退避したもののうち、残す日数を過ぎたものを削除
 $cleanupDirs = @($script:downloadWorkDir, $script:downloadBaseDir) + @(if ($script:saveBaseDir) { $script:saveBaseDirArray })
@@ -222,12 +226,12 @@ if ($script:forceSingleDownload) {
 # 3/3空ディレクトリと隠しファイルしか入っていないディレクトリを一気に削除
 Write-Output ('')
 Write-Output ($script:msg.MediumBoldBorder)
-Write-Output ($script:msg.DeleteEmptyDirs)
-
-$toastShowParams.Text2 = $script:msg.DeleteTrashesStep3
-Show-ProgressToast @toastShowParams
-
-if ($script:emptyDownloadBaseDir) { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' }
+if ($script:emptyDownloadBaseDir) {
+	Write-Output ($script:msg.DeleteEmptyDirs)
+	$toastShowParams.Text2 = $script:msg.DeleteTrashesStep3
+	Show-ProgressToast @toastShowParams
+	Remove-EmptyDownloadDirectory -ToastGroup 'Delete'
+} else { Write-Output ($script:msg.DeleteEmptyDirsSkipped) }
 
 $toastUpdateParams.Title = $script:msg.DeleteTrash
 $toastUpdateParams.Rate = 1

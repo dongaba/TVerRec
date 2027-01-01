@@ -189,4 +189,27 @@ function Get-RemainingTimeText {
 	$secRemaining = [Math]::Ceiling((((Get-Date) - $StartTime).TotalSeconds / $Current) * ($Total - $Current))
 	return ($script:msg.MinRemaining -f [Int][Math]::Ceiling($secRemaining / 60))
 }
+
+#----------------------------------------------------------------------
+# 分を「1時間5分」の形にする
+#----------------------------------------------------------------------
+function Format-WaitMinute {
+	<#
+		.SYNOPSIS
+			分で表した時間を、「45分」「1時間5分」の形の文字列にして返します。
+
+		.PARAMETER Minutes
+			時間(分)を指定します。
+
+		.OUTPUTS
+			[String]
+
+		.EXAMPLE
+			Format-WaitMinute -Minutes 65
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][Int]$Minutes)
+	if ($Minutes -lt 60) { return ($script:msg.WebProgressMinutes -f $Minutes) }
+	return ($script:msg.WebProgressHours -f [Int][Math]::Floor($Minutes / 60), ($Minutes % 60))
+}
 #endregion タイムスタンプ

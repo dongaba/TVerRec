@@ -201,7 +201,7 @@ Describe 'Get-LinkFromKeyword' {
 		BeforeEach { Mock Get-SearchResult {} }
 
 		It '<linkType> で正しいURLとTypeが渡されること' -ForEach @(
-			@{ linkType = 'seriesLinks' ; id = 'sr1' ; url = 'https://platform-api.tver.jp/service/api/v1/callSeriesSeasons/sr1' ; type = '' }
+			@{ linkType = 'seriesLinks' ; id = 'sr1' ; url = 'https://platform-api.tver.jp/service/api/v1/callSeriesEpisodes/sr1' ; type = 'series' }
 			@{ linkType = 'seasonLinks' ; id = 's1' ; url = 'https://platform-api.tver.jp/service/api/v1/callSeasonEpisodes/s1' ; type = '' }
 			@{ linkType = 'talentLinks' ; id = 't1' ; url = 'https://platform-api.tver.jp/service/api/v1/callTalentEpisode/t1' ; type = '' }
 			@{ linkType = 'specialMainLinks' ; id = 'sm1' ; url = 'https://platform-api.tver.jp/service/api/v1/callSpecialContents/sm1' ; type = 'specialmain' }
@@ -337,16 +337,16 @@ Describe 'Get-SearchResult' {
 			$lc1.episodeLinks['ep1'] | Should -Be 100
 			$lc2.episodeLinks['ep1'] | Should -Be 100
 		}
-		It 'シーズン・タレントのAPIもキャッシュされること' {
+		It 'シリーズの番組・シーズン・タレントのAPIもキャッシュされること' {
 			$script:searchCache = @{}
 			Mock Invoke-RestMethod { $script:seriesResponse }
-			foreach ($url in 'https://example/callSeasonEpisodes/s1', 'https://example/callTalentEpisode/t1') {
+			foreach ($url in 'https://example/callSeriesEpisodes/sr1', 'https://example/callSeasonEpisodes/s1', 'https://example/callTalentEpisode/t1') {
 				$lc = New-TestLinkCollection
 				Get-SearchResult -baseURL $url -LinkCollection ([Ref]$lc)
 				$lc = New-TestLinkCollection
 				Get-SearchResult -baseURL $url -LinkCollection ([Ref]$lc)
 			}
-			Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+			Should -Invoke Invoke-RestMethod -Times 3 -Exactly
 		}
 		It 'IDが違えば別のAPIとして呼ばれること' {
 			$script:searchCache = @{}
@@ -394,6 +394,107 @@ Describe 'Get-SearchResult' {
 			Should -Invoke Invoke-RestMethod -Times 2 -Exactly
 			Test-Path Variable:Script:searchCache | Should -BeFalse
 		}
+	}
+}
+
+#----------------------------------------------------------------------
+# シリーズの番組をまとめて取得
+#----------------------------------------------------------------------
+Describe 'シリーズの番組の取得' {
+	BeforeEach {
+		Mock Write-Warning {}
+		Mock Invoke-StatisticsCheck {}
+		# 応答の代わり。URLに含まれる文字ごとに、返すものを決める(ないものは、通信の失敗にする)
+		$script:srURLs = [System.Collections.Generic.List[String]]::new()
+		$script:srResponses = @{}
+		Mock Invoke-RestMethod {
+			$path = ([String]$Uri -split 'v1/|\?')[1]
+			$script:srURLs.Add($path)
+			if (!$script:srResponses.ContainsKey($path)) { throw 'Response status code does not indicate success: 500 (Server Error).' }
+			ConvertTo-Json -InputObject $script:srResponses[$path] -Depth 9 | ConvertFrom-Json
+		}
+		# 20件を超えるシーズン(s2)は、最初の2件だけが返る
+		$script:srResponses['callSeriesEpisodes/sr1'] = @{ result = @{
+				contents = @(
+					@{ seasonTitle = '本編' ; hasNext = $false ; contents = @(@{ type = 'episode' ; content = @{ id = 'ep1' ; endAt = 300 ; seriesID = 'sr1' } }, @{ type = 'live' ; content = @{ id = 'live1' } }) }
+					@{ seasonTitle = '予告' ; hasNext = $true ; contents = @(@{ type = 'episode' ; content = @{ id = 'ep2' ; endAt = 100 ; seriesID = 'sr1' } }) }
+				)
+				seasons  = @(@{ type = 'season' ; content = @{ id = 's1' ; title = '本編' } }, @{ type = 'season' ; content = @{ id = 's2' ; title = '予告' } })
+			}
+		}
+		$script:srResponses['callSeasonEpisodes/s1'] = @{ result = @{ contents = @(@{ type = 'episode' ; content = @{ id = 'ep1' ; endAt = 300 } }) } }
+		$script:srResponses['callSeasonEpisodes/s2'] = @{ result = @{ contents = @(@{ type = 'episode' ; content = @{ id = 'ep2' ; endAt = 100 } }, @{ type = 'episode' ; content = @{ id = 'ep3' ; endAt = 200 } }) } }
+		$script:srResponses['callSeriesSeasons/sr1'] = @{ result = @{ contents = $script:srResponses['callSeriesEpisodes/sr1'].result.seasons } }
+	}
+
+	It 'まとめて取得し、続きがあるシーズンだけを取得し直して、すべての番組を返すこと' {
+		Get-VideoLinksFromKeyword 'series/sr1' | Should -Be @('ep2', 'ep3', 'ep1')
+		$script:srURLs | Should -Be @('callSeriesEpisodes/sr1', 'callSeasonEpisodes/s2')
+		$script:videoEndAtMap['ep1'] | Should -Be 300
+		$script:episodeSeriesMap['ep1'] | Should -Be 'sr1'
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '続きの取得に失敗しても、まとめて取得できた番組は返すこと' {
+		$script:srResponses.Remove('callSeasonEpisodes/s2')
+		Get-VideoLinksFromKeyword 'series/sr1' | Should -Be @('ep2', 'ep1')
+		Should -Invoke Write-Warning -Times 1 -Exactly
+	}
+	It '配信中の番組がないシリーズでは、ほかのAPIを呼ばずに終わること' {
+		$script:srResponses['callSeriesEpisodes/sr1'] = @{ result = @{ contents = @() ; seasons = @() } }
+		Get-VideoLinksFromKeyword 'series/sr1' | Should -BeNullOrEmpty
+		$script:srURLs | Should -Be @('callSeriesEpisodes/sr1')
+	}
+	It '<case>ときは、シーズンごとの取得に切り替えて、すべての番組を返すこと' -ForEach @(
+		@{ case = '通信に失敗した' ; change = { $script:srResponses.Remove('callSeriesEpisodes/sr1') } }
+		@{ case = '結果がない' ; change = { $script:srResponses['callSeriesEpisodes/sr1'] = @{ code = 70002 } } }
+		@{ case = 'シーズンの数が合わない' ; change = { $script:srResponses['callSeriesEpisodes/sr1'].result.seasons = @($script:srResponses['callSeriesEpisodes/sr1'].result.seasons[1]) } }
+		@{ case = 'シーズンの並びが違う' ; change = { $script:srResponses['callSeriesEpisodes/sr1'].result.contents[0].seasonTitle = '別のシーズン' } }
+	) {
+		& $change
+		Get-VideoLinksFromKeyword 'series/sr1' | Should -Be @('ep2', 'ep3', 'ep1')
+		$script:srURLs | Should -Be @('callSeriesEpisodes/sr1', 'callSeriesSeasons/sr1', 'callSeasonEpisodes/s1', 'callSeasonEpisodes/s2')
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+}
+
+#----------------------------------------------------------------------
+# タグの番組が、1回で返る上限に達したときの取得
+#----------------------------------------------------------------------
+Describe 'タグの番組の取得' {
+	BeforeEach {
+		Mock Write-Warning {}
+		Mock Invoke-StatisticsCheck {}
+		$script:tgNum = 999	# 上限は1,000件だが、それより少し少なく返ることがある
+		$script:tgList = [PSCustomObject]@{ TotalCount = 1001 ; IsComplete = $true ; EpisodeLinks = @{ ep1 = 0 ; epNew1 = 50 ; epNew2 = 0 } }
+		Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = @(1..$script:tgNum | ForEach-Object { New-Item 'episode' "ep$_" (1000 + $_) }) } } }
+		Mock Get-TagEpisodeList { $script:tgList }
+	}
+
+	It '上限に達したときは、一覧にしかない番組を足すこと(終了日時は、分かっているものを残す)' {
+		$result = @(Get-VideoLinksFromKeyword 'tag/drama')
+		$result.Count | Should -Be 1001
+		$result | Should -Contain 'epNew2'
+		$script:videoEndAtMap['ep1'] | Should -Be 1001
+		$script:videoEndAtMap['epNew1'] | Should -Be 50
+		Should -Invoke Get-TagEpisodeList -Times 1 -Exactly -ParameterFilter { ($Tag -eq 'drama') -and ($KnownCount -eq 999) }
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '上限に達していないときは、一覧を取得しないこと' {
+		$script:tgNum = 800
+		@(Get-VideoLinksFromKeyword 'tag/sports').Count | Should -Be 800
+		Should -Invoke Get-TagEpisodeList -Times 0 -Exactly
+	}
+	It '一覧を取得している間に番組が少し減っただけなら、警告を出さないこと' {
+		$script:tgList.IsComplete = $false
+		$script:tgList.TotalCount = 1002
+		@(Get-VideoLinksFromKeyword 'tag/drama').Count | Should -Be 1001
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '一覧を最後まで取得できず、件数が<total>のときは、警告を出し、取得できた番組だけを足すこと' -ForEach @(@{ total = 4000 } ; @{ total = 0 }) {
+		$script:tgList.IsComplete = $false
+		$script:tgList.TotalCount = $total
+		@(Get-VideoLinksFromKeyword 'tag/drama').Count | Should -Be 1001
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.EpisodeListIncomplete -f 'tag/drama') }
 	}
 }
 
@@ -796,6 +897,178 @@ Describe 'Get-VideoInfo(新世代API)' {
 			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { [PSCustomObject]@{ code = 4002 } } else { New-LegacyApiResponse -uri $Uri } }
 			(Get-VideoInfo -episodeID 'ep1').mediaName | Should -BeExactly '旧API放送局名'
 		}
+	}
+}
+
+#----------------------------------------------------------------------
+# 新着・まもなく配信終了の番組の一覧
+#----------------------------------------------------------------------
+Describe '新着とまもなく配信終了の番組の取得' {
+	BeforeEach {
+		Mock Write-Warning {}
+		Mock Invoke-StatisticsCheck {}
+		$script:toNum = 100
+		$script:toList = [PSCustomObject]@{ IsComplete = $true ; EpisodeLinks = @{ ep1 = 0 ; epNew1 = 50 } }
+		Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = [PSCustomObject]@{ Contents = @(1..$script:toNum | ForEach-Object { New-Item 'episode' "ep$_" (1000 + $_) }) } } } }
+		Mock Get-TopicEpisodeList { $script:toList }
+	}
+
+	It '<topic>が上限に達したときは、一覧にしかない番組を足すこと(終了日時は、分かっているものを残す)' -ForEach @(@{ topic = 'new' } ; @{ topic = 'end' }) {
+		$result = @(Get-VideoLinksFromKeyword "$topic/drama")
+		$result.Count | Should -Be 101
+		$script:videoEndAtMap['ep1'] | Should -Be 1001
+		$script:videoEndAtMap['epNew1'] | Should -Be 50
+		Should -Invoke Get-TopicEpisodeList -Times 1 -Exactly -ParameterFilter { ($Topic -eq $topic) -and ($Genre -eq 'drama') }
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '上限に達していないときは、一覧を取得しないこと' {
+		$script:toNum = 30
+		@(Get-VideoLinksFromKeyword 'new/sports').Count | Should -Be 30
+		Should -Invoke Get-TopicEpisodeList -Times 0 -Exactly
+	}
+	It '一覧を最後まで取得できないときは、警告を出し、取得できた番組だけを足すこと' {
+		$script:toList.IsComplete = $false
+		@(Get-VideoLinksFromKeyword 'end/all').Count | Should -Be 101
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.EpisodeListIncomplete -f 'end/all') }
+	}
+}
+
+Describe 'Get-TopicEpisodeList' {
+	BeforeEach {
+		$script:tpURLs = [System.Collections.Generic.List[String]]::new()
+		$script:tpBroken = ''
+		Mock Invoke-RestMethod {
+			$script:tpURLs.Add([String]$Uri)
+			$isFirst = $Uri -notmatch 'cursor='
+			if (!$isFirst -and ($script:tpBroken -eq 'error')) { throw 'network' }
+			if (!$isFirst -and ($script:tpBroken -eq 'shape')) { return [PSCustomObject]@{ other = 1 } }
+			$items = @([PSCustomObject]@{ item_type = 'episode' ; id = $(if ($isFirst) { 'ep1' } else { 'ep2' }) ; sub_caption = '終了まで1週間以上' } ; [PSCustomObject]@{ item_type = 'series' ; id = 'sr1' })
+			[PSCustomObject]@{ floor = [PSCustomObject]@{ sections = @([PSCustomObject]@{ items = $items }) ; cursor = $(if ($isFirst) { '1:ep1' } else { $null }) } }
+		}
+	}
+
+	It '<topic>/<genre>の番組を、最後のページまで返すこと' -ForEach @(
+		@{ topic = 'new' ; genre = 'all' ; first = 'newer' ; second = 'newer?cursor=1%3Aep1' }
+		@{ topic = 'end' ; genre = 'drama' ; first = 'ending_soon?filter=drama' ; second = 'ending_soon?filter=drama&cursor=1%3Aep1' }
+	) {
+		$result = Get-TopicEpisodeList -Topic $topic -Genre $genre
+		$result.IsComplete | Should -BeTrue
+		@($result.EpisodeLinks.Keys | Sort-Object) | Should -Be @('ep1', 'ep2')
+		@($script:tpURLs) | Should -Be @("https://contents-api.tver.jp/contents/api/v1/page/$first", "https://contents-api.tver.jp/contents/api/v1/page/$second")
+	}
+	It '続きを取得できないとき(<broken>)は、そこまでの番組を、最後まで取得できていないものとして返すこと' -ForEach @(@{ broken = 'error' } ; @{ broken = 'shape' }) {
+		$script:tpBroken = $broken
+		$result = Get-TopicEpisodeList -Topic 'new' -Genre 'all'
+		$result.IsComplete | Should -BeFalse
+		@($result.EpisodeLinks.Keys) | Should -Be @('ep1')
+	}
+}
+
+#----------------------------------------------------------------------
+# タグの番組の一覧
+#----------------------------------------------------------------------
+Describe 'Get-TagEpisodeList' {
+	BeforeEach {
+		$script:tlURLs = [System.Collections.Generic.List[String]]::new()
+		$script:tlPages = @{ '' = @{ ids = @('ep1', 'ep2') ; next = 'a+b=' } ; 'a+b=' = @{ ids = @('ep3') ; next = $null } }
+		Mock Invoke-RestMethod {
+			$script:tlURLs.Add([String]$Uri)
+			if ($Uri -notmatch '/list\?') { return [PSCustomObject]@{ floor = [PSCustomObject]@{ sections = @([PSCustomObject]@{ section_id = 'tag-episode-summary-section' ; total_count = 3 }) } } }
+			$page = $script:tlPages[$(if ($Uri -match 'cursor=([^&]+)') { [Uri]::UnescapeDataString($Matches[1]) } else { '' })]
+			if (!$page) { throw 'network' }
+			$items = @($page.ids | ForEach-Object { [PSCustomObject]@{ item_type = 'episode' ; id = $_ ; sub_caption = $(if ($_ -eq 'ep1') { '1/2(土)23:59 終了' } else { '終了まで1週間以上' }) } })
+			[PSCustomObject]@{ floor = [PSCustomObject]@{ sections = @([PSCustomObject]@{ items = $items }) ; cursor = $page.next } }
+		}
+	}
+
+	It '指定したタグの番組と終了日時を、最後のページまで返すこと' {
+		$result = Get-TagEpisodeList -Tag 'drama'
+		$result.IsComplete | Should -BeTrue
+		$result.TotalCount | Should -Be 3
+		@($result.EpisodeLinks.Keys | Sort-Object) | Should -Be @('ep1', 'ep2', 'ep3')
+		$result.EpisodeLinks['ep1'] | Should -BeGreaterThan 0
+		$result.EpisodeLinks['ep2'] | Should -Be 0
+		$script:tlURLs[0] | Should -BeExactly 'https://contents-api.tver.jp/contents/api/v2/page/tags/drama?type=episode&sort=newest'
+	}
+	It '件数が、すでに分かっている番組の数を超えていなければ、一覧を取得しないこと' {
+		$result = Get-TagEpisodeList -Tag 'drama' -KnownCount 3
+		$result.IsComplete | Should -BeTrue
+		$result.EpisodeLinks.Count | Should -Be 0
+		$script:tlURLs.Count | Should -Be 1
+	}
+	It '途中で失敗したら、そこまでの番組を、最後まで取得できていないものとして返すこと' {
+		$script:tlPages.Remove('a+b=')
+		$result = Get-TagEpisodeList -Tag 'drama'
+		$result.IsComplete | Should -BeFalse
+		@($result.EpisodeLinks.Keys | Sort-Object) | Should -Be @('ep1', 'ep2')
+	}
+}
+
+Describe 'ConvertFrom-TagEndLabel' {
+	It '「<label>」(今は<now>)は、<expected>になること' -ForEach @(
+		@{ label = '1/8(金)8:59 終了' ; now = '2027-01-01T03:00:00Z' ; expected = '2027-01-07T23:59:00Z' }
+		@{ label = '1/2(土)0:59 終了' ; now = '2026-12-30T03:00:00Z' ; expected = '2027-01-01T15:59:00Z' }
+		@{ label = '1/1(金)9:00 終了' ; now = '2027-01-01T03:00:00Z' ; expected = '2027-01-01T00:00:00Z' }
+		@{ label = '12/31(木)23:59 終了' ; now = '2026-12-31T15:00:30Z' ; expected = '2026-12-31T14:59:00Z' }
+	) {
+		ConvertFrom-TagEndLabel -Label $label -Now ([DateTimeOffset]$now) | Should -Be ([DateTimeOffset]$expected).ToUnixTimeSeconds()
+	}
+	It '「<label>」のように、日時が分からないものは0になること' -ForEach @(@{ label = '終了まで1週間以上' } ; @{ label = '' } ; @{ label = '2/30(火)1:00 終了' } ; @{ label = '13/1(金)1:00 終了' }) {
+		ConvertFrom-TagEndLabel -Label $label | Should -Be 0
+	}
+}
+
+#----------------------------------------------------------------------
+# 字幕がある番組の一覧
+#----------------------------------------------------------------------
+Describe 'Get-SubtitledEpisodeIDSet' {
+	BeforeEach {
+		# 応答の代わり。続きの位置(cursor)ごとに、番組と次の位置を決める
+		$script:stTotal = 3
+		$script:stPages = @{ '' = @{ ids = @('ep1', 'ep2') ; next = 'a+b=' } ; 'a+b=' = @{ ids = @('ep2', 'EP3') ; next = $null } }
+		$script:stURLs = [System.Collections.Generic.List[String]]::new()
+		Mock Invoke-RestMethod {
+			$script:stURLs.Add([String]$Uri)
+			if ($Uri -notmatch '/list\?') {
+				return [PSCustomObject]@{ floor = [PSCustomObject]@{ sections = @(
+							[PSCustomObject]@{ section_id = 'tag-series-summary-section' ; total_count = 999 }
+							[PSCustomObject]@{ section_id = 'tag-episode-summary-section' ; total_count = $script:stTotal }) }
+				}
+			}
+			$cursor = if ($Uri -match 'cursor=([^&]+)') { [Uri]::UnescapeDataString($Matches[1]) } else { '' }
+			$page = $script:stPages[$cursor]
+			if (!$page) { throw 'network' }
+			$items = @($page.ids | ForEach-Object { [PSCustomObject]@{ item_type = 'episode' ; id = $_ } }) + [PSCustomObject]@{ item_type = 'banner' ; id = 'bn1' }
+			$floor = [PSCustomObject]@{ sections = @([PSCustomObject]@{ items = $items }) }
+			if ($page.next) { $floor | Add-Member -NotePropertyName 'cursor' -NotePropertyValue $page.next }
+			[PSCustomObject]@{ floor = $floor }
+		}
+	}
+	It '続きの位置をたどって、最後のページまでのエピソードIDを重複なく返すこと' {
+		$result = Get-SubtitledEpisodeIDSet
+		@($result | Sort-Object) | Should -Be @('ep1', 'ep2', 'EP3')
+		$result.Contains('ep3') | Should -BeTrue
+		$script:stURLs.Count | Should -Be 3
+		$script:stURLs[2] | Should -BeExactly 'https://contents-api.tver.jp/contents/api/v2/page/tags/texttrackon/list?type=episode&sort=newest&cursor=a%2Bb%3D'
+	}
+	It '取得できた件数が、TVerの示す件数より少なければ、$nullを返すこと' {
+		$script:stTotal = 4
+		Get-SubtitledEpisodeIDSet | Should -BeNullOrEmpty
+	}
+	It '全体の件数が分からなければ、一覧を取得せずに$nullを返すこと' {
+		$script:stTotal = 0
+		Get-SubtitledEpisodeIDSet | Should -BeNullOrEmpty
+		$script:stURLs.Count | Should -Be 1
+	}
+	It '途中のページの取得に失敗したら、例外にせず$nullを返すこと' {
+		$script:stPages.Remove('a+b=')
+		{ $script:stResult = Get-SubtitledEpisodeIDSet } | Should -Not -Throw
+		$script:stResult | Should -BeNullOrEmpty
+	}
+	It '続きの位置が終わらない応答でも、止まらずに$nullを返すこと' {
+		$script:stPages['a+b='].next = 'a+b='
+		Get-SubtitledEpisodeIDSet | Should -BeNullOrEmpty
+		$script:stURLs.Count | Should -Be 201
 	}
 }
 
@@ -1263,7 +1536,7 @@ Describe 'TVerとの接続確認' -Tag 'TVer' {
 		@{ keyword = 'new/all' }
 		@{ keyword = 'end/all' }
 		@{ keyword = 'ranking/all' }
-		@{ keyword = 'tag/drama' }
+		@{ keyword = 'tag/texttrackon' }
 		@{ keyword = 'カンブリア' }
 	) {
 		$result = @(Get-VideoLinksFromKeyword -keyword $keyword)
@@ -1280,10 +1553,19 @@ Describe 'TVerとの接続確認' -Tag 'TVer' {
 		Get-LinkFromKeyword -id 'drama' -linkType 'category' -LinkCollection ([Ref]$lc)
 		($lc.episodeLinks.Count + $lc.seriesLinks.Count + $lc.specialMainLinks.Count) | Should -BeGreaterOrEqual 1
 	}
-	It 'シリーズからシーズンが取得できること' {
+	It 'シリーズの番組を、シーズンごとの取得に切り替えずに取得できること' {
+		# 切り替わったときは、シーズンのリンクだけになり、番組はまだ取得されない
 		$lc = New-TestLinkCollection
 		Get-LinkFromKeyword -id 'sre2549ef6' -linkType 'seriesLinks' -LinkCollection ([Ref]$lc)
-		$lc.seasonLinks.Count | Should -BeGreaterOrEqual 1
+		$lc.episodeLinks.Count | Should -BeGreaterOrEqual 1
+	}
+	It 'タグの一覧を、2ページ目以降も取得できること' {
+		(Get-TagEpisodeList -Tag 'texttrackon').EpisodeLinks.Count | Should -BeGreaterThan 100
+	}
+	It '新着の一覧を、最後まで取得できること' {
+		$list = Get-TopicEpisodeList -Topic 'new' -Genre 'all'
+		$list.IsComplete | Should -BeTrue
+		$list.EpisodeLinks.Count | Should -BeGreaterThan 100
 	}
 	It '番組情報が取得できること' {
 		$info = Get-VideoInfo -episodeID $script:liveEpisodeID

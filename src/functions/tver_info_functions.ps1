@@ -216,6 +216,197 @@ function Clear-VideoInfoPrefetch {
 }
 
 #----------------------------------------------------------------------
+# タグ・新着・まもなく配信終了の番組の一覧の取得
+#----------------------------------------------------------------------
+function ConvertFrom-TagEndLabel {
+	<#
+		.SYNOPSIS
+			一覧にある、配信終了日時の表示(「1/8(金)8:59 終了」など)を、UNIX秒に変換します。
+
+		.DESCRIPTION
+			一覧には、配信終了まで1週間未満の番組だけ、終了する日時(日本時間)が書かれています。
+			年は書かれていないため、今に最も近い年とみなします。
+
+		.PARAMETER Label
+			配信終了日時の表示を指定します。
+
+		.PARAMETER Now
+			今の日時を指定します。
+
+		.OUTPUTS
+			[Int64] 配信終了日時(UNIX秒)。「終了まで1週間以上」など、日時が分からないものは0
+	#>
+	[OutputType([Int64])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Label,
+		[Parameter(Mandatory = $false)][DateTimeOffset]$Now = [DateTimeOffset]::UtcNow
+	)
+	if ($Label -notmatch '^([0-9]{1,2})/([0-9]{1,2})\([^)]*\)\s*([0-9]{1,2}):([0-9]{2})\s*終了$') { return [Int64]0 }
+	$jst = [TimeSpan]::FromHours(9)
+	try {
+		$endAt = [DateTimeOffset]::new($Now.ToOffset($jst).Year, [Int]$Matches[1], [Int]$Matches[2], [Int]$Matches[3], [Int]$Matches[4], 0, $jst)
+		if (($Now - $endAt).TotalDays -gt 180) { $endAt = $endAt.AddYears(1) }
+		elseif (($endAt - $Now).TotalDays -gt 180) { $endAt = $endAt.AddYears(-1) }
+		return $endAt.ToUnixTimeSeconds()
+	} catch { return [Int64]0 }
+}
+
+function Add-EpisodeFromList {
+	<#
+		.SYNOPSIS
+			新世代API(contents-api.tver.jp)の番組の一覧を、最後まで取得します。
+
+		.DESCRIPTION
+			一覧を100件ずつ取得し、エピソードIDと配信終了日時をEpisodeLinksに加えます。
+			途中で失敗したときは、そこまでに取得できた番組だけが加わります。
+
+		.PARAMETER ListURL
+			一覧のURLを指定します。「?」から後ろのパラメータも含めます。
+
+		.PARAMETER EpisodeLinks
+			取得した番組を加えるハッシュテーブル(エピソードIDと配信終了日時(UNIX秒、0は不明))を指定します。
+
+		.OUTPUTS
+			[Boolean] 最後まで取得できたかどうか。
+
+		.EXAMPLE
+			Add-EpisodeFromList -ListURL 'https://contents-api.tver.jp/contents/api/v1/page/newer?filter=drama' -EpisodeLinks $episodeLinks
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$ListURL,
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Hashtable]$EpisodeLinks
+	)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $ListURL)
+	$maxPageNum = 200	# 続きの位置が終わらない応答が返ったときに、止まらなくなるのを防ぐ
+	$cursor = ''
+	try {
+		for ($pageNum = 1 ; $pageNum -le $maxPageNum ; $pageNum++) {
+			$pageURL = $ListURL
+			if ($cursor) { $pageURL += ('{0}cursor={1}' -f $(if ($ListURL.Contains('?')) { '&' } else { '?' }), [Uri]::EscapeDataString($cursor)) }
+			$listPage = Invoke-RestMethod -Uri $pageURL -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec -ErrorAction 'Stop'
+			$sections = Get-JsonProperty $listPage @('floor', 'sections')
+			if ($null -eq $sections) { return $false }	# 一覧の形が変わったときに、取得できたと間違えないようにする
+			foreach ($section in @($sections)) {
+				foreach ($item in @(Get-JsonProperty $section @('items'))) {
+					$id = [String](Get-JsonProperty $item @('id'))
+					if ($id -and ((Get-JsonProperty $item @('item_type')) -eq 'episode')) { $EpisodeLinks[$id] = ConvertFrom-TagEndLabel -Label ([String](Get-JsonProperty $item @('sub_caption'))) }
+				}
+			}
+			$cursor = [String](Get-JsonProperty $listPage @('floor', 'cursor'))
+			if (!$cursor) { return $true }
+		}
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	return $false
+}
+
+function Get-TopicEpisodeList {
+	<#
+		.SYNOPSIS
+			TVerの「新着」または「まもなく配信終了」の番組を、件数の上限なしで取得します。
+
+		.DESCRIPTION
+			新世代API(contents-api.tver.jp)の一覧を、100件ずつ最後まで取得します。
+			途中で失敗したときは、そこまでに取得できた番組を返します。全部そろったかどうかは、IsCompleteで分かります。
+
+		.PARAMETER Topic
+			一覧の種類を指定します。「new」(新着)または「end」(まもなく配信終了)です。
+
+		.PARAMETER Genre
+			ジャンルを指定します。「all」なら、すべてのジャンルです。
+
+		.OUTPUTS
+			[PSCustomObject]
+			EpisodeLinks(エピソードIDと配信終了日時(UNIX秒、0は不明)のハッシュテーブル)、IsComplete(全部そろったかどうか)。
+
+		.EXAMPLE
+			Get-TopicEpisodeList -Topic 'new' -Genre 'drama'
+	#>
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][ValidateSet('new', 'end')][String]$Topic,
+		[Parameter(Mandatory = $true)][String]$Genre
+	)
+	Write-Debug ('{0} - {1}/{2}' -f $MyInvocation.MyCommand.Name, $Topic, $Genre)
+	$listURL = 'https://contents-api.tver.jp/contents/api/v1/page/{0}' -f $(if ($Topic -eq 'new') { 'newer' } else { 'ending_soon' })
+	if ($Genre -ne 'all') { $listURL += ('?filter={0}' -f [Uri]::EscapeDataString($Genre)) }
+	$result = [PSCustomObject]@{ EpisodeLinks = @{} ; IsComplete = $false }
+	$result.IsComplete = Add-EpisodeFromList -ListURL $listURL -EpisodeLinks $result.EpisodeLinks
+	return $result
+}
+
+function Get-TagEpisodeList {
+	<#
+		.SYNOPSIS
+			TVerのタグが付いた番組を、件数の上限なしで取得します。
+
+		.DESCRIPTION
+			新世代API(contents-api.tver.jp)の一覧を、100件ずつ最後まで取得します。
+			途中で失敗したときは、そこまでに取得できた番組を返します。全部そろったかどうかは、IsCompleteで分かります。
+
+		.PARAMETER Tag
+			タグのIDを指定します。
+
+		.PARAMETER KnownCount
+			すでに分かっている番組の数を指定します。TVerの示す件数がこの数以下なら、一覧を取得しません。
+
+		.OUTPUTS
+			[PSCustomObject]
+			EpisodeLinks(エピソードIDと配信終了日時(UNIX秒、0は不明)のハッシュテーブル。IDの大文字小文字は区別しない)、TotalCount(TVerの示す件数。不明なら0)、IsComplete(全部そろったかどうか)。
+
+		.EXAMPLE
+			Get-TagEpisodeList -Tag 'drama'
+	#>
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Tag,
+		[Parameter(Mandatory = $false)][Int]$KnownCount = 0
+	)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Tag)
+	$tagURL = 'https://contents-api.tver.jp/contents/api/v2/page/tags/{0}' -f [Uri]::EscapeDataString($Tag)
+	$query = 'type=episode&sort=newest'
+	$result = [PSCustomObject]@{ EpisodeLinks = @{} ; TotalCount = 0 ; IsComplete = $false }
+	try {
+		# 一覧の応答には全体の件数がないため、タグの画面の応答から取得する
+		$tagPage = Invoke-RestMethod -Uri ('{0}?{1}' -f $tagURL, $query) -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec -ErrorAction 'Stop'
+		$summary = @(Get-JsonProperty $tagPage @('floor', 'sections')).Where({ (Get-JsonProperty $_ @('section_id')) -eq 'tag-episode-summary-section' })
+		if ($summary.Count -gt 0) { $result.TotalCount = [Int](Get-JsonProperty $summary[0] @('total_count')) }
+		if ($result.TotalCount -le 0) { Write-Debug ('{0} - total_count not found' -f $MyInvocation.MyCommand.Name) ; return $result }
+		if ($result.TotalCount -le $KnownCount) { $result.IsComplete = $true ; return $result }
+		$isLastPage = Add-EpisodeFromList -ListURL ('{0}/list?{1}' -f $tagURL, $query) -EpisodeLinks $result.EpisodeLinks
+		$result.IsComplete = $isLastPage -and ($result.EpisodeLinks.Count -ge $result.TotalCount)
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	if (!$result.IsComplete) { Write-Debug ('{0} - incomplete {1}/{2}' -f $MyInvocation.MyCommand.Name, $result.EpisodeLinks.Count, $result.TotalCount) }
+	return $result
+}
+
+#----------------------------------------------------------------------
+# 字幕がある番組の一覧の取得
+#----------------------------------------------------------------------
+function Get-SubtitledEpisodeIDSet {
+	<#
+		.SYNOPSIS
+			TVerで配信中の、字幕がある番組のエピソードIDの集合(HashSet)を返します。
+
+		.DESCRIPTION
+			TVerの「字幕ガイドあり」のタグ(texttrackon)の一覧を、100件ずつ最後まで取得します。
+			字幕の確認で、番組情報を1件ずつ取得する代わりに使います。
+			一覧が欠けていると、字幕が追加された番組を見落とすため、途中で失敗したときや、
+			取得できた件数がTVerの示す件数より少ないときは、`$null`を返します。
+
+		.OUTPUTS
+			[System.Collections.Generic.HashSet[String]] 大文字小文字を区別しないエピソードIDの集合。一覧をすべて取得できなければ`$null`
+	#>
+	[OutputType([System.Collections.Generic.HashSet[String]])]
+	Param ()
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$tagList = Get-TagEpisodeList -Tag 'texttrackon'
+	if (!$tagList.IsComplete) { return $null }
+	$idSet = [System.Collections.Generic.HashSet[String]]::new([String[]]@($tagList.EpisodeLinks.Keys), [System.StringComparer]::OrdinalIgnoreCase)
+	return , $idSet
+}
+
+#----------------------------------------------------------------------
 # エピソードIDを配信終了日時の昇順(終了が近い順)に並べ替え
 #----------------------------------------------------------------------
 function Get-EpisodeIDSortedByEndAt {

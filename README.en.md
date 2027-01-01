@@ -86,6 +86,7 @@ It runs on Windows, Mac and Linux. You can use it from a screen in your web brow
 ### Watch saved programs
 
 - Find and play saved programs in your web browser, and pick up where you left off.
+- Pick only the programs you have finished and move them to another folder at once.
 - You can also watch programs and control TVerRec from a tablet or phone, even away from home. (This uses [Tailscale](https://tailscale.com/), which connects your own devices securely)
 
 ### Ask an AI

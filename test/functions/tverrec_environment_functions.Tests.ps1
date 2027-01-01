@@ -43,7 +43,7 @@ Describe 'Get-Setting' {
 
 Describe 'Get-StatisticsEventParam' {
 	BeforeAll {
-		$script:sepNames = @('clientSettings', 'proxyUrl', 'guiRemoteHost', 'guiMinimizeWindow', 'ytdlOption', 'ytdlHttpHeader', 'loopCycle', 'videoContainerFormat', 'downloadBaseDir', 'myPlatformUID', 'ffmpegDecodeOption', 'multithreadNum', 'rateLimit', 'windowShowStyle', 'simplifiedValidation', 'preferredYoutubedl')
+		$script:sepNames = @('clientSettings', 'proxyUrl', 'guiRemoteHost', 'guiStartLoop', 'guiMinimizeWindow', 'ytdlOption', 'ytdlHttpHeader', 'loopIntervalMin', 'videoContainerFormat', 'downloadBaseDir', 'myPlatformUID', 'ffmpegDecodeOption', 'multithreadNum', 'rateLimit', 'windowShowStyle', 'simplifiedValidation', 'preferredYoutubedl')
 		$script:sepSaved = @{}
 		foreach ($n in $script:sepNames) {
 			$script:sepSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
@@ -58,10 +58,11 @@ Describe 'Get-StatisticsEventParam' {
 	BeforeEach {
 		$script:proxyUrl = 'http://user:secret-proxy@proxy.example.com:8080'
 		$script:guiRemoteHost = 'secret-pc.example.ts.net'
+		$script:guiStartLoop = 'secret-pc,secret-pc2'
 		$script:ytdlOption = '--username me --password secret-option'
 		$script:ytdlHttpHeader = 'Cookie: session=secret-header'
 		$script:guiMinimizeWindow = $true
-		$script:loopCycle = 3600
+		$script:loopIntervalMin = 3600
 		$script:videoContainerFormat = 'mp4'
 		$script:downloadBaseDir = '/home/secret-user/TVer'
 		$script:myPlatformUID = 'secret-uid'
@@ -73,7 +74,7 @@ Describe 'Get-StatisticsEventParam' {
 		$script:preferredYoutubedl = 'yt-dlp' + ('x' * 200)
 		# Get-Settingと同じ形(名前と値の組の並び)にする
 		$settings = [Ordered]@{}
-		foreach ($n in 'downloadBaseDir', 'ffmpegDecodeOption', 'guiMinimizeWindow', 'guiRemoteHost', 'loopCycle', 'multithreadNum', 'myPlatformUID', 'preferredYoutubedl', 'proxyUrl', 'rateLimit', 'simplifiedValidation', 'videoContainerFormat', 'windowShowStyle', 'ytdlHttpHeader', 'ytdlOption') { $settings[$n] = (Get-Variable -Name $n -Scope Script).Value }
+		foreach ($n in 'downloadBaseDir', 'ffmpegDecodeOption', 'guiMinimizeWindow', 'guiRemoteHost', 'guiStartLoop', 'loopIntervalMin', 'multithreadNum', 'myPlatformUID', 'preferredYoutubedl', 'proxyUrl', 'rateLimit', 'simplifiedValidation', 'videoContainerFormat', 'windowShowStyle', 'ytdlHttpHeader', 'ytdlOption') { $settings[$n] = (Get-Variable -Name $n -Scope Script).Value }
 		$script:clientSettings = @($settings.GetEnumerator())
 	}
 	It 'プロキシのURL、youtube-dlの追加オプション・HTTPヘッダ(認証情報を書ける自由記述の設定)は、送信する内容に含めないこと' {
@@ -96,7 +97,7 @@ Describe 'Get-StatisticsEventParam' {
 	It '数値の調整項目(ループの間隔、スレッド数、帯域制限)と、ウィンドウの表示方法は、送信する内容に含めないこと' {
 		# * Googleアナリティクスに送れる設定値は、1イベントあたり25項目まで。機能の利用状況が分かる項目(オン・オフや選択肢)を優先する
 		$eventParams = Get-StatisticsEventParam
-		foreach ($name in 'guiMinimizeWindow', 'loopCycle', 'multithreadNum', 'rateLimit', 'windowShowStyle') { $eventParams.Keys | Should -Not -Contain $name }
+		foreach ($name in 'guiMinimizeWindow', 'loopIntervalMin', 'multithreadNum', 'rateLimit', 'windowShowStyle') { $eventParams.Keys | Should -Not -Contain $name }
 	}
 	It 'それ以外の設定は、現在の値を文字列にして含めること' {
 		$eventParams = Get-StatisticsEventParam

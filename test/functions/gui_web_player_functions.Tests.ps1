@@ -10,6 +10,7 @@ BeforeAll {
 	$script:appVersion = '0.0.0'
 	$script:confDir = Join-Path $script:repoRoot 'conf'
 	foreach ($name in 'common_system', 'common_file', 'common_time', 'tver_format', 'tverrec_history', 'tverrec_ignore', 'tverrec_stats') { . (Join-Path $script:repoRoot ('src/functions/{0}_functions.ps1' -f $name)) }
+	. (Join-Path $script:repoRoot 'src/functions/setting_migration_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
 	foreach ($name in 'instance', 'server', 'job', 'video', 'remote', 'tailscale', 'keyword', 'stats', 'mcp', 'assist', 'library', 'player') { . (Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)) }

@@ -36,12 +36,13 @@ function Get-WebSettingDefinition {
 			Attributes(項目の名前。Get-UserSettingAttributeの値)、Layout(画面での分類(タブ)と、その中の項目の並び。
 			分類の名前が空のものは、分類の上に表示する基本的な設定)、LabelKeys(見出しのメッセージのキーが「項目の名前＋Header」ではない項目)、
 			TrueFalseItems(「する」「しない」から選ぶ項目)、Options(選択肢を持つ項目と、その選択肢)、CheckItems(いくつでも選べる項目と、その選択肢)、
-			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、
+			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、WikiPages(くわしい説明があるWikiのページ)、
 			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)。
 
 		.NOTES
 			設定項目を増やすときは、Get-UserSettingAttribute(user_setting_functions.ps1)と、ここのLayoutに追加し、
 			見出し(項目の名前＋Header)と説明(項目の名前＋Text)を、messages.jsonの両言語に追加してください。
+			説明は、改行ごとに1つの段落として表示します。文の途中では改行しないでください。「・」か「- 」で始まる行は、箇条書きになります。
 			「する」「しない」から選ぶ項目はTrueFalseItemsに、ほかの選択肢から選ぶ項目はOptionsにも追加してください。どちらにも無い項目は、文字の入力欄になります。
 	#>
 	[OutputType([Hashtable])]
@@ -52,7 +53,7 @@ function Get-WebSettingDefinition {
 			'' = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 			'tabOperation' = @(
 				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog',
-				'execLogRetentionDays', 'histRetentionPeriod', 'loopCycle',
+				'execLogRetentionDays', 'histRetentionPeriod', 'guiStartLoop', 'loopIntervalMin',
 				'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck', 'skipEndedEpisodeInList', 'cleanupDownloadBaseDir',
 				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'trashRetentionDays', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove',
 				'updateChannel'
@@ -101,6 +102,7 @@ function Get-WebSettingDefinition {
 		# いくつでも選べる項目と、その選択肢。値は、選んだものをカンマで区切った文字
 		CheckItems     = @{
 			skipNonMainEpisode = @((Get-NonMainEpisodeKindDefinition).GetEnumerator().ForEach({ @{ Value = $_.Key ; Label = ('NonMainKind_{0}' -f $_.Key) ; Words = @($_.Value.Words) } }))
+			guiStartLoop       = @(Get-WebStartLoopCheckItem)
 		}
 		Presets        = @{
 			ffmpegDecodeOption = @(
@@ -120,6 +122,28 @@ function Get-WebSettingDefinition {
 				@{ Label = 'btnYtdlOption480' ; Value = '-f "bv[height<=480]+ba/b[height<=480]"' }
 				@{ Label = 'btnYtdlOption360' ; Value = '-f "bv[height<=360]+ba/b[height<=360]"' }
 			)
+		}
+		# 説明だけでは足りない項目の、くわしい説明があるWikiのページ。「#」の後ろは、ページの中の見出し
+		WikiPages      = @{
+			saveBaseDir                 = '番組別に整理して保存する'
+			cleanupDownloadBaseDir      = '高度な設定#不要ファイル削除時にダウンロードディレクトリのチェック'
+			cleanupSaveBaseDir          = '高度な設定#不要ファイル削除時に保存ディレクトリのチェック'
+			moveDirByGenre              = '高度な設定#ジャンルごとの移動先'
+			myPlatformUID               = 'platform_uid、platform_token、member_sidの取得'
+			myPlatformToken             = 'platform_uid、platform_token、member_sidの取得'
+			myMemberSID                 = 'platform_uid、platform_token、member_sidの取得'
+			rateLimit                   = '容量と通信量を抑える'
+			redownloadWhenSubtitleAdded = '高度な設定#字幕が追加された番組の再ダウンロード'
+			forceSingleDownload         = 'もう一度保存する・二重に保存しない'
+			skipNonMainEpisode          = 'いらない番組を除く'
+			skipRebroadcastEpisode      = 'もう一度保存する・二重に保存しない'
+			ytdlNonTVerFileName         = 'TVer以外のサイトから保存する'
+			ffmpegDecodeOption          = '高度な設定#ffmpegのデコードオプション'
+			simplifiedValidation        = '高度な設定#番組の整合性検証の高速化'
+			ytdlOption                  = '解像度を指定して保存する'
+			ytdlBaseArgs                = '高度な設定#tverサイト用youtube-dlの引数'
+			nonTVerYtdlBaseArgs         = '高度な設定#tverサイト以外youtube-dlの引数'
+			scheduleStop                = 'PCの起動時に始める・夜間に動かす'
 		}
 		FolderItems    = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 		SecretItems    = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
@@ -163,7 +187,7 @@ function Get-WebSettingDefaultText {
 			項目の行が無いとき、2つ以上あるとき、1行の代入文として読み取れないときは、$nullを返します(画面には、値を添えずに表示します)。
 
 		.PARAMETER Attribute
-			設定項目の変数名。例: $script:loopCycle
+			設定項目の変数名。例: $script:loopIntervalMin
 
 		.PARAMETER Content
 			system_setting.ps1の各行。
@@ -173,7 +197,7 @@ function Get-WebSettingDefaultText {
 			既定値の、表示用の文字列(前後の空白は除く)。読み取れなければ$null。
 
 		.EXAMPLE
-			Get-WebSettingDefaultText -Attribute '$script:loopCycle' -Content (Get-Content ../conf/system_setting.ps1)
+			Get-WebSettingDefaultText -Attribute '$script:loopIntervalMin' -Content (Get-Content ../conf/system_setting.ps1)
 	#>
 	[OutputType([String])]
 	Param (
@@ -278,6 +302,30 @@ function Test-WebSecretBroken {
 }
 
 #----------------------------------------------------------------------
+# 設定ファイルの内容
+#----------------------------------------------------------------------
+function Get-WebUserSettingContent {
+	<#
+		.SYNOPSIS
+			設定画面で使う、user_setting.ps1の各行を返します。
+
+		.DESCRIPTION
+			秒で書かれた以前のループ処理の間隔($script:loopCycle)は、分で書く$script:loopIntervalMinに書き換えて返します。
+			ファイルは、画面で保存したときに書き換わります。
+
+		.OUTPUTS
+			[String[]]
+			ファイルがなければ、何も返しません。
+	#>
+	[OutputType([String[]])]
+	Param ()
+	if (!(Test-Path -LiteralPath $script:webUserSettingFile)) { return }
+	$lines = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+	if (!($lines -match 'loopCycle')) { return $lines }
+	return (ConvertTo-LoopIntervalSetting -Text ($lines -join "`n")).Split("`n")
+}
+
+#----------------------------------------------------------------------
 # 設定画面の構成と、現在の設定
 #----------------------------------------------------------------------
 function Get-WebSettingSchema {
@@ -297,7 +345,7 @@ function Get-WebSettingSchema {
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
 	$definition = Get-WebSettingDefinition
-	$userSettings = @(if (Test-Path -LiteralPath $script:webUserSettingFile) { Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 })
+	$userSettings = @(Get-WebUserSettingContent)
 	$systemSettingFile = Join-Path $script:confDir 'system_setting.ps1'
 	$systemSettings = @(if (Test-Path -LiteralPath $systemSettingFile) { Get-Content -LiteralPath $systemSettingFile -Encoding UTF8 })
 	$messageKeys = @($script:msg.PSObject.Properties.Name)
@@ -319,7 +367,7 @@ function Get-WebSettingSchema {
 					$picked = @(if ($current -eq $script:msg.SettingTrue) { $allChecks } elseif ($current -ne $script:msg.SettingFalse) { $current.Split([Char[]]', ;', [StringSplitOptions]::RemoveEmptyEntries).ForEach({ $_.Trim().ToLowerInvariant() }) })
 					$isCustom = [Boolean]($current -and ($current -notin $script:msg.SettingTrue, $script:msg.SettingFalse) -and (@($picked.Where({ $_ -notin $allChecks })).Count -gt 0))
 					$checks = @($definition.CheckItems[$name].ForEach({
-								[Ordered]@{ value = $_.Value ; label = [String]$script:msg.($_.Label) ; words = [String]$script:msg.WebSettingCheckWords -f ($_.Words -join '、') ; checked = [Boolean](!$isCustom -and ($_.Value -in $picked)) }
+								[Ordered]@{ value = $_.Value ; label = if ($_.Contains('Text')) { [String]$_.Text } else { [String]$script:msg.($_.Label) } ; words = if ($_.Contains('Words')) { [String]$script:msg.WebSettingCheckWords -f ($_.Words -join '、') } else { '' } ; checked = [Boolean](!$isCustom -and ($_.Value -in $picked)) }
 							}))
 				}
 				[Ordered]@{
@@ -330,6 +378,10 @@ function Get-WebSettingSchema {
 					custom      = $isCustom
 					label       = if ($labelKey -in $messageKeys) { [String]$script:msg.$labelKey } else { $name }
 					desc        = if ($descKey -in $messageKeys) { [String]$script:msg.$descKey } else { '' }
+					wiki        = if ($definition.WikiPages.ContainsKey($name)) {
+						$page, $heading = $definition.WikiPages[$name].Split('#', 2)
+						[Ordered]@{ title = $page ; url = 'https://github.com/dongaba/TVerRec/wiki/{0}{1}' -f [Uri]::EscapeDataString($page), $(if ($heading) { '#{0}' -f [Uri]::EscapeDataString($heading) }) }
+					} else { $null }
 					options     = $options
 					presets     = @(if ($definition.Presets.ContainsKey($name)) { $definition.Presets[$name].ForEach({ @{ label = [String]$script:msg.($_.Label) ; value = $_.Value } }) })
 					folder      = [Boolean]($name -in $definition.FolderItems)
@@ -393,7 +445,7 @@ function Save-WebUserSetting {
 	)
 	$definition = Get-WebSettingDefinition
 	if ($Values -isnot [System.Collections.IDictionary]) { return 'values' }
-	$existingContent = @(if (Test-Path -LiteralPath $script:webUserSettingFile) { Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 })
+	$existingContent = @(Get-WebUserSettingContent)
 	$generatedLines = @()
 	foreach ($name in $definition.Attributes) {
 		$attribute = '$script:{0}' -f $name
@@ -439,10 +491,13 @@ function Update-WebSetting {
 	# * system_setting.ps1は、srcフォルダからの相対パスでファイルを読むので、srcフォルダに移動してから読み込む
 	Push-Location -LiteralPath $script:scriptRoot
 	try {
+		# 前に読み込んだ、以前の書き方の間隔が残っていると、画面で変えた値より優先されてしまう
+		Remove-Variable -Name loopCycle -Scope Script -ErrorAction SilentlyContinue
 		. (Join-Path $script:confDir 'system_setting.ps1')
 		if (Test-Path -LiteralPath $script:webUserSettingFile) { . $script:webUserSettingFile }
 		$devSettingFile = Join-Path $script:devDir 'dev_setting.ps1'
 		if (Test-Path -LiteralPath $devSettingFile) { . $devSettingFile }
+		Update-LoopInterval -SettingFile $script:webUserSettingFile, $devSettingFile
 	} finally { Pop-Location }
 	Update-WebLanguage
 }

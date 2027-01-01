@@ -40,7 +40,7 @@ function Set-WorkProgress {
 			[Void]
 
 		.EXAMPLE
-			Set-WorkProgress -Text $script:msg.WebProgressWait -WaitSec $script:loopCycle
+			Set-WorkProgress -Text $script:msg.WebProgressWait -WaitSec 3600
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面に渡す値を書き換えるだけ')]
 	[OutputType([Void])]

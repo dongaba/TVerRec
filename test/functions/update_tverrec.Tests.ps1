@@ -197,6 +197,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 			'src/functions/added.ps1'          = 'new-func'
 			'src/functions/update_tverrec.ps1' = 'new-updater'
 			'src/gui/added/deep.ps1'           = 'new-deep'
+			'src/functions/setting_migration_functions.ps1' = [IO.File]::ReadAllText((Join-Path $script:repoRoot 'src/functions/setting_migration_functions.ps1'))
 			'test/functions/update_tverrec.Tests.ps1' = 'new-test'
 			'unix/a.sh'                        = 'new-sh'
 			'unix/b.sh'                        = 'new-sh'
@@ -350,7 +351,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		}
 		# 配置できなかったファイルは、1つずつ別の行に、「..」を含まないパスで表示する(例外のメッセージに入れると、改行が空白に置き換えられて、1行につながって表示される)
 		$notPlaced = @($output.Where({ $_ -like '*配置できませんでした: *' }))
-		$notPlaced.Count | Should -Be 2
+		$notPlaced.Count | Should -Be $(if ($IsWindows) { 2 } else { 3 })
 		@($notPlaced -like '*added.ps1*').Count | Should -Be 1
 		@($notPlaced -like '*a.cmd*').Count | Should -Be 1
 		$notPlaced -join "`n" | Should -Not -Match '[\\/]\.\.[\\/]'
@@ -404,6 +405,31 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Set-UtText (Join-Path $script:utRoot 'conf/user_setting.ps1') "# 自分の設定`n`$script:addBrodcastDate = `$true`n`$script:timeoutSec = 7`n"
 		Invoke-UtUpdater | Out-Null
 		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be @('# 自分の設定', '$script:addBroadcastDate = $true', '$script:timeoutSec = 7')
+	}
+	It 'ループ処理の間隔を、秒から分に書き換え、2回目の更新では変えないこと' {
+		$zip = Join-Path $TestDrive ('ut-interval-{0}.zip' -f [Guid]::NewGuid().ToString('N'))
+		Copy-Item -LiteralPath $script:utZip -Destination $zip
+		$archive = [IO.Compression.ZipFile]::Open($zip, 'Update')
+		$name = 'dongaba-TVerRec-0123abc/conf/system_setting.ps1'
+		$archive.GetEntry($name).Delete()
+		$writer = [IO.StreamWriter]::new($archive.CreateEntry($name).Open())
+		$writer.Write("`$script:loopIntervalMin = 60`n") ; $writer.Dispose() ; $archive.Dispose()
+		$script:utIntervalZip = $zip
+		Mock Invoke-WebRequest { Copy-Item -LiteralPath $utIntervalZip -Destination $OutFile }
+		Initialize-UtInstall
+		Set-UtText (Join-Path $script:utRoot 'conf/user_setting.ps1') "# 自分の設定`n`$script:loopCycle = 7200 # 間隔`n`$script:timeoutSec = 7`n"
+		@(Invoke-UtUpdater) -match '秒.+から分' | Should -Not -BeNullOrEmpty
+		$expected = @('# 自分の設定', '$script:loopIntervalMin = 120 # 間隔', '$script:timeoutSec = 7')
+		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be $expected
+		Copy-Item -LiteralPath $targetFile -Destination (Join-Path $script:utRoot 'src/functions/update_tverrec.ps1') -Force
+		Invoke-UtUpdater | Out-Null
+		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be $expected
+	}
+	It '分で書く設定がない版を配置したときは、秒の設定を残すこと' {
+		Initialize-UtInstall
+		Set-UtText (Join-Path $script:utRoot 'conf/user_setting.ps1') "`$script:loopCycle = 7200`n"
+		Invoke-UtUpdater | Out-Null
+		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be '$script:loopCycle = 7200'
 	}
 	It '3.xから4.0.0への更新では、変わることを知らせて確認し、yesのときだけ更新すること' {
 		Initialize-UtInstall

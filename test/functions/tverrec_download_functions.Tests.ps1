@@ -293,10 +293,24 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 			$rows.Count | Should -Be 1
 			$rows[0].videoName | Should -Be '-- IGNORED --'
 		}
-		It '履歴になくても、実ファイルがあれば、エピソードID変更としてダウンロードすること' {
-			New-Item -ItemType File -Path $script:vbFilePath -Force | Out-Null
+		It '同名の番組が、別のエピソードIDで履歴にあれば、エピソードID変更として知らせてダウンロードすること' {
+			Add-VbHistoryRow -Id 'ep_old' -RelPath $script:vbRelPath
 			$out = @(Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null)
 			$out | Should -Contain $script:msg.DownloadEpisodeIdChanged
+			$script:ytdlCalls | Should -Be 1
+		}
+		It '同じエピソードIDで履歴にあれば、ID変更とは知らせずに、もう一度ダウンロードすること(履歴のキャッシュ: <cache>)' -ForEach @(@{ cache = $false }, @{ cache = $true }) {
+			Add-VbHistoryRow -Id 'ep00000001' -RelPath $script:vbRelPath
+			if ($cache) { Mock Test-LatestHistoryCacheActive { $true } ; Mock Sync-LatestHistoryCache { $script:histCache = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8) } }
+			$out = @(Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null)
+			$out | Should -Contain $script:msg.DownloadAgainSameId
+			$out | Should -Not -Contain $script:msg.DownloadEpisodeIdChanged
+			$script:ytdlCalls | Should -Be 1
+		}
+		It '履歴になくても、実ファイルがあれば、履歴にないことを知らせてダウンロードすること' {
+			New-Item -ItemType File -Path $script:vbFilePath -Force | Out-Null
+			$out = @(Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null)
+			$out | Should -Contain $script:msg.DownloadAgainNotInHistory
 			$script:ytdlCalls | Should -Be 1
 		}
 	}
@@ -311,6 +325,13 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 			$rows.Count | Should -Be 2
 			$rows[1].videoName | Should -Be '-- SKIPPED --'
 			$rows[1].videoValidated | Should -Be '1'
+		}
+		It '同じエピソードIDで履歴にあれば、ID変更とは知らせずに、スキップすること' {
+			Add-VbHistoryRow -Id 'ep00000001' -RelPath $script:vbRelPath
+			Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false 6>$null
+			$script:ytdlCalls | Should -Be 0
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.DownloadAlreadyInHistory }
+			Should -Invoke Write-Warning -Times 0 -Exactly -ParameterFilter { $Message -eq $script:msg.DownloadHistExists }
 		}
 		It '履歴になくても実ファイルがあれば、ダウンロードせず、未検証のスキップとして履歴に記録すること(整合性検証の対象)' {
 			New-Item -ItemType File -Path $script:vbFilePath -Force | Out-Null
@@ -583,7 +604,7 @@ Describe 'Resolve-SubtitleRecheck' {
 Describe 'Resolve-DownloadDecision' {
 	BeforeEach {
 		$script:rddFile = Join-Path $TestDrive ('v{0}.mp4' -f [Guid]::NewGuid().ToString('N'))
-		$script:rddVideoInfo = [PSCustomObject]@{ fileRelPath = 'series/a.mp4' ; filePath = $script:rddFile ; fileName = 'a.mp4' }
+		$script:rddVideoInfo = [PSCustomObject]@{ fileRelPath = 'series/a.mp4' ; filePath = $script:rddFile ; fileName = 'a.mp4' ; episodePageURL = 'https://tver.jp/episodes/ep1' }
 		$script:downloadWhenEpisodeIdChanged = $false
 		Mock Write-Warning {}
 		Mock Format-HistoryRecord { [PSCustomObject]@{ videoName = $script:rddVideoInfo.fileName ; videoValidated = $script:rddVideoInfo.validated } }
@@ -597,7 +618,7 @@ Describe 'Resolve-DownloadDecision' {
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.FileNameRetrievalFailed }
 	}
 	It '履歴にあれば、検証済みのスキップとして記録し、ダウンロードしないこと' {
-		$hist = @([PSCustomObject]@{ videoPath = 'series/a.mp4' })
+		$hist = @([PSCustomObject]@{ videoPage = 'https://tver.jp/episodes/ep0' ; videoPath = 'series/a.mp4' })
 		$result = $null
 		Resolve-DownloadDecision -VideoInfo $script:rddVideoInfo -HistFileData $hist -Result ([Ref]$result) | Out-Null
 		$result.Stop | Should -BeFalse
@@ -809,6 +830,7 @@ Describe 'Invoke-EpisodeDownload' {
 		function Clear-VideoInfoPrefetch { }
 		function Request-VideoInfoBatch { Param ([String[]]$EpisodeIDs) }
 		function Get-VideoInfoPrefetchSubtitle { Param ([String]$EpisodeID) }
+		function Get-SubtitledEpisodeIDSet { }
 	}
 	BeforeEach {
 		$script:edSaved = @{}
@@ -833,6 +855,7 @@ Describe 'Invoke-EpisodeDownload' {
 		$script:edBatches = [System.Collections.Generic.List[String]]::new()
 		$script:edSubtitle = @{}
 		Mock Request-VideoInfoBatch { $script:edBatches.Add(('{0}@{1}' -f $EpisodeIDs.Count, $script:edCalls.Count)) ; foreach ($id in $EpisodeIDs) { if (!$script:edSubtitle.ContainsKey($id)) { $script:edSubtitle[$id] = $false } } }
+		Mock Get-SubtitledEpisodeIDSet { $null }
 		Mock Get-VideoInfoPrefetchSubtitle { $script:edSubtitle[$EpisodeID] }
 		Mock Remove-UnRenamedTempFile { $script:edCalls.Add('cleanup') }
 	}
@@ -870,7 +893,35 @@ Describe 'Invoke-EpisodeDownload' {
 		$output.Where({ $_ -eq ($script:msg.SubtitleRecheckStarted -f 2) }).Count | Should -Be 1
 		$script:edStages | Should -Be @($script:msg.WebProgressDownload, $script:msg.WebProgressSubtitle, $script:msg.WebProgressDownload)
 	}
-	It '字幕の確認では、番組情報を20件ずつ、確認の直前にまとめて読むこと' {
+	It '字幕の確認の対象が多いときは、字幕がある番組の一覧にない番組を、番組情報を読まずに飛ばすこと' {
+		$ids = @(1..45 | ForEach-Object { "ep$_" })
+		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
+		Mock Get-SubtitledEpisodeIDSet { , [System.Collections.Generic.HashSet[String]]::new([String[]]@('ep3', 'ep44', 'epOther')) }
+		$output = @(Invoke-EpisodeDownload -EpisodeID (@('new1') + $ids) -StartTime (Get-Date) -ToastGroup 'Bulk')
+		$script:edCalls | Should -Be @('new1:', 'ep3:', 'ep44:', 'wait', 'clear', 'cleanup')
+		$script:edBatches | Should -Be @('2@1')
+		$output.Where({ $_ -match '^\d+/\d+ - ' }) | Should -Be @('1/1 - new1', '1/2 - ep3', '2/2 - ep44')
+		$output | Should -Contain ($script:msg.SubtitleRecheckStarted -f 45)
+		$output | Should -Contain ($script:msg.SubtitleListChecked -f 45, 2)
+	}
+	It '一覧に、確認する番組が1つもなければ、番組情報を読まずに終わること' {
+		$ids = @(1..21 | ForEach-Object { "ep$_" })
+		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
+		Mock Get-SubtitledEpisodeIDSet { , [System.Collections.Generic.HashSet[String]]::new([String[]]@('epOther')) }
+		$output = @(Invoke-EpisodeDownload -EpisodeID $ids -StartTime (Get-Date) -ToastGroup 'Bulk')
+		$script:edCalls | Should -Be @('wait', 'clear', 'cleanup')
+		$script:edBatches.Count | Should -Be 0
+		$output | Should -Contain ($script:msg.SubtitleListChecked -f 21, 0)
+		$script:edStages[-1] | Should -Be $script:msg.WebProgressDownload
+	}
+	It '確認の対象が20件以下のときは、一覧を取得しないこと' {
+		$ids = @(1..20 | ForEach-Object { "ep$_" })
+		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
+		Invoke-EpisodeDownload -EpisodeID $ids -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		Should -Invoke Get-SubtitledEpisodeIDSet -Times 0 -Exactly
+		$script:edBatches | Should -Be @('20@0')
+	}
+	It '一覧を取得できないときの字幕の確認では、番組情報を20件ずつ、確認の直前にまとめて読むこと' {
 		$ids = @(1..45 | ForEach-Object { "ep$_" })
 		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
 		Invoke-EpisodeDownload -EpisodeID (@('new1') + $ids) -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null

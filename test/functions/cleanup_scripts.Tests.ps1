@@ -75,6 +75,20 @@ Describe 'move_video.ps1' {
 		($output -join "`n") | Should -Not -Match 'toastUpdateParams|cannot be retrieved'
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Count | Should -Be 0
 	}
+	It '移動先が設定されていなければ、移動を飛ばすことだけを知らせ、番組を動かさないこと' {
+		New-TestVideo 'down/番組/a.mp4'
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting '$script:preferredLanguage = ''ja-JP''', '$script:saveBaseDir = '''''
+		$output | Should -Contain '移動先が設定されていないため、番組の移動をスキップします'
+		($output -join "`n") | Should -Not -Match '作成しています|抽出しています|移動しています|ERROR'
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'down/番組/a.mp4') | Should -BeTrue
+	}
+	It '<name>で、空ディレクトリの削除が無効なら、削除せず、飛ばすことを知らせること' -ForEach @(@{ name = 'move_video' }, @{ name = 'delete_trash' }) {
+		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'down/empty') | Out-Null
+		$output = Invoke-ScriptInSandbox -Name $name -Setting '$script:preferredLanguage = ''ja-JP''', '$script:emptyDownloadBaseDir = $false'
+		$output | Should -Contain '設定で無効にしているため、空ディレクトリの削除をスキップします'
+		$output | Should -Not -Contain '空ディレクトリを削除します'
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'down/empty') | Should -BeTrue
+	}
 	It '「$」や空白を含む移動先や、濁点の形式が違う名前のフォルダへも移動し、ダウンロード先の中の移動先にある番組の名前は変えないこと' {
 		$nfd = 'がぎ番組'.Normalize([Text.NormalizationForm]::FormD)
 		$nfc = 'がぎ番組'.Normalize([Text.NormalizationForm]::FormC)
@@ -179,6 +193,19 @@ Describe 'delete_trash.ps1' {
 		foreach ($name in 'a.mp4', 'a.ja.srt', 'b.ja.srt') { New-TestVideo ('down/番組/{0}' -f $name) }
 		Invoke-ScriptInSandbox -Name 'delete_trash' -Setting '$script:cleanupDownloadBaseDir = $true' | Out-Null
 		(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/番組')).Name | Sort-Object | Should -Be @('a.ja.srt', 'a.mp4')
+	}
+	It '残す日数を過ぎた実行ログだけを削除すること。0日なら削除しないこと(残す日数: <days>)' -ForEach @(@{ days = 7 ; expected = @('exec_pc_20260108.log', 'other.log') }, @{ days = 0 ; expected = @('exec_pc_20260101.log', 'exec_pc_20260108.log', 'other.log') }) {
+		# ログのフォルダは、スクリプトの準備で作られるため、起動後に読み込まれるdev_functions.ps1の中で、古いファイルを置く
+		$devFunction = @(
+			'foreach ($item in @(@(''exec_pc_20260101.log'', 8), @(''exec_pc_20260108.log'', 6), @(''other.log'', 8))) {'
+			'	$path = Join-Path $script:logDir $item[0]'
+			'	Set-Content -LiteralPath $path -Value ''log'''
+			'	(Get-Item -LiteralPath $path).LastWriteTime = [DateTime]::Now.AddDays(-$item[1])'
+			'}'
+		)
+		Invoke-ScriptInSandbox -Name 'delete_trash' -DevFunction $devFunction -Setting ('$script:execLogRetentionDays = {0}' -f $days) | Out-Null
+		$logDir = if ($script:coverageApp) { Join-Path $script:coverageApp 'log' } else { Join-Path $script:sandbox 'app/log' }
+		@(Get-ChildItem -LiteralPath $logDir -Filter '*.log' -File).Name | Sort-Object | Should -Be $expected
 	}
 	It 'ダウンロード対象外の番組のフォルダを削除し、ほかの番組は残すこと(並列処理: <multithread>)' -ForEach @(@{ multithread = '$true' }, @{ multithread = '$false' }) {
 		New-TestVideo 'down/対象外の番組/a.mp4'
@@ -359,10 +386,13 @@ Describe 'download_list.ps1' {
 	It 'リストの番組のうち、「#」を付けていない番組だけをダウンロードすること' {
 		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,', '#eptwo,https://tver.jp/episodes/eptwo,,,,,,,,,,,,,,', 'epthree,https://tver.jp/episodes/epthree,,,,,,,,,,,,,,') }
 		$output.Where({ $_ -cmatch '^(DOWNLOAD|ERROR) ' }) | Should -Be @('DOWNLOAD [epone,epthree]')
+		$output.Where({ $_ -cmatch 'ダウンロードする番組がありません|no programs to download' }) | Should -BeNullOrEmpty
 	}
-	It 'リストに番組がなければ、何もダウンロードせずに終わること' {
-		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader) }
+	It 'リストにダウンロードする番組がなければ(<name>)、警告を表示し、何もダウンロードせずに終わること' -ForEach @(@{ name = '見出しだけ' ; rows = @() }, @{ name = 'すべて「#」付き' ; rows = @('#epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,') }) {
+		$output = Invoke-ScriptInSandbox -Name 'download_list' -Setting '$script:preferredLanguage = ''ja-JP''' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader) + $rows }
 		$output.Where({ $_ -cmatch '^(DOWNLOAD|ERROR) ' }) | Should -Be @('DOWNLOAD []')
+		$output.Where({ $_ -cmatch 'ダウンロードする番組がありません' }).Count | Should -Be 1
+		$output | Should -Contain 'リストダウンロード処理を終了しました'
 	}
 	It 'ダウンロードで失敗したら、理由を表示して終わること' {
 		$output = Invoke-ScriptInSandbox -Name 'download_list' -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,') } -DevFunction ($script:listFunction + 'function Invoke-EpisodeDownload { throw ''失敗しました'' }')
@@ -408,7 +438,7 @@ Describe 'loop.ps1' {
 			'function Remove-UnMovedTempFile { Write-Host ''STEP trash'' }'
 			'function Optimize-HistoryFile { Write-Host ''STEP validate'' }'
 			'function Test-WorkStopRequested { [Bool](Get-Variable -Name tvTestStop -Scope Global -ValueOnly -ErrorAction SilentlyContinue) }'
-			'function Wait-SaveRequest { Param ($Seconds) ; Write-Host (''WAIT {0}'' -f $Seconds) ; if ($Seconds -lt 100) { $global:tvTestStop = $true } }'
+			'function Wait-SaveRequest { Param ($Seconds) ; Write-Host (''WAIT {0}'' -f $Seconds) ; $global:tvTestWait++ ; if ($global:tvTestWait -ge 3) { $global:tvTestStop = $true } }'
 			'function Set-WorkProgress { Param ($Text, $WaitSec) ; if ($WaitSec) { Write-Host (''PROGRESS {0}'' -f $WaitSec) } }'
 		)
 	}
@@ -416,10 +446,20 @@ Describe 'loop.ps1' {
 		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		foreach ($dir in 'app', 'down', 'work', 'save') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
 	}
-	AfterEach { Remove-Variable -Name tvTestStop -Scope Global -ErrorAction SilentlyContinue }
-	It 'ダウンロード、不要なファイルの削除、検証、移動の順に実行し、設定した秒数を100秒ずつに分けて待ってから、次の周回に進むこと' {
-		$output = Invoke-ScriptInSandbox -Name 'loop' -Keyword 'ドラマ' -DevFunction $script:loopFunction -Setting '$script:loopCycle = 250', ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
-		$output.Where({ $_ -cmatch '^(STEP|WAIT|PROGRESS|ERROR) ' }) | Should -Be @('STEP bulk', 'STEP trash', 'STEP validate', 'PROGRESS 250', 'WAIT 100', 'WAIT 100', 'WAIT 50')
+	AfterEach { Remove-Variable -Name tvTestStop, tvTestWait -Scope Global -ErrorAction SilentlyContinue }
+	It 'ダウンロード、不要なファイルの削除、検証、移動の順に実行し、設定した時間を1分ずつに分けて待ち、残り時間を分で表示すること(<Setting>)' -ForEach @(
+		@{ Setting = '$script:loopIntervalMin = 3' ; Progress = 180 ; FirstWait = 60 ; Texts = '3分', '2分', '1分' }
+		@{ Setting = '$script:loopIntervalMin = 2.5' ; Progress = 150 ; FirstWait = 30 ; Texts = '3分', '2分', '1分' }
+		@{ Setting = '$script:loopCycle = 3720 # 以前の設定(秒)' ; Progress = 3720 ; FirstWait = 60 ; Texts = '1時間2分', '1時間1分', '1時間0分', '59分' }
+	) {
+		$global:tvTestWait = 0
+		$output = Invoke-ScriptInSandbox -Name 'loop' -Keyword 'ドラマ' -DevFunction $script:loopFunction -Setting '$script:preferredLanguage = ''ja-JP''', $Setting, ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^(STEP|WAIT|PROGRESS|ERROR) ' }) | Should -Be @('STEP bulk', 'STEP trash', 'STEP validate', ('PROGRESS {0}' -f $Progress), ('WAIT {0}' -f $FirstWait), 'WAIT 60', 'WAIT 60')
+		$waitLines = @($output -match '(待機します|残り.+に開始)')
+		$waitLines.Count | Should -Be $Texts.Count -Because '始めに1行と、区切りごとに1行。残りが0になったときは表示しない'
+		$waitLines[0] | Should -Match ('^{0}待機します\(次の開始は(\d+/\d+ )?\d+:\d\dごろ\)$' -f $Texts[0])
+		$waitLines[1] | Should -Match ('^█*▁* 残り{0}\((\d+/\d+ )?\d+:\d\dごろに開始\)$' -f $Texts[1])
+		$waitLines[2] | Should -Match (' 残り{0}\(' -f $Texts[2])
 	}
 	It '終わったら止める指示があれば、1周で終わり、待たないこと' {
 		$global:tvTestStop = $true

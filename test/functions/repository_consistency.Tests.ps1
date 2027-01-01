@@ -65,10 +65,20 @@ Describe '運営からのお知らせのファイル' {
 		}
 	}
 
-	It '書き方の見本(notice.sample.json)のお知らせが、すべて読めること' {
-		$sample = Get-Content -LiteralPath (Join-Path $script:rootDir 'resources/notice/notice.sample.json') -Raw
-		@(ConvertFrom-TVerRecNoticeJson -Json $sample).Count | Should -Be @((ConvertFrom-Json -InputObject $sample -AsHashtable)['notices']).Count
-		@(ConvertFrom-TVerRecNoticeJson -Json $sample).Count | Should -BeGreaterThan 0
+	It '「_見本」のお知らせは、「notices」に写せばすべて読めて、写すまでは利用者に出ないこと' {
+		$data = ConvertFrom-Json -InputObject $script:noticeText -AsHashtable
+		$samples = @($data['_見本'])
+		$samples.Count | Should -BeGreaterThan 0
+		$read = @(ConvertFrom-TVerRecNoticeJson -Json (ConvertTo-Json -InputObject @{ notices = $samples } -Depth 6))
+		$read.Count | Should -Be $samples.Count
+		@(ConvertFrom-TVerRecNoticeJson -Json $script:noticeText).Where({ $_.id -cin $read.id }) | Should -BeNullOrEmpty
+	}
+
+	It '書き方の説明が、TVerRecの読む項目と重要度に、過不足なく合っていること' {
+		$data = ConvertFrom-Json -InputObject $script:noticeText -AsHashtable
+		$item = @(ConvertFrom-TVerRecNoticeJson -Json '{"notices":[{"id":"x","title":{"ja":"x"}}]}')[0]
+		@($data['_項目の説明'].Keys | Sort-Object) | Should -Be @($item.Keys | Sort-Object)
+		@($data['_levelの選び方'].Keys | Sort-Object) | Should -Be @($script:noticeLevels | Sort-Object)
 	}
 }
 

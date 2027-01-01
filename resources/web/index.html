@@ -37,6 +37,8 @@
 	<symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3.5V11.5"/><path d="M7.3 6.6a7.7 7.7 0 1 0 9.4 0"/></symbol>
 	<symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M8 4v4.5h6.5V4"/><path d="M7.5 20v-6.5h9V20"/></symbol>
 	<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V5"/><path d="M6 11l6-6 6 6"/></symbol>
+	<symbol id="i-expand-all" viewBox="0 0 24 24"><path d="M7 9l5-5 5 5"/><path d="M7 15l5 5 5-5"/></symbol>
+	<symbol id="i-collapse-all" viewBox="0 0 24 24"><path d="M7 4l5 5 5-5"/><path d="M7 20l5-5 5 5"/></symbol>
 	<symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.7 4.7L19.5 7"/></symbol>
 	<symbol id="i-ok" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M8 12.2l2.8 2.8L16 9.3"/></symbol>
 	<symbol id="i-warning" viewBox="0 0 24 24"><path d="M12 4l9 15.5H3z"/><path d="M12 10v4.3"/><path d="M12 16.9h.01"/></symbol>
@@ -53,6 +55,9 @@
 	<symbol id="i-menu" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M9.5 4.5v15"/></symbol>
 	<symbol id="i-side" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M13.5 4.5v15"/></symbol>
 	<symbol id="i-stack" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M3.5 10.5h17"/></symbol>
+	<symbol id="i-display" viewBox="0 0 24 24"><path d="M4.5 4.5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M12 16.5V20"/><path d="M8 20h8"/></symbol>
+	<symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="M12 2.8v2"/><path d="M12 19.2v2"/><path d="M2.8 12h2"/><path d="M19.2 12h2"/><path d="M5.5 5.5l1.4 1.4"/><path d="M17.1 17.1l1.4 1.4"/><path d="M5.5 18.5l1.4-1.4"/><path d="M17.1 6.9l1.4-1.4"/></symbol>
+	<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.2z"/></symbol>
 	<symbol id="i-ai" viewBox="0 0 24 24"><path d="M7 8h10a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z"/><path d="M12 8V4.2"/><path d="M12 3.6h.01"/><path d="M2.6 12.3v3"/><path d="M21.4 12.3v3"/><path d="M9.3 12.2v.6"/><path d="M14.7 12.2v.6"/><path d="M9.8 16.2h4.4"/></symbol>
 </svg>
 <header class="brand">
@@ -60,19 +65,24 @@
 	<img class="logo-dark" src="/logo-dark.png" alt="TVerRec" width="151" height="40">
 	<div class="brand-meta"><span id="hostName"></span><span id="lblVersion"></span></div>
 	<nav class="top-nav">
-		<button type="button" class="btn" id="btnVideo" data-label="WebVideoOpen"></button>
-		<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
+		<div class="top-tabs">
+			<button type="button" class="btn" id="btnMain" data-label="WebTabMain"></button>
+			<button type="button" class="btn" id="btnVideo" data-label="WebVideoOpen"></button>
+			<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
+		</div>
 		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
 		<button type="button" class="btn btn-primary" id="btnProposal" hidden></button>
+		<button type="button" class="btn btn-primary" id="btnMoving" hidden></button>
+		<button type="button" class="btn" id="btnConnection" hidden></button>
 		<button type="button" class="btn" id="btnMcp" data-label="McpOpen" hidden></button>
 		<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
 		<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
 		<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
 	</nav>
 	<div class="theme-switch" id="themeSwitch" role="group" data-aria-label="WebTheme">
-		<button type="button" data-theme-choice="auto" data-label="WebThemeAuto"></button>
-		<button type="button" data-theme-choice="light" data-label="WebThemeLight"></button>
-		<button type="button" data-theme-choice="dark" data-label="WebThemeDark"></button>
+		<button type="button" data-theme-choice="auto" data-label="WebThemeAuto" data-icon="only"></button>
+		<button type="button" data-theme-choice="light" data-label="WebThemeLight" data-icon="only"></button>
+		<button type="button" data-theme-choice="dark" data-label="WebThemeDark" data-icon="only"></button>
 	</div>
 </header>
 <section class="news-bar" id="notices" data-aria-label="WebNoticeRegion" hidden></section>
@@ -165,7 +175,11 @@
 <main id="viewSetting" class="setting" hidden>
 	<nav class="setting-tabs" id="settingTabs" data-aria-label="WebSettingCategory"></nav>
 	<div class="setting-body">
-		<p class="setting-file" id="settingFile"></p>
+		<div class="setting-head">
+			<p class="setting-file" id="settingFile"></p>
+			<button type="button" class="btn btn-small" id="helpExpand" data-label="WebSettingExpandAll"></button>
+			<button type="button" class="btn btn-small" id="helpCollapse" data-label="WebSettingCollapseAll"></button>
+		</div>
 		<div class="notice" id="settingOverride" hidden></div>
 		<div id="settingItems"></div>
 	</div>
@@ -189,14 +203,16 @@
 	<div class="video-head">
 		<h2 data-label="WebVideoTitle"></h2>
 		<span class="spacer"></span>
+		<button type="button" class="btn" id="videoMove" data-label="WebMoveOpen"></button>
+		<button type="button" class="btn" id="videoNetflix" data-label="WebNetflixOpen"></button>
 		<button type="button" class="btn" id="videoRemote" data-label="WebRemoteOpen"></button>
-		<button type="button" class="btn" id="videoClose" data-label="WebWizardClose"></button>
 	</div>
 	<section class="panel video-player" id="videoPlayer">
 		<video id="videoScreen" controls playsinline preload="metadata" hidden></video>
 		<p class="video-blank" id="videoBlank" data-label="WebVideoChoose"></p>
 		<h3 id="videoName"></h3>
 		<p class="video-note" id="videoNote"></p>
+		<p class="video-path" id="videoPath"></p>
 		<button type="button" class="btn video-watched" id="videoWatched" hidden></button>
 		<label class="video-caption" id="videoCaption" hidden><span data-label="WebVideoCaption"></span><select id="videoCaptionLang"></select></label>
 		<section class="video-chapters" id="videoHighlights" hidden>
@@ -224,9 +240,11 @@
 			<div class="theme-switch" id="videoSort" role="group" data-aria-label="WebVideoSort">
 				<button type="button" data-sort="new" data-label="WebVideoSortNew" aria-pressed="true"></button>
 				<button type="button" data-sort="series" data-label="WebVideoSortSeries" aria-pressed="false"></button>
+				<button type="button" data-sort="folder" data-label="WebVideoSortFolder" aria-pressed="false"></button>
 				<button type="button" data-sort="list" data-label="WebWatchList" aria-pressed="false" id="videoSortList" hidden></button>
 			</div>
 			<button type="button" class="btn btn-small" id="videoFilterOpen" aria-expanded="false" aria-controls="videoFilters"></button>
+			<button type="button" class="btn btn-small" id="videoCollapse" data-icon="only" data-label="WebSettingCollapseAll" hidden></button>
 			<span class="video-count" id="videoCount" role="status"></span>
 			<button type="button" class="btn btn-small" id="videoRefresh" data-label="WebVideoRefresh"></button>
 			<button type="button" class="btn btn-small" id="videoRebuild" data-label="WebVideoRebuild"></button>
@@ -253,7 +271,6 @@
 			<button type="button" data-period="1y" data-label="WebStatsPeriod1y"></button>
 			<button type="button" data-period="all" data-label="WebStatsPeriodAll"></button>
 		</div>
-		<button type="button" class="btn" id="statsClose" data-label="WebWizardClose"></button>
 	</div>
 	<div class="stats-body" id="statsBody"></div>
 </main>
@@ -447,6 +464,22 @@
 	</form>
 </dialog>
 
+<dialog id="dlgConnection" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebConnTitle"></h3>
+		<div class="notice connection-pending" id="connectionPending" role="status" hidden>
+			<p id="connectionPendingText"></p>
+			<button type="button" class="btn btn-primary" id="connectionAllow" data-label="WebConnAllow"></button>
+		</div>
+		<div id="connectionList"></div>
+		<p class="file-note" data-label="WebConnNote"></p>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="connectionRemote" data-label="WebRemoteOpen"></button>
+			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>
+		</div>
+	</form>
+</dialog>
+
 <dialog id="dlgRemoteAll" class="dialog dialog-wide">
 	<form method="dialog">
 		<h3 id="remoteAllTitle"></h3>
@@ -464,6 +497,8 @@
 		<p data-label="McpText"></p>
 		<section id="mcpLocal">
 			<h4 data-label="McpLocalTitle"></h4>
+			<p data-label="McpBundleLocal"></p>
+			<p class="mcp-bundle"><a class="btn" href="/api/mcp/bundle?for=local" download="TVerRec.mcpb" data-label="McpBundleGet"></a></p>
 			<p data-label="McpLocalText"></p>
 			<div id="mcpConfig"></div>
 			<p data-label="McpCommandText"></p>
@@ -471,7 +506,11 @@
 		</section>
 		<h4 data-label="McpRemoteTitle"></h4>
 		<p id="mcpRemoteText"></p>
-		<div id="mcpUrl"></div>
+		<div id="mcpRemoteSetup">
+			<label class="mcp-pick"><span data-label="McpRemotePick"></span><select id="mcpPick"></select></label>
+			<p id="mcpHint"></p>
+			<div id="mcpSetup"></div>
+		</div>
 		<div class="dialog-buttons">
 			<button type="button" class="btn" id="mcpRemote" data-label="WebRemoteOpen"></button>
 			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>
@@ -490,6 +529,48 @@
 			<button type="submit" class="btn" data-label="WebProposalLater" autofocus></button>
 			<button type="button" class="btn" id="proposalNo" data-label="WebProposalNo"></button>
 			<button type="button" class="btn" id="proposalYes"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgNetflix" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebNetflixOpen"></h3>
+		<p data-label="WebNetflixText"></p>
+		<div class="pick-tools">
+			<a class="btn" href="https://www.netflix.com/viewingactivity" target="_blank" rel="noopener noreferrer" data-label="WebNetflixLink"></a>
+			<button type="button" class="btn" id="netflixChoose" data-label="WebNetflixFile"></button>
+			<input type="file" id="netflixFile" accept=".csv,text/csv" hidden>
+		</div>
+		<p id="netflixNote" role="status"></p>
+		<div id="netflixBody" class="proposal-list"></div>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="WebWizardClose"></button>
+			<button type="button" class="btn" id="netflixUndo" data-label="WebNetflixUndo" hidden></button>
+			<button type="button" class="btn btn-primary" id="netflixSave" hidden></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgMove" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebMoveOpen"></h3>
+		<p data-label="WebMoveText"></p>
+		<div id="moveProgress" class="work-progress" hidden>
+			<span id="moveProgressText"></span>
+			<progress id="moveProgressBar" max="1" value="0" aria-labelledby="moveProgressText"></progress>
+		</div>
+		<p id="moveNote" role="status"></p>
+		<div id="moveFold" class="pick-tools" hidden>
+			<button type="button" class="btn btn-small" id="moveExpand" data-label="WebSettingExpandAll"></button>
+			<button type="button" class="btn btn-small" id="moveCollapse" data-label="WebSettingCollapseAll"></button>
+		</div>
+		<div id="moveBody" class="proposal-list"></div>
+		<p id="moveError" class="pick-error" role="alert"></p>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="WebWizardClose"></button>
+			<button type="button" class="btn" id="moveStop" data-label="WebMoveStop" hidden></button>
+			<button type="button" class="btn btn-primary" id="moveStart" hidden></button>
 		</div>
 	</form>
 </dialog>

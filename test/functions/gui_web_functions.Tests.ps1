@@ -15,6 +15,7 @@ BeforeAll {
 	$script:uiCulture = 'ja-JP'
 	$script:preferredLanguage = ''
 	$script:appVersion = '0.0.0'
+	. (Join-Path $script:repoRoot 'src/functions/setting_migration_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	. $targetFile
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
@@ -614,6 +615,26 @@ Describe '処理の起動・監視・停止' {
 		$script:webExitRequested | Should -BeTrue
 	}
 
+	It '番組を移動している途中は、終了も、電源を切ることもせず、スリープの防止も続けること' {
+		Set-StrictMode -Version Latest
+		Mock Stop-SleepPrevention {}
+		Mock Invoke-ComputerPowerOff {}
+		Mock Test-WebVideoMoving { $true }
+		$answer = Invoke-TestWebApi -Method 'POST' -Path '/api/exit'
+		$answer.Status | Should -Be 409
+		$answer.Data.error | Should -Be $script:msg.WebMoveExit
+		$script:webExitRequested | Should -BeFalse
+		Start-WebJob -Name 'btnOk' | Out-Null
+		Wait-TestWebJob
+		Should -Invoke Stop-SleepPrevention -Times 0 -Exactly
+		$script:webPowerOffAt = [DateTime]::UtcNow.AddSeconds(-1)
+		Invoke-WebPowerOffIfDue
+		Should -Invoke Invoke-ComputerPowerOff -Times 0 -Exactly
+		Mock Test-WebVideoMoving { $false }
+		Invoke-WebPowerOffIfDue
+		Should -Invoke Invoke-ComputerPowerOff -Times 1 -Exactly
+	}
+
 	It '終了処理で、実行中の処理を止めて片付けること' {
 		Set-StrictMode -Version Latest
 		Start-WebJob -Name 'btnSlow' | Out-Null
@@ -954,6 +975,23 @@ Describe '無限一括ダウンロードの自動開始' {
 		$script:webLoopStartAt | Should -BeNullOrEmpty
 	}
 
+	It '設定(guiStartLoop)が「<value>」のとき、このPCで自動で始めるかどうか: <expected>' -ForEach @(
+		@{ value = '' ; expected = $false }
+		@{ value = $null ; expected = $false }
+		@{ value = $false ; expected = $false }
+		@{ value = $true ; expected = $true }
+		@{ value = '<PC>' ; expected = $true }
+		@{ value = 'other-pc, <PC>' ; expected = $true }
+		@{ value = @('other-pc', '<PC>') ; expected = $true }
+		@{ value = 'other-pc;another-pc' ; expected = $false }
+		@{ value = '<PC>-2' ; expected = $false }
+	) {
+		Set-StrictMode -Version Latest
+		$script:guiStartLoop = if ($value -is [Array]) { @($value.Replace('<PC>', [Environment]::MachineName)) } elseif ($value -is [String]) { $value.Replace('<PC>', [Environment]::MachineName.ToLowerInvariant()) } else { $value }
+		try { Test-WebStartLoop | Should -Be $expected } finally { Remove-Variable -Name guiStartLoop -Scope Script }
+		Test-WebStartLoop | Should -BeFalse -Because '設定がないとき(古い設定のまま)は、始めない'
+	}
+
 	It 'ほかの処理が動いている間は、始めずに待つこと' {
 		Set-StrictMode -Version Latest
 		$script:webRunning = 'btnSingle'
@@ -1265,7 +1303,7 @@ Describe 'Get-WebSettingSchema' {
 		@($schema.items.ForEach({ $_.name }) | Sort-Object) | Should -Be @((Get-WebSettingDefinition).Attributes | Sort-Object)
 		@($schema.items.Where({ $_.value -ne '' })).Count | Should -Be 0
 		($schema.items.Where({ $_.name -eq 'downloadBaseDir' }))[0].placeholder | Should -Be $script:msg.SettingUndefined
-		($schema.items.Where({ $_.name -eq 'loopCycle' }))[0].placeholder | Should -Be $script:msg.SettingDefault
+		($schema.items.Where({ $_.name -eq 'loopIntervalMin' }))[0].placeholder | Should -Be $script:msg.SettingDefault
 		$schema.file | Should -Be $script:webUserSettingFile
 		Test-Path -LiteralPath $script:webUserSettingFile | Should -BeFalse -Because '読み取るだけで、ファイルは作らない'
 	}
@@ -1292,6 +1330,26 @@ Describe 'Get-WebSettingSchema' {
 		@($schema.items.Where({ $_.tab -ne '' }).ForEach({ $_.tab }) | Sort-Object -Unique) | Should -Be @($schema.tabs.ForEach({ $_.name }) | Sort-Object)
 	}
 
+	It '<Language>: 説明に、文字の置き換えの跡や、行の終わりの空白がないこと' -ForEach @(@{ Language = 'ja-JP' }, @{ Language = 'en-US' }) {
+		Set-StrictMode -Version Latest
+		$script:preferredLanguage = $Language
+		Update-WebLanguage
+		foreach ($item in (Get-WebSettingSchema).items) { $item.desc | Should -Not -Match '&(lt|gt|amp|quot);|[ \t](\n|$)' -Because ('{0}の説明' -f $item.name) }
+	}
+
+	It 'Wikiのページを決めた項目だけに、そのページのリンクを返すこと' {
+		Set-StrictMode -Version Latest
+		$pages = (Get-WebSettingDefinition).WikiPages
+		$items = (Get-WebSettingSchema).items
+		@($items.Where({ $null -ne $_.wiki }).ForEach({ $_.name }) | Sort-Object) | Should -Be @($pages.Keys | Sort-Object)
+		$option = $items.Where({ $_.name -eq 'ytdlOption' })[0].wiki
+		$option.title | Should -Be '解像度を指定して保存する'
+		[Uri]::UnescapeDataString($option.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/解像度を指定して保存する'
+		$decode = $items.Where({ $_.name -eq 'ffmpegDecodeOption' })[0].wiki
+		$decode.title | Should -Be '高度な設定'
+		[Uri]::UnescapeDataString($decode.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/高度な設定#ffmpegのデコードオプション'
+	}
+
 	It 'いくつでも選べる項目は、設定ファイルの値から、選ばれている選択肢を返すこと: <line>' -ForEach @(
 		@{ line = '$script:skipNonMainEpisode = $true' ; checked = 'trailer,pr,promo,digest,audiodesc,sign,mobile' ; custom = $false }
 		@{ line = '$script:skipNonMainEpisode = $false' ; checked = '' ; custom = $false }
@@ -1304,11 +1362,30 @@ Describe 'Get-WebSettingSchema' {
 		$item.custom | Should -Be $custom
 	}
 
+	It '起動時に自動で始めるPCは、このPCと、設定に書かれているほかのPCから選べること: <line>' -ForEach @(
+		@{ line = '' ; loaded = '' ; values = '<PC>' ; checked = '' ; custom = $false }
+		@{ line = "`$script:guiStartLoop = 'other-pc,<PC>'" ; loaded = 'other-pc,<PC>' ; values = '<PC>,other-pc' ; checked = '<PC>,other-pc' ; custom = $false }
+		@{ line = "`$script:guiStartLoop = 'other-pc'" ; loaded = 'other-pc' ; values = '<PC>,other-pc' ; checked = 'other-pc' ; custom = $false }
+		@{ line = '$script:guiStartLoop = $true' ; loaded = $true ; values = '<PC>' ; checked = '<PC>' ; custom = $false }
+		@{ line = '$script:guiStartLoop = $IsMacOS' ; loaded = $false ; values = '<PC>' ; checked = '' ; custom = $true }
+	) {
+		Set-StrictMode -Version Latest
+		$thisPC = [Environment]::MachineName
+		Set-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 -Value @('##Start Setting Generated from GUI', $line.Replace('<PC>', $thisPC), '##End Setting Generated from GUI')
+		$script:guiStartLoop = if ($loaded -is [String]) { $loaded.Replace('<PC>', $thisPC) } else { $loaded }
+		try { $item = (Get-WebSettingSchema).items.Where({ $_.name -eq 'guiStartLoop' })[0] } finally { Remove-Variable -Name guiStartLoop -Scope Script }
+		(@($item.checks.ForEach({ $_.value })) -join ',') | Should -Be $values.Replace('<PC>', $thisPC)
+		(@($item.checks.Where({ $_.checked }).ForEach({ $_.value })) -join ',') | Should -Be $checked.Replace('<PC>', $thisPC)
+		$item.custom | Should -Be $custom
+		$item.checks[0].label | Should -Be ($script:msg.WebStartLoopThisPC -f $thisPC)
+		$item.checks[0].words | Should -Be ''
+	}
+
 	It '項目の種類に応じて、選択肢・入力例・フォルダを選ぶ印を返すこと' {
 		Set-StrictMode -Version Latest
 		$items = @{} ; (Get-WebSettingSchema).items.ForEach({ $items[$_.name] = $_ })
-		$items['loopCycle'].kind | Should -Be 'text'
-		@($items['loopCycle'].options).Count | Should -Be 0
+		$items['loopIntervalMin'].kind | Should -Be 'text'
+		@($items['loopIntervalMin'].options).Count | Should -Be 0
 		$items['enableMultithread'].kind | Should -Be 'combo'
 		$items['enableMultithread'].options | Should -Be @($script:msg.SettingTrue, $script:msg.SettingFalse)
 		$items['updateChannel'].options | Should -Be @('release', 'prerelease', 'master', 'beta', 'dev')
@@ -1319,10 +1396,10 @@ Describe 'Get-WebSettingSchema' {
 		$items['skipNonMainEpisode'].checks[4].words | Should -Match '解説放送版'
 		$items['skipNonMainEpisode'].value | Should -Be ''
 		$items['downloadBaseDir'].folder | Should -BeTrue
-		$items['loopCycle'].folder | Should -BeFalse
+		$items['loopIntervalMin'].folder | Should -BeFalse
 		@($items['ytdlOption'].presets.ForEach({ $_.label })) | Should -Contain $script:msg.btnYtdlOption720
 		($items['ytdlOption'].presets.Where({ $_.label -eq $script:msg.btnYtdlOption720 }))[0].value | Should -Be '-f "bv[height<=720]+ba/b[height<=720]"'
-		@($items['loopCycle'].presets).Count | Should -Be 0
+		@($items['loopIntervalMin'].presets).Count | Should -Be 0
 	}
 
 	It 'user_setting.ps1に書かれた値、手で書かれた式、動作停止スケジュールを返すこと' {
@@ -1331,7 +1408,7 @@ Describe 'Get-WebSettingSchema' {
 			'##Start Setting Generated from GUI'
 			'$script:downloadBaseDir = ''/Volumes/TVer'''
 			'$script:downloadWorkDir = $(if ($IsMacOS) { ''/tmp/mac'' } else { ''/tmp/linux'' })'
-			'$script:loopCycle = 7200'
+			'$script:loopIntervalMin = 120'
 			'$script:enableMultithread = $false'
 			'$script:preferredLanguage = ''en-US'''
 			'$script:stopSchedule = @{'
@@ -1349,7 +1426,7 @@ Describe 'Get-WebSettingSchema' {
 		$items = @{} ; $schema.items.ForEach({ $items[$_.name] = $_ })
 		$items['downloadBaseDir'].value | Should -Be '/Volumes/TVer'
 		$items['downloadWorkDir'].value | Should -Be '$(if ($IsMacOS) { ''/tmp/mac'' } else { ''/tmp/linux'' })'
-		$items['loopCycle'].value | Should -Be '7200'
+		$items['loopIntervalMin'].value | Should -Be '120'
 		$items['enableMultithread'].value | Should -Be $script:msg.SettingFalse
 		$items['preferredLanguage'].value | Should -Be 'English'
 		$items['saveBaseDir'].value | Should -Be ''
@@ -1361,7 +1438,7 @@ Describe 'Get-WebSettingSchema' {
 	It '未設定のときに使われる値(system_setting.ps1の既定値)を、画面に表示する形で返すこと。既定値のない項目は、$nullを返すこと' {
 		Set-StrictMode -Version Latest
 		$items = @{} ; (Get-WebSettingSchema).items.ForEach({ $items[$_.name] = $_ })
-		$items['loopCycle'].defaultText | Should -BeExactly '3600'
+		$items['loopIntervalMin'].defaultText | Should -BeExactly '60'
 		$items['guiMaxExecLogLines'].defaultText | Should -BeExactly '1000'
 		$items['enableMultithread'].defaultText | Should -BeExactly $script:msg.SettingTrue
 		$items['disableValidation'].defaultText | Should -BeExactly $script:msg.SettingFalse
@@ -1381,7 +1458,7 @@ Describe 'Get-WebSettingSchema' {
 		}
 		# 既定値を返しても、未設定の判定と、薄く表示する文言は変わらない
 		@($items.Values.Where({ $_.value -ne '' })).Count | Should -Be 0
-		$items['loopCycle'].placeholder | Should -Be $script:msg.SettingDefault
+		$items['loopIntervalMin'].placeholder | Should -Be $script:msg.SettingDefault
 		$items['downloadBaseDir'].placeholder | Should -Be $script:msg.SettingUndefined
 	}
 
@@ -1413,13 +1490,13 @@ Describe 'Get-WebSettingDefaultText' {
 	BeforeEach { Reset-TestWebGui }
 
 	It '<Case>: 「<Expected>」を返すこと' -ForEach @(
-		@{ Case = '数値' ; Lines = @('# 説明', '$script:loopCycle = 3600') ; Expected = '3600' }
-		@{ Case = '行末にコメントのある行' ; Lines = @('$script:loopCycle = 3600 # 1時間') ; Expected = '3600' }
-		@{ Case = '引用符で囲んだ文字列(前後の空白は除く)' ; Lines = @('$script:loopCycle = '' --verbose --no-mtime ''') ; Expected = '--verbose --no-mtime' }
-		@{ Case = '空の文字列' ; Lines = @('$script:loopCycle = ''''') ; Expected = '' }
+		@{ Case = '数値' ; Lines = @('# 説明', '$script:loopIntervalMin = 60') ; Expected = '60' }
+		@{ Case = '行末にコメントのある行' ; Lines = @('$script:loopIntervalMin = 60 # 1時間') ; Expected = '60' }
+		@{ Case = '引用符で囲んだ文字列(前後の空白は除く)' ; Lines = @('$script:loopIntervalMin = '' --verbose --no-mtime ''') ; Expected = '--verbose --no-mtime' }
+		@{ Case = '空の文字列' ; Lines = @('$script:loopIntervalMin = ''''') ; Expected = '' }
 	) {
 		Set-StrictMode -Version Latest
-		$text = Get-WebSettingDefaultText -Attribute '$script:loopCycle' -Content $Lines
+		$text = Get-WebSettingDefaultText -Attribute '$script:loopIntervalMin' -Content $Lines
 		($null -eq $text) | Should -BeFalse
 		$text | Should -BeExactly $Expected
 	}
@@ -1432,14 +1509,14 @@ Describe 'Get-WebSettingDefaultText' {
 
 	It '読み取れないときは、$nullを返すこと: <Case>' -ForEach @(
 		@{ Case = '項目の行が無い' ; Lines = @('$script:timeoutSec = 60') }
-		@{ Case = '名前の前半が同じ、別の項目の行しか無い' ; Lines = @('$script:loopCycleMax = 7200') }
-		@{ Case = '行の先頭から書かれていない(条件の中など)' ; Lines = @('if ($IsWindows) {', '	$script:loopCycle = 1800', '}') }
-		@{ Case = '値が次の行に続く' ; Lines = @('$script:loopCycle = @(', '	3600', ')') }
-		@{ Case = '項目の行が2つある' ; Lines = @('$script:loopCycle = 3600', '$script:loopCycle = 7200') }
+		@{ Case = '名前の前半が同じ、別の項目の行しか無い' ; Lines = @('$script:loopIntervalMinMax = 120') }
+		@{ Case = '行の先頭から書かれていない(条件の中など)' ; Lines = @('if ($IsWindows) {', '	$script:loopIntervalMin = 1800', '}') }
+		@{ Case = '値が次の行に続く' ; Lines = @('$script:loopIntervalMin = @(', '	60', ')') }
+		@{ Case = '項目の行が2つある' ; Lines = @('$script:loopIntervalMin = 60', '$script:loopIntervalMin = 120') }
 		@{ Case = '内容が空' ; Lines = @() }
 	) {
 		Set-StrictMode -Version Latest
-		$text = Get-WebSettingDefaultText -Attribute '$script:loopCycle' -Content $Lines
+		$text = Get-WebSettingDefaultText -Attribute '$script:loopIntervalMin' -Content $Lines
 		($null -eq $text) | Should -BeTrue
 	}
 }
@@ -1453,17 +1530,17 @@ Describe '設定ファイルの後ろの行に書かれている項目' {
 		$script:ovBase = (New-Item -ItemType Directory -Path (Join-Path $script:twRoot 'video') -Force).FullName
 		$script:ovWork = (New-Item -ItemType Directory -Path (Join-Path $script:twRoot 'work') -Force).FullName
 		Set-Content -LiteralPath $script:webUserSettingFile -Value @(
-			'##Start Setting Generated from GUI', '$script:loopCycle = 3', '##End Setting Generated from GUI'
-			'$script:loopCycle = 7', ('$script:downloadBaseDir = ''{0}''' -f $script:ovBase), '$script:myNote = 1', '$script:stopSchedule = @{ ''Mon'' = @(1) }'
+			'##Start Setting Generated from GUI', '$script:loopIntervalMin = 3', '##End Setting Generated from GUI'
+			'$script:loopIntervalMin = 7', ('$script:downloadBaseDir = ''{0}''' -f $script:ovBase), '$script:myNote = 1', '$script:stopSchedule = @{ ''Mon'' = @(1) }'
 		)
 	}
 	It '画面に、項目の見出しと行番号を返すこと' {
 		$overrides = (Get-WebSettingSchema).overrides
-		@($overrides.ForEach({ '{0}:{1}' -f $_.name, $_.line })) | Should -Be @('downloadBaseDir:5', 'loopCycle:4', 'stopSchedule:7')
+		@($overrides.ForEach({ '{0}:{1}' -f $_.name, $_.line })) | Should -Be @('downloadBaseDir:5', 'loopIntervalMin:4', 'stopSchedule:7')
 		$overrides.ForEach({ $_.label | Should -Not -BeNullOrEmpty })
 	}
 	It '後ろの行がなければ、空の一覧を返すこと(JSONでも配列のまま)' {
-		Set-Content -LiteralPath $script:webUserSettingFile -Value @('##Start Setting Generated from GUI', '$script:loopCycle = 3', '##End Setting Generated from GUI', '# $script:loopCycle = 7')
+		Set-Content -LiteralPath $script:webUserSettingFile -Value @('##Start Setting Generated from GUI', '$script:loopIntervalMin = 3', '##End Setting Generated from GUI', '# $script:loopIntervalMin = 7')
 		ConvertTo-Json (Get-WebSettingSchema) -Depth 8 -Compress | Should -Match '"overrides":\[\]'
 	}
 	It '初期設定の画面で、使われない値は保存せずに知らせること。変えていなければ保存できること' {
@@ -1501,7 +1578,7 @@ Describe 'Save-WebUserSetting' {
 			'$script:downloadBaseDir = switch ($true) { $IsWindows { ''D:\TVer'' } default { ''/Volumes/TVer'' } }'
 			'$script:downloadWorkDir = $(if ($IsMacOS) { ''/tmp/mac'' } else { ''/tmp/linux'' })'
 			'$script:saveBaseDir = ''/Volumes/Save1;/Volumes/Save2'''
-			'$script:loopCycle = 7200'
+			'$script:loopIntervalMin = 120'
 			'$script:myPlatformUID = ''abcdefgh'''
 			'$script:enableMultithread = $false'
 			'$script:updateChannel = ''beta'''
@@ -1522,7 +1599,7 @@ Describe 'Save-WebUserSetting' {
 
 	It '設定画面を開いて、何も変えずに保存しても、TVerRecの実行時に有効になる値が変わらないこと' {
 		Set-StrictMode -Version Latest
-		$names = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'loopCycle', 'myPlatformUID', 'enableMultithread', 'updateChannel', 'stopSchedule', 'myNote', 'afterNote')
+		$names = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'loopIntervalMin', 'myPlatformUID', 'enableMultithread', 'updateChannel', 'stopSchedule', 'myNote', 'afterNote')
 		$before = Get-TestEffectiveSetting -Path $script:webUserSettingFile -Name $names
 		$post = Get-TestSettingPost
 		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
@@ -1546,7 +1623,7 @@ Describe 'Save-WebUserSetting' {
 		Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
 		$before = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
 		$post = Get-TestSettingPost
-		$post.values['loopCycle'] = '3600'
+		$post.values['loopIntervalMin'] = '60'
 		$post.values['enableMultithread'] = $script:msg.SettingTrue
 		$post.values['updateChannel'] = ''
 		$post.schedule['Tue'] = @(5)
@@ -1556,12 +1633,33 @@ Describe 'Save-WebUserSetting' {
 		$changed | Should -Be @(
 			'<= ''Tue'' = @()'
 			'<= $script:enableMultithread = $false'
-			'<= $script:loopCycle = 7200'
+			'<= $script:loopIntervalMin = 120'
 			'<= $script:updateChannel = ''beta'''
 			'=> ''Tue'' = @(5)'
 			'=> $script:enableMultithread = $true'
-			'=> $script:loopCycle = 3600'
+			'=> $script:loopIntervalMin = 60'
 		)
+	}
+
+	It '秒で書かれた以前のループ処理の間隔を、分で表示し、保存したら分の設定に書き換えること' {
+		Set-StrictMode -Version Latest
+		$original = @($script:svOriginal.ForEach({ $_ -replace '^\$script:loopIntervalMin = 120$', '$script:loopCycle = 7200' }) + 'if ($false) { $script:loopCycle = 600 }')
+		$original.ForEach({ "{0}`n" -f $_ }) | Out-File -LiteralPath $script:webUserSettingFile -Encoding UTF8 -NoNewline
+		$post = Get-TestSettingPost
+		$post.values['loopIntervalMin'] | Should -Be '120'
+		Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8 | Should -Be $original -Because '画面を開いただけでは、ファイルを変えない'
+		try {
+			Update-WebSetting
+			$script:loopIntervalMin | Should -Be 120
+			$post.values['loopIntervalMin'] = '30'
+			Save-WebUserSetting -Values $post.values -Schedule $post.schedule | Should -Be ''
+			$saved = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
+			$saved | Should -Contain '$script:loopIntervalMin = 30'
+			$saved[-1] | Should -Be 'if ($false) { $script:loopIntervalMin = 10 }'
+			@($saved -match 'loopCycle') | Should -BeNullOrEmpty
+			Update-WebSetting
+			$script:loopIntervalMin | Should -Be 30
+		} finally { $script:msg = $script:langFile.'ja-JP' ; $script:uiCulture = 'ja-JP' ; $script:preferredLanguage = '' }
 	}
 
 	It '廃止した設定(GUIの更新間隔)の行は、保存したときに、自動生成の区間から消えること' {
@@ -1577,12 +1675,12 @@ Describe 'Save-WebUserSetting' {
 	It '設定ファイルが無ければ、新しく作ること(最初の設定)' {
 		Set-StrictMode -Version Latest
 		Remove-Item -LiteralPath $script:webUserSettingFile
-		Save-WebUserSetting -Values @{ downloadBaseDir = '/Volumes/TVer' ; downloadWorkDir = '/tmp/work' ; loopCycle = '' } -Schedule $null | Should -Be ''
+		Save-WebUserSetting -Values @{ downloadBaseDir = '/Volumes/TVer' ; downloadWorkDir = '/tmp/work' ; loopIntervalMin = '' } -Schedule $null | Should -Be ''
 		$saved = @(Get-Content -LiteralPath $script:webUserSettingFile -Encoding UTF8)
 		$saved[0] | Should -Be '##Start Setting Generated from GUI'
 		$saved[-1] | Should -Be '##End Setting Generated from GUI'
 		$saved | Should -Contain '$script:downloadBaseDir = ''/Volumes/TVer'''
-		@($saved -match 'loopCycle').Count | Should -Be 0 -Because '未設定の項目は書き出さない'
+		@($saved -match 'loopIntervalMin').Count | Should -Be 0 -Because '未設定の項目は書き出さない'
 		$effective = Get-TestEffectiveSetting -Path $script:webUserSettingFile -Name @('downloadBaseDir', 'downloadWorkDir', 'stopSchedule')
 		$effective['downloadBaseDir'] | Should -Be '/Volumes/TVer'
 		$effective['downloadWorkDir'] | Should -Be '/tmp/work'
@@ -1612,7 +1710,7 @@ Describe 'Save-WebUserSetting' {
 		Add-Content -LiteralPath $script:webUserSettingFile -Value '$script:broken = @{'
 		$before = [System.IO.File]::ReadAllBytes($script:webUserSettingFile)
 		$post = Get-TestSettingPost
-		$post.values['loopCycle'] = '3600'
+		$post.values['loopIntervalMin'] = '60'
 		$reason = Save-WebUserSetting -Values $post.values -Schedule $post.schedule
 		$reason | Should -Match '\(line \d+\)$'
 		[Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:webUserSettingFile)) | Should -Be ([Convert]::ToBase64String($before))
@@ -1624,16 +1722,16 @@ Describe 'Save-WebUserSetting' {
 	It '画面からの保存の要求で、設定を読み込み直し、言語の切り替えと、既定値に戻した項目を、再起動なしで反映すること' {
 		Set-StrictMode -Version Latest
 		Update-WebSetting
-		$script:loopCycle | Should -Be 7200
+		$script:loopIntervalMin | Should -Be 120
 		$script:webLanguage | Should -Be 'ja-JP'
 		$post = Get-TestSettingPost
 		$post.values['preferredLanguage'] = 'English'
-		$post.values['loopCycle'] = ''
+		$post.values['loopIntervalMin'] = ''
 		$post.values['saveBaseDir'] = ''
 		(Invoke-TestWebApi -Method 'POST' -Path '/api/settings' -Body $post).Status | Should -Be 200
 		$script:webLanguage | Should -Be 'en-US'
 		$script:msg.btnExit | Should -Be $script:langFile.'en-US'.btnExit
-		$script:loopCycle | Should -Be 3600 -Because '画面で空にした項目は、system_setting.ps1の既定値に戻る'
+		$script:loopIntervalMin | Should -Be 60 -Because '画面で空にした項目は、system_setting.ps1の既定値に戻る'
 		$script:saveBaseDir | Should -Be ''
 		$script:myNote | Should -Be '区間の外の行'
 		(Invoke-TestWebApi -Path '/api/init').Data.lang | Should -Be 'en-US'
@@ -2215,7 +2313,7 @@ Describe '画面のファイルと、メッセージの対応' {
 		$script:pgHtml | Should -Not -Match '\sstyle='
 		$script:pgHtml | Should -Not -Match '\son\w+='
 		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
-		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)だけ'
+		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、Netflixの視聴履歴だけ'
 		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
 		# TVerのページから移ってくる、受け取り用のページ
 		$connectHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.html') -Raw -Encoding UTF8
@@ -2377,7 +2475,7 @@ Describe '初期設定の案内: フォルダ' {
 
 	It 'ほかの設定、停止時間、手書きの行を変えないこと。フォルダを変えなければ、ファイルを書き換えないこと' {
 		Set-StrictMode -Version Latest
-		Save-WebUserSetting -Values @{ downloadBaseDir = $script:downloadBaseDir ; downloadWorkDir = $script:downloadWorkDir ; loopCycle = '1234' ; addSeriesName = 'しない' } -Schedule @{ Mon = @(3, 4) } | Should -Be ''
+		Save-WebUserSetting -Values @{ downloadBaseDir = $script:downloadBaseDir ; downloadWorkDir = $script:downloadWorkDir ; loopIntervalMin = '1234' ; addSeriesName = 'しない' } -Schedule @{ Mon = @(3, 4) } | Should -Be ''
 		Add-Content -LiteralPath $script:twSetting -Value '$script:handWritten = 1'
 		$before = Get-Content -LiteralPath $script:twSetting -Raw
 		(Set-WebWizardFolder -BaseDir $script:downloadBaseDir -WorkDir $script:downloadWorkDir).saved | Should -BeTrue
@@ -2768,5 +2866,68 @@ Describe '運営からのお知らせ' {
 		Write-TVerRecNoticeCache -Path $script:noticeFilePath -Cache $cache
 		@((Invoke-TestWebApi -Path '/api/state').Data.notices).Count | Should -Be 0
 		Should -Invoke Start-ThreadJob -Times 0 -Exactly
+	}
+}
+
+Describe '新しい版のお知らせ' {
+	BeforeEach {
+		$script:unSaved = $script:appVersion
+		$script:appVersion = '4.0.0'
+		$script:preferredLanguage = 'ja-JP'
+		$script:disableCheckNotice = $false
+		$script:disableCheckTVerRecUpdate = $false
+		$name = [Guid]::NewGuid().ToString('N')
+		$script:noticeFilePath = Join-Path $TestDrive ('notice-{0}.json' -f $name)
+		$script:updateCheckFilePath = Join-Path $TestDrive ('update-{0}.json' -f $name)
+		Update-TVerRecNoticeCache -Path $script:noticeFilePath -Fetch { '{"notices":[{"id":"n1","level":"info","title":{"ja":"お知らせ"}}]}' } | Out-Null
+		Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag 'v4.0.1'
+		$script:webNotice.At = [DateTime]::MinValue
+		Mock Start-ThreadJob { }
+	}
+	AfterEach { $script:appVersion = $script:unSaved ; $script:preferredLanguage = '' ; $script:noticeFilePath = '' ; $script:updateCheckFilePath = '' }
+
+	It '新しい版が公開されていれば、運営からのお知らせの後に、版と更新の方法とリンクを返すこと' {
+		Mock Get-TVerRecNoticePlatform { 'windows' }
+		$notices = @((Invoke-TestWebApi -Path '/api/state').Data.notices)
+		$notices.id | Should -Be @('n1', 'tverrec-update-v4.0.1')
+		$notices[1].level | Should -Be 'update'
+		$notices[1].title | Should -Match '4\.0\.1.*4\.0\.0'
+		$notices[1].body | Should -Match 'win/update_tverrec\.cmd'
+		$notices[1].url | Should -Be 'https://github.com/dongaba/TVerRec/releases/tag/v4.0.1'
+	}
+
+	It 'OSに合った更新の方法を返すこと(<Platform>)' -ForEach @(@{ Platform = 'macos' ; Expected = 'unix/update_tverrec\.sh' } ; @{ Platform = 'docker' ; Expected = 'コンテナ' }) {
+		Mock Get-TVerRecNoticePlatform { $Platform }
+		(Get-TVerRecUpdateNotice).body | Should -Match $Expected
+	}
+
+	It '同じ版、古い版、読めない控えのときは、返さないこと(<Tag>)' -ForEach @(@{ Tag = 'v4.0.0' } ; @{ Tag = 'v3.4.9' } ; @{ Tag = '"><script>' } ; @{ Tag = '' }) {
+		Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag $Tag
+		Get-TVerRecUpdateNotice | Should -BeNullOrEmpty
+		Set-Content -LiteralPath $script:updateCheckFilePath -Value 'broken'
+		Get-TVerRecUpdateNotice | Should -BeNullOrEmpty
+	}
+
+	It '閉じた版は返さず、さらに新しい版が公開されたら、また返すこと' {
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/notice' -Body @{ id = 'tverrec-update-v4.0.1' }).Status | Should -Be 200
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).id | Should -Be @('n1')
+		# 同じ版をもう一度確認しても、閉じたことを忘れない
+		Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag 'v4.0.1'
+		Get-TVerRecUpdateNotice | Should -BeNullOrEmpty
+		Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Tag 'v4.0.2'
+		(Get-TVerRecUpdateNotice).id | Should -Be 'tverrec-update-v4.0.2'
+	}
+
+	It '運営からのお知らせだけを無効にしても、新しい版は知らせ、閉じられること' {
+		$script:disableCheckNotice = $true
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).id | Should -Be @('tverrec-update-v4.0.1')
+		Hide-WebNotice -Id 'tverrec-update-v4.0.1'
+		@(Get-WebNotice).Count | Should -Be 0
+		Should -Invoke Start-ThreadJob -Times 0 -Exactly
+	}
+
+	It '新しい版の確認を無効にしているときは、新しい版だけを返さないこと' {
+		$script:disableCheckTVerRecUpdate = $true
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).id | Should -Be @('n1')
 	}
 }

@@ -10,7 +10,8 @@ const repoRoot = path.resolve(__dirname, '../..');
 
 // リポジトリのうち、起動に要るフォルダを、仮のフォルダに写す
 function copyApp() {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tverrec-web-'));
+	// Windowsの短い名前(RUNNER~1など)を、TVerRecが表示する、長い名前にそろえる
+	const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tverrec-web-')));
 	for (const name of ['conf', 'db', 'list', 'resources', 'src', 'unix', 'win']) {
 		const from = path.join(repoRoot, name);
 		if (fs.existsSync(from)) fs.cpSync(from, path.join(root, name), { recursive: true, filter: (file) => !/[\\/]conf[\\/](user_setting\.ps1|keyword\.conf|ignore\.conf)$/.test(file) });
@@ -21,7 +22,7 @@ function copyApp() {
 }
 
 // 仮のフォルダに、設定と、通信しないための差し替えを書く
-function prepareApp(root, { notices = null } = {}) {
+function prepareApp(root, { notices = null, updateTag = '' } = {}) {
 	const dir = (name) => path.join(root, name).replace(/'/g, "''");
 	fs.writeFileSync(path.join(root, 'conf', 'user_setting.ps1'), [
 		`$script:downloadBaseDir = '${dir('download')}'`,
@@ -46,6 +47,8 @@ function prepareApp(root, { notices = null } = {}) {
 		const nextCheckAt = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
 		fs.writeFileSync(path.join(root, 'db', 'notice.json'), JSON.stringify({ nextCheckAt, notices, dismissed: [], shown: {} }));
 	}
+	// 新しい版が公開されていることにする(確認した結果の控えだけを置く)
+	if (updateTag) fs.writeFileSync(path.join(root, 'db', 'update_check.json'), JSON.stringify({ tag: updateTag, dismissed: '' }));
 }
 
 // TVerRecのブラウザー版GUIを起動して、開くURLを返す

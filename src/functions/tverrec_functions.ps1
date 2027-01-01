@@ -73,6 +73,7 @@ Add-Type -AssemblyName 'System.Globalization' | Out-Null
 # 分割した関数ファイルの読み込み
 # * 読み込み順は分割前のファイルの並びと同じ。tverrec_environment_functions.ps1は読み込み時にGet-SysInfoなどを実行するため、依存する関数より後に読み込むこと
 #----------------------------------------------------------------------
+. (Join-Path $PSScriptRoot 'setting_migration_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_startup_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_history_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_stats_functions.ps1')

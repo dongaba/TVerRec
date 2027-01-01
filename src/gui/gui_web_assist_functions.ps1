@@ -1001,7 +1001,7 @@ function Get-WebSettingRule {
 
 		.DESCRIPTION
 			選択肢から選ぶ項目と、数の項目のうち、変えても、番組や記録が消えず、更新も止まらないものだけです。
-			番組を消す設定や、ツールの更新を止める設定は、利用者が設定画面で変えます。
+			番組を消す設定や、ツールの更新を止める設定、PCの名前が入る設定は、利用者が設定画面で変えます。
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
@@ -1012,13 +1012,13 @@ function Get-WebSettingRule {
 	$definition = Get-WebSettingDefinition
 	$rules = [Ordered]@{}
 	foreach ($entry in @(
-			@('loopCycle', 60, 86400), @('execLogRetentionDays', 1, 3650), @('multithreadNum', 1, 100), @('guiMaxExecLogLines', 100, 100000),
+			@('loopIntervalMin', 1, 1440), @('execLogRetentionDays', 1, 3650), @('multithreadNum', 1, 100), @('guiMaxExecLogLines', 100, 100000),
 			@('parallelDownloadFileNum', 1, 20), @('parallelDownloadNumPerFile', 1, 50), @('rateLimit', 0, 1000000), @('ytdlTimeoutSec', 0, 86400), @('timeoutSec', 5, 600),
 			@('minDownloadWorkDirCapacity', 100, 10000000), @('minDownloadBaseDirCapacity', 100, 10000000)
 		)) { $rules[$entry[0]] = @{ Min = $entry[1] ; Max = $entry[2] } }
 	$blocked = @(
 		'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'deleteSubtitleLessOnMove', 'moveConflictAction',
-		'updateChannel', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate', 'disableCheckTVerRecUpdate', 'disableCheckNotice', 'preferredYoutubedl', 'disableValidation'
+		'updateChannel', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckPowerShellUpdate', 'disableCheckTVerRecUpdate', 'disableCheckNotice', 'preferredYoutubedl', 'disableValidation', 'guiStartLoop'
 	)
 	foreach ($name in $definition.TrueFalseItems) { if ($name -cnotin $blocked) { $rules[$name] = @{ Choices = @([String]$script:msg.SettingTrue, [String]$script:msg.SettingFalse) } } }
 	foreach ($name in $definition.Options.Keys) { if ($name -cnotin $blocked) { $rules[$name] = @{ Choices = @($definition.Options[$name]) } } }

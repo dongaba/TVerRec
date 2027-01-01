@@ -223,7 +223,7 @@ function Get-LinkFromKeyword {
 	$keyword = ''
 	# ベースURLをタイプに応じて設定
 	$baseURL = switch ($LinkType) {
-		'seriesLinks' { ('https://platform-api.tver.jp/service/api/v1/callSeriesSeasons/{0}' -f $Id) ; break }
+		'seriesLinks' { ('https://platform-api.tver.jp/service/api/v1/callSeriesEpisodes/{0}' -f $Id) ; $type = 'series' ; break }
 		'seasonLinks' { ('https://platform-api.tver.jp/service/api/v1/callSeasonEpisodes/{0}' -f $Id) ; break }
 		'talentLinks' { ('https://platform-api.tver.jp/service/api/v1/callTalentEpisode/{0}' -f $Id) ; break }
 		'specialMainLinks' { ('https://platform-api.tver.jp/service/api/v1/callSpecialContents/{0}' -f $Id) ; $type = 'specialmain' ; break }
@@ -242,7 +242,26 @@ function Get-LinkFromKeyword {
 	}
 	# 検索結果の取得
 	Get-SearchResult -BaseURL $baseURL -Type $type -Keyword $keyword -LinkCollection ([Ref]$LinkCollection)
-	Remove-Variable -Name id, linkType, type, baseURL, keyword -ErrorAction SilentlyContinue
+	# タグのAPIは、新しい順に1,000件までしか返さない。上限に達していそうなら、残りの番組を一覧のAPIで足す
+	# * 上限に達していても、1,000件より少し少なく返ることがあるため、余裕を持って判断する
+	if (($LinkType -eq 'tag') -and ($LinkCollection.episodeLinks.Count -ge 900)) {
+		$tagList = Get-TagEpisodeList -Tag $Id -KnownCount $LinkCollection.episodeLinks.Count
+		foreach ($entry in $tagList.EpisodeLinks.GetEnumerator()) {
+			if (!$LinkCollection.episodeLinks.ContainsKey($entry.Name)) { $LinkCollection.episodeLinks[$entry.Name] = $entry.Value }
+		}
+		# * 取得している間に番組の配信が終わると、件数が少し足りなくなる。警告は、目立って足りないときだけ出す
+		$foundCount = $LinkCollection.episodeLinks.Count
+		if (!$tagList.IsComplete -and (($tagList.TotalCount -eq 0) -or ($foundCount -lt ($tagList.TotalCount * 0.99)))) { Write-Warning ($script:msg.EpisodeListIncomplete -f ('{0}/{1}' -f $LinkType, $Id)) }
+	}
+	# 新着とまもなく配信終了のAPIは、100件までしか返さない。上限に達していそうなら、残りの番組を一覧のAPIで足す
+	if (($LinkType -in @('new', 'end')) -and ($LinkCollection.episodeLinks.Count -ge 90)) {
+		$topicList = Get-TopicEpisodeList -Topic $LinkType -Genre $Id
+		foreach ($entry in $topicList.EpisodeLinks.GetEnumerator()) {
+			if (!$LinkCollection.episodeLinks.ContainsKey($entry.Name)) { $LinkCollection.episodeLinks[$entry.Name] = $entry.Value }
+		}
+		if (!$topicList.IsComplete) { Write-Warning ($script:msg.EpisodeListIncomplete -f ('{0}/{1}' -f $LinkType, $Id)) }
+	}
+	Remove-Variable -Name id, linkType, type, baseURL, keyword, tagList, topicList, entry, foundCount -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------
@@ -256,6 +275,7 @@ function Get-SearchResult {
 		.DESCRIPTION
 			指定されたパラメータを使用してTVerのAPIを呼び出し、
 			検索結果を取得してリンクコレクションに追加します。
+			シリーズ(Typeがseries)は、すべてのシーズンの番組を1回で取得します。取得できないときは、シーズンの一覧を取得して、シーズンごとに取得します。
 
 		.PARAMETER BaseURL
 			検索に使用するAPIのベースURL。
@@ -276,7 +296,7 @@ function Get-SearchResult {
 			リンクを格納するオブジェクトへの参照。
 
 		.EXAMPLE
-			Get-SearchResult -BaseURL "https://platform-api.tver.jp/service/api/v1/callSeriesSeasons/123456" -Type "series" -LinkCollection $LinkCollection
+			Get-SearchResult -BaseURL "https://platform-api.tver.jp/service/api/v1/callSeriesEpisodes/123456" -Type "series" -LinkCollection $LinkCollection
 
 		.EXAMPLE
 			Get-SearchResult -BaseURL "https://platform-api.tver.jp/service/api/v1/callKeywordSearch" -Type "keyword" -Keyword "ドラマ" -LinkCollection $LinkCollection
@@ -308,11 +328,15 @@ function Get-SearchResult {
 	}
 	# 取得した値をタイプごとに調整
 	# 一括ダウンロード・リスト作成中は、シリーズ・シーズン・タレントのAPIの結果を実行中だけ使い回す(キーワード間で同じIDを何度も取得しないため)
-	$useSearchCache = (Test-Path Variable:Script:searchCache) -and ($null -ne $script:searchCache) -and ($BaseURL -match '/(callSeriesSeasons|callSeasonEpisodes|callTalentEpisode)/')
+	$useSearchCache = (Test-Path Variable:Script:searchCache) -and ($null -ne $script:searchCache) -and ($BaseURL -match '/(callSeriesEpisodes|callSeriesSeasons|callSeasonEpisodes|callTalentEpisode)/')
 	if ($useSearchCache -and $script:searchCache.ContainsKey($callSearchURL)) { $searchResultsRaw = $script:searchCache[$callSearchURL] }
 	else {
 		try { $searchResultsRaw = Invoke-RestMethod -Uri $callSearchURL -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec }
 		catch {
+			if ($Type -eq 'series') {
+				Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
+				Get-SearchResult -BaseURL $BaseURL.Replace('/callSeriesEpisodes/', '/callSeriesSeasons/') -LinkCollection ([Ref]$LinkCollection) ; return
+			}
 			if ($_.Exception.Message.Contains('The request was canceled due to the configured HttpClient.Timeout of')) {
 				Write-Warning ($script:msg.HttpTimeout) ; return
 			} else {
@@ -329,6 +353,20 @@ function Get-SearchResult {
 
 	# タイプ別に参照先を調整
 	$searchResults = switch ($Type) {
+		'series' {
+			# シーズンごとに20件まで返る。続きがあるシーズン(hasNext)は、シーズンのリンクも加えて、後で全件を取得する
+			# * 番組の側にはシーズンのIDがないため、シーズンの一覧と同じ並びであることを確かめて対応付ける
+			$groups = @(Select-JsonItem $searchResultsRaw @('Result', 'Contents'))
+			$seasons = @(Select-JsonItem $searchResultsRaw @('Result', 'Seasons'))
+			$isMatched = ($null -ne (Get-JsonProperty $searchResultsRaw @('Result'))) -and ($groups.Count -eq $seasons.Count)
+			for ($i = 0 ; $isMatched -and ($i -lt $groups.Count) ; $i++) { $isMatched = (Get-JsonProperty $groups[$i] @('SeasonTitle')) -ceq (Get-JsonProperty $seasons[$i] @('Content', 'Title')) }
+			if (!$isMatched) { Get-SearchResult -BaseURL $BaseURL.Replace('/callSeriesEpisodes/', '/callSeriesSeasons/') -LinkCollection ([Ref]$LinkCollection) ; return }
+			for ($i = 0 ; $i -lt $groups.Count ; $i++) {
+				Select-JsonItem $groups[$i] @('Contents')
+				if (Get-JsonProperty $groups[$i] @('HasNext')) { $seasons[$i] }
+			}
+			break
+		}
 		'specialmain' { Select-JsonItem $searchResultsRaw @('Result', 'specialContents') ; break }
 		'specialdetail' { Select-JsonItem $searchResultsRaw @('Result', 'Contents', 'Content', 'Contents') ; break }
 		'category' { Select-JsonItem $searchResultsRaw @('Result', 'components', 'contents') ; break }
@@ -365,7 +403,7 @@ function Get-SearchResult {
 			default { Write-Warning ($script:msg.UnknownContentsType -f $searchResult.Type, (Get-JsonProperty $searchResult @('Content', 'Id'))) }
 		}
 	}
-	Remove-Variable -Name baseURL, type, keyword, requireData, loginRequired, sid, uid, token, callSearchURL, maskedURL, errorDetail, searchResultsRaw, searchResults, order, sortedSearchResults, useSearchCache, searchResult, seriesID -ErrorAction SilentlyContinue
+	Remove-Variable -Name baseURL, type, keyword, requireData, loginRequired, sid, uid, token, callSearchURL, maskedURL, errorDetail, searchResultsRaw, searchResults, order, sortedSearchResults, useSearchCache, searchResult, seriesID, groups, seasons, isMatched, i -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------

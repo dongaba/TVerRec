@@ -79,9 +79,17 @@ $script:minDownloadWorkDirCapacity = 1000
 #　0を設定する中断しないようになります。
 $script:minDownloadBaseDirCapacity = 1000
 
-# ループ処理の間隔(秒)
-#　ループ処理の実行間隔を指定します。
-$script:loopCycle = 3600
+# ループ処理の間隔(分)
+#　1回分の処理が終わってから、次の回を始めるまで待つ時間を、分で指定します。
+#　以前の$script:loopCycle(秒)が user_setting.ps1 に書かれていれば、分に直して使います。
+$script:loopIntervalMin = 60
+
+# 起動時に、「ループ実行」を自動で始めるPC
+#　GUIを起動したら、「ループ実行」(無限一括ダウンロード)を自動で始めるPCの名前を指定します。例えば $script:guiStartLoop = 'my-pc' と設定します。
+#　複数のPCで同じ設定を使う場合は、'my-pc,living-pc' のようにカンマ区切りで複数指定できます。書いていないPCでは、自動で始めません。
+#　$trueに設定すると、この設定を使うすべてのPCで始めます。空のままにすると、自動で始めません。
+#　エラーで止まったときは、1分後に始め直します。画面で強制停止したときは、始め直しません。
+$script:guiStartLoop = ''
 
 # マイページ処理用UIDとToken(TVerを匿名で利用する場合)
 #　TVerIDを登録しない状態で、マイページに登録したお気に入りやあとでみる、続きから再生などを
@@ -291,7 +299,7 @@ $script:disableUpdateYoutubedl = $false
 $script:disableUpdateFfmpeg = $false
 
 # TVerRecの新バージョン確認を無効化
-#　起動時にGitHubに問い合わせ、TVerRecの新しいバージョンが公開されていると案内を表示します。(自動更新は行いません)
+#　起動時にGitHubに問い合わせ、TVerRecの新しいバージョンが公開されていると案内を表示します。GUIでは、画面の上にも表示します。(自動更新は行いません)
 #　VPNなどでGitHubにつながりにくく、起動に時間がかかる場合は無効化することが可能です。
 $script:disableCheckTVerRecUpdate = $false
 

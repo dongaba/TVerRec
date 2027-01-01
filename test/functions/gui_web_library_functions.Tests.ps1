@@ -10,6 +10,7 @@ BeforeAll {
 	$script:appVersion = '0.0.0'
 	$script:confDir = Join-Path $script:repoRoot 'conf'
 	foreach ($name in 'common_system', 'common_file', 'common_time', 'tver_format', 'tverrec_history', 'tverrec_ignore', 'tverrec_stats') { . (Join-Path $script:repoRoot ('src/functions/{0}_functions.ps1' -f $name)) }
+	. (Join-Path $script:repoRoot 'src/functions/setting_migration_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
 	foreach ($name in 'instance', 'server', 'job', 'video', 'remote', 'tailscale', 'keyword', 'stats', 'mcp', 'assist', 'library') { . (Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)) }
@@ -209,7 +210,7 @@ Describe 'AIが保存した番組を調べる機能' {
 			$script:webUserSettingFile = Join-Path $script:tlRoot 'user_setting.ps1'
 			$script:tlSetting = @(
 				'# 自分で書いた行', '##Start Setting Generated from GUI', '$script:downloadBaseDir = ''/secret/folder''', '$script:myPlatformToken = ''secret-token-value''',
-				'$script:loopCycle = 3600', '$script:parallelDownloadFileNum = $(if ($IsMacOS) { 3 } else { 5 })', '$script:embedSubtitle = $true', '##End Setting Generated from GUI', '$script:rateLimit = 5'
+				'$script:loopIntervalMin = 60', '$script:parallelDownloadFileNum = $(if ($IsMacOS) { 3 } else { 5 })', '$script:embedSubtitle = $true', '$script:guiStartLoop = ''secret-pc''', '##End Setting Generated from GUI', '$script:rateLimit = 5'
 			)
 			[System.IO.File]::WriteAllText($script:webUserSettingFile, ($script:tlSetting -join "`n") + "`n")
 			Mock Update-WebSetting {}
@@ -221,43 +222,44 @@ Describe 'AIが保存した番組を調べる機能' {
 			$json | Should -Not -Match 'secret|IsMacOS'
 			$result.not_shown | Should -Contain $script:msg.downloadDirHeader
 			$find = { Param ($Name) $result.settings.Where({ $_.name -ceq $Name })[0] }
-			(& $find 'loopCycle').value | Should -Be '3600'
-			(& $find 'loopCycle').can_propose | Should -BeTrue
+			(& $find 'loopIntervalMin').value | Should -Be '60'
+			(& $find 'loopIntervalMin').can_propose | Should -BeTrue
 			(& $find 'timeoutSec').value | Should -Be 'default'
 			(& $find 'parallelDownloadFileNum').can_propose | Should -BeFalse
 			(& $find 'rateLimit').can_propose | Should -BeFalse
 			(& $find 'emptyDownloadBaseDir').can_propose | Should -BeFalse
+			$result.not_shown | Should -Contain $script:msg.guiStartLoopHeader
 			(& $find 'ytdlOption').choices.Count | Should -Be 4
 			(& $find 'ytdlOption').choice_labels.Count | Should -Be 4
 		}
 
 		It '確かめるまで変えず、選んだ項目だけを変えて、ほかの行は残すこと' {
-			$result = Add-WebMcpSetting -Change @(@{ name = 'loopCycle' ; value = '7200' }, @{ name = 'embedSubtitle' ; value = 'false' }, @{ name = 'timeoutSec' ; value = 'default' }, @{ name = 'multithreadNum' ; value = '10' }) -Reason '理由'
+			$result = Add-WebMcpSetting -Change @(@{ name = 'loopIntervalMin' ; value = '120' }, @{ name = 'embedSubtitle' ; value = 'false' }, @{ name = 'timeoutSec' ; value = 'default' }, @{ name = 'multithreadNum' ; value = '10' }) -Reason '理由'
 			$result.count | Should -Be 2
 			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Be (($script:tlSetting -join "`n") + "`n")
 			$proposal = $script:webProposals[0]
-			(Complete-WebProposal -Id $proposal.id -Accept $true -Item @('loopCycle', 'emptyDownloadBaseDir')).ok | Should -BeTrue
+			(Complete-WebProposal -Id $proposal.id -Accept $true -Item @('loopIntervalMin', 'emptyDownloadBaseDir')).ok | Should -BeTrue
 			$text = [System.IO.File]::ReadAllText($script:webUserSettingFile)
-			$text | Should -Match 'loopCycle = 7200'
+			$text | Should -Match 'loopIntervalMin = 120'
 			$text | Should -Not -Match 'emptyDownloadBaseDir'
-			foreach ($line in $script:tlSetting.Where({ $_ -notmatch 'loopCycle' })) { $text | Should -Match ([Regex]::Escape($line)) }
+			foreach ($line in $script:tlSetting.Where({ $_ -notmatch 'loopIntervalMin' })) { $text | Should -Match ([Regex]::Escape($line)) }
 			$script:webProposals.Count | Should -Be 0
 			Should -Invoke Update-WebSetting -Times 1 -Exactly
 		}
 
 		It '提案のあとに設定が変わっていれば、上書きしないこと。断れば、何も変えないこと' {
-			Add-WebMcpSetting -Change @(@{ name = 'loopCycle' ; value = '7200' }) -Reason '' | Out-Null
-			$changed = [System.IO.File]::ReadAllText($script:webUserSettingFile).Replace('3600', '1800')
+			Add-WebMcpSetting -Change @(@{ name = 'loopIntervalMin' ; value = '120' }) -Reason '' | Out-Null
+			$changed = [System.IO.File]::ReadAllText($script:webUserSettingFile).Replace('loopIntervalMin = 60', 'loopIntervalMin = 30')
 			[System.IO.File]::WriteAllText($script:webUserSettingFile, $changed)
 			$id = $script:webProposals[0].id
-			(Complete-WebProposal -Id $id -Accept $true -Item @('loopCycle')).ok | Should -BeFalse
+			(Complete-WebProposal -Id $id -Accept $true -Item @('loopIntervalMin')).ok | Should -BeFalse
 			(Complete-WebProposal -Id $id -Accept $false -Item @()).ok | Should -BeTrue
 			[System.IO.File]::ReadAllText($script:webUserSettingFile) | Should -Be $changed
 		}
 
 		It '<Name>を「<Value>」にする提案は、断ること' -ForEach @(
-			@{ Name = 'myPlatformToken' ; Value = 'x' } ; @{ Name = 'downloadBaseDir' ; Value = '/' } ; @{ Name = 'emptyDownloadBaseDir' ; Value = 'true' } ; @{ Name = 'disableUpdateYoutubedl' ; Value = 'true' }
-			@{ Name = 'ytdlBaseArgs' ; Value = '--exec x' } ; @{ Name = 'ytdlOption' ; Value = '--exec x' } ; @{ Name = 'loopCycle' ; Value = '1' } ; @{ Name = 'loopCycle' ; Value = "7200`n" } ; @{ Name = 'embedSubtitle' ; Value = '$(x)' }
+			@{ Name = 'myPlatformToken' ; Value = 'x' } ; @{ Name = 'downloadBaseDir' ; Value = '/' } ; @{ Name = 'emptyDownloadBaseDir' ; Value = 'true' } ; @{ Name = 'guiStartLoop' ; Value = 'true' } ; @{ Name = 'disableUpdateYoutubedl' ; Value = 'true' }
+			@{ Name = 'ytdlBaseArgs' ; Value = '--exec x' } ; @{ Name = 'ytdlOption' ; Value = '--exec x' } ; @{ Name = 'loopIntervalMin' ; Value = '0' } ; @{ Name = 'loopIntervalMin' ; Value = '3600' } ; @{ Name = 'loopIntervalMin' ; Value = "120`n" } ; @{ Name = 'embedSubtitle' ; Value = '$(x)' }
 			@{ Name = 'parallelDownloadFileNum' ; Value = '2' } ; @{ Name = 'rateLimit' ; Value = '10' } ; @{ Name = 'none' ; Value = '1' }
 		) {
 			Add-WebMcpSetting -Change @(@{ name = $Name ; value = $Value }) -Reason '' | Should -BeOfType [String]

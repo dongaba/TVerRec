@@ -326,6 +326,8 @@ function Invoke-WebRequestHandler {
 	$isRemote = [Boolean]$Request.RemoteHost
 	# AI専用の窓口。画面とは別の方法で、相手を確かめる
 	if ($path -ceq '/mcp') { return (Invoke-WebMcpRequest -Request $Request) }
+	# AIに設定したURLの、最後の「/mcp」が抜けているとき。画面からの要求には、独自のヘッダーが付く。401や404を返すと、AIのアプリがログインなどの別の方法を試して、原因が分かりにくくなる
+	if (($method -eq 'POST') -and ($path -cin '/', '/mcp/') -and !$Request.ClientHeader) { return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$script:msg.McpPathMissing)) }
 
 	# 起動時に開くURL(合言葉付き)。合言葉をCookieに移して、合言葉のないURLに移動させる(合言葉を、アドレスバーや履歴に残さない)
 	if (($method -eq 'GET') -and ($path -eq '/') -and $Request.Query.ContainsKey('token')) {
@@ -392,6 +394,17 @@ function Invoke-WebRequestHandler {
 		if ($null -eq $body) { return (New-WebJsonResponse -Status 400 -Data @{ error = 'bad request' }) }
 	}
 
+	# ほかの端末からの要求なら、つないでいることと、見ている番組を控える
+	$self = ''
+	if ($isRemote) {
+		$self = Get-WebConnectionId -Kind screen -Address $Request.Peer
+		$watching = @{}
+		$position = 0
+		if (($route -ceq 'POST /api/videos/now') -and [Int]::TryParse([String]$body['at'], [Ref]$position)) { $watching = @{ Video = [String]$body['id'] ; Position = $position ; Paused = $body['paused'] -eq $true } }
+		elseif ($route -cmatch '\AGET /api/video/([0-9a-f]{16})\z') { $watching = @{ Video = $Matches[1] } }
+		Add-WebConnection -Kind screen -Address $Request.Peer @watching
+	}
+
 	if (($method -eq 'GET') -and ($path -cmatch '\A/api/video/([0-9a-f]{16})\z')) { return (New-WebVideoResponse -Id $Matches[1] -Range ([String]$Request.Range) -IfRange ([String]$Request.IfRange)) }
 
 	switch -CaseSensitive ($route) {
@@ -403,8 +416,9 @@ function Invoke-WebRequestHandler {
 			[Int]::TryParse([String]$Request.Query['since'], [Ref]$since) | Out-Null
 			$generation = 0
 			[Int]::TryParse([String]$Request.Query['gen'], [Ref]$generation) | Out-Null
-			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation) -HideSecret:$isRemote)
+			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation -Self $self) -HideSecret:$isRemote)
 		}
+		'GET /api/connections' { return (New-WebJsonResponse -Data (Get-WebConnectionData -Self $self)) }
 		'GET /api/processes' { return (New-WebJsonResponse -Data (Get-WebProcessData) -HideSecret:$isRemote) }
 		'POST /api/run' {
 			# URLを付けた個別ダウンロード(TVerのページから番組を追加したときに使う)。TVerのエピソードのURLだけを受け付ける
@@ -501,7 +515,7 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data $result)
 		}
-		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1') -Rebuild:(!$isVideoOnly -and ([String]$Request.Query['rebuild'] -eq '1')))) }
+		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1') -Rebuild:(!$isVideoOnly -and ([String]$Request.Query['rebuild'] -eq '1')) -WithRoot:(!$isVideoOnly))) }
 		'GET /api/videos/list' { return (New-WebVideoListResponse) }
 		'GET /api/videos/details' { return (New-WebVideoDetailResponse) }
 		'GET /api/videos/search' { return (New-WebJsonResponse -Data @{ ids = @(Find-WebVideoText -Text ([String]$Request.Query['text'])) }) }
@@ -533,10 +547,35 @@ function Invoke-WebRequestHandler {
 			$status = Save-WebWatchRecord -Data $body
 			return (New-WebJsonResponse -Status $status -Data @{ ok = $status -eq 200 })
 		}
+		'POST /api/videos/watch/import' {
+			$result = Save-WebWatchImport -Id @(@($body['ids']).Where({ $_ -is [String] })) -Status ([String]$body['status'])
+			return (New-WebJsonResponse -Status $result.status -Data $(if ($result.status -eq 200) { @{ count = $result.count } } else { @{ error = [String]$(if ($result.status -eq 409) { $script:msg.WebFileBusy } else { 'bad request' }) } }))
+		}
+		'GET /api/videos/move' {
+			if ($null -eq $script:webVideoIndex) { return (New-WebJsonResponse -Status 404 -Data @{ error = 'no list' }) }
+			$state = Get-WebMoveState
+			return (New-WebJsonResponse -Data @{ state = $state ; plan = $(if (!$state.moving -and ([String]$Request.Query['plan'] -eq '1')) { Get-WebMovePlan }) })
+		}
+		'POST /api/videos/move' {
+			$status = Start-WebVideoMove -Item @(@($body['items']).Where({ $_ -is [System.Collections.IDictionary] }))
+			return (New-WebJsonResponse -Status $status -Data $(if ($status -eq 200) { @{ ok = $true } } else { @{ error = [String]$(if ($status -eq 409) { $script:msg.WebMoveBusy } else { $script:msg.WebMoveChanged }) } }))
+		}
+		'POST /api/videos/move/stop' {
+			Stop-WebVideoMove
+			return (New-WebJsonResponse -Data @{ ok = $true })
+		}
 		'GET /api/mcp' {
 			# このPCのフォルダの場所を含むので、設定に書いた名前(合言葉)で開いた端末には返さない
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote))
+		}
+		'GET /api/mcp/bundle' {
+			# Claudeのデスクトップアプリ用の配布ファイル。このPCで使うものには、フォルダの場所が入るので、ほかの端末には渡さない
+			$isLocal = [String]$Request.Query['for'] -ceq 'local'
+			if ($script:webContainer -or ($isRemote -and (!$Request.Peer -or $isLocal))) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			$url = if ($isLocal) { '' } else { [String](Get-WebMcpState -Remote:$isRemote).url }
+			if (!$isLocal -and !$url) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.McpRemoteOff }) }
+			return (New-WebResponse -ContentType 'application/octet-stream' -Headers @{ 'Content-Disposition' = 'attachment; filename="TVerRec.mcpb"' } -Bytes (New-WebMcpBundle -Url $url))
 		}
 		'GET /api/proposals' { return (New-WebJsonResponse -Data @{ items = $script:webProposals.ToArray() ; trashDays = (Get-WebTrashDay) }) }
 		'POST /api/proposals' {
@@ -615,7 +654,9 @@ function Invoke-WebRequestHandler {
 		}
 		'POST /api/exit' {
 			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }
-			if ($script:webRunning) { return (New-WebJsonResponse -Status 409 -Data @{ error = 'busy' }) }
+			if ($script:webRunning) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebBusyExit }) }
+			# 途中で終了すると、移動している番組のコピーが、途中で止まる
+			if (Test-WebVideoMoving) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebMoveExit }) }
 			$script:webExitRequested = $true
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}

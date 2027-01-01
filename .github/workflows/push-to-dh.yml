@@ -1,8 +1,13 @@
 name: Push to Docker Hub
 
+# 送るタグと、送るとき
+# * dev・beta: そのブランチにプッシュしたとき
+# * latest(安定版): リリースを公開したとき。masterにプッシュしただけでは送らない(リリースより先に、新しい版に変わらないようにするため)
 on:
   push:
-    branches: [dev, beta, master]
+    branches: [dev, beta]
+  release:
+    types: [published]
 
 # 続けてプッシュしたときは、ブランチごとに順番に送る(古いコミットのイメージが、新しいものを後から上書きしないようにするため)
 concurrency:
@@ -20,9 +25,11 @@ env:
 
 jobs:
   # 同じコミットのPesterが成功するまで待つ。失敗したときは、イメージを送らない
+  # * プレリリースでは、安定版のイメージを変えない
   # * macOSは、GitHubの都合で打ち切られることが多いため、条件に入れない
   wait_for_pester:
     name: Wait for Pester
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -47,7 +54,7 @@ jobs:
           done
 
   push_to_dockerhub:
-    name: Push Docker image to Docker Hub (${{ github.ref_name }})
+    name: Push Docker image to Docker Hub (${{ github.event_name == 'release' && 'latest' || github.ref_name }})
     needs: wait_for_pester
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -57,12 +64,14 @@ jobs:
       - name: Set Tag Name as Preparation
         id: prep
         run: |
-          case "${GITHUB_REF_NAME}" in
-            master) TAG="latest" ;;
-            beta)   TAG="beta" ;;
-            dev)    TAG="dev" ;;
-            *) echo "Unsupported branch: ${GITHUB_REF_NAME}" >&2; exit 1 ;;
+          # * リリースのときの GITHUB_REF_NAME は、ブランチではなく、リリースのタグ(v4.0.0 など)
+          case "${GITHUB_EVENT_NAME}/${GITHUB_REF_NAME}" in
+            release/*) TAG="latest" ; BRANCH="master" ;;
+            push/beta) TAG="beta"   ; BRANCH="beta" ;;
+            push/dev)  TAG="dev"    ; BRANCH="dev" ;;
+            *) echo "Unsupported event: ${GITHUB_EVENT_NAME}/${GITHUB_REF_NAME}" >&2; exit 1 ;;
           esac
+          echo "branch=${BRANCH}" >> $GITHUB_OUTPUT
           echo "tag=${IMAGE_NAME}:${TAG}" >> $GITHUB_OUTPUT
 
       #Check out
@@ -76,7 +85,7 @@ jobs:
         with:
           #images: dongaba/tverrec
           images: ${{ env.IMAGE_NAME }}
-          flavor: latest=${{ github.ref_name == 'master' }}
+          flavor: latest=${{ github.event_name == 'release' }}
           tags: |
             type=ref,event=branch
             type=semver,pattern={{version}}
@@ -107,7 +116,7 @@ jobs:
         with:
           context: ./resources/docker
           build-args: |
-            TVERREC_BRANCH=${{ github.ref_name }}
+            TVERREC_BRANCH=${{ steps.prep.outputs.branch }}
             TVERREC_COMMIT=${{ github.sha }}
           platforms: linux/amd64,linux/arm64
           push: true
@@ -115,9 +124,9 @@ jobs:
           tags: ${{ steps.prep.outputs.tag }}
           labels: ${{ steps.meta.outputs.labels }}
 
-      #Push the README for Docker Hub (master only)
+      #Push the README for Docker Hub (release only)
       - name: Docker Hub Description
-        if: github.ref_name == 'master'
+        if: github.event_name == 'release'
         uses: peter-evans/dockerhub-description@19aa72802ae6730a0c3106ae5a7927a91d2177d4 # v5.0.1
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
