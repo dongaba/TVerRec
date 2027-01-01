@@ -1065,6 +1065,43 @@ function Stop-WebMcpDownload {
 }
 
 #----------------------------------------------------------------------
+# ほかの端末のAIに設定する内容
+#----------------------------------------------------------------------
+function Get-WebMcpRemoteSetup {
+	<#
+		.SYNOPSIS
+			ほかの端末のAIに設定する内容を、AIごとに、URLを入れた完成形で返します。
+
+		.DESCRIPTION
+			Claudeのデスクトップアプリは、設定ファイルにURLを書けず、コネクタの画面に入れたURLにはAnthropicのサーバーからつなぐので、
+			その端末で動く中継ソフト(mcp-remote)を通します。ほかのソフトなので、つながることを確かめた版に固定します。
+
+		.PARAMETER Url
+			AI専用の窓口のURL。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary[]]
+			id(AIの種類。文言のキーの一部)とtext(設定する内容)の一覧。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary[]])]
+	Param ([Parameter(Mandatory = $true)][String]$Url)
+	$relay = 'npx', '-y', 'mcp-remote@0.1.38', $Url
+	$toConfig = { Param ($Command, $Arguments) ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = [Ordered]@{ command = $Command ; args = $Arguments } } }) -Depth 5 }
+	return @(
+		# Macのアプリは、ターミナルと違うPATHで動くことがあるので、ログインシェルに、Node.jsの主な入れ場所も加えて探させる
+		[Ordered]@{ id = 'ClaudeMac' ; text = [String](& $toConfig '/bin/zsh' @('-lc', ('export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin; exec {0}' -f ($relay -join ' ')))) }
+		# Windowsのnpxは、バッチファイルなので、cmdから動かす
+		[Ordered]@{ id = 'ClaudeWindows' ; text = [String](& $toConfig 'cmd' (@('/c') + $relay)) }
+		[Ordered]@{ id = 'ClaudeCode' ; text = 'claude mcp add --transport http --scope user tverrec {0}' -f $Url }
+		[Ordered]@{ id = 'ChatGpt' ; text = $Url }
+		[Ordered]@{ id = 'Codex' ; text = 'codex mcp add tverrec --url {0}' -f $Url }
+		[Ordered]@{ id = 'Antigravity' ; text = $Url }
+		[Ordered]@{ id = 'Muse' ; text = [String]$script:msg.McpMuseRequest -f $Url }
+		[Ordered]@{ id = 'Other' ; text = $Url }
+	)
+}
+
+#----------------------------------------------------------------------
 # 「AIとつなぐ」の画面に表示する内容
 #----------------------------------------------------------------------
 function Get-WebMcpState {
@@ -1077,11 +1114,11 @@ function Get-WebMcpState {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			config(AIのアプリの設定ファイルに書く内容)、command(同じ内容のコマンド)、url(ほかの端末のAIに設定するURL。使えなければ空文字列)。
+			config(AIのアプリの設定ファイルに書く内容)、command(同じ内容のコマンド)、url(ほかの端末のAIに設定するURL。使えなければ空文字列)、remotes(ほかの端末のAIごとの、設定する内容)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ([Switch]$Remote)
-	$data = [Ordered]@{ config = '' ; command = '' ; url = '' }
+	$data = [Ordered]@{ config = '' ; command = '' ; url = '' ; remotes = @() }
 	if (!$Remote) {
 		# AIのアプリは、PATHの設定を読まずに起動することがあるので、PowerShellの場所を書く
 		# 動いているものの場所は、版の番号を含むことがあり(HomebrewやMicrosoft Store)、PowerShellを更新すると使えなくなるので、PATHにある場所を優先する
@@ -1093,7 +1130,10 @@ function Get-WebMcpState {
 		$data.command = @(@($shell) + $arguments).ForEach({ if ($_ -match '[^\w./:\\-]') { '"{0}"' -f $_ } else { $_ } }) -join ' '
 	}
 	$remoteState = if ($Remote) { Get-WebRemoteState -Remote } else { Get-WebRemoteState }
-	if ($remoteState.url) { $data.url = '{0}mcp' -f $remoteState.url }
+	if ($remoteState.url) {
+		$data.url = '{0}mcp' -f $remoteState.url
+		$data.remotes = @(Get-WebMcpRemoteSetup -Url $data.url)
+	}
 	return $data
 }
 

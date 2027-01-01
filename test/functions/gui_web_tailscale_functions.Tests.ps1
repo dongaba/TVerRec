@@ -53,11 +53,11 @@ esac
 
 	# 要求を送り、GUIの側で処理して、応答を返す
 	function script:Invoke-TestHttp {
-		Param ([Int]$Port, [String]$Path = '/', [Hashtable]$Headers = @{}, [String]$Method = 'GET', [String]$Body = '{}')
+		Param ([Int]$Port, [String]$Path = '/', [Hashtable]$Headers = @{}, [String]$Method = 'GET', [String]$Body = '{}', [Switch]$NoClientHeader)
 		$handler = [System.Net.Http.HttpClientHandler]@{ UseProxy = $false ; UseCookies = $false ; AllowAutoRedirect = $false }
 		$client = [System.Net.Http.HttpClient]::new($handler)
 		$request = [System.Net.Http.HttpRequestMessage]::new($Method, ('http://127.0.0.1:{0}{1}' -f $Port, $Path))
-		if ($Method -eq 'POST') { $request.Content = [System.Net.Http.StringContent]::new($Body, [System.Text.Encoding]::UTF8, 'application/json') ; $request.Headers.Add('X-TVerRec', '1') }
+		if ($Method -eq 'POST') { $request.Content = [System.Net.Http.StringContent]::new($Body, [System.Text.Encoding]::UTF8, 'application/json') ; if (!$NoClientHeader) { $request.Headers.Add('X-TVerRec', '1') } }
 		foreach ($key in $Headers.Keys) { $request.Headers.TryAddWithoutValidation($key, [String]$Headers[$key]) | Out-Null }
 		try {
 			$task = $client.SendAsync($request)
@@ -70,8 +70,8 @@ esac
 	}
 	# Tailscaleを通って届いた要求
 	function script:Invoke-TestPeer {
-		Param ([String]$Path = '/', [String]$Address = '100.64.0.2', [Hashtable]$Headers = @{}, [String]$Method = 'GET', [String]$Body = '{}')
-		return (Invoke-TestHttp -Port $script:webRemotePort -Path ('/{0}{1}' -f $script:webRemoteSaved.Secret, $Path) -Headers (@{ Host = 'mini.example.ts.net' ; 'X-Forwarded-For' = $Address } + $Headers) -Method $Method -Body $Body)
+		Param ([String]$Path = '/', [String]$Address = '100.64.0.2', [Hashtable]$Headers = @{}, [String]$Method = 'GET', [String]$Body = '{}', [Switch]$NoClientHeader)
+		return (Invoke-TestHttp -Port $script:webRemotePort -Path ('/{0}{1}' -f $script:webRemoteSaved.Secret, $Path) -Headers (@{ Host = 'mini.example.ts.net' ; 'X-Forwarded-For' = $Address } + $Headers) -Method $Method -Body $Body -NoClientHeader:$NoClientHeader)
 	}
 }
 
@@ -414,6 +414,32 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$remote.url | Should -Be 'https://mini.example.ts.net/mcp'
 			$remote.config | Should -BeNullOrEmpty
 			$remote.command | Should -BeNullOrEmpty
+		}
+
+		It 'ほかの端末のAIごとに、URLを入れた設定を返すこと' {
+			$url = 'https://mini.example.ts.net/mcp'
+			$messages = Get-Content -Path (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json
+			$remotes = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/mcp' -Headers $script:tsLocal).Data.remotes
+			foreach ($item in $remotes) {
+				$item.text | Should -Match ('{0}("|\s|\z)' -f [Regex]::Escape($url)) -Because $item.id
+				foreach ($lang in 'ja-JP', 'en-US') { foreach ($key in 'McpAi', 'McpHint') { $messages.$lang.($key + $item.id) | Should -Not -BeNullOrEmpty -Because $item.id } }
+			}
+			$mac = ($remotes.Where({ $_.id -eq 'ClaudeMac' })[0].text | ConvertFrom-Json).mcpServers.tverrec
+			$mac.command | Should -Be '/bin/zsh'
+			$mac.args | Should -Be @('-lc', ('export PATH=$PATH:/opt/homebrew/bin:/usr/local/bin; exec npx -y mcp-remote@0.1.38 {0}' -f $url))
+			$windows = ($remotes.Where({ $_.id -eq 'ClaudeWindows' })[0].text | ConvertFrom-Json).mcpServers.tverrec
+			$windows.command | Should -Be 'cmd'
+			$windows.args | Should -Be @('/c', 'npx', '-y', 'mcp-remote@0.1.38', $url)
+		}
+
+		It 'AIに設定したURLの最後の「/mcp」が抜けていたら、<Path>への要求に、直し方を返すこと' -ForEach @(
+			@{ Path = '/' }
+			@{ Path = '/mcp/' }
+		) {
+			$answer = Invoke-TestPeer -Path $Path -Method 'POST' -NoClientHeader
+			$answer.Status | Should -Be 403
+			$answer.Data.error.message | Should -Be $script:msg.McpPathMissing
+			(Get-WebRemoteDeviceList).pending | Should -BeNullOrEmpty
 		}
 	}
 }

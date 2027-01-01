@@ -2689,6 +2689,13 @@ async function openRemote() {
 }
 
 // ---------------------------------------------------------------- AIとつなぐ
+// 選んだAIに設定する内容
+function showMcpSetup(remotes) {
+	const item = remotes.find((remote) => remote.id === $('mcpPick').value);
+	$('mcpHint').textContent = label(`McpHint${item.id}`);
+	$('mcpSetup').replaceChildren(copyRow(item.text, label(`McpAi${item.id}`), 'McpCopy'));
+}
+
 async function openMcp() {
 	try {
 		const data = await api('GET', '/api/mcp');
@@ -2696,7 +2703,14 @@ async function openMcp() {
 		$('mcpConfig').replaceChildren(...(data.config ? [copyRow(data.config, label('McpLocalTitle'), 'McpCopy')] : []));
 		$('mcpCommand').replaceChildren(...(data.command ? [copyRow(data.command, label('McpLocalTitle'), 'McpCopy')] : []));
 		$('mcpRemoteText').textContent = label(data.url ? 'McpRemoteText' : 'McpRemoteOff');
-		$('mcpUrl').replaceChildren(...(data.url ? [remoteUrlRow(data.url)] : []));
+		$('mcpRemoteSetup').hidden = !data.url;
+		if (data.url) {
+			const chosen = $('mcpPick').value;
+			$('mcpPick').replaceChildren(...data.remotes.map(({ id }) => el('option', { value: id, textContent: label(`McpAi${id}`) })));
+			if (chosen) $('mcpPick').value = chosen;
+			$('mcpPick').onchange = () => showMcpSetup(data.remotes);
+			showMcpSetup(data.remotes);
+		}
 		$('dlgMcp').showModal();
 	} catch (error) { showMessage(error.message); }
 }

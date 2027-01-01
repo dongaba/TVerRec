@@ -378,6 +378,28 @@ test('視聴済みの番組を選んで、移動先へ移せること', async ()
 	await page.context().close();
 });
 
+test('「AIとつなぐ」で、ほかの端末のAIを選ぶと、そのAIに設定する内容に変わること', async () => {
+	const page = await openPage();
+	// Tailscaleがないところでも確かめられるように、TVerRecの返事だけを差し替える
+	const url = 'https://mini.example.ts.net/mcp';
+	const answer = { config: '{}', command: 'pwsh', url, remotes: [{ id: 'ClaudeMac', text: `{\n  "url": "${url}"\n}` }, { id: 'Muse', text: `URL: ${url}\n` }, { id: 'ChatGpt', text: url }] };
+	await page.route('**/api/mcp', (route) => route.fulfill({ json: answer }));
+	await page.click('#btnMcp');
+	assert.match(await page.inputValue('#mcpSetup textarea'), /^\{\n {2}"url"/);
+	assert.match(await page.textContent('#mcpHint'), /claude_desktop_config\.json/);
+	await page.selectOption('#mcpPick', { label: 'ChatGPT デスクトップアプリ' });
+	assert.equal(await page.inputValue('#mcpSetup input'), url);
+	assert.match(await page.textContent('#mcpHint'), /Streamable HTTP/);
+	// ほかの端末から開けるようにしていなければ、選ぶところも出さない
+	await page.click('#dlgMcp button[type=submit]');
+	answer.url = '';
+	answer.remotes = [];
+	await page.click('#btnMcp');
+	await page.waitForSelector('#dlgMcp[open]');
+	assert.equal(await page.isVisible('#mcpPick'), false);
+	await page.context().close();
+});
+
 test('画面で、スクリプトのエラーが起きていないこと', () => {
 	assert.deepEqual(pageErrors, []);
 });

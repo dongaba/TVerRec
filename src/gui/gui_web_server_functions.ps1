@@ -326,6 +326,8 @@ function Invoke-WebRequestHandler {
 	$isRemote = [Boolean]$Request.RemoteHost
 	# AI専用の窓口。画面とは別の方法で、相手を確かめる
 	if ($path -ceq '/mcp') { return (Invoke-WebMcpRequest -Request $Request) }
+	# AIに設定したURLの、最後の「/mcp」が抜けているとき。画面からの要求には、独自のヘッダーが付く。401や404を返すと、AIのアプリがログインなどの別の方法を試して、原因が分かりにくくなる
+	if (($method -eq 'POST') -and ($path -cin '/', '/mcp/') -and !$Request.ClientHeader) { return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$script:msg.McpPathMissing)) }
 
 	# 起動時に開くURL(合言葉付き)。合言葉をCookieに移して、合言葉のないURLに移動させる(合言葉を、アドレスバーや履歴に残さない)
 	if (($method -eq 'GET') -and ($path -eq '/') -and $Request.Query.ContainsKey('token')) {
