@@ -515,7 +515,7 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data $result)
 		}
-		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1') -Rebuild:(!$isVideoOnly -and ([String]$Request.Query['rebuild'] -eq '1')))) }
+		'GET /api/videos' { return (New-WebJsonResponse -Data (Get-WebVideoState -Refresh:([String]$Request.Query['refresh'] -eq '1') -Rebuild:(!$isVideoOnly -and ([String]$Request.Query['rebuild'] -eq '1')) -WithRoot:(!$isVideoOnly))) }
 		'GET /api/videos/list' { return (New-WebVideoListResponse) }
 		'GET /api/videos/details' { return (New-WebVideoDetailResponse) }
 		'GET /api/videos/search' { return (New-WebJsonResponse -Data @{ ids = @(Find-WebVideoText -Text ([String]$Request.Query['text'])) }) }
@@ -650,7 +650,9 @@ function Invoke-WebRequestHandler {
 		}
 		'POST /api/exit' {
 			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }
-			if ($script:webRunning) { return (New-WebJsonResponse -Status 409 -Data @{ error = 'busy' }) }
+			if ($script:webRunning) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebBusyExit }) }
+			# 途中で終了すると、移動している番組のコピーが、途中で止まる
+			if (Test-WebVideoMoving) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebMoveExit }) }
 			$script:webExitRequested = $true
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}

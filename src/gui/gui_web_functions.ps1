@@ -424,7 +424,7 @@ function Get-WebStateData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff、proposals(確認を待っている、AIからの提案の数)、connections(つないでいる端末とAIの数)。
+			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff、proposals(確認を待っている、AIからの提案の数)、connections(つないでいる端末とAIの数)、moving(視聴済みの番組を移動している途中かどうか)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -460,6 +460,7 @@ function Get-WebStateData {
 		powerOff    = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
 		proposals   = $script:webProposals.Count
 		connections = Get-WebConnectionCount -Self $Self
+		moving      = Test-WebVideoMoving
 		notices     = @(Get-WebNotice)
 	}
 }

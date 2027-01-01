@@ -315,6 +315,15 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			(Invoke-TestPeer -Path '/api/videos?rebuild=1').Data.rebuild | Should -BeTrue
 		}
 
+		It '「番組を見る」だけの端末には、保存先の場所を渡さないこと' {
+			Mock Get-WebVideoState { @{ withRoot = [Boolean]$WithRoot } }
+			Invoke-TestPeer | Out-Null
+			(Set-TestRight -Body '{"id":"nPad","video":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos').Data.withRoot | Should -BeFalse
+			(Set-TestRight -Body '{"id":"nPad","all":true}').Status | Should -Be 200
+			(Invoke-TestPeer -Path '/api/videos').Data.withRoot | Should -BeTrue
+		}
+
 		It '許可したあとも変えられて、すぐに反映され、許可した日は変わらないこと' {
 			Invoke-TestPeer @script:tsMcp | Out-Null
 			(Set-TestRight -Body '{"id":"nPad","ai":true}').Status | Should -Be 200

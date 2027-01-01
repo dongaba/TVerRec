@@ -14,6 +14,8 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	# 見た記録を書くときに使う、ロックと追記の関数
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/common_power_functions.ps1')
+	$script:preventSleep = $false
 	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 
@@ -120,6 +122,24 @@ Describe '番組の一覧' {
 
 	It 'ファイルの場所を、画面に渡さないこと' {
 		(ConvertTo-Json -InputObject (Wait-TestVideoList) -Depth 5) | Should -Not -Match ([Regex]::Escape($script:tvRoot))
+	}
+
+	It '保存先の場所は、求めたときだけ返すこと' {
+		Wait-TestVideoList | Out-Null
+		(Get-WebVideoState).roots | Should -BeNullOrEmpty
+		(Get-WebVideoState -WithRoot).roots | Should -Be $script:webVideoRoots
+	}
+
+	It '番組のフォルダが入っているフォルダを、保存先の中での場所で返すこと' {
+		foreach ($path in 'ジャンル/2026/番組B/番組B.mp4', 'ジャンル/番組C/番組C.mp4', '直下.mp4') {
+			New-Item -ItemType Directory -Path (Split-Path -Parent (Join-Path $script:tvRoot "save/$path")) -Force | Out-Null
+			[System.IO.File]::WriteAllText((Join-Path $script:tvRoot "save/$path"), 'x')
+		}
+		$items = (Wait-TestVideoList).items
+		$items.Where({ $_.name -eq '番組B' })[0].parent | Should -Be 'ジャンル/2026'
+		$items.Where({ $_.name -eq '番組C' })[0].parent | Should -Be 'ジャンル'
+		$items.Where({ $_.name -eq '番組A 第1話' })[0].parent | Should -Be ''
+		$items.Where({ $_.name -eq '直下' })[0].parent | Should -Be ''
 	}
 
 	It '更新するまでは前の一覧を返し、更新すると、増えた番組が入ること' {
@@ -386,7 +406,7 @@ Describe '番組の一覧' {
 		$reader = [System.IO.StreamReader]::new([System.IO.Compression.GZipStream]::new([System.IO.MemoryStream]::new($index.Bytes), [System.IO.Compression.CompressionMode]::Decompress))
 		$item = ($reader.ReadToEnd() | ConvertFrom-Json)[0]
 		$item.place | Should -Be 0
-		$item.group | Should -Be 'ドラマ'
+		$item.parent | Should -Be 'ドラマ'
 	}
 
 	It '保存先がドライブの一番上(「V:\」)でも、保存先とフォルダが分かること(Windows)' -Skip:(-not $IsWindows) {
@@ -397,7 +417,7 @@ Describe '番組の一覧' {
 		$reader = [System.IO.StreamReader]::new([System.IO.Compression.GZipStream]::new([System.IO.MemoryStream]::new($index.Bytes), [System.IO.Compression.CompressionMode]::Decompress))
 		$item = ($reader.ReadToEnd() | ConvertFrom-Json)[0]
 		$item.place | Should -Be 0
-		$item.group | Should -Be 'ドラマ'
+		$item.parent | Should -Be 'ドラマ'
 	}
 
 	It '一覧を残せなくても、一覧は返すこと' {
@@ -503,15 +523,6 @@ Describe '番組の長さと説明文' {
 		$lock = [System.IO.File]::Open($script:videoDetailFilePath, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 		try { Wait-TestDetail } finally { $lock.Dispose() }
 		$script:webVideoDetail.Found[(& $script:tvDetailId '番組A 第1話')][0] | Should -Be 1500
-	}
-
-	It '番組を分けているフォルダを返すこと(番組のフォルダそのものは、含めない)' {
-		New-Item -ItemType Directory -Path (Join-Path $script:tvRoot 'save/ドラマ/2025年/番組B') -Force | Out-Null
-		[System.IO.File]::WriteAllText((Join-Path $script:tvRoot 'save/ドラマ/2025年/番組B/番組B.mp4'), 'x')
-		$items = (Wait-TestVideoList).items
-		$items.Where({ $_.name -eq '番組B' })[0].group | Should -Be 'ドラマ'
-		$items.Where({ $_.name -eq '番組A 第1話' })[0].group | Should -Be ''
-		$items.Where({ $_.name -eq '新しい番組' })[0].group | Should -Be ''
 	}
 }
 
@@ -688,6 +699,27 @@ Describe '視聴済みの番組の移動' {
 		(Get-WebMovePlan).groups.Count | Should -Be 0
 	}
 
+	It '移動が終わるまで、スリープを防ぐこと。ほかの処理が動いていれば、移動が終わっても続けること' {
+		Mock Start-SleepPrevention {}
+		Mock Stop-SleepPrevention {}
+		$script:preventSleep = $true
+		$script:webRunning = 'btnBulk'
+		try {
+			Add-TestWatched -Path '番組A/番組A 第2話.mp4'
+			Add-TestWatched -Path '番組C/番組C.ts'
+			Wait-TestVideoList | Out-Null
+			$plan = Get-WebMovePlan
+			Start-WebVideoMove -Item @(@{ id = $plan.groups[0].videos[0].id ; folder = $plan.groups[0].matches[0].path }) | Should -Be 200
+			Should -Invoke Start-SleepPrevention -Times 1 -Exactly
+			Wait-TestMove | Out-Null
+			Should -Invoke Stop-SleepPrevention -Times 0 -Exactly
+			$script:webRunning = ''
+			Start-WebVideoMove -Item @(@{ id = $plan.groups[1].videos[0].id ; folder = $plan.parents[0].path }) | Should -Be 200
+			Wait-TestMove | Out-Null
+			Should -Invoke Stop-SleepPrevention -Times 1 -Exactly
+		} finally { $script:preventSleep = $false ; $script:webRunning = '' }
+	}
+
 	It '一覧を作ったあとで、同じ名前のファイルが移動先にできていたら、上書きしないこと' {
 		Add-TestWatched -Path '番組A/番組A 第2話.mp4'
 		Wait-TestVideoList | Out-Null
@@ -725,6 +757,7 @@ Describe '視聴済みの番組の移動' {
 			$state.doneBytes | Should -Be 200
 			($state.endAt - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) / 1000 | Should -BeGreaterThan 55
 			($state.endAt - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) / 1000 | Should -BeLessThan 65
+			(Get-WebStateData).moving | Should -BeTrue -Because 'どの画面でも、移動中と分かるようにする'
 			$script:webVideoMove.StartedAt = [DateTimeOffset]::UtcNow
 			(Get-WebMoveState).endAt | Should -Be 0 -Because '始めてすぐは、見込みがあてにならない'
 		} finally { $script:webVideoMove = $null }
@@ -741,7 +774,7 @@ Describe '視聴済みの番組の移動' {
 		Start-WebVideoMove -Item @(@{ id = $id ; folder = $script:tvSave }) | Should -Be 400 -Because '同じ名前のフォルダがあれば、そこにしか移動しない'
 		Start-WebVideoMove -Item @(@{ id = $items.Where({ $_.name -eq '番組A 検証前' })[0].id ; folder = $matched }) | Should -Be 400
 		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir '番組A/番組A 第2話.mp4') | Should -BeTrue
-		Mock Get-WebMoveState { [Ordered]@{ moving = $true } }
+		Mock Test-WebVideoMoving { $true }
 		Start-WebVideoMove -Item @(@{ id = $id ; folder = $matched }) | Should -Be 409
 	}
 }

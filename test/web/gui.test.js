@@ -370,7 +370,14 @@ test('視聴済みの番組を選んで、移動先へ移せること', async ()
 	await page.waitForSelector('#moveStart:not([hidden])');
 	// 移動先が決まっていない番組は、置く場所を選ぶまで、移動しない
 	assert.match(await page.textContent('#moveStart'), /1本/);
+	// たたんだままでも、移動先を選べる
+	const other2 = page.locator('.pick-group', { hasText: other });
+	await other2.locator('summary span').click();
+	await other2.locator('select').click();
+	assert.equal(await other2.locator('.pick-item').isVisible(), false);
+	await page.keyboard.press('Escape');
 	await page.selectOption('#moveBody select', { label: 'save/ドラマ/新しい番組' });
+	assert.equal(await other2.locator('.pick-item').isVisible(), false);
 	assert.match(await page.textContent('#moveStart'), /2本を移動する\(0\.0 GB\)/);
 	// 移動元と移動先の場所を、フォルダの名前まで表示する
 	const text = await page.textContent('#moveBody');
@@ -385,6 +392,18 @@ test('視聴済みの番組を選んで、移動先へ移せること', async ()
 	await group.locator('summary input').click();
 	await page.click('#moveExpand');
 	assert.equal(await group.locator('.pick-item').isVisible(), true);
+	// 番組の一覧が変わっていて断られたら、選んだ内容を残して一覧を新しくし、理由をボタンのすぐ上に出す
+	await group.locator('.pick-item input').uncheck();
+	await page.route('**/api/videos/move', (route) => route.fulfill({ status: 400, json: { error: '一覧が変わった' } }));
+	const isRefreshed = page.waitForResponse(/videos\/move\?plan=1/);
+	await page.click('#moveStart');
+	await isRefreshed;
+	await page.waitForFunction(() => document.getElementById('moveStart').textContent.includes('1本'));
+	assert.equal(await page.textContent('#moveError'), '一覧が変わった');
+	assert.equal(await page.inputValue('#moveBody select'), path.join(root, 'save', 'ドラマ'));
+	assert.equal(await group.locator('.pick-item input').isChecked(), false);
+	await page.unroute('**/api/videos/move');
+	await group.locator('.pick-item input').check();
 	// 途中の進み具合は、TVerRecの返事を差し替えて確かめる
 	let isMoving = true;
 	await page.route('**/api/videos/move', async (route) => {
@@ -398,14 +417,58 @@ test('視聴済みの番組を選んで、移動先へ移せること', async ()
 	assert.match(await page.textContent('#moveNote'), /移動元: FROM\n移動先: TO/);
 	assert.match(await page.textContent('#videoMove'), /移動中\(1\/2本\)/);
 	assert.equal(await page.locator('#videoMove.btn-primary').count(), 1, '移動中は、目立つ色にする');
+	// 「番組を見る」を閉じても、ページを開き直しても、移動中と分かる。終了はできない
+	await page.route('**/api/state*', async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...await response.json(), moving: isMoving } }); });
+	await page.click('#dlgMove button[type=submit]');
+	assert.equal(await page.isVisible('#btnMoving'), false, '「番組を見る」では、右上のボタンだけに表示する');
+	await page.click('#videoClose');
+	assert.match(await page.textContent('#btnMoving'), /移動中\(1\/2本\) · 残り約10分/);
+	assert.equal(await page.isDisabled('#btnExit'), true);
+	assert.match(await page.getAttribute('#btnExit', 'title'), /移動が終わるまで/);
+	await page.reload();
+	await page.click('#btnMoving');
+	await page.waitForSelector('#moveProgress:not([hidden])');
 	isMoving = false;
 	await page.waitForFunction(() => document.getElementById('moveNote').textContent.includes('2本を移動しました'));
 	assert.equal(await page.isVisible('#moveProgress'), false);
 	assert.match(await page.textContent('#videoMove'), /視聴済みを移動する/);
 	assert.equal(await page.locator('#videoMove.btn-primary').count(), 0);
+	assert.equal(await page.isVisible('#btnMoving'), false);
+	assert.equal(await page.isDisabled('#btnExit'), false);
 	assert.ok(fs.existsSync(path.join(root, 'save', '移動の番組', `${name}.mp4`)));
 	assert.ok(fs.existsSync(path.join(root, 'save', 'ドラマ', '新しい番組', `${other}.mp4`)));
 	assert.ok(!fs.existsSync(path.join(root, 'download', '移動の番組', `${name}.mp4`)));
+	await page.context().close();
+});
+
+test('番組の一覧を、フォルダの構成のとおりに並べて、たためること', async () => {
+	const name = 'ツリーの番組 2026年04月05日放送 Ep01 第1話';
+	const folder = path.join(root, 'save', 'アニメ', '2026', 'ツリーの番組');
+	fs.mkdirSync(folder, { recursive: true });
+	fs.writeFileSync(path.join(folder, `${name}.mp4`), 'x');
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.waitForFunction(() => !document.getElementById('videoRefresh').disabled);
+	await page.click('#videoRefresh');
+	await page.waitForFunction((text) => !document.getElementById('videoRefresh').disabled && document.getElementById('videoList').textContent.includes(text), name);
+	await page.click('[data-sort=folder]');
+	// 前のテストで、saveとdownloadの両方に番組があるときも、ないときもある
+	const open = async (text) => { const details = page.locator(`#videoList details:has(> summary span:text-is("${text}"))`); if (await details.getAttribute('open') === null) await details.locator('> summary').click(); return details; };
+	for (const text of ['save', 'アニメ', '2026', 'ツリーの番組']) await open(text);
+	const branch = page.locator('#videoList details:has(> summary span:text-is("ツリーの番組")) > .video-branch');
+	assert.equal(await branch.locator('.video-path').textContent(), folder);
+	await branch.locator('.video-item').click();
+	assert.equal(await page.textContent('#videoPath'), folder);
+	// 一覧が新しくなっても、開いたフォルダは開いたまま
+	await page.evaluate(() => showVideos(true));
+	assert.equal(await branch.locator('.video-item').isVisible(), true);
+	await page.click('#videoCollapse');
+	assert.equal(await page.locator('#videoList .video-item:visible').count(), 0);
+	await page.click('[data-sort=series]');
+	await open('ツリーの番組');
+	assert.equal(await branch.locator('.video-path').textContent(), folder);
+	await page.click('[data-sort=new]');
+	assert.equal(await page.isVisible('#videoCollapse'), false);
 	await page.context().close();
 });
 

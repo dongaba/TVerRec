@@ -69,6 +69,7 @@
 		<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
 		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
 		<button type="button" class="btn btn-primary" id="btnProposal" hidden></button>
+		<button type="button" class="btn btn-primary" id="btnMoving" hidden></button>
 		<button type="button" class="btn" id="btnConnection" hidden></button>
 		<button type="button" class="btn" id="btnMcp" data-label="McpOpen" hidden></button>
 		<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
@@ -209,6 +210,7 @@
 		<p class="video-blank" id="videoBlank" data-label="WebVideoChoose"></p>
 		<h3 id="videoName"></h3>
 		<p class="video-note" id="videoNote"></p>
+		<p class="video-path" id="videoPath"></p>
 		<button type="button" class="btn video-watched" id="videoWatched" hidden></button>
 		<label class="video-caption" id="videoCaption" hidden><span data-label="WebVideoCaption"></span><select id="videoCaptionLang"></select></label>
 		<section class="video-chapters" id="videoHighlights" hidden>
@@ -236,9 +238,11 @@
 			<div class="theme-switch" id="videoSort" role="group" data-aria-label="WebVideoSort">
 				<button type="button" data-sort="new" data-label="WebVideoSortNew" aria-pressed="true"></button>
 				<button type="button" data-sort="series" data-label="WebVideoSortSeries" aria-pressed="false"></button>
+				<button type="button" data-sort="folder" data-label="WebVideoSortFolder" aria-pressed="false"></button>
 				<button type="button" data-sort="list" data-label="WebWatchList" aria-pressed="false" id="videoSortList" hidden></button>
 			</div>
 			<button type="button" class="btn btn-small" id="videoFilterOpen" aria-expanded="false" aria-controls="videoFilters"></button>
+			<button type="button" class="btn btn-small" id="videoCollapse" data-icon="only" data-label="WebSettingCollapseAll" hidden></button>
 			<span class="video-count" id="videoCount" role="status"></span>
 			<button type="button" class="btn btn-small" id="videoRefresh" data-label="WebVideoRefresh"></button>
 			<button type="button" class="btn btn-small" id="videoRebuild" data-label="WebVideoRebuild"></button>
@@ -561,6 +565,7 @@
 			<button type="button" class="btn btn-small" id="moveCollapse" data-label="WebSettingCollapseAll"></button>
 		</div>
 		<div id="moveBody" class="proposal-list"></div>
+		<p id="moveError" class="pick-error" role="alert"></p>
 		<div class="dialog-buttons">
 			<button type="submit" class="btn" data-label="WebWizardClose"></button>
 			<button type="button" class="btn btn-primary" id="moveStart" hidden></button>

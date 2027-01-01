@@ -181,6 +181,8 @@ try {
 		Start-WebLoopIfDue
 		# 先に保存するよう頼まれた番組があれば、保存を始める
 		Start-WebSaveIfDue
+		# 番組の移動が終わっていれば、結果を実行ログに残す(画面を閉じていても残す)
+		Test-WebVideoMoving | Out-Null
 		# 「終わったらPCの電源を切る」が選ばれていて、時間になっていれば、電源を切る
 		Invoke-WebPowerOffIfDue
 		# 届いている要求を処理する(届いていなければ、少しだけ待つ)

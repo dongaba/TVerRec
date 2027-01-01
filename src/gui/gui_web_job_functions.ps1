@@ -132,7 +132,8 @@ function Update-WebJobState {
 	if ($script:webForceStopRequested) { $script:webStatusKey = 'ProcessForceStopped' ; $script:webStatusKind = 'stopped' }
 	elseif ($jobState -eq 'Failed') { $script:webStatusKey = 'WebProcessFailed' ; $script:webStatusKind = 'failed' }
 	else { $script:webStatusKey = 'ProcessCompleted' ; $script:webStatusKind = 'completed' }
-	Stop-SleepPrevention
+	# 番組を移動している途中なら、移動が終わるまで、スリープの防止を続ける
+	if (!(Test-WebVideoMoving)) { Stop-SleepPrevention }
 	if ($script:webPowerOff) {
 		# 強制停止したときは、続けてPCを使うとみなして、電源を切らない
 		if ($script:webForceStopRequested) { Set-WebPowerOff -Enabled $false | Out-Null }
@@ -280,6 +281,8 @@ function Invoke-WebPowerOffIfDue {
 	[OutputType([Void])]
 	Param ()
 	if (($null -eq $script:webPowerOffAt) -or ([DateTime]::UtcNow -lt $script:webPowerOffAt) -or $script:webRunning) { return }
+	# 番組を移動している途中なら、終わるまで待つ
+	if (Test-WebVideoMoving) { return }
 	Set-WebPowerOff -Enabled $false | Out-Null
 	Add-WebLog -Text ([String]$script:msg.WebPowerOffNow)
 	$reason = Invoke-ComputerPowerOff

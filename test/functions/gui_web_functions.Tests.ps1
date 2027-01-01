@@ -615,6 +615,26 @@ Describe '処理の起動・監視・停止' {
 		$script:webExitRequested | Should -BeTrue
 	}
 
+	It '番組を移動している途中は、終了も、電源を切ることもせず、スリープの防止も続けること' {
+		Set-StrictMode -Version Latest
+		Mock Stop-SleepPrevention {}
+		Mock Invoke-ComputerPowerOff {}
+		Mock Test-WebVideoMoving { $true }
+		$answer = Invoke-TestWebApi -Method 'POST' -Path '/api/exit'
+		$answer.Status | Should -Be 409
+		$answer.Data.error | Should -Be $script:msg.WebMoveExit
+		$script:webExitRequested | Should -BeFalse
+		Start-WebJob -Name 'btnOk' | Out-Null
+		Wait-TestWebJob
+		Should -Invoke Stop-SleepPrevention -Times 0 -Exactly
+		$script:webPowerOffAt = [DateTime]::UtcNow.AddSeconds(-1)
+		Invoke-WebPowerOffIfDue
+		Should -Invoke Invoke-ComputerPowerOff -Times 0 -Exactly
+		Mock Test-WebVideoMoving { $false }
+		Invoke-WebPowerOffIfDue
+		Should -Invoke Invoke-ComputerPowerOff -Times 1 -Exactly
+	}
+
 	It '終了処理で、実行中の処理を止めて片付けること' {
 		Set-StrictMode -Version Latest
 		Start-WebJob -Name 'btnSlow' | Out-Null
