@@ -259,7 +259,7 @@
 			<button type="button" class="btn btn-small" id="videoRebuild" data-label="WebVideoRebuild"></button>
 		</div>
 		<div class="video-filters" id="videoFilters" hidden></div>
-		<p class="video-status" id="videoStatus" hidden></p>
+		<p class="video-status is-busy" id="videoStatus" hidden></p>
 		<div class="video-watchlist" id="videoWatchList" hidden>
 			<div class="video-chapters-head">
 				<h4 id="videoWatchListName"></h4>
@@ -567,7 +567,7 @@
 		<h3 data-label="WebMoveOpen"></h3>
 		<p data-label="WebMoveText"></p>
 		<div id="moveProgress" class="work-progress" hidden>
-			<span id="moveProgressText"></span>
+			<span id="moveProgressText" class="is-busy"></span>
 			<progress id="moveProgressBar" max="1" value="0" aria-labelledby="moveProgressText"></progress>
 		</div>
 		<p id="moveNote" role="status"></p>

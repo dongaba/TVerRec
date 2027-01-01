@@ -253,6 +253,36 @@ test('スマートフォンの幅では、実行中の状態を、処理の名�
 	await page.context().close();
 });
 
+test('裏の処理を待つ間は、押したボタンと案内に、動いている印を出し、終わると消すこと', async () => {
+	const page = await openPage();
+	const busy = () => page.locator('.is-busy:visible').evaluateAll((items) => items.map((item) => item.id));
+	let release;
+	const hold = async (route) => { await new Promise((resolve) => { release = resolve; }); await route.continue(); };
+	// 返事が遅いときだけ、押したボタンに出す
+	await page.route('**/api/settings', hold);
+	await page.click('#btnSetting');
+	assert.deepEqual(await busy(), []);
+	await page.waitForSelector('#btnSetting.is-busy');
+	release();
+	await page.waitForSelector('#viewSetting:not([hidden])');
+	assert.equal(await page.locator('#btnSetting.is-busy').count(), 0);
+	await page.click('#btnCancel');
+	// 統計は、集計の案内と、中身の仮の枠に出す。タブには出さない
+	await page.route('**/api/stats*', hold);
+	await page.click('#btnStats');
+	await page.waitForTimeout(400);
+	assert.deepEqual(await busy(), ['statsNote', 'statsBody']);
+	release();
+	await page.waitForFunction(() => document.getElementById('statsBody').childElementCount > 0);
+	assert.deepEqual(await busy(), []);
+	// 失敗したときも、消える
+	await page.unroute('**/api/stats*');
+	await page.route('**/api/stats*', (route) => route.abort());
+	await page.click('#statsPeriod [data-period=all]');
+	await page.waitForFunction(() => !document.querySelector('#statsBody.is-busy'));
+	await page.context().close();
+});
+
 test('配色を切り替えられること', async () => {
 	const page = await openPage();
 	// アイコンだけを表示し、名前は、マウスを乗せたときの説明と、読み上げ用の名前で伝える
