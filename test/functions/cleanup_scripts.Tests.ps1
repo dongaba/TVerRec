@@ -118,6 +118,13 @@ Describe 'move_video.ps1' {
 		} else { @(& $getNames 'down/同名の番組').Count | Should -Be 5 }
 		@($output -match '同名のフォルダが複数').Count | Should -Be 1
 	}
+	It '番組IDの付いたフォルダの番組は、同じ番組IDの付いた移動先にだけ移動すること' {
+		foreach ($name in '番組 (sraaaa1111)', '番組 (srbbbb2222)', '番組 (srcccc3333)') { New-TestVideo ('down/{0}/a.mp4' -f $name) }
+		foreach ($dir in 'save/Drama/番組 (sraaaa1111)', 'save/Anime/番組 (srbbbb2222)', 'save/番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+		Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save')) | Out-Null
+		foreach ($path in 'save/Drama/番組 (sraaaa1111)/a.mp4', 'save/Anime/番組 (srbbbb2222)/a.mp4', 'down/番組 (srcccc3333)/a.mp4') { Test-Path -LiteralPath (Join-Path $script:sandbox $path) | Should -BeTrue }
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'save/番組')).Count | Should -Be 0
+	}
 	It '退避した番組を移動せず、移動先の退避用のフォルダへも移動しないこと' {
 		New-TestVideo 'down/番組/a.mp4'
 		New-TestVideo 'down/.tverrec_trash/20990101_000000/別の番組/b.mp4'
@@ -268,7 +275,7 @@ Describe 'download_single.ps1' {
 		Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/download_single.ps1') -Raw | Should -Not -Match 'Windows\.Forms'
 	}
 	It 'ブラウザー版GUIからは、URLを付けて始められたらそのURLを使い、そのあとは画面の入力を待って、待つ間にダウンロードが終われば通知すること' {
-		$bridge = [PSCustomObject]@{ Pending = $false ; Queue = [Collections.Concurrent.ConcurrentQueue[String]]::new() ; PendingSeen = $false ; ToastCount = 0 }
+		$bridge = [PSCustomObject]@{ Pending = $false ; Finished = $false ; Queue = [Collections.Concurrent.ConcurrentQueue[String]]::new() ; PendingSeen = $false ; ToastCount = 0 }
 		$bridge.Queue.Enqueue("https://tver.jp/episodes/epone`nhttps://tver.jp/episodes/eptwo")
 		$global:tvTestBridge = $bridge
 		$global:tvTestSleepCount = 0
@@ -283,6 +290,7 @@ Describe 'download_single.ps1' {
 		@($output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST|ERROR) ' }) -replace '^TOAST .*', 'TOAST') | Should -Be @('DOWNLOAD epone', 'DOWNLOAD eptwo')
 		$bridge.ToastCount | Should -Be 1
 		$bridge.PendingSeen | Should -BeTrue
+		$bridge.Finished | Should -BeTrue
 		$bridge.Pending | Should -BeFalse
 	}
 	It 'TVerのURLから番組が分からないときは警告し、ダウンロード先がなければ、理由を表示して終わること' {
@@ -438,7 +446,7 @@ Describe 'loop.ps1' {
 			'function Remove-UnMovedTempFile { Write-Host ''STEP trash'' }'
 			'function Optimize-HistoryFile { Write-Host ''STEP validate'' }'
 			'function Test-WorkStopRequested { [Bool](Get-Variable -Name tvTestStop -Scope Global -ValueOnly -ErrorAction SilentlyContinue) }'
-			'function Wait-SaveRequest { Param ($Seconds) ; Write-Host (''WAIT {0}'' -f $Seconds) ; $global:tvTestWait++ ; if ($global:tvTestWait -ge 3) { $global:tvTestStop = $true } }'
+			'function Wait-SaveRequest { Param ($Seconds) ; Write-Host (''WAIT {0}'' -f $Seconds) ; $global:tvTestWait++ ; if ($global:tvTestWait -ge $global:tvTestWaitMax) { $global:tvTestStop = $true } }'
 			'function Set-WorkProgress { Param ($Text, $WaitSec) ; if ($WaitSec) { Write-Host (''PROGRESS {0}'' -f $WaitSec) } }'
 		)
 	}
@@ -446,20 +454,23 @@ Describe 'loop.ps1' {
 		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		foreach ($dir in 'app', 'down', 'work', 'save') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
 	}
-	AfterEach { Remove-Variable -Name tvTestStop, tvTestWait -Scope Global -ErrorAction SilentlyContinue }
-	It 'ダウンロード、不要なファイルの削除、検証、移動の順に実行し、設定した時間を1分ずつに分けて待ち、残り時間を分で表示すること(<Setting>)' -ForEach @(
-		@{ Setting = '$script:loopIntervalMin = 3' ; Progress = 180 ; FirstWait = 60 ; Texts = '3分', '2分', '1分' }
-		@{ Setting = '$script:loopIntervalMin = 2.5' ; Progress = 150 ; FirstWait = 30 ; Texts = '3分', '2分', '1分' }
-		@{ Setting = '$script:loopCycle = 3720 # 以前の設定(秒)' ; Progress = 3720 ; FirstWait = 60 ; Texts = '1時間2分', '1時間1分', '1時間0分', '59分' }
+	AfterEach { Remove-Variable -Name tvTestStop, tvTestWait, tvTestWaitMax -Scope Global -ErrorAction SilentlyContinue }
+	It 'ダウンロード、不要なファイルの削除、検証、移動の順に実行し、設定した時間を1分ずつに分けて待ち、残り時間を5分ごとに表示すること(<Setting>)' -ForEach @(
+		@{ Setting = '$script:loopIntervalMin = 3' ; Progress = 180 ; FirstWait = 60 ; WaitMax = 3 ; Texts = @('3分') }
+		@{ Setting = '$script:loopIntervalMin = 10' ; Progress = 600 ; FirstWait = 60 ; WaitMax = 10 ; Texts = '10分', '5分' }
+		@{ Setting = '$script:loopIntervalMin = 11.5' ; Progress = 690 ; FirstWait = 30 ; WaitMax = 12 ; Texts = '12分', '10分', '5分' }
+		@{ Setting = '$script:loopCycle = 3720 # 以前の設定(秒)' ; Progress = 3720 ; FirstWait = 60 ; WaitMax = 12 ; Texts = '1時間2分', '1時間0分', '55分', '50分' }
 	) {
 		$global:tvTestWait = 0
+		$global:tvTestWaitMax = $WaitMax
 		$output = Invoke-ScriptInSandbox -Name 'loop' -Keyword 'ドラマ' -DevFunction $script:loopFunction -Setting '$script:preferredLanguage = ''ja-JP''', $Setting, ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
-		$output.Where({ $_ -cmatch '^(STEP|WAIT|PROGRESS|ERROR) ' }) | Should -Be @('STEP bulk', 'STEP trash', 'STEP validate', ('PROGRESS {0}' -f $Progress), ('WAIT {0}' -f $FirstWait), 'WAIT 60', 'WAIT 60')
+		$output.Where({ $_ -cmatch '^(STEP|WAIT|PROGRESS|ERROR) ' }) | Should -Be (@('STEP bulk', 'STEP trash', 'STEP validate', ('PROGRESS {0}' -f $Progress), ('WAIT {0}' -f $FirstWait)) + @('WAIT 60') * ($WaitMax - 1))
 		$waitLines = @($output -match '(待機します|残り.+に開始)')
-		$waitLines.Count | Should -Be $Texts.Count -Because '始めに1行と、区切りごとに1行。残りが0になったときは表示しない'
+		$waitLines.Count | Should -Be $Texts.Count -Because '始めに1行と、残りが5分の倍数になるたびに1行。残りが0になったときは表示しない'
 		$waitLines[0] | Should -Match ('^{0}待機します\(次の開始は(\d+/\d+ )?\d+:\d\dごろ\)$' -f $Texts[0])
-		$waitLines[1] | Should -Match ('^█*▁* 残り{0}\((\d+/\d+ )?\d+:\d\dごろに開始\)$' -f $Texts[1])
-		$waitLines[2] | Should -Match (' 残り{0}\(' -f $Texts[2])
+		for ($i = 1 ; $i -lt $Texts.Count ; $i++) {
+			$waitLines[$i] | Should -Match ('^█*▁* 残り{0}\((\d+/\d+ )?\d+:\d\dごろに開始\)$' -f $Texts[$i])
+		}
 	}
 	It '終わったら止める指示があれば、1周で終わり、待たないこと' {
 		$global:tvTestStop = $true
@@ -468,7 +479,7 @@ Describe 'loop.ps1' {
 	}
 }
 
-Describe 'debug_console.ps1 と gui_find_expiring.ps1' {
+Describe 'debug_console.ps1、gui_find_expiring.ps1、gui_count_keyword.ps1' {
 	BeforeEach {
 		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
@@ -482,5 +493,15 @@ Describe 'debug_console.ps1 と gui_find_expiring.ps1' {
 	It '配信終了が近い番組を探すスクリプトは、14日以内に終わる番組を探すこと' {
 		$output = Invoke-ScriptInSandbox -Name 'gui/gui_find_expiring' -Argument @() -DevFunction 'function Get-Token {}', 'function Find-ExpiringEpisode { Param ($Days) ; Write-Output (''EXPIRING {0}'' -f $Days) }'
 		$output.Where({ $_ -cmatch '^(EXPIRING|ERROR) ' }) | Should -Be @('EXPIRING 14')
+	}
+	It '番組の数を調べるスクリプトは、順に調べて、失敗が続いたらやめること' {
+		$global:tvCountShared = [Hashtable]::Synchronized(@{ Queue = @('a', 'x1', 'b', 'x2', 'x3', 'x4', 'c') ; AskedAt = [DateTime]::UtcNow ; Found = [Hashtable]::Synchronized(@{}) ; IsBlocked = $false })
+		try {
+			Invoke-ScriptInSandbox -Name 'gui/gui_count_keyword' -Argument $global:tvCountShared -DevFunction 'function Get-Token {}', 'function Start-Sleep {}', 'function Measure-KeywordEpisode { Param ($Keyword) ; if ($Keyword -like ''x*'') { throw ''x'' } ; return 3 }' | Out-Null
+			$global:tvCountShared.Found.Keys | Sort-Object | Should -Be @('a', 'b', 'x1', 'x2', 'x3', 'x4')
+			$global:tvCountShared.Found['b'].Count | Should -Be 3
+			$global:tvCountShared.Found['x1'].Count | Should -Be -1
+			$global:tvCountShared.IsBlocked | Should -BeTrue
+		} finally { Remove-Variable -Name tvCountShared -Scope Global }
 	}
 }

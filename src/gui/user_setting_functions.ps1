@@ -44,7 +44,7 @@ function Get-UserSettingAttribute {
 		'downloadBaseDir', 'downloadWorkDir', 'saveBaseDir', 'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'ytdlTimeoutSec',
 		'minDownloadWorkDirCapacity', 'minDownloadBaseDirCapacity', 'loopIntervalMin', 'guiStartLoop', 'myPlatformUID', 'myPlatformToken', 'myMemberSID',
 		'enableMultithread', 'multithreadNum', 'disableToastNotification', 'rateLimit', 'timeoutSec',
-		'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'execLogRetentionDays', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesName', 'addSeasonName',
+		'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'execLogRetentionDays', 'histRetentionPeriod', 'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesIdToDir', 'addSeriesName', 'addSeasonName',
 		'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'preferredYoutubedl', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg',
 		'disableCheckTVerRecUpdate', 'disableCheckNotice', 'disableCheckPowerShellUpdate', 'forceSoftwareDecodeFlag', 'simplifiedValidation', 'disableValidation', 'sitemapParseEpisodeOnly',
 		'downloadWhenEpisodeIdChanged', 'skipNonMainEpisode', 'skipRebroadcastEpisode', 'detailedProgress', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',

@@ -427,7 +427,7 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 
 Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 	BeforeAll {
-		$script:fviNames = @('downloadBaseDir', 'addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'fileNameLengthMax', 'sortVideoByMedia', 'sortVideoBySeries', 'videoContainerFormat')
+		$script:fviNames = @('downloadBaseDir', 'addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'fileNameLengthMax', 'sortVideoByMedia', 'sortVideoBySeries', 'addSeriesIdToDir', 'videoContainerFormat')
 		$script:fviSaved = @{}
 		foreach ($n in $script:fviNames) {
 			$script:fviSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
@@ -448,7 +448,32 @@ Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 		$script:fileNameLengthMax = 255
 		$script:sortVideoByMedia = $false
 		$script:sortVideoBySeries = $true
+		$script:addSeriesIdToDir = $false
 		$script:videoContainerFormat = 'mp4'
+	}
+	It '番組IDを付ける設定なら、同じ名前の番組のフォルダが番組IDで分かれ、ファイル名は変わらないこと' {
+		$getInfo = { Param ($ID) $videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = '同名の番組' ; seriesID = $ID ; seasonName = '' ; episodeName = '第1話' ; broadcastDate = '2025/04/18' ; episodeNum = 1 } ; Format-VideoFileInfo -VideoInfo $videoInfo ; $videoInfo }
+		$before = & $getInfo 'sraaaa1111'
+		Split-Path -Leaf $before.fileDir | Should -BeExactly '同名の番組'
+		$script:addSeriesIdToDir = $true
+		$drama = & $getInfo 'sraaaa1111'
+		$anime = & $getInfo 'srbbbb2222'
+		Split-Path -Leaf $drama.fileDir | Should -BeExactly '同名の番組 (sraaaa1111)'
+		Split-Path -Leaf $anime.fileDir | Should -BeExactly '同名の番組 (srbbbb2222)'
+		$drama.fileName | Should -BeExactly $before.fileName
+		# 番組IDが分からない番組は、番組名だけのフォルダにする
+		Split-Path -Leaf (& $getInfo '').fileDir | Should -BeExactly '同名の番組'
+		# 番組ごとのフォルダを作らない設定なら、番組IDのフォルダも作らない
+		$script:sortVideoBySeries = $false
+		(& $getInfo 'sraaaa1111').fileDir | Should -BeExactly $script:downloadBaseDir.Replace('\', '/')
+	}
+	It '番組名が長くても、番組IDを切らずに、フォルダ名が上限に収まること' {
+		$script:addSeriesIdToDir = $true
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = ('ゲ' * 120) ; seriesID = 'sraaaa1111' ; seasonName = '' ; episodeName = '第1話' ; broadcastDate = '2025/04/18' ; episodeNum = 1 }
+		Format-VideoFileInfo -VideoInfo $videoInfo
+		$leaf = Split-Path -Leaf $videoInfo.fileDir
+		$leaf | Should -BeLike '*…… (sraaaa1111)'
+		Get-FileNameByteCount $leaf | Should -BeLessOrEqual 255
 	}
 	It '放送日とエピソード番号をファイル名に含めること(スラッシュはハイフンにする)' {
 		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'Series' ; seasonName = 'Season1' ; episodeName = 'Episode' ; broadcastDate = '2025/04/18' ; episodeNum = 3 }

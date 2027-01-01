@@ -352,6 +352,46 @@ Describe 'Update-MissingKeyword' {
 }
 
 #----------------------------------------------------------------------
+# キーワードに合う番組の数
+#----------------------------------------------------------------------
+Describe 'Measure-KeywordEpisode' {
+	# TVerの関数(tver_functions.ps1)は、このテストでは読み込まないため、代わりを用意する
+	BeforeAll {
+		function Get-VideoLinksFromKeyword { Param ($Keyword) }
+		function Get-TagEpisodeList { Param ($Tag, $KnownCount) }
+	}
+
+	It 'タグは、一覧を取得せずに、TVerの示す件数を返すこと' {
+		Mock Get-TagEpisodeList { [PSCustomObject]@{ TotalCount = 4020 } } -ParameterFilter { ($Tag -eq 'drama') -and ($KnownCount -eq [Int]::MaxValue) }
+		Mock Get-VideoLinksFromKeyword {}
+		Measure-KeywordEpisode -Keyword 'tag/drama' | Should -Be 4020
+		Should -Invoke Get-VideoLinksFromKeyword -Times 0 -Exactly
+	}
+	It 'タグの件数が分からなければ、番組を探して数えること' {
+		Mock Get-TagEpisodeList { [PSCustomObject]@{ TotalCount = 0 } }
+		Mock Get-VideoLinksFromKeyword { 'ep1', 'ep2' }
+		Measure-KeywordEpisode -Keyword 'tag/drama' | Should -Be 2
+	}
+	It '番組がなければ0、問い合わせに失敗したら-1を返すこと' {
+		Mock Get-VideoLinksFromKeyword { Write-Warning 'Response status code does not indicate success: 404 (Not Found).' }
+		Measure-KeywordEpisode -Keyword 'series/a' | Should -Be 0
+		Mock Get-VideoLinksFromKeyword {}
+		Measure-KeywordEpisode -Keyword 'series/a' | Should -Be 0
+		Mock Get-VideoLinksFromKeyword { Write-Warning '403' }
+		Measure-KeywordEpisode -Keyword 'series/a' | Should -Be -1
+	}
+	It 'ジャンルの条件があれば、合う番組だけを数えること' {
+		Mock Get-TagEpisodeList {}
+		Mock Get-VideoLinksFromKeyword { 'ep1', 'ep2', 'ep3' } -ParameterFilter { $Keyword -eq 'tag/a' }
+		Mock Select-EpisodeByGenre { [PSCustomObject]@{ EpisodeID = @('ep2') ; Excluded = 2 ; Unknown = 0 } } -ParameterFilter { $Include -eq 'ドラマ' }
+		Measure-KeywordEpisode -Keyword 'tag/a genre:ドラマ' | Should -Be 1
+		Should -Invoke Get-TagEpisodeList -Times 0 -Exactly
+		Mock Select-EpisodeByGenre { [PSCustomObject]@{ EpisodeID = @() ; Excluded = 0 ; Unknown = 3 } } -ParameterFilter { $Include -eq 'アニメ' }
+		Measure-KeywordEpisode -Keyword 'tag/a genre:アニメ' | Should -Be -1
+	}
+}
+
+#----------------------------------------------------------------------
 # 配信がもうすぐ終わる番組
 #----------------------------------------------------------------------
 Describe 'Find-ExpiringEpisode' {

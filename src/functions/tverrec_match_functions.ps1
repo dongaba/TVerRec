@@ -352,6 +352,46 @@ function Find-ExpiringEpisode {
 	return [PSCustomObject]@{ Episodes = @($episodes | Sort-Object -Property EndAt) }
 }
 
+#----------------------------------------------------------------------
+# キーワードに合う、配信中の番組を数える
+#----------------------------------------------------------------------
+function Measure-KeywordEpisode {
+	<#
+		.SYNOPSIS
+			キーワードに合う、TVerで配信中の番組の数を返します。何もダウンロードしません。
+
+		.DESCRIPTION
+			ダウンロード済みの番組と、ダウンロード対象外の番組も数えます。
+			タグは、番組の一覧を取得せずに、TVerの示す件数を使います(数千件のタグでも、問い合わせは1回)。
+			ジャンルの条件(Split-KeywordGenreを参照)があれば、合う番組だけを数えます。
+
+		.PARAMETER Keyword
+			キーワード。コメントは含めません。
+
+		.OUTPUTS
+			[Int] 番組の数。TVerに問い合わせできなければ-1。
+	#>
+	[OutputType([Int])]
+	Param ([Parameter(Mandatory = $true)][String]$Keyword)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Keyword)
+	$genreRule = Split-KeywordGenre -Keyword $Keyword 3>$null
+	$hasGenre = [Boolean]($genreRule.Include.Count + $genreRule.Exclude.Count)
+	if (!$hasGenre -and ($genreRule.Keyword -cmatch '^tag/(\w+)$')) {
+		# 分かっている番組の数を最大にすると、件数だけを調べて、一覧は取得しない
+		$count = (Get-TagEpisodeList -Tag $Matches[1] -KnownCount ([Int]::MaxValue)).TotalCount
+		if ($count -gt 0) { return $count }
+	}
+	# 問い合わせに失敗したときは、例外にならず警告だけが出るので、警告があれば、番組がないのではなく、失敗とみなす
+	# * 配信が終わった番組では、404が返る。これは失敗ではなく、番組がないとみなす
+	$output = @(Get-VideoLinksFromKeyword -Keyword $genreRule.Keyword 3>&1)
+	$ids = @($output.Where({ $_ -is [String] }))
+	if ($ids.Count -eq 0) { return $(if ($output.Where({ ($_ -is [System.Management.Automation.WarningRecord]) -and ($_.Message -notmatch '\b404\b') }).Count) { -1 } else { 0 }) }
+	if (!$hasGenre) { return $ids.Count }
+	$result = Select-EpisodeByGenre -EpisodeID $ids -Include $genreRule.Include -Exclude $genreRule.Exclude
+	if ($result.Unknown -eq $ids.Count) { return -1 }
+	return $result.EpisodeID.Count
+}
+
 #endregion ダウンロード対象判定処理
 
 #----------------------------------------------------------------------
