@@ -432,12 +432,38 @@ function Test-VideoFileHasSubtitle {
 	#>
 	[OutputType([Object])]
 	Param ([Parameter(Mandatory = $true)][String]$VideoPath)
+	return Test-VideoFileHasStream -VideoPath $VideoPath -StreamType 's'
+}
+
+#----------------------------------------------------------------------
+# 番組ファイルに指定した種類のストリームが含まれているかの確認
+#----------------------------------------------------------------------
+function Test-VideoFileHasStream {
+	<#
+		.SYNOPSIS
+			番組ファイルに、音声や字幕のストリームが含まれているかをffprobeで確認します。
+
+		.PARAMETER VideoPath
+			番組ファイルのパスを指定します。
+
+		.PARAMETER StreamType
+			調べるストリームの種類を指定します。(a:音声、s:字幕)
+
+		.OUTPUTS
+			[Nullable[Boolean]]
+			指定した種類のストリームがあれば$true、なければ$false、確認できなければ$nullを返します。
+	#>
+	[OutputType([Object])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$VideoPath,
+		[Parameter(Mandatory = $true)][ValidateSet('a', 's')][String]$StreamType
+	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!(Test-Path -LiteralPath $VideoPath -PathType Leaf)) { return $null }
 	if (!(Test-Path -LiteralPath $script:ffprobePath -PathType Leaf)) { return $null }
-	$probeOutPath = Join-Path ([IO.Path]::GetTempPath()) ('tverrec_subprobe_{0}.txt' -f [Guid]::NewGuid().ToString('N'))
+	$probeOutPath = Join-Path ([IO.Path]::GetTempPath()) ('tverrec_streamprobe_{0}.txt' -f [Guid]::NewGuid().ToString('N'))
 	try {
-		$probeArgs = ('-v error -select_streams s -show_entries stream=index -of csv=p=0 "{0}"' -f $VideoPath)
+		$probeArgs = ('-v error -select_streams {0} -show_entries stream=index -of csv=p=0 "{1}"' -f $StreamType, $VideoPath)
 		$probe = Start-Process -FilePath $script:ffprobePath -ArgumentList $probeArgs -RedirectStandardOutput $probeOutPath -NoNewWindow -Wait -PassThru
 		if (($probe.ExitCode -ne 0) -or !(Test-Path -LiteralPath $probeOutPath)) { return $null }
 		return [Boolean](@(Get-Content -LiteralPath $probeOutPath -Encoding UTF8 | Where-Object { $_.Trim() -ne '' }).Count -gt 0)

@@ -325,6 +325,7 @@ function Invoke-IntegrityCheck {
 			2. チェックステータスを確認
 			3. ffmpegまたはffprobeを使用してエラーを検出
 			4. 終了コードに基づいてチェック結果を記録(出力行数は判定に使わず、多い場合は警告のみ)
+			5. 音声が入っていない番組は、警告のみ(ファイルは削除しない)
 	#>
 	[OutputType([Void])]
 	Param (
@@ -423,6 +424,8 @@ function Invoke-IntegrityCheck {
 			# * 出力が多い場合は、原因調査のために警告と先頭の数行を残す(ファイルは削除しない)
 			if ($errorCount -gt 30) { Write-Warning ($script:msg.ValidationManyOutputLines -f $errorCount, ($stderrHead -join ' | ')) }
 			Write-Output ($script:msg.ValidationOK)
+			# 音声が入っていない番組は、警告だけを出す(ファイルは壊れていないため、削除しない)
+			if ((Test-VideoFileHasStream -VideoPath $videoFilePath -StreamType 'a') -eq $false) { Write-Warning ($script:msg.ValidationNoAudio -f $VideoHist.videoPage) }
 			$targetHist.videoValidated = '1'
 			Add-HistoryRecord -Record $targetHist | Out-Null
 			Add-DownloadStats -Hist @($targetHist) -EventName 'ok' -VideoPath $videoFilePath

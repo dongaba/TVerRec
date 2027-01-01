@@ -878,6 +878,13 @@ Describe 'Test-VideoFileHasSubtitle' {
 		$script:tvsArgs | Should -Match '-select_streams s'
 		$script:tvsArgs | Should -Match ([regex]::Escape(('"{0}"' -f $script:tvsVideo)))
 	}
+	It 'Test-VideoFileHasStreamで音声(a)を指定すると、音声ストリームだけを調べ、あれば$true、なければ$falseを返すこと' {
+		$script:tvsOut = "1`n"
+		Test-VideoFileHasStream -VideoPath $script:tvsVideo -StreamType 'a' | Should -BeTrue
+		$script:tvsArgs | Should -Match '-select_streams a '
+		$script:tvsOut = ''
+		Test-VideoFileHasStream -VideoPath $script:tvsVideo -StreamType 'a' | Should -BeFalse
+	}
 	It '一時出力ファイルは、結果にかかわらず削除されること' {
 		$script:tvsOut = "2`n"
 		Test-VideoFileHasSubtitle -VideoPath $script:tvsVideo | Out-Null

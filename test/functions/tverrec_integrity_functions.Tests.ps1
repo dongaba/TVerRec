@@ -380,6 +380,27 @@ Describe 'Invoke-IntegrityCheck' {
 		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
 		Should -Invoke Write-Warning -Times 0 -Exactly
 	}
+	It '音声が入っていない番組は、ファイルを削除せずチェック済み(1)を記録し、番組のURLを含む警告を出すこと(簡易検査: <simplified>)' -ForEach @(@{ simplified = $false }, @{ simplified = $true }) {
+		$script:simplifiedValidation = $simplified
+		Mock Test-VideoFileHasStream { $false }
+		Invoke-IntegrityCheck -VideoHist $script:icVideoHist | Out-Null
+		(& $script:icGetExported) | Should -Be @('2', '1')
+		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
+		Should -Invoke Test-VideoFileHasStream -Times 1 -Exactly -ParameterFilter { ($VideoPath -eq $script:icVideo) -and ($StreamType -eq 'a') }
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ValidationNoAudio -f 'https://tver.jp/episodes/epIC000001') }
+	}
+	It '<name>は、音声がないという警告を出さないこと' -ForEach @(@{ name = '音声がある番組' ; result = $true }, @{ name = '音声の有無を確認できない番組' ; result = $null }) {
+		Mock Test-VideoFileHasStream { $result }
+		Invoke-IntegrityCheck -VideoHist $script:icVideoHist | Out-Null
+		(& $script:icGetExported) | Should -Be @('2', '1')
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It 'チェック失敗(3)の番組は、音声の有無を調べないこと' {
+		$script:icExit = 1
+		Mock Test-VideoFileHasStream { $false }
+		Invoke-IntegrityCheck -VideoHist $script:icVideoHist | Out-Null
+		Should -Invoke Test-VideoFileHasStream -Times 0 -Exactly
+	}
 	It '終了コードが0以外なら、出力が0行でもチェック失敗(3)とすること' {
 		$script:icExit = 183 ; $script:icErrLines = 0
 		Invoke-IntegrityCheck -videoHist $script:icVideoHist | Out-Null
