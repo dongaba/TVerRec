@@ -596,6 +596,11 @@ function Invoke-WebRequestHandler {
 			Hide-WebNotice -Id $body['id']
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
+		'POST /api/ytdl' {
+			if ([String]$body['name'] -cnotin 'update', 'nightly') { return (New-WebJsonResponse -Status 400 -Data @{ error = 'bad request' }) }
+			$result = Invoke-WebYtdlAction -Name ([String]$body['name'])
+			return (New-WebJsonResponse -Status $(if ($result.ok) { 200 } else { 409 }) -Data $(if ($result.ok) { $result } else { @{ error = $result.message } }))
+		}
 		'GET /api/remote' {
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			# 画面を開いている間に、許可を待つ端末を調べ直すときは、Tailscaleの状態を調べない

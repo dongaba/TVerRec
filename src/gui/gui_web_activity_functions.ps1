@@ -272,6 +272,7 @@ function Get-WebActivityNote {
 			$job = if ((Get-WebJobDefinition).Contains([String]$Body['name'])) { Get-WebActivityLabel -Key ([String]$Body['name']) } else { '' }
 			return (& $note 'run' ('{0} {1}' -f $job, (& $urls (@($Body['urls']) -join ' '))).Trim())
 		}
+		'POST /api/ytdl' { return (& $note $(if ([String]$Body['name'] -ceq 'nightly') { 'ytdlNightly' } else { 'ytdlUpdate' })) }
 		'POST /api/stop' { return (& $note 'stop') }
 		'POST /api/poweroff' { return (& $note $(if ($Body['on']) { 'powerOffOn' } else { 'powerOffOff' })) }
 		'POST /api/input' {

@@ -110,6 +110,24 @@ test('お知らせの文は、文字として表示し、タグとして解釈�
 	await context.close();
 });
 
+test('ダウンロードの失敗が続いたときの案内に、ボタンを出し、押すと、その操作をすること', async () => {
+	const page = await openPage();
+	const sent = [];
+	await page.route('**/api/ytdl', (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true, message: '切り替えました' } }); });
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		const notices = [{ id: 'download-failure', level: 'warning', title: '5本続けて失敗', body: '本文', url: '', actions: [{ name: 'update', label: '更新する' }, { name: 'nightly', label: '開発版に切り替える' }] }];
+		await route.fulfill({ response, json: { ...await response.json(), notices: sent.length ? [] : notices } });
+	});
+	await page.evaluate(() => refresh());
+	await page.waitForSelector('.news-actions');
+	assert.deepEqual(await page.locator('.news-actions button').allTextContents(), ['更新する', '開発版に切り替える']);
+	await page.click('.news-actions button >> nth=1');
+	await page.waitForFunction(() => document.body.textContent.includes('切り替えました') && !document.querySelector('.news-actions'));
+	assert.deepEqual(sent, [{ name: 'nightly' }]);
+	await page.context().close();
+});
+
 test('「AIからの提案」のボタンは、メニューの中でも、色のついたボタンとして見えること', async () => {
 	const page = await openPage();
 	await page.route('**/api/state*', async (route) => {

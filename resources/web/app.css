@@ -83,6 +83,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .news-update .news-level { background: var(--log-Debug); }
 .news-body { margin: 4px 0 0; white-space: pre-line; }
 .news-link { display: inline-block; margin-top: 4px; }
+.news-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.news-actions .btn { background: var(--btn); color: var(--ink); }
 .brand img { display: block; flex: none; height: 40px; width: auto; }
 :root:not([data-theme="dark"]) .logo-dark, :root[data-theme="dark"] .logo-light { display: none; }
 .brand-meta { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: baseline; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; }

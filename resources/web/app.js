@@ -3226,9 +3226,16 @@ function showNotices(notices) {
 			el('strong', { className: 'news-title' }, [el('span', { className: 'news-level', textContent: label(`NoticeLevel_${notice.level}`) }), notice.title]),
 			...(notice.body ? [el('p', { className: 'news-body', textContent: notice.body })] : []),
 			...(/^https:\/\//.test(notice.url) ? [el('a', { className: 'news-link', href: notice.url, target: '_blank', rel: 'noopener noreferrer', textContent: label('WebNoticeDetail') })] : []),
+			...(notice.actions && notice.actions.length ? [el('div', { className: 'news-actions' }, notice.actions.map((action) => el('button', { type: 'button', className: 'btn btn-small', textContent: action.label, onclick: () => runYtdlAction(action.name) })))] : []),
 		]),
 		el('button', { type: 'button', className: 'btn btn-small', textContent: label('WebNoticeClose'), onclick: () => closeNotice(notice.id) }),
 	])));
+}
+
+// ダウンロードの失敗が続いたときの案内のボタン(yt-dlpの更新、開発版への切り替え)
+async function runYtdlAction(name) {
+	try { showMessage((await api('POST', '/api/ytdl', { name })).message); } catch (error) { showMessage(error.message); }
+	try { await refresh(); } catch (error) { /* 定期確認に任せる */ }
 }
 
 async function closeNotice(id) {

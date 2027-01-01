@@ -603,3 +603,106 @@ function Get-TVerRecUpdateNotice {
 		url   = 'https://github.com/dongaba/TVerRec/releases/tag/{0}' -f $check.tag
 	}
 }
+
+#----------------------------------------------------------------------
+# ダウンロードの失敗が続いたときの案内
+#   - 一括ダウンロードとリストダウンロードで、続けて失敗した本数を、控え(db/download_failure.json)に残して、次の実行に引き継ぐ
+#   - 5本続いたら、TVerの変更にyt-dlpが対応していない場合の対処を、GUIでは画面の上に、CUIでは結果の後に出す
+#----------------------------------------------------------------------
+# 案内を出す本数
+$script:downloadFailureLimit = 5
+
+function Read-DownloadFailureCount {
+	<#
+		.SYNOPSIS
+			続けて失敗したダウンロードの本数を、控えから読みます。
+
+		.OUTPUTS
+			[Int]
+			本数。控えがなければ(壊れていれば)、0。
+	#>
+	[OutputType([Int])]
+	Param ()
+	if (!(Test-Path Variable:Script:downloadFailureFilePath) -or !$script:downloadFailureFilePath) { return 0 }
+	try {
+		if (![System.IO.File]::Exists($script:downloadFailureFilePath)) { return 0 }
+		$data = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($script:downloadFailureFilePath)) -AsHashtable -ErrorAction Stop
+		return [Math]::Max(0, [Int]$data['count'])
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) ; return 0 }
+}
+
+function Save-DownloadFailureCount {
+	<#
+		.SYNOPSIS
+			続けて失敗したダウンロードの本数を、控えに残します。書けなくても、例外を出しません。
+
+		.PARAMETER Count
+			本数。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][Int]$Count)
+	if (!(Test-Path Variable:Script:downloadFailureFilePath) -or !$script:downloadFailureFilePath) { return }
+	if ($Count -eq (Read-DownloadFailureCount)) { return }
+	try { [System.IO.File]::WriteAllText($script:downloadFailureFilePath, (ConvertTo-Json -InputObject ([Ordered]@{ count = $Count }))) }
+	catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+}
+
+function Update-DownloadFailureCount {
+	<#
+		.SYNOPSIS
+			ダウンロードの結果から、続けて失敗した本数を数え直し、5本以上続いていれば、対処の案内を警告として表示します。
+
+		.PARAMETER Failed
+			始めた順に並べた、失敗したかどうか。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '本数の控えを書くだけで、システムの状態は変更しない')]
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyCollection()][Boolean[]]$Failed)
+	$count = Read-DownloadFailureCount
+	foreach ($isFailed in $Failed) { $count = if ($isFailed) { $count + 1 } else { 0 } }
+	Save-DownloadFailureCount -Count $count
+	if ($count -ge $script:downloadFailureLimit) { Write-Warning ($script:msg.DownloadFailureContinued -f $count) }
+}
+
+function Get-DownloadFailureNotice {
+	<#
+		.SYNOPSIS
+			ダウンロードの失敗が5本以上続いていれば、画面の上に出す案内を返します。通信はしません。
+
+		.DESCRIPTION
+			yt-dlpの自動アップデートが有効なら、処理を始めるたびに更新しているので、更新のボタンは付けません。
+			開発版(yt-dlp-nightly)を使っていれば、切り替えのボタンは付けません。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			id、level、title、body、url、actions(ボタンのnameとlabel)。出すものがなければ、何も返しません。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	$count = Read-DownloadFailureCount
+	if ($count -lt $script:downloadFailureLimit) { return }
+	$isManual = (Test-Path Variable:Script:disableUpdateYoutubedl) -and $script:disableUpdateYoutubedl
+	$isNightly = (Test-Path Variable:Script:preferredYoutubedl) -and ($script:preferredYoutubedl -eq 'yt-dlp-nightly')
+	$body = @(
+		$script:msg.WebFailureBody
+		if ($isManual) { $script:msg.WebFailureBodyManual }
+		if (!$isNightly) { $script:msg.WebFailureBodyStable } elseif (!$isManual) { $script:msg.WebFailureBodyNightly }
+	)
+	return [Ordered]@{
+		id      = 'download-failure'
+		level   = 'warning'
+		title   = $script:msg.WebFailureTitle -f $count
+		body    = $body -join "`n"
+		url     = 'https://github.com/dongaba/TVerRec/discussions'
+		actions = @(
+			if ($isManual) { @{ name = 'update' ; label = [String]$script:msg.WebFailureUpdate } }
+			if (!$isNightly) { @{ name = 'nightly' ; label = [String]$script:msg.WebFailureNightly } }
+		)
+	}
+}

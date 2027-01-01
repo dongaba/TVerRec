@@ -987,6 +987,26 @@ Describe 'Complete-StartedDownload' {
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like ('{0}*ng `[字`].mp4' -f $script:msg.ValidationFileNotFound) }
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.DownloadFailedRemoved }
 	}
+	It '続けて失敗した本数を、次の実行にも引き継いで数え、5本になったら対処の案内を出し、保存できたら0に戻すこと' {
+		$script:downloadFailureFilePath = Join-Path $script:saveBaseDir 'download_failure.json'
+		try {
+			1..4 | ForEach-Object { Add-CsDownload -Id ('ng{0}' -f $_) }
+			Complete-StartedDownload | Out-Null
+			Read-DownloadFailureCount | Should -Be 4
+			Should -Invoke Write-Warning -Times 0 -Exactly -ParameterFilter { $Message -like '*yt-dlp-nightly*' }
+			$script:startedDownloads = [Ordered]@{}
+			Add-CsDownload -Id 'ng5'
+			Complete-StartedDownload | Out-Null
+			Read-DownloadFailureCount | Should -Be 5
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*5本*yt-dlp-nightly*' }
+			$script:startedDownloads = [Ordered]@{}
+			Add-CsDownload -Id 'ng6'
+			Add-CsDownload -Id 'ok' -File
+			Add-CsDownload -Id 'ng7'
+			Complete-StartedDownload | Out-Null
+			Read-DownloadFailureCount | Should -Be 1
+		} finally { $script:downloadFailureFilePath = '' }
+	}
 	It 'この実行で始めていない番組は、ファイルがなくても履歴に残すこと' {
 		Add-CsDownload -Id 'old'
 		$script:startedDownloads.Clear()

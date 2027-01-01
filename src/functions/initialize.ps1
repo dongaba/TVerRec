@@ -187,6 +187,9 @@ $script:updateCheckFilePath = Join-Path $script:dbDir 'update_check.json'
 Invoke-TVerRecUpdateCheck
 if (!$?) { Write-Warning ($script:msg.TVerRecVersionCheckFailed) }
 
+# 続けて失敗したダウンロードの本数の控えのパス
+$script:downloadFailureFilePath = Join-Path $script:dbDir 'download_failure.json'
+
 # 運営からのお知らせ(取得した結果と、閉じたお知らせの控えのパス)
 $script:noticeFilePath = Join-Path $script:dbDir 'notice.json'
 Show-TVerRecNotice

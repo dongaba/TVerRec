@@ -831,6 +831,8 @@ function Complete-StartedDownload {
 		foreach ($download in $failed.Where({ $_.Hist.videoPage -notin $targetPages })) { Write-Warning ('{0} - {1}' -f $script:msg.ValidationFileNotFound, $download.Hist.videoPath) }
 		if ($targetHists.Count -ne 0) { Write-Warning ($script:msg.DownloadFailedRemoved) }
 	}
+	$failedPages = @($failed.ForEach({ $_.Hist.videoPage }))
+	Update-DownloadFailureCount -Failed @($script:startedDownloads.Keys).ForEach({ $_ -in $failedPages })
 	Write-Output ($script:msg.DownloadResult -f $script:startedDownloads.Count, ($script:startedDownloads.Count - $failed.Count), $failed.Count)
 }
 
