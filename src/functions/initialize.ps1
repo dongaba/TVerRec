@@ -103,6 +103,15 @@ if ( Test-Path (Join-Path $script:confDir 'system_setting.ps1') ) {
 } else { throw ($script:msg.SystemSettingNotFound) }
 
 if ( Test-Path (Join-Path $script:confDir 'user_setting.ps1') ) {
+	# v4.0.0で廃止した設定の行が残っていると、読み込みに失敗するため、先にコメントにする(書き込めないときは、そのまま読み込む)
+	try {
+		. (Convert-Path (Join-Path $script:scriptRoot 'functions/setting_migration_functions.ps1'))
+		$userSettingPath = Convert-Path (Join-Path $script:confDir 'user_setting.ps1')
+		$currentSetting = [IO.File]::ReadAllText($userSettingPath)
+		$newSetting = ConvertTo-RemovedSettingComment -Text $currentSetting
+		if ($newSetting -cne $currentSetting) { [IO.File]::WriteAllText($userSettingPath, $newSetting, [Text.UTF8Encoding]::new($false)) }
+	} catch { Write-Debug ('Could not update the user setting file: {0}' -f $_) }
+	Remove-Variable -Name userSettingPath, currentSetting, newSetting -ErrorAction SilentlyContinue
 	try { . (Convert-Path (Join-Path $script:confDir 'user_setting.ps1')) }
 	catch {
 		Write-Error $_
