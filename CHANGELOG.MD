@@ -121,6 +121,7 @@
   - 番組情報を、TVerの新しいAPIから取得するように変更(取得できない場合は、従来のAPIを使用)
   - 字幕の有無を、番組情報から判定するように変更(yt-dlpの起動が不要になり、番組情報をまとめて並列で取得するため、字幕の追加の確認を高速化) ([Discussion #12](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20877154))
   - 字幕の追加の確認で、TVerの字幕がある番組の一覧を使うように変更(番組を1件ずつ確認せずに済むため、TVerへの通信を大幅に削減。対象が20本以下の場合と、一覧を取得できない場合は、番組情報で確認) ([Discussion #12](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20877154))
+  - TVerへの問い合わせに付ける日本のIPアドレスの一覧(`resources/geoip/jp.csv`)を最新の割り当てに更新し、海外で使われている範囲を除外
 - ffmpeg・yt-dlp
   - ffmpegとyt-dlpの置き場所を、OSとアーキテクチャごとに分けるように変更(TVerRecのフォルダを複数のOSで共有した場合の上書きを防止) ([PR #329](https://github.com/dongaba/TVerRec/pull/329))
   - macOS・Linuxで、Pythonを内蔵したyt-dlpを使うように変更。Pythonとpycryptodomexのインストールは不要(32ビットのLinuxを除く) ([Issue #307](https://github.com/dongaba/TVerRec/issues/307)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/292#discussioncomment-17460115))
