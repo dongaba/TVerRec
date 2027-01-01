@@ -406,6 +406,15 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Invoke-UtUpdater | Out-Null
 		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be @('# 自分の設定', '$script:addBroadcastDate = $true', '$script:timeoutSec = 7')
 	}
+	It '廃止したGUIの設定の行が残っていれば、フォルダを削除したときだけコメントにし、ほかの行は変えないこと(<hasWeb>)' -ForEach @(@{ hasWeb = $true }, @{ hasWeb = $false }) {
+		Initialize-UtInstall
+		Set-UtText (Join-Path $script:utRoot 'resources/b64/Icon.b64') 'old'
+		if ($hasWeb) { Set-UtText (Join-Path $script:utRoot 'src/gui/gui_web.ps1') 'new' }
+		$lines = @('$script:b64Dir = 1', '$script:xamlDir = 2', '$script:iconBase64 = 3', '$script:logoBase64 = 4')
+		Set-UtText (Join-Path $script:utRoot 'conf/user_setting.ps1') ((@('$script:timeoutSec = 7') + $lines) -join "`n")
+		Invoke-UtUpdater | Out-Null
+		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be (@('$script:timeoutSec = 7') + $(if ($hasWeb) { $lines.ForEach({ "# $_" }) } else { $lines }))
+	}
 	It 'ループ処理の間隔を、秒から分に書き換え、2回目の更新では変えないこと' {
 		$zip = Join-Path $TestDrive ('ut-interval-{0}.zip' -f [Guid]::NewGuid().ToString('N'))
 		Copy-Item -LiteralPath $script:utZip -Destination $zip
