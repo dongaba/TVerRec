@@ -236,6 +236,7 @@ function describeEnd(endAt) {
 // 実行中の処理の進み具合と、終わる見込み。件数の分からない処理では、処理の名前だけを表示する
 function showWorkProgress(progress) {
 	$('workProgress').hidden = !progress;
+	$('statusCount').textContent = progress?.count || '';
 	if (!progress) return;
 	const parts = [progress.text, progress.count];
 	if (progress.endAt && progress.endAt <= Date.now()) { if (!progress.waiting) parts.push(label('WebProgressSoon')); }
@@ -265,9 +266,12 @@ function showSpeed(speed) {
 // 選んだ並べ方は、配色と同じように、このブラウザーに覚えさせる
 const MENU_KEY = 'tverrec.menu';
 const LAYOUT_KEY = 'tverrec.layout';
-const layoutChoice = { isCompact: false, isStack: false };
+const STATUS_KEY = 'tverrec.status';
+const LINK_KEY = 'tverrec.links';
+const layoutChoice = { isCompact: false, isStack: false, isFolded: false, isLinkOpen: false };
 // 縦に並べる狭い画面(iPadの縦向きなど)では、たたんだメニューを、アイコンの帯にする(app.css)。左右に並べるのは、実行ログの幅も十分に残るときだけにする
 const menuQuery = window.matchMedia('(min-width: 901px)');
+const phoneQuery = window.matchMedia('(max-width: 600px)');
 const sideQuery = window.matchMedia('(min-width: 1400px)');
 const compactSideQuery = window.matchMedia('(min-width: 1040px)');
 
@@ -286,7 +290,14 @@ function applyLayout() {
 	const fold = $('menuFold');
 	fold.setAttribute('aria-expanded', String(!isCompact));
 	fold.title = label(isCompact ? 'WebMenuUnfold' : 'WebMenuFold');
-	fold.replaceChildren(buildIcon('menu', fold.title));
+	// スマートフォンの幅では、見出しの形にする(app.css)
+	fold.replaceChildren(...(phoneQuery.matches ? [label('WebMenuTitle')] : [buildIcon('menu', fold.title)]));
+	$('linkGroup').classList.toggle('is-open', layoutChoice.isLinkOpen);
+	$('linkFold').setAttribute('aria-expanded', String(layoutChoice.isLinkOpen));
+	$('statusRow').classList.toggle('is-folded', layoutChoice.isFolded);
+	$('statusFold').setAttribute('aria-expanded', String(!layoutChoice.isFolded));
+	$('statusFold').title = label(layoutChoice.isFolded ? 'WebStatusUnfold' : 'WebStatusFold');
+	$('statusFold').setAttribute('aria-label', $('statusFold').title);
 	$('menuTip').hidden = true;
 }
 
@@ -313,18 +324,20 @@ function bindLayout() {
 	try {
 		layoutChoice.isCompact = localStorage.getItem(MENU_KEY) === 'compact';
 		layoutChoice.isStack = localStorage.getItem(LAYOUT_KEY) === 'stack';
+		layoutChoice.isLinkOpen = localStorage.getItem(LINK_KEY) === 'open';
+		layoutChoice.isFolded = localStorage.getItem(STATUS_KEY) === 'folded';
 	} catch (error) { /* はじめの並べ方にする */ }
+	$('linkFold').addEventListener('click', () => { layoutChoice.isLinkOpen = !layoutChoice.isLinkOpen; saveLayout(LINK_KEY, layoutChoice.isLinkOpen ? 'open' : ''); });
+	$('statusFold').addEventListener('click', () => { layoutChoice.isFolded = !layoutChoice.isFolded; saveLayout(STATUS_KEY, layoutChoice.isFolded ? 'folded' : ''); });
 	$('menuFold').addEventListener('click', () => { layoutChoice.isCompact = !layoutChoice.isCompact; saveLayout(MENU_KEY, layoutChoice.isCompact ? 'compact' : ''); });
 	for (const button of document.querySelectorAll('[data-layout]')) button.addEventListener('click', () => { layoutChoice.isStack = button.dataset.layout === 'stack'; saveLayout(LAYOUT_KEY, button.dataset.layout); });
 	for (const type of ['pointerover', 'focusin']) $('controls').addEventListener(type, showMenuTip);
 	for (const type of ['pointerleave', 'focusout', 'scroll', 'click']) $('controls').addEventListener(type, () => { $('menuTip').hidden = true; });
-	for (const query of [menuQuery, sideQuery, compactSideQuery]) query.addEventListener('change', applyLayout);
+	for (const query of [menuQuery, phoneQuery, sideQuery, compactSideQuery]) query.addEventListener('change', applyLayout);
 	applyLayout();
 }
 
 // ---------------------------------------------------------------- 上のメニュー(スマートフォンの幅では、主な画面のほかを、右上のボタンで開く)
-const phoneQuery = window.matchMedia('(max-width: 600px)');
-
 function toggleNav(isOpen) {
 	$('navMore').classList.toggle('is-open', isOpen);
 	$('navToggle').setAttribute('aria-expanded', String(isOpen));
