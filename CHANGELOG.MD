@@ -2,6 +2,10 @@
 
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 
+### 4.0.2 Added
+
+- Prime Videoの視聴履歴の取り込み(ベータ版)を、ブラウザーで操作するGUIに追加。Amazonにリクエストして届いた視聴履歴(CSVファイル)から、同じ番組を探して、まとめて視聴済みにすることが可能。「番組を見る」の「Netflixの履歴を取り込む」は、NetflixとPrime Videoの両方に使う「視聴履歴を取り込む」に変更
+
 ### 4.0.2 Changed
 
 - yt-dlpの個人用の設定ファイル(`~/.config/yt-dlp/config`など)とプラグイン、PowerShellのプロファイルを読み込まないように変更。TVerRecとは別に使っているyt-dlpやPowerShellの設定で、保存先や動きが変わることを防止。yt-dlpの設定ファイルを使い続ける場合は、「youtube-dlオプション」に`--config-locations "設定ファイルの場所"`を指定し、プラグインは`bin/yt-dlp-plugins`に配置
