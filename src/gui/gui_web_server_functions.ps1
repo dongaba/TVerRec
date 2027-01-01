@@ -537,6 +537,15 @@ function Invoke-WebRequestHandler {
 			$result = Save-WebWatchImport -Id @(@($body['ids']).Where({ $_ -is [String] })) -Status ([String]$body['status'])
 			return (New-WebJsonResponse -Status $result.status -Data $(if ($result.status -eq 200) { @{ count = $result.count } } else { @{ error = [String]$(if ($result.status -eq 409) { $script:msg.WebFileBusy } else { 'bad request' }) } }))
 		}
+		'GET /api/videos/move' {
+			if ($null -eq $script:webVideoIndex) { return (New-WebJsonResponse -Status 404 -Data @{ error = 'no list' }) }
+			$state = Get-WebMoveState
+			return (New-WebJsonResponse -Data @{ state = $state ; plan = $(if (!$state.moving -and ([String]$Request.Query['plan'] -eq '1')) { Get-WebMovePlan }) })
+		}
+		'POST /api/videos/move' {
+			$status = Start-WebVideoMove -Item @(@($body['items']).Where({ $_ -is [System.Collections.IDictionary] }))
+			return (New-WebJsonResponse -Status $status -Data $(if ($status -eq 200) { @{ ok = $true } } else { @{ error = [String]$(if ($status -eq 409) { $script:msg.WebMoveBusy } else { $script:msg.WebMoveChanged }) } }))
+		}
 		'GET /api/mcp' {
 			# このPCのフォルダの場所を含むので、設定に書いた名前(合言葉)で開いた端末には返さない
 			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }

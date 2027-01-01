@@ -132,6 +132,8 @@ function Initialize-WebGuiState {
 	$script:webVideoRoots = @()
 	$script:webVideoScan = $null
 	$script:webVideoRebuild = $false
+	# 視聴済みの番組の移動。Shared(進み具合)とBackground(裏で動く処理。終わればnull)
+	$script:webVideoMove = $null
 	$script:webVideoDetail = @{ Version = '' ; Known = [System.Collections.Concurrent.ConcurrentDictionary[String, Object]]::new() ; Found = @{} ; Shared = @{ Checked = 0 ; IsDone = $false ; Stop = $false } ; Background = $null }
 	$script:webStreamPump = $null
 	$script:webStreamShared = $null

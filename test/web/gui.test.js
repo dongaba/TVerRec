@@ -351,6 +351,33 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 	await page.context().close();
 });
 
+test('視聴済みの番組を選んで、移動先へ移せること', async () => {
+	const name = '移動の番組 2026年04月05日放送 Ep01 第1話';
+	const other = '新しい番組 2026年04月05日放送 Ep01 第1話';
+	for (const folder of ['download/移動の番組', 'download/新しい番組', 'save/移動の番組', 'save/ドラマ/ほかの番組']) fs.mkdirSync(path.join(root, folder), { recursive: true });
+	fs.writeFileSync(path.join(root, 'download', '移動の番組', `${name}.mp4`), 'x');
+	fs.writeFileSync(path.join(root, 'download', '新しい番組', `${other}.mp4`), 'x');
+	fs.writeFileSync(path.join(root, 'save', 'ドラマ', 'ほかの番組', 'ほかの番組.mp4'), 'x');
+	fs.writeFileSync(path.join(root, 'db', 'watch_history.csv'), ['"updateDate","videoName","position","duration","status"', ...[name, other].map((video) => `"2027-01-01 00:00:00","${video}","0","0","watched"`), ''].join('\n'));
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.waitForFunction(() => !document.getElementById('videoRefresh').disabled);
+	await page.click('#videoRefresh');
+	await page.waitForFunction((text) => !document.getElementById('videoRefresh').disabled && document.getElementById('videoList').textContent.includes(text), name);
+	await page.click('#videoMove');
+	await page.waitForSelector('#moveStart:not([hidden])');
+	// 移動先が決まっていない番組は、置く場所を選ぶまで、移動しない
+	assert.match(await page.textContent('#moveStart'), /1本/);
+	await page.selectOption('#moveBody select', { label: 'save/ドラマ/新しい番組' });
+	assert.match(await page.textContent('#moveStart'), /2本を移動する\(0\.0 GB\)/);
+	await page.click('#moveStart');
+	await page.waitForFunction(() => document.getElementById('moveNote').textContent.includes('2本を移動しました'));
+	assert.ok(fs.existsSync(path.join(root, 'save', '移動の番組', `${name}.mp4`)));
+	assert.ok(fs.existsSync(path.join(root, 'save', 'ドラマ', '新しい番組', `${other}.mp4`)));
+	assert.ok(!fs.existsSync(path.join(root, 'download', '移動の番組', `${name}.mp4`)));
+	await page.context().close();
+});
+
 test('画面で、スクリプトのエラーが起きていないこと', () => {
 	assert.deepEqual(pageErrors, []);
 });

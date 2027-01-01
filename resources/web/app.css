@@ -534,10 +534,13 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .proposal-setting .proposal-note { grid-column: 2; white-space: pre-line; }
 .proposal-line { display: block; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); font: 13px/1.5 var(--mono); }
 .proposal-list ul { padding-left: 1.4em; }
-.netflix-head { position: sticky; top: 0; display: flex; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line-strong); background: var(--panel); font-weight: 600; cursor: pointer; }
-.netflix-item { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; padding: 7px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
-.netflix-seen { grid-column: 2; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
-.netflix-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick-head { position: sticky; top: 0; display: flex; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--line-strong); background: var(--panel); font-weight: 600; cursor: pointer; }
+.pick-item { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; align-items: baseline; padding: 7px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.pick-note { grid-column: 2; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.pick-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick-to { display: grid; gap: 4px; padding: 7px 4px 7px 28px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.pick-to select { width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; font-size: 14px; }
+.pick-rest { margin-top: 10px; }
 @media (max-width: 600px) {
 	.proposal-item { grid-template-columns: auto 1fr; gap: 0 10px; }
 	.proposal-note { grid-column: 2; }

@@ -198,6 +198,7 @@
 	<div class="video-head">
 		<h2 data-label="WebVideoTitle"></h2>
 		<span class="spacer"></span>
+		<button type="button" class="btn" id="videoMove" data-label="WebMoveOpen"></button>
 		<button type="button" class="btn" id="videoNetflix" data-label="WebNetflixOpen"></button>
 		<button type="button" class="btn" id="videoRemote" data-label="WebRemoteOpen"></button>
 		<button type="button" class="btn" id="videoClose" data-label="WebWizardClose"></button>
@@ -508,7 +509,7 @@
 	<form method="dialog">
 		<h3 data-label="WebNetflixOpen"></h3>
 		<p data-label="WebNetflixText"></p>
-		<div class="netflix-tools">
+		<div class="pick-tools">
 			<a class="btn" href="https://www.netflix.com/viewingactivity" target="_blank" rel="noopener noreferrer" data-label="WebNetflixLink"></a>
 			<button type="button" class="btn" id="netflixChoose" data-label="WebNetflixFile"></button>
 			<input type="file" id="netflixFile" accept=".csv,text/csv" hidden>
@@ -519,6 +520,19 @@
 			<button type="submit" class="btn" data-label="WebWizardClose"></button>
 			<button type="button" class="btn" id="netflixUndo" data-label="WebNetflixUndo" hidden></button>
 			<button type="button" class="btn btn-primary" id="netflixSave" hidden></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgMove" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebMoveOpen"></h3>
+		<p data-label="WebMoveText"></p>
+		<p id="moveNote" role="status"></p>
+		<div id="moveBody" class="proposal-list"></div>
+		<div class="dialog-buttons">
+			<button type="submit" class="btn" data-label="WebWizardClose"></button>
+			<button type="button" class="btn btn-primary" id="moveStart" hidden></button>
 		</div>
 	</form>
 </dialog>
