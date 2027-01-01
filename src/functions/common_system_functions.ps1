@@ -432,13 +432,13 @@ function Get-YtdlPluginArgument {
 
 		.DESCRIPTION
 			yt-dlpはOS・アーキテクチャごとの配置先に置くため、bin直下の共通のプラグインは自動では読み込まれません。
-			そのため「--plugin-dirs default」と「--plugin-dirs <bin>/yt-dlp-plugins」の2つを渡します。
-			(--plugin-dirsを指定すると既定の探索先が使われなくなるため、defaultも一緒に渡します)
+			そのため「--plugin-dirs <bin>/yt-dlp-plugins」を渡します。
+			--plugin-dirsだけでは、既定の探索先(ホームフォルダなど、TVerRecのフォルダの外)のプラグインも読み込まれるため、先に--no-plugin-dirsを渡して外します。
 			--plugin-dirsに対応しているのはyt-dlpとyt-dlp-nightlyだけのため、それ以外では何も返しません。
 
 		.PARAMETER AsCommandLine
-			指定すると、Start-Processに渡すコマンドラインの形式(「--plugin-dirs default」「--plugin-dirs "<パス>"」の2要素)で返します。
-			省略時は、&演算子に渡す形式(「--plugin-dirs」「default」「--plugin-dirs」「<パス>」の4要素)で返します。
+			指定すると、Start-Processに渡すコマンドラインの形式(「--no-plugin-dirs」「--plugin-dirs "<パス>"」の2要素)で返します。
+			省略時は、&演算子に渡す形式(「--no-plugin-dirs」「--plugin-dirs」「<パス>」の3要素)で返します。
 
 		.OUTPUTS
 			[String[]]
@@ -451,8 +451,8 @@ function Get-YtdlPluginArgument {
 	Param ([Switch]$AsCommandLine)
 	if ($script:preferredYoutubedl -notin @('yt-dlp', 'yt-dlp-nightly')) { return @() }
 	$pluginDir = Get-YtdlPluginDir
-	if ($AsCommandLine) { return @('--plugin-dirs default', ('--plugin-dirs "{0}"' -f $pluginDir)) }
-	return @('--plugin-dirs', 'default', '--plugin-dirs', $pluginDir)
+	if ($AsCommandLine) { return @('--no-plugin-dirs', ('--plugin-dirs "{0}"' -f $pluginDir)) }
+	return @('--no-plugin-dirs', '--plugin-dirs', $pluginDir)
 }
 
 #----------------------------------------------------------------------

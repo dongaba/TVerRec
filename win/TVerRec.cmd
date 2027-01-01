@@ -18,9 +18,9 @@ set tverrecWebGui=1
 call .\common.cmd check_pwsh
 
 rem Remove Zone Identifier -
-pwsh -Command "Get-ChildItem ..\ -Recurse | Unblock-File"
+pwsh -NoProfile -Command "Get-ChildItem ..\ -Recurse | Unblock-File"
 
-rem Next line must start at byte 602 (*1) ----------------------------
+rem Next line must start at byte 602 (*1) -----------------
 if not defined tverrecWebGui exit
 
 rem Pass the arguments to the GUI (e.g. -Port 8800 -NoBrowser)

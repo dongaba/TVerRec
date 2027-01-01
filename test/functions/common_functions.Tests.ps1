@@ -1061,10 +1061,10 @@ Describe 'Get-YtdlPluginArgument' {
 			else { Set-Variable -Name $n -Scope Script -Value $script:gpSaved[$n] }
 		}
 	}
-	It '<Kind>では、既定の探索先とbin直下のyt-dlp-pluginsを、--plugin-dirsで渡す引数を返すこと' -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
+	It '<Kind>では、既定の探索先を外し、bin直下のyt-dlp-pluginsだけを渡す引数を返すこと' -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
 		$script:preferredYoutubedl = $Kind
-		@(Get-YtdlPluginArgument) | Should -Be @('--plugin-dirs', 'default', '--plugin-dirs', $script:gpPluginDir)
-		@(Get-YtdlPluginArgument -AsCommandLine) | Should -Be @('--plugin-dirs default', ('--plugin-dirs "{0}"' -f $script:gpPluginDir))
+		@(Get-YtdlPluginArgument) | Should -Be @('--no-plugin-dirs', '--plugin-dirs', $script:gpPluginDir)
+		@(Get-YtdlPluginArgument -AsCommandLine) | Should -Be @('--no-plugin-dirs', ('--plugin-dirs "{0}"' -f $script:gpPluginDir))
 	}
 	It '<Kind>では、何も返さないこと' -ForEach @(@{ Kind = 'ytdl-patched' }, @{ Kind = '' }) {
 		$script:preferredYoutubedl = $Kind

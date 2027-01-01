@@ -109,6 +109,15 @@ Describe 'win/common.cmd(Windowsの起動ファイルの共通処理)' {
 		@(($executed -split "`r`n") -match '^\s*rem .*[^\x00-\x7F]') | Should -BeNullOrEmpty
 	}
 
+	It '利用者のPowerShellのプロファイルを読み込まないこと(-NoProfileを付けて、PowerShellを起動する)' {
+		$files = @(Get-ChildItem -Path (Join-Path $script:repoRoot 'win'), (Join-Path $script:repoRoot 'unix') -Recurse -File -Include '*.cmd', '*.sh', '*.command')
+		$lines = @($files | Select-String -Pattern "(?:^|[\s('])pwsh\s+(?:-|[`"'])").Where({ $_.Line -notmatch '^\s*(rem|#)' })
+		$lines.Count | Should -BeGreaterThan 10
+		@($lines.Where({ $_.Line -notmatch 'pwsh -NoProfile ' }).ForEach({ '{0}: {1}' -f $_.Filename, $_.Line })) | Should -BeNullOrEmpty
+		# yt-dlpが、ダウンロードのあとに呼び出すもの
+		[System.IO.File]::ReadAllText((Join-Path $script:repoRoot 'src/functions/tverrec_ytdl_functions.ps1')) | Should -Match "'pwsh -NoProfile -Command "
+	}
+
 	It 'スクリプトの実行と、呼び出し元に戻る処理が、同じ行にあること(実行中に更新されても、置き換わったファイルの続きを読まない)' {
 		@(($script:winText['common.cmd'] -split "`r`n") -match '%~2').Trim() | Should -Be @('pwsh -NoProfile -ExecutionPolicy Unrestricted "%~2" %3 %4 %5 %6 %7 %8 %9 & exit /b')
 	}

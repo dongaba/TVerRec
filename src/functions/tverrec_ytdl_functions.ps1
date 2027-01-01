@@ -46,6 +46,7 @@ function Get-YtdlCommonArgument {
 		[Parameter(Mandatory = $true)][String]$TempDir
 	)
 	$ytdlCommonArgs = @(
+		'--ignore-config'	# * 利用者がyt-dlpだけで使うための設定ファイル(~/.config/yt-dlp/configなど)を読むと、保存先や動きが変わるため、読まない
 		$BaseArgs
 		('--concurrent-fragments {0}' -f $script:parallelDownloadNumPerFile)
 		('--add-header {0}' -f $script:ytdlHttpHeader)
@@ -353,7 +354,7 @@ function Invoke-Ytdl {
 	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir.Replace("'", "''"), $VideoInfo.episodeID, $script:videoContainerFormat)
 	# リネーム失敗を握りつぶさず、エラー内容をyoutube-dlの標準エラー出力(ログ)に残す。$記号はシェルに展開されるため使わない
 	$pwshRenameFile = 'Rename-Item -LiteralPath ''{0}'' -NewName ''{1}'' -Force -ErrorAction Continue' -f $ytdlTempOutFile, $VideoInfo.fileName.Replace("'", "''")
-	$ytdlExecArg = 'pwsh -Command \"{0} ; {1}\"' -f $pwshRemoveIfExists, $pwshRenameFile
+	$ytdlExecArg = 'pwsh -NoProfile -Command \"{0} ; {1}\"' -f $pwshRemoveIfExists, $pwshRenameFile
 	$ytdlArgs += ('--exec "after_video:{0}"' -f $ytdlExecArg)
 	$ytdlArgs += $script:ytdlOption, $VideoInfo.episodePageURL, ('--output "{0}.{1}"' -f $VideoInfo.episodeID, $script:videoContainerFormat)
 

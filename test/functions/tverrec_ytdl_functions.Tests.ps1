@@ -118,12 +118,13 @@ Describe 'yt-dlpのプラグインのディレクトリの指定' {
 		else { $script:ffmpegPath = $script:pluginSavedFfmpegPath }
 	}
 
-	It 'Get-YtdlCommonArgument: <Kind>では、既定の探索先と、bin直下のyt-dlp-pluginsの2つを--plugin-dirsで渡すこと' -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
+	It 'Get-YtdlCommonArgument: <Kind>では、bin直下のyt-dlp-pluginsだけを--plugin-dirsで渡し、個人用の設定ファイルを読ませないこと' -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
 		$script:preferredYoutubedl = $Kind
 		$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs '' -SaveDir 'home:/save' -TempDir 'temp:/work')
-		$ytdlArgs | Should -Contain '--plugin-dirs default'
+		$ytdlArgs | Should -Contain '--ignore-config'
+		[Array]::IndexOf($ytdlArgs, '--no-plugin-dirs') | Should -Be ([Array]::IndexOf($ytdlArgs, ('--plugin-dirs "{0}"' -f $script:pluginDir)) - 1)
 		$ytdlArgs | Should -Contain ('--plugin-dirs "{0}"' -f $script:pluginDir)
-		@($ytdlArgs | Where-Object { $_ -like '--plugin-dirs*' }).Count | Should -Be 2
+		@($ytdlArgs | Where-Object { $_ -like '--plugin-dirs*' }).Count | Should -Be 1
 	}
 	It 'Get-YtdlCommonArgument: ytdl-patchedでは、--plugin-dirsを渡さないこと' {
 		$script:preferredYoutubedl = 'ytdl-patched'
@@ -131,13 +132,15 @@ Describe 'yt-dlpのプラグインのディレクトリの指定' {
 		@($ytdlArgs | Where-Object { $_ -like '*--plugin-dirs*' }).Count | Should -Be 0
 		@($ytdlArgs | Where-Object { $null -eq $_ }).Count | Should -Be 0
 	}
-	It 'Get-VideoSubtitleStatus: <Kind>では、字幕の有無を調べるときも、2つの--plugin-dirsを渡すこと' -Skip:$IsWindows -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
+	It 'Get-VideoSubtitleStatus: <Kind>では、字幕の有無を調べるときも、bin直下のyt-dlp-pluginsだけを渡し、個人用の設定ファイルを読ませないこと' -Skip:$IsWindows -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
 		$script:preferredYoutubedl = $Kind
 		$passed = Get-SubtitleCheckArgument
 		$index = [Array]::IndexOf($passed, $script:pluginDir)
 		$index | Should -BeGreaterThan 0
 		$passed[$index - 1] | Should -Be '--plugin-dirs'
-		(($passed -join "`n") -match "--plugin-dirs`ndefault") | Should -BeTrue
+		@($passed | Where-Object { $_ -eq '--plugin-dirs' }).Count | Should -Be 1
+		$passed | Should -Contain '--ignore-config'
+		$passed[$index - 2] | Should -Be '--no-plugin-dirs'
 	}
 	It 'Get-VideoSubtitleStatus: ytdl-patchedでは、--plugin-dirsを渡さず、空の引数も渡さないこと' -Skip:$IsWindows {
 		$script:preferredYoutubedl = 'ytdl-patched'
