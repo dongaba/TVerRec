@@ -69,10 +69,10 @@ function ConvertTo-LoopIntervalSetting {
 	return $Text
 }
 
-function ConvertTo-RemovedSettingComment {
+function ConvertTo-CurrentUserSetting {
 	<#
 		.SYNOPSIS
-			user_setting.ps1の内容のうち、v4.0.0で廃止した、専用のウィンドウのGUIだけで使っていた行を、コメントにして返します。
+			user_setting.ps1の内容のうち、v4.0.0で廃止した、専用のウィンドウのGUIだけで使っていた行を、削除して返します。
 
 		.DESCRIPTION
 			system_setting.ps1をコピーして作ったuser_setting.ps1には、なくなったフォルダ(resources/b64、resources/xaml)を読む行が残り、起動できなくなるためです。
@@ -84,12 +84,12 @@ function ConvertTo-RemovedSettingComment {
 			[String]
 
 		.EXAMPLE
-			ConvertTo-RemovedSettingComment -Text '$script:xamlDir = Convert-Path (Join-Path $scriptRoot ''../resources/xaml'')'
-			先頭に「# 」を付けた行を返す
+			ConvertTo-CurrentUserSetting -Text '$script:xamlDir = Convert-Path (Join-Path $scriptRoot ''../resources/xaml'')'
+			空の文字列を返す
 	#>
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
-	return $Text -replace '(?m)^([ \t]*)(\$script:(?:b64Dir|xamlDir|iconBase64|logoBase64)[ \t]*=)', '$1# $2'
+	return $Text -replace '(?m)^[ \t]*\$script:(?:b64Dir|xamlDir|iconBase64|logoBase64)[ \t]*=.*\n?', ''
 }
 
 #----------------------------------------------------------------------

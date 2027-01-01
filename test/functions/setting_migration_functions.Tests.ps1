@@ -56,13 +56,13 @@ Describe 'Update-LoopInterval' {
 }
 
 #----------------------------------------------------------------------
-# 廃止した設定の行をコメントにする
+# 廃止した設定の行を削除する
 #----------------------------------------------------------------------
-Describe 'ConvertTo-RemovedSettingComment' {
-	It '廃止したGUIの設定の4行だけをコメントにし、改行コードと、もう一度実行したときの内容を変えないこと' {
-		$text = "`$script:imgDir = 1`r`n`$script:b64Dir = 2`r`n`t`$script:xamlDir = 3`r`n`$script:iconBase64 = 4`r`n`$script:logoBase64 = 5`r`n"
-		$expected = "`$script:imgDir = 1`r`n# `$script:b64Dir = 2`r`n`t# `$script:xamlDir = 3`r`n# `$script:iconBase64 = 4`r`n# `$script:logoBase64 = 5`r`n"
-		ConvertTo-RemovedSettingComment -Text $text | Should -BeExactly $expected
-		ConvertTo-RemovedSettingComment -Text $expected | Should -BeExactly $expected
+Describe 'ConvertTo-CurrentUserSetting' {
+	It '廃止したGUIの設定の4行だけを削除し、改行コードと、もう一度実行したときの内容を変えないこと' {
+		$text = "`$script:imgDir = 1`r`n`$script:b64Dir = 2`r`n`t`$script:xamlDir = 3`r`n`$script:iconBase64 = 4`r`n`$script:logoBase64 = 5`r`n`$script:timeoutSec = 6`r`n"
+		$expected = "`$script:imgDir = 1`r`n`$script:timeoutSec = 6`r`n"
+		ConvertTo-CurrentUserSetting -Text $text | Should -BeExactly $expected
+		ConvertTo-CurrentUserSetting -Text $expected | Should -BeExactly $expected
 	}
 }
