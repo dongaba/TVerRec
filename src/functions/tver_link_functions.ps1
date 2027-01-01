@@ -251,9 +251,17 @@ function Get-LinkFromKeyword {
 		}
 		# * 取得している間に番組の配信が終わると、件数が少し足りなくなる。警告は、目立って足りないときだけ出す
 		$foundCount = $LinkCollection.episodeLinks.Count
-		if (!$tagList.IsComplete -and (($tagList.TotalCount -eq 0) -or ($foundCount -lt ($tagList.TotalCount * 0.99)))) { Write-Warning ($script:msg.TagListIncomplete -f $Id) }
+		if (!$tagList.IsComplete -and (($tagList.TotalCount -eq 0) -or ($foundCount -lt ($tagList.TotalCount * 0.99)))) { Write-Warning ($script:msg.EpisodeListIncomplete -f ('{0}/{1}' -f $LinkType, $Id)) }
 	}
-	Remove-Variable -Name id, linkType, type, baseURL, keyword, tagList, entry, foundCount -ErrorAction SilentlyContinue
+	# 新着とまもなく配信終了のAPIは、100件までしか返さない。上限に達していそうなら、残りの番組を一覧のAPIで足す
+	if (($LinkType -in @('new', 'end')) -and ($LinkCollection.episodeLinks.Count -ge 90)) {
+		$topicList = Get-TopicEpisodeList -Topic $LinkType -Genre $Id
+		foreach ($entry in $topicList.EpisodeLinks.GetEnumerator()) {
+			if (!$LinkCollection.episodeLinks.ContainsKey($entry.Name)) { $LinkCollection.episodeLinks[$entry.Name] = $entry.Value }
+		}
+		if (!$topicList.IsComplete) { Write-Warning ($script:msg.EpisodeListIncomplete -f ('{0}/{1}' -f $LinkType, $Id)) }
+	}
+	Remove-Variable -Name id, linkType, type, baseURL, keyword, tagList, topicList, entry, foundCount -ErrorAction SilentlyContinue
 }
 
 #----------------------------------------------------------------------

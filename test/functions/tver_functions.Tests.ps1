@@ -494,7 +494,7 @@ Describe 'タグの番組の取得' {
 		$script:tgList.IsComplete = $false
 		$script:tgList.TotalCount = $total
 		@(Get-VideoLinksFromKeyword 'tag/drama').Count | Should -Be 1001
-		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.TagListIncomplete -f 'drama') }
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.EpisodeListIncomplete -f 'tag/drama') }
 	}
 }
 
@@ -897,6 +897,70 @@ Describe 'Get-VideoInfo(新世代API)' {
 			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { [PSCustomObject]@{ code = 4002 } } else { New-LegacyApiResponse -uri $Uri } }
 			(Get-VideoInfo -episodeID 'ep1').mediaName | Should -BeExactly '旧API放送局名'
 		}
+	}
+}
+
+#----------------------------------------------------------------------
+# 新着・まもなく配信終了の番組の一覧
+#----------------------------------------------------------------------
+Describe '新着とまもなく配信終了の番組の取得' {
+	BeforeEach {
+		Mock Write-Warning {}
+		Mock Invoke-StatisticsCheck {}
+		$script:toNum = 100
+		$script:toList = [PSCustomObject]@{ IsComplete = $true ; EpisodeLinks = @{ ep1 = 0 ; epNew1 = 50 } }
+		Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = [PSCustomObject]@{ Contents = @(1..$script:toNum | ForEach-Object { New-Item 'episode' "ep$_" (1000 + $_) }) } } } }
+		Mock Get-TopicEpisodeList { $script:toList }
+	}
+
+	It '<topic>が上限に達したときは、一覧にしかない番組を足すこと(終了日時は、分かっているものを残す)' -ForEach @(@{ topic = 'new' } ; @{ topic = 'end' }) {
+		$result = @(Get-VideoLinksFromKeyword "$topic/drama")
+		$result.Count | Should -Be 101
+		$script:videoEndAtMap['ep1'] | Should -Be 1001
+		$script:videoEndAtMap['epNew1'] | Should -Be 50
+		Should -Invoke Get-TopicEpisodeList -Times 1 -Exactly -ParameterFilter { ($Topic -eq $topic) -and ($Genre -eq 'drama') }
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '上限に達していないときは、一覧を取得しないこと' {
+		$script:toNum = 30
+		@(Get-VideoLinksFromKeyword 'new/sports').Count | Should -Be 30
+		Should -Invoke Get-TopicEpisodeList -Times 0 -Exactly
+	}
+	It '一覧を最後まで取得できないときは、警告を出し、取得できた番組だけを足すこと' {
+		$script:toList.IsComplete = $false
+		@(Get-VideoLinksFromKeyword 'end/all').Count | Should -Be 101
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.EpisodeListIncomplete -f 'end/all') }
+	}
+}
+
+Describe 'Get-TopicEpisodeList' {
+	BeforeEach {
+		$script:tpURLs = [System.Collections.Generic.List[String]]::new()
+		$script:tpBroken = ''
+		Mock Invoke-RestMethod {
+			$script:tpURLs.Add([String]$Uri)
+			$isFirst = $Uri -notmatch 'cursor='
+			if (!$isFirst -and ($script:tpBroken -eq 'error')) { throw 'network' }
+			if (!$isFirst -and ($script:tpBroken -eq 'shape')) { return [PSCustomObject]@{ other = 1 } }
+			$items = @([PSCustomObject]@{ item_type = 'episode' ; id = $(if ($isFirst) { 'ep1' } else { 'ep2' }) ; sub_caption = '終了まで1週間以上' } ; [PSCustomObject]@{ item_type = 'series' ; id = 'sr1' })
+			[PSCustomObject]@{ floor = [PSCustomObject]@{ sections = @([PSCustomObject]@{ items = $items }) ; cursor = $(if ($isFirst) { '1:ep1' } else { $null }) } }
+		}
+	}
+
+	It '<topic>/<genre>の番組を、最後のページまで返すこと' -ForEach @(
+		@{ topic = 'new' ; genre = 'all' ; first = 'newer' ; second = 'newer?cursor=1%3Aep1' }
+		@{ topic = 'end' ; genre = 'drama' ; first = 'ending_soon?filter=drama' ; second = 'ending_soon?filter=drama&cursor=1%3Aep1' }
+	) {
+		$result = Get-TopicEpisodeList -Topic $topic -Genre $genre
+		$result.IsComplete | Should -BeTrue
+		@($result.EpisodeLinks.Keys | Sort-Object) | Should -Be @('ep1', 'ep2')
+		@($script:tpURLs) | Should -Be @("https://contents-api.tver.jp/contents/api/v1/page/$first", "https://contents-api.tver.jp/contents/api/v1/page/$second")
+	}
+	It '続きを取得できないとき(<broken>)は、そこまでの番組を、最後まで取得できていないものとして返すこと' -ForEach @(@{ broken = 'error' } ; @{ broken = 'shape' }) {
+		$script:tpBroken = $broken
+		$result = Get-TopicEpisodeList -Topic 'new' -Genre 'all'
+		$result.IsComplete | Should -BeFalse
+		@($result.EpisodeLinks.Keys) | Should -Be @('ep1')
 	}
 }
 
@@ -1497,6 +1561,11 @@ Describe 'TVerとの接続確認' -Tag 'TVer' {
 	}
 	It 'タグの一覧を、2ページ目以降も取得できること' {
 		(Get-TagEpisodeList -Tag 'texttrackon').EpisodeLinks.Count | Should -BeGreaterThan 100
+	}
+	It '新着の一覧を、最後まで取得できること' {
+		$list = Get-TopicEpisodeList -Topic 'new' -Genre 'all'
+		$list.IsComplete | Should -BeTrue
+		$list.EpisodeLinks.Count | Should -BeGreaterThan 100
 	}
 	It '番組情報が取得できること' {
 		$info = Get-VideoInfo -episodeID $script:liveEpisodeID

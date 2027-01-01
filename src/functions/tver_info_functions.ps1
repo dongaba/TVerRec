@@ -216,12 +216,12 @@ function Clear-VideoInfoPrefetch {
 }
 
 #----------------------------------------------------------------------
-# タグの番組の一覧の取得
+# タグ・新着・まもなく配信終了の番組の一覧の取得
 #----------------------------------------------------------------------
 function ConvertFrom-TagEndLabel {
 	<#
 		.SYNOPSIS
-			タグの一覧にある、配信終了日時の表示(「1/8(金)8:59 終了」など)を、UNIX秒に変換します。
+			一覧にある、配信終了日時の表示(「1/8(金)8:59 終了」など)を、UNIX秒に変換します。
 
 		.DESCRIPTION
 			一覧には、配信終了まで1週間未満の番組だけ、終了する日時(日本時間)が書かれています。
@@ -249,6 +249,90 @@ function ConvertFrom-TagEndLabel {
 		elseif (($endAt - $Now).TotalDays -gt 180) { $endAt = $endAt.AddYears(-1) }
 		return $endAt.ToUnixTimeSeconds()
 	} catch { return [Int64]0 }
+}
+
+function Add-EpisodeFromList {
+	<#
+		.SYNOPSIS
+			新世代API(contents-api.tver.jp)の番組の一覧を、最後まで取得します。
+
+		.DESCRIPTION
+			一覧を100件ずつ取得し、エピソードIDと配信終了日時をEpisodeLinksに加えます。
+			途中で失敗したときは、そこまでに取得できた番組だけが加わります。
+
+		.PARAMETER ListURL
+			一覧のURLを指定します。「?」から後ろのパラメータも含めます。
+
+		.PARAMETER EpisodeLinks
+			取得した番組を加えるハッシュテーブル(エピソードIDと配信終了日時(UNIX秒、0は不明))を指定します。
+
+		.OUTPUTS
+			[Boolean] 最後まで取得できたかどうか。
+
+		.EXAMPLE
+			Add-EpisodeFromList -ListURL 'https://contents-api.tver.jp/contents/api/v1/page/newer?filter=drama' -EpisodeLinks $episodeLinks
+	#>
+	[OutputType([Boolean])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$ListURL,
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Hashtable]$EpisodeLinks
+	)
+	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $ListURL)
+	$maxPageNum = 200	# 続きの位置が終わらない応答が返ったときに、止まらなくなるのを防ぐ
+	$cursor = ''
+	try {
+		for ($pageNum = 1 ; $pageNum -le $maxPageNum ; $pageNum++) {
+			$pageURL = $ListURL
+			if ($cursor) { $pageURL += ('{0}cursor={1}' -f $(if ($ListURL.Contains('?')) { '&' } else { '?' }), [Uri]::EscapeDataString($cursor)) }
+			$listPage = Invoke-RestMethod -Uri $pageURL -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec -ErrorAction 'Stop'
+			$sections = Get-JsonProperty $listPage @('floor', 'sections')
+			if ($null -eq $sections) { return $false }	# 一覧の形が変わったときに、取得できたと間違えないようにする
+			foreach ($section in @($sections)) {
+				foreach ($item in @(Get-JsonProperty $section @('items'))) {
+					$id = [String](Get-JsonProperty $item @('id'))
+					if ($id -and ((Get-JsonProperty $item @('item_type')) -eq 'episode')) { $EpisodeLinks[$id] = ConvertFrom-TagEndLabel -Label ([String](Get-JsonProperty $item @('sub_caption'))) }
+				}
+			}
+			$cursor = [String](Get-JsonProperty $listPage @('floor', 'cursor'))
+			if (!$cursor) { return $true }
+		}
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	return $false
+}
+
+function Get-TopicEpisodeList {
+	<#
+		.SYNOPSIS
+			TVerの「新着」または「まもなく配信終了」の番組を、件数の上限なしで取得します。
+
+		.DESCRIPTION
+			新世代API(contents-api.tver.jp)の一覧を、100件ずつ最後まで取得します。
+			途中で失敗したときは、そこまでに取得できた番組を返します。全部そろったかどうかは、IsCompleteで分かります。
+
+		.PARAMETER Topic
+			一覧の種類を指定します。「new」(新着)または「end」(まもなく配信終了)です。
+
+		.PARAMETER Genre
+			ジャンルを指定します。「all」なら、すべてのジャンルです。
+
+		.OUTPUTS
+			[PSCustomObject]
+			EpisodeLinks(エピソードIDと配信終了日時(UNIX秒、0は不明)のハッシュテーブル)、IsComplete(全部そろったかどうか)。
+
+		.EXAMPLE
+			Get-TopicEpisodeList -Topic 'new' -Genre 'drama'
+	#>
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][ValidateSet('new', 'end')][String]$Topic,
+		[Parameter(Mandatory = $true)][String]$Genre
+	)
+	Write-Debug ('{0} - {1}/{2}' -f $MyInvocation.MyCommand.Name, $Topic, $Genre)
+	$listURL = 'https://contents-api.tver.jp/contents/api/v1/page/{0}' -f $(if ($Topic -eq 'new') { 'newer' } else { 'ending_soon' })
+	if ($Genre -ne 'all') { $listURL += ('?filter={0}' -f [Uri]::EscapeDataString($Genre)) }
+	$result = [PSCustomObject]@{ EpisodeLinks = @{} ; IsComplete = $false }
+	$result.IsComplete = Add-EpisodeFromList -ListURL $listURL -EpisodeLinks $result.EpisodeLinks
+	return $result
 }
 
 function Get-TagEpisodeList {
@@ -281,31 +365,16 @@ function Get-TagEpisodeList {
 	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Tag)
 	$tagURL = 'https://contents-api.tver.jp/contents/api/v2/page/tags/{0}' -f [Uri]::EscapeDataString($Tag)
 	$query = 'type=episode&sort=newest'
-	$requestParams = @{ Method = 'GET' ; Headers = $script:commonHttpHeader ; TimeoutSec = $script:timeoutSec ; ErrorAction = 'Stop' }
-	$maxPageNum = 200	# 続きの位置が終わらない応答が返ったときに、止まらなくなるのを防ぐ
 	$result = [PSCustomObject]@{ EpisodeLinks = @{} ; TotalCount = 0 ; IsComplete = $false }
 	try {
 		# 一覧の応答には全体の件数がないため、タグの画面の応答から取得する
-		$tagPage = Invoke-RestMethod -Uri ('{0}?{1}' -f $tagURL, $query) @requestParams
+		$tagPage = Invoke-RestMethod -Uri ('{0}?{1}' -f $tagURL, $query) -Method 'GET' -Headers $script:commonHttpHeader -TimeoutSec $script:timeoutSec -ErrorAction 'Stop'
 		$summary = @(Get-JsonProperty $tagPage @('floor', 'sections')).Where({ (Get-JsonProperty $_ @('section_id')) -eq 'tag-episode-summary-section' })
 		if ($summary.Count -gt 0) { $result.TotalCount = [Int](Get-JsonProperty $summary[0] @('total_count')) }
 		if ($result.TotalCount -le 0) { Write-Debug ('{0} - total_count not found' -f $MyInvocation.MyCommand.Name) ; return $result }
 		if ($result.TotalCount -le $KnownCount) { $result.IsComplete = $true ; return $result }
-		$cursor = ''
-		for ($pageNum = 1 ; $pageNum -le $maxPageNum ; $pageNum++) {
-			$listURL = '{0}/list?{1}' -f $tagURL, $query
-			if ($cursor) { $listURL += ('&cursor={0}' -f [Uri]::EscapeDataString($cursor)) }
-			$listPage = Invoke-RestMethod -Uri $listURL @requestParams
-			foreach ($section in @(Get-JsonProperty $listPage @('floor', 'sections'))) {
-				foreach ($item in @(Get-JsonProperty $section @('items'))) {
-					$id = [String](Get-JsonProperty $item @('id'))
-					if ($id -and ((Get-JsonProperty $item @('item_type')) -eq 'episode')) { $result.EpisodeLinks[$id] = ConvertFrom-TagEndLabel -Label ([String](Get-JsonProperty $item @('sub_caption'))) }
-				}
-			}
-			$cursor = [String](Get-JsonProperty $listPage @('floor', 'cursor'))
-			if (!$cursor) { break }
-		}
-		$result.IsComplete = !$cursor -and ($result.EpisodeLinks.Count -ge $result.TotalCount)
+		$isLastPage = Add-EpisodeFromList -ListURL ('{0}/list?{1}' -f $tagURL, $query) -EpisodeLinks $result.EpisodeLinks
+		$result.IsComplete = $isLastPage -and ($result.EpisodeLinks.Count -ge $result.TotalCount)
 	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
 	if (!$result.IsComplete) { Write-Debug ('{0} - incomplete {1}/{2}' -f $MyInvocation.MyCommand.Name, $result.EpisodeLinks.Count, $result.TotalCount) }
 	return $result
