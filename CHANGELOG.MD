@@ -6,6 +6,7 @@
 
 - 番組ごとのフォルダの名前に、番組ID(TVerのシリーズID)を付ける設定`$script:addSeriesIdToDir`を追加。同じ番組名のドラマとアニメなどを、ダウンロードの時点で別のフォルダに分けることが可能(例: `番組名 (sr1234abcd)`)。既定は無効(`$false`)。有効にした場合、番組移動で移動するのは、移動先に同じ番組IDの付いたフォルダがある番組だけ ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20970392))
 - ダウンロードの速度の表示を、ブラウザーで操作するGUIに追加。状態の帯に合計(Mbps)とダウンロード中の本数、「実行中のプロセス」に番組ごとの速度を表示。約10秒の平均の目安で、TVer以外の動画は合計だけを表示
+- キーワードごとの、いまTVerで配信中の番組の数の表示を、ブラウザーで操作するGUIの番組を選ぶ画面に追加。画面を開いてから順に調べ、分かったものから表示(ダウンロード済みの番組と、ダウンロード対象外の番組も含む) ([#348](https://github.com/dongaba/TVerRec/issues/348))
 
 ## [4.0.0](https://github.com/dongaba/TVerRec/releases/tag/v4.0.0)
 
