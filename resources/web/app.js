@@ -19,7 +19,27 @@ function label(key, ...values) {
 	return text.replace(/\{(\d)\}/g, (mark, index) => (values[index] === undefined ? mark : values[index]));
 }
 
-async function api(method, path, body, isKeepAlive = false) {
+// 裏で動いている処理を待つ間の表示。文の前に回る印を、中身が空の一覧には、流れる仮の枠を出す(見た目はapp.cssのis-busy)
+function setBusy(isBusy, ...ids) { for (const id of ids) $(id).classList.toggle('is-busy', isBusy); }
+
+// いま押したボタン。押してすぐに始まる要求の返事が遅いときに、そのボタンに回る印を出す
+const BUSY_DELAY = 300;
+let pressed = null;
+
+document.addEventListener('click', (event) => {
+	// 画面の切り替えと期間の選択は、移った先の画面に表示を出すので、除く
+	pressed = event.target.closest?.('button:not(.theme-switch *, #btnMain, #btnVideo, #btnStats)') || null;
+	setTimeout(() => { pressed = null; }, 0);
+}, true);
+
+async function api(...request) {
+	const button = pressed;
+	if (!button) return callApi(...request);
+	const timer = setTimeout(() => button.classList.add('is-busy'), BUSY_DELAY);
+	try { return await callApi(...request); } finally { clearTimeout(timer); button.classList.remove('is-busy'); }
+}
+
+async function callApi(method, path, body, isKeepAlive = false) {
 	// X-TVerRecヘッダーは、この画面からの要求であることを示す(TVerRecは、このヘッダーの無い変更の要求を断る)
 	const options = { method, cache: 'no-store', headers: { 'X-TVerRec': '1' }, keepalive: isKeepAlive };
 	if (body !== undefined) { options.headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
@@ -1361,6 +1381,7 @@ async function startDiagnosis() {
 	$('diagItems').replaceChildren();
 	$('diagReportBox').hidden = true;
 	$('diagSummary').textContent = label('WebDiagnosisRunning');
+	setBusy(true, 'diagSummary', 'diagItems');
 	try {
 		await api('POST', '/api/diagnosis', {});
 		let data;
@@ -1374,6 +1395,7 @@ async function startDiagnosis() {
 		$('diagReport').value = data.report;
 		$('diagReportBox').hidden = !data.report;
 	} catch (error) { $('diagSummary').textContent = error.message; }
+	setBusy(false, 'diagSummary', 'diagItems');
 	$('diagRetry').disabled = false;
 	wizard.diagnosing = false;
 }
@@ -1423,6 +1445,7 @@ async function startTrial() {
 // 状態が届くたびに呼び出し、試しのダウンロードが終わっていれば、結果を表示する
 async function updateTrial() {
 	$('trialStart').disabled = Boolean(state.running);
+	setBusy(Boolean(wizard.trial && state.running), 'trialResult');
 	$('trialStop').hidden = !(wizard.trial && state.running);
 	if (!wizard.trial || wizard.starting) return;
 	if (state.running) { showTrialResult($('lblStatus').textContent); return; }
@@ -1564,7 +1587,8 @@ async function loadKeyword(host) {
 	for (const id of ['kwCount', 'kwMissing', 'kwFound', 'kwFavorite', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = true;
 	let data;
-	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; }
+	setBusy(true, 'kwGroups');
+	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; } finally { setBusy(false, 'kwGroups'); }
 	picker.data = data;
 	picker.items = [data.favorite].concat(data.others, ...data.groups.map((group) => group.items));
 	for (const item of picker.items) item.saved = item.on;
@@ -1811,11 +1835,13 @@ async function loadStats(period) {
 	for (const button of $('statsPeriod').children) button.setAttribute('aria-pressed', String(button.dataset.period === period));
 	const request = ++stats.request;
 	$('statsNote').textContent = label('WebStatsLoading');
+	setBusy(true, 'statsNote', 'statsBody');
 	try {
 		const data = await api('GET', `/api/stats?period=${period}`);
 		// 続けて期間を選び直したときは、最後に選んだものだけを表示する
 		if (request === stats.request) showStats(data);
 	} catch (error) { if (request === stats.request) { $('statsNote').textContent = ''; showMessage(error.message); } }
+	if (request === stats.request) setBusy(false, 'statsNote', 'statsBody');
 }
 
 // ---------------------------------------------------------------- 番組を見る
@@ -2190,6 +2216,8 @@ async function loadVideos(mode = '') {
 	if (video.loading) return;
 	video.loading = true;
 	$('videoRefresh').disabled = $('videoRebuild').disabled = true;
+	const waiting = video.loaded ? [mode === 'rebuild' ? 'videoRebuild' : 'videoRefresh'] : ['videoCount', 'videoList'];
+	setBusy(true, ...waiting);
 	if (video.loaded) showVideos(true); else $('videoCount').textContent = label('WebVideoScanning');
 	try {
 		// 起動した直後は、前に残した一覧が先に届き、探し終わると、新しい一覧に変わる
@@ -2204,6 +2232,7 @@ async function loadVideos(mode = '') {
 				const items = await api('GET', '/api/videos/list');
 				const isUpdate = video.loaded;
 				Object.assign(video, { items, version: data.version, loaded: true });
+				setBusy(false, 'videoList');
 				buildVideoFilters();
 				showVideos(isUpdate);
 			}
@@ -2212,6 +2241,7 @@ async function loadVideos(mode = '') {
 			data = await api('GET', '/api/videos');
 		}
 	} catch (error) { showMessage(error.message); }
+	setBusy(false, ...waiting);
 	video.loading = false;
 	video.rebuilding = false;
 	$('videoRefresh').disabled = $('videoRebuild').disabled = false;
@@ -2748,7 +2778,7 @@ function showMoveProgress(state) {
 	if ($('moveNote').textContent !== note) $('moveNote').textContent = note;
 	$('videoMove').lastChild.textContent = label('WebMoveProgress', now, total);
 	$('videoMove').classList.add('btn-primary');
-	$('btnMoving').replaceChildren(buildIcon('folder-move'), el('span', { textContent: [label('WebMoveProgress', now, total), ...(state.endAt && !state.stopping ? [remain] : [])].join(' · ') }));
+	$('btnMoving').replaceChildren(el('span', { className: 'is-busy' }), el('span', { textContent: [label('WebMoveProgress', now, total), ...(state.endAt && !state.stopping ? [remain] : [])].join(' · ') }));
 	if (!move.isMoving) { move.isMoving = true; updateNav(); }
 }
 
@@ -2780,8 +2810,9 @@ async function watchMove() {
 
 async function openMove() {
 	if (!video.loaded && !move.isMoving) { showMessage(label('WebVideoScanning')); return; }
-	$('moveNote').textContent = '';
+	$('moveNote').textContent = label('WebMoveChecking');
 	$('moveBody').replaceChildren();
+	setBusy(true, 'moveNote', 'moveBody');
 	$('moveError').textContent = '';
 	$('moveStart').hidden = $('moveFold').hidden = true;
 	$('dlgMove').showModal();
@@ -2789,6 +2820,7 @@ async function openMove() {
 		const { state, plan } = await api('GET', '/api/videos/move?plan=1');
 		if (state.moving) watchMove(); else showMovePlan(plan);
 	} catch (error) { $('moveNote').textContent = error.message; }
+	setBusy(false, 'moveNote', 'moveBody');
 }
 
 // 画面を開いたあとで、番組の一覧が変わっていた。選んだ内容を残して、候補を取り直す
@@ -2934,6 +2966,7 @@ function showRemote(data) {
 async function changeRemote(enable) {
 	for (const id of ['remoteOn', 'remoteOff']) $(id).disabled = true;
 	$('remoteNote').textContent = label('WebRemoteWorking');
+	setBusy(true, 'remoteNote');
 	try { showRemote(await api('POST', '/api/remote', { enable })); }
 	catch (error) {
 		$('remoteNote').textContent = error.message;
@@ -2944,6 +2977,7 @@ async function changeRemote(enable) {
 			$('remoteLink').hidden = false;
 		}
 	}
+	setBusy(false, 'remoteNote');
 	for (const id of ['remoteOn', 'remoteOff']) $(id).disabled = false;
 }
 

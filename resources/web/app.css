@@ -186,6 +186,20 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 
 @keyframes pulse { 50% { opacity: 0.25; } }
 
+/* 裏で動いている処理を待つ間の表示(app.jsのsetBusy)。文の前と、押したボタンの中に、回る印を出す */
+.is-busy:not(:empty, button)::before, span.is-busy:empty::before, button.is-busy::after { content: ""; display: inline-block; flex: none; width: 1em; height: 1em; margin-right: 0.5em; border: 2px solid; border-right-color: transparent; border-radius: 50%; vertical-align: -0.15em; animation: spin 0.8s linear infinite; }
+span.is-busy:empty::before { margin: 0; }
+button.is-busy, button.is-busy:disabled { position: relative; color: transparent; }
+button.is-busy > * { opacity: 0; }
+button.is-busy::after { position: absolute; inset: 0; margin: auto; color: var(--ink); }
+button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #fff; }
+/* 中身が空の一覧には、流れる仮の枠を出す。前の中身が残っているときは、薄くする */
+:is(.diag-list, .stats-body, .video-list, #moveBody, #kwGroups).is-busy { opacity: 0.5; }
+:is(.diag-list, .stats-body, .video-list, #moveBody, #kwGroups).is-busy::before { content: none; }
+:is(.diag-list, .stats-body, .video-list, #moveBody, #kwGroups).is-busy:empty { display: block; height: 168px; margin: 12px; opacity: 1; border-radius: var(--radius-s); background: linear-gradient(100deg, transparent 35%, color-mix(in srgb, var(--ink) 14%, transparent) 50%, transparent 65%) 0 0 / 300% 100% var(--btn); mask: repeating-linear-gradient(var(--ink) 0 32px, transparent 32px 45.3px); animation: shimmer 1.5s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* 実行ログ */
