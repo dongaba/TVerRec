@@ -394,6 +394,17 @@ function Invoke-WebRequestHandler {
 		if ($null -eq $body) { return (New-WebJsonResponse -Status 400 -Data @{ error = 'bad request' }) }
 	}
 
+	# ほかの端末からの要求なら、つないでいることと、見ている番組を控える
+	$self = ''
+	if ($isRemote) {
+		$self = Get-WebConnectionId -Kind screen -Address $Request.Peer
+		$watching = @{}
+		$position = 0
+		if (($route -ceq 'POST /api/videos/now') -and [Int]::TryParse([String]$body['at'], [Ref]$position)) { $watching = @{ Video = [String]$body['id'] ; Position = $position ; Paused = $body['paused'] -eq $true } }
+		elseif ($route -cmatch '\AGET /api/video/([0-9a-f]{16})\z') { $watching = @{ Video = $Matches[1] } }
+		Add-WebConnection -Kind screen -Address $Request.Peer @watching
+	}
+
 	if (($method -eq 'GET') -and ($path -cmatch '\A/api/video/([0-9a-f]{16})\z')) { return (New-WebVideoResponse -Id $Matches[1] -Range ([String]$Request.Range) -IfRange ([String]$Request.IfRange)) }
 
 	switch -CaseSensitive ($route) {
@@ -405,8 +416,9 @@ function Invoke-WebRequestHandler {
 			[Int]::TryParse([String]$Request.Query['since'], [Ref]$since) | Out-Null
 			$generation = 0
 			[Int]::TryParse([String]$Request.Query['gen'], [Ref]$generation) | Out-Null
-			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation) -HideSecret:$isRemote)
+			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation -Self $self) -HideSecret:$isRemote)
 		}
+		'GET /api/connections' { return (New-WebJsonResponse -Data (Get-WebConnectionData -Self $self)) }
 		'GET /api/processes' { return (New-WebJsonResponse -Data (Get-WebProcessData) -HideSecret:$isRemote) }
 		'POST /api/run' {
 			# URLを付けた個別ダウンロード(TVerのページから番組を追加したときに使う)。TVerのエピソードのURLだけを受け付ける

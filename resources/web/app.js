@@ -74,7 +74,7 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
+	WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save', WebSettingExpandAll: 'expand-all', WebSettingCollapseAll: 'collapse-all',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
@@ -387,6 +387,7 @@ function applyState(data) {
 	showWorkProgress(data.progress);
 	showInputPanel(data.input);
 	showProposalCount(data.proposals);
+	showConnectionCount(data.connections);
 	showNotices(data.notices || []);
 	updateTrial();
 }
@@ -2178,7 +2179,7 @@ function reportNow(isForced = false) {
 	const screen = $('videoScreen');
 	if (!video.current || !screen.readyState || video.start || (!isForced && Date.now() - video.reportedAt < 15000)) return;
 	video.reportedAt = Date.now();
-	api('POST', '/api/videos/now', { id: video.current.id, at: Math.floor(screen.currentTime) }).catch(() => { /* 次に伝える */ });
+	api('POST', '/api/videos/now', { id: video.current.id, at: Math.floor(screen.currentTime), paused: screen.paused }).catch(() => { /* 次に伝える */ });
 }
 
 // AIが選んだ番組のリスト。番組の名前で届くので、一覧の番組と突き合わせる
@@ -2748,6 +2749,69 @@ async function openRemote() {
 	} catch (error) { showMessage(error.message); }
 }
 
+// ---------------------------------------------------------------- つないでいる端末とAI
+const connection = { timer: 0, key: '' };
+
+// 上の帯のボタン。許可を待っている端末があるときは、色を付けて目立たせる。つないだ端末がまだなければ、出さない
+function showConnectionCount({ active, known, pending }) {
+	const key = JSON.stringify([active, known, pending]);
+	if (connection.key === key) return;
+	connection.key = key;
+	const button = $('btnConnection');
+	button.hidden = !known && !pending;
+	button.classList.toggle('btn-primary', pending > 0);
+	button.classList.toggle('is-active', active > 0 && !pending);
+	button.replaceChildren(buildIcon('devices'), ` ${pending ? label('WebConnPendingCount', pending) : label('WebConnCount', active)}`);
+}
+
+// 「3分前」「2時間前」など
+function describeAgo(seconds) {
+	if (seconds < 60) return label('WebConnAgoNow');
+	return seconds < 3600 ? label('WebConnAgoMinutes', Math.floor(seconds / 60)) : label('WebConnAgoHours', Math.floor(seconds / 3600));
+}
+
+function describeConnection(item) {
+	// 最近つないだものは、右に時刻を出すので、ここでは繰り返さない
+	if (item.kind === 'ai') return item.tool ? label(item.active ? 'WebConnTool' : 'WebConnToolLast', item.tool, describeAgo(item.agoSec)) : label('WebConnToolNone');
+	if (!item.title) return item.active ? label('WebConnScreen') : '';
+	const title = item.position < 0 ? item.title : label('WebConnVideoAt', item.title, formatElapsed(item.position));
+	return label(!item.active ? 'WebConnWatched' : item.paused ? 'WebConnPaused' : 'WebConnWatching', title);
+}
+
+function connectionRow(item) {
+	const name = item.name || label(item.local ? 'WebConnThisPC' : 'WebConnToken');
+	const detail = [item.kind === 'ai' ? item.app || 'AI' : item.os, item.self && label('WebConnSelf')].filter(Boolean).join(' · ');
+	return el('li', { className: item.active ? 'is-active' : '' }, [
+		buildIcon(item.kind === 'ai' ? 'ai' : item.title && item.active ? 'play' : 'devices', label(item.kind === 'ai' ? 'WebConnKindAi' : 'WebConnKindScreen')),
+		el('strong', { textContent: name }),
+		el('small', { textContent: detail }),
+		el('span', { className: 'connection-time', textContent: item.active ? label('WebConnSince', new Date(Date.now() - item.forSec * 1000).toLocaleTimeString(document.documentElement.lang, { hour: 'numeric', minute: '2-digit' })) : describeAgo(item.agoSec) }),
+		el('p', { textContent: describeConnection(item) }),
+	]);
+}
+
+function showConnections({ connections, pending }) {
+	const group = (title, rows) => (rows.length ? [el('h4', { textContent: label(title) }), el('ul', { className: 'connection-list' }, rows)] : []);
+	const active = connections.filter((item) => item.active);
+	$('connectionPending').hidden = !pending.length;
+	$('connectionPendingText').textContent = pending.length ? label('WebConnPendingText', pending.map((item) => item.name).join(', ')) : '';
+	$('connectionList').replaceChildren(
+		...(active.length ? group('WebConnNow', active.map(connectionRow)) : [el('p', { textContent: label('WebConnNone') })]),
+		...group('WebConnRecent', connections.filter((item) => !item.active).map(connectionRow)));
+}
+
+async function openConnections() {
+	try {
+		showConnections(await api('GET', '/api/connections'));
+		if (!$('dlgConnection').open) $('dlgConnection').showModal();
+		clearInterval(connection.timer);
+		connection.timer = setInterval(async () => {
+			if (!$('dlgConnection').open) { clearInterval(connection.timer); return; }
+			try { showConnections(await api('GET', '/api/connections')); } catch (error) { /* 次の回に調べ直す */ }
+		}, 3000);
+	} catch (error) { showMessage(error.message); }
+}
+
 // ---------------------------------------------------------------- AIとつなぐ
 // 選んだAIに設定する内容
 function showMcpSetup(remotes) {
@@ -2903,6 +2967,8 @@ async function loadInit() {
 	state.canPowerOff = init.canPowerOff;
 	$('videoRemote').hidden = !init.canRemote;
 	$('btnMcp').hidden = !init.canRemote;
+	// 合言葉で開いた端末からは、端末の許可を変えられない
+	$('connectionRemote').hidden = $('connectionAllow').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
 	document.querySelector('.top-nav').hidden = init.videoOnly;
 	$('videoClose').hidden = $('videoRebuild').hidden = $('videoChapterClear').hidden = $('videoHighlightClear').hidden = $('videoWatchListClear').hidden = $('videoNetflix').hidden = $('videoMove').hidden = init.videoOnly;
@@ -2923,6 +2989,8 @@ function bindMain() {
 	$('powerOffCheck').addEventListener('change', () => setPowerOff($('powerOffCheck').checked));
 	$('powerOffCancel').addEventListener('click', () => setPowerOff(false));
 	$('btnMcp').addEventListener('click', openMcp);
+	$('btnConnection').addEventListener('click', openConnections);
+	for (const id of ['connectionRemote', 'connectionAllow']) $(id).addEventListener('click', () => { $('dlgConnection').close(); openRemote(); });
 	$('btnProposal').addEventListener('click', openProposal);
 	$('proposalYes').addEventListener('click', () => answerProposal(true));
 	$('proposalNo').addEventListener('click', () => answerProposal(false));

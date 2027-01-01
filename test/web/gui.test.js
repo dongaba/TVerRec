@@ -429,6 +429,26 @@ test('「AIとつなぐ」で、ほかの端末のAIを選ぶと、そのAIに�
 	await page.context().close();
 });
 
+test('AIがつなぐと、上の帯に数を出し、一覧に、名乗った名前と最後の操作を表示すること', async () => {
+	const page = await openPage();
+	const { origin, searchParams } = new URL(gui.url);
+	const send = (body) => fetch(`${origin}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${searchParams.get('token')}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }) });
+	assert.equal((await send({ method: 'initialize', params: { protocolVersion: '2025-06-18', clientInfo: { name: '<b>test</b>', version: '1' } } })).status, 200);
+	assert.equal((await send({ method: 'tools/call', params: { name: 'list_keywords', arguments: {} } })).status, 200);
+	await page.click('#btnConnection');
+	assert.equal((await page.textContent('#btnConnection')).trim(), '接続中 1');
+	const row = await page.textContent('#connectionList .is-active');
+	assert.match(row, /このPC/);
+	// 名乗った名前は、文字として表示する
+	assert.match(row, /<b>test<\/b>/);
+	assert.match(row, /最後の操作: .+ \(1分以内\)/);
+	assert.equal(await page.isVisible('#connectionPending'), false);
+	await page.click('#connectionRemote');
+	await page.waitForSelector('#dlgRemote[open]');
+	assert.equal(await page.isVisible('#dlgConnection'), false);
+	await page.context().close();
+});
+
 test('画面で、スクリプトのエラーが起きていないこと', () => {
 	assert.deepEqual(pageErrors, []);
 });

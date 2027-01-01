@@ -37,6 +37,7 @@ Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'gui_web_setting_functions.ps1')
 . (Join-Path $PSScriptRoot 'gui_web_file_functions.ps1')
 . (Join-Path $PSScriptRoot 'gui_web_server_functions.ps1')
+. (Join-Path $PSScriptRoot 'gui_web_connection_functions.ps1')
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #region 定義
@@ -150,6 +151,8 @@ function Initialize-WebGuiState {
 	$script:webRemoteSaved = @{ Secret = '' ; Host = '' ; Devices = @() }
 	$script:webRemotePeers = @{}
 	$script:webRemotePending = @{}
+	# つないでいる端末とAIの控え(gui_web_connection_functions.ps1)
+	$script:webConnections = @{}
 	# AI専用の窓口(gui_web_mcp_functions.ps1)。Callsは、最近の操作の時刻、Diagnosingは、AIが診断の結果を待っているかどうか
 	$script:webMcpCalls = [System.Collections.Generic.Queue[DateTime]]::new()
 	$script:webMcpDiagnosing = $false
@@ -416,15 +419,19 @@ function Get-WebStateData {
 		.PARAMETER MaxLogs
 			1回に返す実行ログの上限。残りがあれば、moreを$trueにします。
 
+		.PARAMETER Self
+			画面を開いている端末の番号(Get-WebConnectionId)。このPCなら空。
+
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff、proposals(確認を待っている、AIからの提案の数)。
+			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff、proposals(確認を待っている、AIからの提案の数)、connections(つないでいる端末とAIの数)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
 		[Parameter(Mandatory = $false)][Int]$Since = 0,
 		[Parameter(Mandatory = $false)][Int]$Generation = 0,
-		[Parameter(Mandatory = $false)][Int]$MaxLogs = 2000
+		[Parameter(Mandatory = $false)][Int]$MaxLogs = 2000,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Self = ''
 	)
 	if (($Generation -ne $script:webLogGeneration) -or ($Since -lt 0) -or ($Since -gt $script:webLogSeq)) { $Since = 0 }
 	$logs = @()
@@ -441,18 +448,19 @@ function Get-WebStateData {
 		}
 	}
 	return [Ordered]@{
-		gen        = $script:webLogGeneration
-		seq        = $lastSeq
-		logs       = $logs
-		more       = $hasMore
-		running    = [String]$script:webRunning
-		status     = if ($script:webStatusKey) { [String]$script:msg.($script:webStatusKey) } else { '' }
-		statusKind = [String]$script:webStatusKind
-		progress   = Get-WebProgressData
-		input      = [Boolean]$script:webBridge.Pending
-		powerOff   = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
-		proposals  = $script:webProposals.Count
-		notices    = @(Get-WebNotice)
+		gen         = $script:webLogGeneration
+		seq         = $lastSeq
+		logs        = $logs
+		more        = $hasMore
+		running     = [String]$script:webRunning
+		status      = if ($script:webStatusKey) { [String]$script:msg.($script:webStatusKey) } else { '' }
+		statusKind  = [String]$script:webStatusKind
+		progress    = Get-WebProgressData
+		input       = [Boolean]$script:webBridge.Pending
+		powerOff    = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
+		proposals   = $script:webProposals.Count
+		connections = Get-WebConnectionCount -Self $Self
+		notices     = @(Get-WebNotice)
 	}
 }
 

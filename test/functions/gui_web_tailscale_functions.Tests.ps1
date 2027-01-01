@@ -442,6 +442,128 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			(Get-WebRemoteDeviceList).pending | Should -BeNullOrEmpty
 		}
 	}
+
+	Context 'つないでいる端末とAIの表示' {
+		BeforeEach {
+			(Enable-WebRemote).Count | Should -Be 0
+			function script:Get-TestConnection { return (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/connections' -Headers $script:tsLocal).Data }
+			function script:Get-TestCount { return (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/state' -Headers $script:tsLocal).Data.connections }
+		}
+
+		It 'このPCの画面は数えず、許可を待っている端末は、つないでいる端末とは別に数えること' {
+			(Get-TestCount).known | Should -Be 0
+			(Get-TestConnection).connections | Should -BeNullOrEmpty
+			Invoke-TestPeer | Out-Null
+			$count = Get-TestCount
+			$count.pending | Should -Be 1
+			$count.known | Should -Be 0
+			$data = Get-TestConnection
+			$data.pending.name | Should -Be 'ipad'
+			$data.connections | Should -BeNullOrEmpty
+		}
+
+		It '見ている番組と位置、一時停止を示し、見るのをやめたら、画面を開いているだけにすること' {
+			Mock Get-WebVideoPath { if ($Id -eq '0123456789abcdef') { '/save/番組/番組 第1話.mp4' } else { '' } }
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video' | Should -BeTrue
+			Invoke-TestPeer -Path '/api/videos/now' -Method 'POST' -Body '{"id":"0123456789abcdef","at":754}' | Out-Null
+			$item = (Get-TestConnection).connections
+			$item | Should -HaveCount 1
+			$item.name | Should -Be 'ipad'
+			$item.os | Should -Be 'iOS'
+			$item.active | Should -BeTrue
+			$item.title | Should -Be '番組 第1話'
+			$item.position | Should -Be 754
+			$item.paused | Should -BeFalse
+			# 番組を送る要求では、位置を消さない
+			Invoke-TestPeer -Path '/api/video/0123456789abcdef' | Out-Null
+			(Get-TestConnection).connections.position | Should -Be 754
+			Invoke-TestPeer -Path '/api/videos/now' -Method 'POST' -Body '{"id":"0123456789abcdef","at":760,"paused":true}' | Out-Null
+			(Get-TestConnection).connections.paused | Should -BeTrue
+			# 一覧にない番組の番号では、見ている番組を変えない
+			Invoke-TestPeer -Path '/api/video/ffffffffffffffff' | Out-Null
+			(Get-TestConnection).connections.title | Should -Be '番組 第1話'
+			$script:webConnections['screen:nPad'].VideoAt = [DateTime]::UtcNow.AddSeconds(-71)
+			$item = (Get-TestConnection).connections
+			$item.active | Should -BeTrue
+			$item.title | Should -Be ''
+			(Get-TestCount).active | Should -Be 1
+		}
+
+		It '要求が届かなくなったら、最近つないだ端末にして、24時間で消すこと。またつないだら、つなぎ始めた時刻を改めること' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video' | Should -BeTrue
+			Invoke-TestPeer -Path '/api/videos' | Out-Null
+			$entry = $script:webConnections['screen:nPad']
+			$entry.Since = [DateTime]::UtcNow.AddHours(-1)
+			Invoke-TestPeer -Path '/api/videos' | Out-Null
+			(Get-TestConnection).connections.forSec | Should -BeGreaterThan 3500
+			$entry.Seen = [DateTime]::UtcNow.AddSeconds(-71)
+			(Get-TestConnection).connections.active | Should -BeFalse
+			$count = Get-TestCount
+			$count.active | Should -Be 0
+			$count.known | Should -Be 1
+			Invoke-TestPeer -Path '/api/videos' | Out-Null
+			(Get-TestConnection).connections.forSec | Should -BeLessThan 60
+			$entry.Seen = [DateTime]::UtcNow.AddHours(-25)
+			(Get-TestCount).known | Should -Be 0
+			$script:webConnections.Count | Should -Be 0
+		}
+
+		It 'ほかの端末で開いた画面には、自分の印を付けて、数には入れないこと' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/state').Data.connections.active | Should -Be 0
+			(Get-TestCount).active | Should -Be 1
+			(Invoke-TestPeer -Path '/api/connections').Data.connections.self | Should -BeTrue
+			(Get-TestConnection).connections.self | Should -BeFalse
+		}
+
+		It '「番組を見る」だけの端末には、ほかの端末の様子を見せないこと' {
+			Invoke-TestPeer | Out-Null
+			Set-WebRemoteDevice -Id 'nPad' -Right 'video' | Should -BeTrue
+			(Invoke-TestPeer -Path '/api/connections').Status | Should -Be 403
+		}
+
+		It 'AIは、名乗った名前と最後の操作を示し、画面とは分けて、操作から5分はつないでいるものとすること' {
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":1,"method":"ping"}' | Out-Null
+			(Get-TestConnection).connections | Should -BeNullOrEmpty -Because '許可していないAIは、つないでいることにしない'
+			Set-WebRemoteDevice -Id 'nPad' -Right 'ai' | Should -BeTrue
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"claude\u0007-ai","version":"1"}}}' | Out-Null
+			$item = (Get-TestConnection).connections
+			$item.kind | Should -Be 'ai'
+			$item.name | Should -Be 'ipad'
+			$item.app | Should -Be 'claude-ai'
+			$item.tool | Should -Be ''
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_keywords","arguments":{}}}' | Out-Null
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"no_such_tool"}}' | Out-Null
+			$item = (Get-TestConnection).connections
+			$item.tool | Should -Be $script:msg.McpKeywordsTitle
+			$item.app | Should -Be 'claude-ai'
+			$script:webConnections['ai:nPad'].Seen = [DateTime]::UtcNow.AddSeconds(-290)
+			(Get-TestCount).active | Should -Be 1
+			$script:webConnections['ai:nPad'].Seen = [DateTime]::UtcNow.AddSeconds(-310)
+			(Get-TestCount).active | Should -Be 0
+		}
+
+		It 'このPCのAIは、このPCの印を付けること' {
+			$headers = @{ Authorization = 'Bearer {0}' -f $script:webToken }
+			Invoke-TestHttp -Port $script:tsGui.Port -Path '/mcp' -Method 'POST' -Headers $headers -Body '{"jsonrpc":"2.0","id":1,"method":"ping"}' | Out-Null
+			$item = (Get-TestConnection).connections
+			$item.local | Should -BeTrue
+			$item.name | Should -Be ''
+		}
+
+		It '控えが上限を超えたら、最後に届いたのが古いものから消すこと' {
+			Mock Get-WebRemoteDevice { @{ id = $Address ; name = $Address ; os = '' } }
+			foreach ($i in 1..$script:webConnectionMax) { Add-WebConnection -Kind screen -Address ('100.64.1.{0}' -f $i) }
+			$script:webConnections['screen:100.64.1.7'].Seen = [DateTime]::UtcNow.AddSeconds(-30)
+			Add-WebConnection -Kind screen -Address '100.64.2.1'
+			$script:webConnections.Count | Should -Be $script:webConnectionMax
+			$script:webConnections.ContainsKey('screen:100.64.1.7') | Should -BeFalse
+			$script:webConnections.ContainsKey('screen:100.64.2.1') | Should -BeTrue
+		}
+	}
 }
 
 Describe '秘密のパスの取り除き方' -Skip:$IsWindows {

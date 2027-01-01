@@ -69,6 +69,7 @@
 		<button type="button" class="btn" id="btnStats" data-label="WebStatsOpen"></button>
 		<a class="btn" id="btnWiki" data-label="btnWiki" href="https://github.com/dongaba/TVerRec/wiki" target="_blank" rel="noopener noreferrer"></a>
 		<button type="button" class="btn btn-primary" id="btnProposal" hidden></button>
+		<button type="button" class="btn" id="btnConnection" hidden></button>
 		<button type="button" class="btn" id="btnMcp" data-label="McpOpen" hidden></button>
 		<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
 		<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
@@ -454,6 +455,22 @@
 			<button type="button" class="btn" id="remoteOff" data-label="WebRemoteDisable" hidden></button>
 			<button type="button" class="btn btn-primary" id="remoteOn" data-label="WebRemoteEnable" hidden></button>
 			<button type="submit" class="btn" id="remoteClose" data-label="WebWizardClose"></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgConnection" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebConnTitle"></h3>
+		<div class="notice connection-pending" id="connectionPending" role="status" hidden>
+			<p id="connectionPendingText"></p>
+			<button type="button" class="btn btn-primary" id="connectionAllow" data-label="WebConnAllow"></button>
+		</div>
+		<div id="connectionList"></div>
+		<p class="file-note" data-label="WebConnNote"></p>
+		<div class="dialog-buttons">
+			<button type="button" class="btn" id="connectionRemote" data-label="WebRemoteOpen"></button>
+			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>
 		</div>
 	</form>
 </dialog>

@@ -77,7 +77,7 @@ function Invoke-WebMcpRequest {
 	if ([String]$Request.Method -cne 'POST') { return (New-WebResponse -Status 405 -ContentType 'text/plain; charset=utf-8' -Headers @{ Allow = 'POST' }) }
 	if ([String]$Request.ContentType -notmatch '\Aapplication/json\s*(;|\z)') { return (New-WebMcpError -Status 415 -Code -32600 -Message 'Content-Type must be application/json') }
 	if ($Request.BodyTooLarge -or (([String]$Request.Body).Length -gt $script:webMcpMaxBody)) { return (New-WebMcpError -Status 413 -Code -32600 -Message 'Request is too large') }
-	return (Invoke-WebMcpMessage -Text ([String]$Request.Body) -Version ([String]$Request.McpVersion) -Method ([String]$Request.McpMethod) -Name ([String]$Request.McpName))
+	return (Invoke-WebMcpMessage -Text ([String]$Request.Body) -Version ([String]$Request.McpVersion) -Method ([String]$Request.McpMethod) -Name ([String]$Request.McpName) -Address ([String]$Request.Peer))
 }
 
 #----------------------------------------------------------------------
@@ -100,6 +100,9 @@ function Invoke-WebMcpMessage {
 		.PARAMETER Name
 			Mcp-Nameヘッダー。2026-07-28版では、本文と同じかどうかを確かめます。
 
+		.PARAMETER Address
+			AIが動いている端末のアドレス(要求のPeer)。このPCなら空。つないでいるAIを、画面に出すために使います。
+
 		.PARAMETER Offline
 			GUIが起動していないとき(mcp_bridge.ps1)。操作の一覧だけを返し、操作はしません。
 
@@ -113,6 +116,7 @@ function Invoke-WebMcpMessage {
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Version = '',
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Method = '',
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Name = '',
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Address = '',
 		[Switch]$Offline
 	)
 	$message = $null
@@ -152,6 +156,15 @@ function Invoke-WebMcpMessage {
 		if ($meta['io.modelcontextprotocol/clientCapabilities'] -isnot [System.Collections.IDictionary]) { return (New-WebMcpError -Status 400 -Code -32602 -Message 'Missing io.modelcontextprotocol/clientCapabilities in _meta' -Id $id) }
 	}
 
+	$toolName = if ($methodName -ceq 'tools/call') { [String]$params['name'] } else { '' }
+	$isKnownTool = $toolName -cin @((Get-WebMcpTool).ForEach({ $_.name }))
+	if (!$Offline) {
+		# AIのアプリは、前の版ではinitializeのときだけ、2026-07-28版では要求ごとに名乗る
+		$client = if ($methodName -ceq 'initialize') { $params['clientInfo'] } else { $meta['io.modelcontextprotocol/clientInfo'] }
+		$app = if ($client -isnot [System.Collections.IDictionary]) { '' } elseif ($client['title']) { [String]$client['title'] } else { [String]$client['name'] }
+		Add-WebConnection -Kind ai -Address $Address -App $app -Tool $(if ($isKnownTool) { $toolName } else { '' })
+	}
+
 	$server = [Ordered]@{ name = 'tverrec' ; title = 'TVerRec' ; version = [String]$script:appVersion }
 	$capabilities = @{ tools = @{} }
 	$result = $null
@@ -174,8 +187,7 @@ function Invoke-WebMcpMessage {
 			if ($isModern) { $result.ttlMs = 300000 ; $result.cacheScope = 'private' }
 		}
 		'tools/call' {
-			$toolName = [String]$params['name']
-			if ($toolName -cnotin @((Get-WebMcpTool).ForEach({ $_.name }))) { return (New-WebMcpError -Code -32602 -Message 'Unknown tool' -Id $id) }
+			if (!$isKnownTool) { return (New-WebMcpError -Code -32602 -Message 'Unknown tool' -Id $id) }
 			$arguments = if ($params['arguments'] -is [System.Collections.IDictionary]) { $params['arguments'] } else { @{} }
 			if ($Offline) { $result = New-WebMcpToolResult -Data ([String]$script:msg.McpNotRunning) -IsError }
 			else {
