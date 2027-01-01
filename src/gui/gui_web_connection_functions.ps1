@@ -149,24 +149,23 @@ function Get-WebConnectionCount {
 		.SYNOPSIS
 			いまつないでいる端末とAIの数と、許可を待っている端末の数を返します。画面が1秒ごとに取りに来る状態に入れます。
 
-		.PARAMETER Self
-			画面を開いている端末の番号(Get-WebConnectionId)。自分自身は数えません。
+		.DESCRIPTION
+			どの端末から見ても、一覧(Get-WebConnectionData)と同じ数になるように、画面を開いている端末自身も数えます。
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
 			active(いまつないでいる数)、known(控えてある数)、pending(許可を待っている数)。
 	#>
-	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(Self)')]
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
-	Param ([Parameter(Mandatory = $false)][AllowEmptyString()][String]$Self = '')
+	Param ()
 	$now = [DateTime]::UtcNow
 	foreach ($id in @($script:webConnections.Keys)) {
 		if (($now - $script:webConnections[$id].Seen).TotalHours -ge $script:webConnectionKeepHour) { $script:webConnections.Remove($id) }
 	}
-	$others = @(@($script:webConnections.Keys).Where({ $_ -cne $Self }).ForEach({ $script:webConnections[$_] }))
+	$entries = @($script:webConnections.Values)
 	return [Ordered]@{
-		active  = $others.Where({ ($now - $_.Seen).TotalSeconds -le $script:webConnectionSec[$_.Kind] }).Count
-		known   = $others.Count
+		active  = $entries.Where({ ($now - $_.Seen).TotalSeconds -le $script:webConnectionSec[$_.Kind] }).Count
+		known   = $entries.Count
 		pending = if ($script:webRemotePending.Count -gt 0) { @((Get-WebRemoteDeviceList).pending).Count } else { 0 }
 	}
 }

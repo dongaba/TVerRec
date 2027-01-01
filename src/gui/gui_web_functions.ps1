@@ -419,9 +419,6 @@ function Get-WebStateData {
 		.PARAMETER MaxLogs
 			1回に返す実行ログの上限。残りがあれば、moreを$trueにします。
 
-		.PARAMETER Self
-			画面を開いている端末の番号(Get-WebConnectionId)。このPCなら空。
-
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
 			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff、proposals(確認を待っている、AIからの提案の数)、connections(つないでいる端末とAIの数)、moving(視聴済みの番組を移動している途中かどうか)。
@@ -430,8 +427,7 @@ function Get-WebStateData {
 	Param (
 		[Parameter(Mandatory = $false)][Int]$Since = 0,
 		[Parameter(Mandatory = $false)][Int]$Generation = 0,
-		[Parameter(Mandatory = $false)][Int]$MaxLogs = 2000,
-		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Self = ''
+		[Parameter(Mandatory = $false)][Int]$MaxLogs = 2000
 	)
 	if (($Generation -ne $script:webLogGeneration) -or ($Since -lt 0) -or ($Since -gt $script:webLogSeq)) { $Since = 0 }
 	$logs = @()
@@ -459,7 +455,7 @@ function Get-WebStateData {
 		input       = [Boolean]$script:webBridge.Pending
 		powerOff    = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
 		proposals   = $script:webProposals.Count
-		connections = Get-WebConnectionCount -Self $Self
+		connections = Get-WebConnectionCount
 		moving      = Test-WebVideoMoving
 		notices     = @(Get-WebNotice)
 	}
