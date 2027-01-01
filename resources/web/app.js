@@ -2406,7 +2406,8 @@ function splitNetflixTitle(title) {
 function splitVideoName(item) {
 	const name = plainText(item.name);
 	const mark = name.match(/\s(?:(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:放送|配信)?|\d{4}-\d{1,2}-\d{1,2}\S*)(?:\s+Ep(\d+))?(?=\s|$)|\sEp(\d+)(?=\s|$)/);
-	const folder = plainText(item.series);
+	// フォルダの名前の最後に付けた番組ID(addSeriesIdToDir)は、番組名に含めない
+	const folder = plainText(item.series).replace(/\s*\(sr[0-9a-z]+\)$/, '');
 	let series = folder;
 	let rest = folder && name.startsWith(folder) ? name.slice(folder.length) : name;
 	if (mark) { series = name.slice(0, mark.index); rest = name.slice(mark.index + mark[0].length); }

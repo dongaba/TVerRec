@@ -629,12 +629,15 @@ function Format-VideoFileInfo {
 	if ($script:sortVideoByMedia) { $videoFileDir += Get-FileNameWoInvalidChar (Remove-SpecialCharacter ($VideoInfo.mediaName).Trim(' ', '.')) }
 	if ($script:sortVideoBySeries) {
 		$seriesDirName = Get-FileNameWoInvalidChar (Remove-SpecialCharacter ('{0} {1}' -f $VideoInfo.seriesName, $VideoInfo.seasonName ).Trim(' ', '.'))
-		# フォルダ名もSMBの255バイト制限があるため、長い場合はトリミング(末尾の空白・ピリオドはWindowsで使えないので除去)
-		$dirNameLimit = $script:fileNameLengthMax - 30
+		# 番組IDを付ける設定なら、同じ名前の別の番組と分かれるように、フォルダ名の最後に付ける
+		# * 角かっこは、PowerShellのパスでワイルドカードになるため使わない
+		$dirNameSuffix = if ($script:addSeriesIdToDir -and $VideoInfo.PSObject.Properties['seriesID'] -and $VideoInfo.seriesID) { ' ({0})' -f $VideoInfo.seriesID } else { '' }
+		# フォルダ名もSMBの255バイト制限があるため、長い場合はトリミング(末尾の空白・ピリオドはWindowsで使えないので除去)。番組IDは切らずに残す
+		$dirNameLimit = $script:fileNameLengthMax - 30 - $dirNameSuffix.Length
 		if ((Get-FileNameByteCount $seriesDirName) -gt $dirNameLimit) {
 			$seriesDirName = ('{0}……' -f (Limit-FileNameByteCount -Name $seriesDirName -Limit $dirNameLimit).Trim(' ', '.'))
 		}
-		$videoFileDir += $seriesDirName
+		$videoFileDir += ($seriesDirName + $dirNameSuffix).Trim()
 	}
 	if ($videoFileDir) { $videoFileDir = Join-Path $script:downloadBaseDir @videoFileDir }		# 3コ以上行けるので配列のまま渡す
 	else { $videoFileDir = $script:downloadBaseDir }

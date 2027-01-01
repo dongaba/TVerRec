@@ -118,6 +118,13 @@ Describe 'move_video.ps1' {
 		} else { @(& $getNames 'down/同名の番組').Count | Should -Be 5 }
 		@($output -match '同名のフォルダが複数').Count | Should -Be 1
 	}
+	It '番組IDの付いたフォルダの番組は、同じ番組IDの付いた移動先にだけ移動すること' {
+		foreach ($name in '番組 (sraaaa1111)', '番組 (srbbbb2222)', '番組 (srcccc3333)') { New-TestVideo ('down/{0}/a.mp4' -f $name) }
+		foreach ($dir in 'save/Drama/番組 (sraaaa1111)', 'save/Anime/番組 (srbbbb2222)', 'save/番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+		Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save')) | Out-Null
+		foreach ($path in 'save/Drama/番組 (sraaaa1111)/a.mp4', 'save/Anime/番組 (srbbbb2222)/a.mp4', 'down/番組 (srcccc3333)/a.mp4') { Test-Path -LiteralPath (Join-Path $script:sandbox $path) | Should -BeTrue }
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'save/番組')).Count | Should -Be 0
+	}
 	It '退避した番組を移動せず、移動先の退避用のフォルダへも移動しないこと' {
 		New-TestVideo 'down/番組/a.mp4'
 		New-TestVideo 'down/.tverrec_trash/20990101_000000/別の番組/b.mp4'

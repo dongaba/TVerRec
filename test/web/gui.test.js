@@ -407,6 +407,8 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 		'TVアニメ「まぼろし☆学園」 第2期': ['TVアニメ「まぼろし☆学園」 第2期 2026年07月01日放送 Ep13 HOT LINE'],
 		'まだ帰れない男': ['まだ帰れない男 2026年05月01日放送 Ep10 #10'],
 		'まぼろし学園': ['まぼろし学園 2026年01月08日放送 Ep01 第一話'],
+		// 放送日などをファイル名に付けず、フォルダの名前に番組IDを付ける設定のとき
+		'遠い町の灯台 (sraaaa1111)': ['第1話 出発の日'],
 	};
 	for (const [folder, names] of Object.entries(videos)) {
 		fs.mkdirSync(path.join(root, 'save', folder), { recursive: true });
@@ -426,22 +428,23 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 		'"架空の刑事: シーズン1: 第3話 本当の題名","2026/12/3"',
 		'"まぼろし☆学園: 第2期: HOT LINE","2026/12/4"',
 		'"帰れない男: まだ帰れない男: 第10話","2026/12/5"',
+		'"遠い町の灯台: シーズン1: 第1話「出発の日」","2026/12/7"',
 		'"見ていない ""引用"" の番組, その2: シーズン1: 第1話","2026/12/6"',
 		''].join('\r\n'));
 	await page.waitForSelector('#netflixSave:not([hidden])');
 	const names = (level) => page.locator(`#netflixBody section:nth-child(${level}) .proposal-name`).allTextContents();
-	assert.deepEqual(await names(1), [videos['TVアニメ「まぼろし☆学園」 第2期'][0], videos['まだ帰れない男'][0], videos['架空の刑事 シーズン1'][0], videos['架空の刑事 シーズン1'][1]]);
+	assert.deepEqual(await names(1), [videos['TVアニメ「まぼろし☆学園」 第2期'][0], videos['まだ帰れない男'][0], videos['架空の刑事 シーズン1'][0], videos['架空の刑事 シーズン1'][1], videos['遠い町の灯台 (sraaaa1111)'][0]]);
 	assert.deepEqual(await names(2), [videos['架空の刑事 シーズン1'][2]]);
 	// 確かでないものは、選ぶまで印を付けない
-	assert.match(await page.textContent('#netflixSave'), /4本/);
+	assert.match(await page.textContent('#netflixSave'), /5本/);
 	await page.click('#netflixSave');
 	await page.waitForSelector('#netflixUndo:not([hidden])');
 	const saved = () => fs.readFileSync(path.join(root, 'db', 'watch_history.csv'), 'utf8');
-	assert.equal(saved().match(/"watched"/g).length, 4);
-	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 4);
+	assert.equal(saved().match(/"watched"/g).length, 5);
+	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 5);
 	await page.click('#netflixUndo');
 	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 0);
-	assert.equal(saved().match(/"none"/g).length, 4);
+	assert.equal(saved().match(/"none"/g).length, 5);
 	await page.context().close();
 });
 

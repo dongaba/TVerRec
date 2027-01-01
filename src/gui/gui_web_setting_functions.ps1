@@ -62,7 +62,7 @@ function Get-WebSettingDefinition {
 			'tabDownload' = @(
 				'parallelDownloadFileNum', 'parallelDownloadNumPerFile', 'rateLimit', 'ytdlTimeoutSec', 'minDownloadWorkDirCapacity',
 				'minDownloadBaseDirCapacity', 'timeoutSec', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
-				'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged',
+				'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesIdToDir', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged',
 				'skipNonMainEpisode', 'skipRebroadcastEpisode', 'videoContainerFormat'
 			)
 			'tabVideoFile' = @('addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'ytdlNonTVerFileName')
@@ -86,7 +86,7 @@ function Get-WebSettingDefinition {
 			'enableMultithread', 'disableToastNotification', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck',
 			'skipEndedEpisodeInList', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile',
 			'deleteSubtitleLessOnMove', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
-			'sortVideoBySeries', 'sortVideoByMedia', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged', 'skipRebroadcastEpisode',
+			'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesIdToDir', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged', 'skipRebroadcastEpisode',
 			'addSeriesName', 'addSeasonName', 'addBroadcastDate', 'addEpisodeNumber', 'removeSpecialNote', 'forceSoftwareDecodeFlag',
 			'simplifiedValidation', 'disableValidation', 'disableUpdateYoutubedl', 'disableUpdateFfmpeg', 'disableCheckTVerRecUpdate', 'disableCheckNotice', 'disableCheckPowerShellUpdate',
 			'ytdlRandomIp', 'scheduleStop'
