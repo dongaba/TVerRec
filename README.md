@@ -71,12 +71,20 @@ https://github.com/user-attachments/assets/e799f112-d56c-48c8-96cb-afda4c157e9c
 
 ### 番組を選ぶ
 
+好きな番組を登録して、毎週保存する様子です。(45秒)
+
+https://github.com/user-attachments/assets/49a4dc97-62e0-4b6c-9f8a-50c1483dc253
+
 - **まとめて**: 番組名、出演タレント、ジャンル、放送局などを登録し、当てはまる番組を一括でダウンロードします。TVerのマイページに登録した番組や特集も対象にできます。すべての番組を保存する**全録**もできます。
 - **絞り込んで**: ジャンルと組み合わせたり、予告や解説放送版などの本編ではない番組(種類ごとに選べます)や、保存済みの話の再配信を除いたりできます。
 - **一覧から選んで**: 当てはまる番組の一覧を作り、残したものだけをダウンロードします。
 - **1本ずつ**: 番組のURLを指定してダウンロードします。
 
 ### ダウンロードして保存する
+
+番組を探してから保存するまでの流れです。(65秒)
+
+https://github.com/user-attachments/assets/11f4c9fd-50c7-4653-893a-a2647c3beadd
 
 - 複数の番組を同時にダウンロードするので、**高速**です。(作者の環境では、1Gbpsの回線で1Gbps)
 - 配信終了が近い番組から順にダウンロードします。
@@ -85,6 +93,10 @@ https://github.com/user-attachments/assets/e799f112-d56c-48c8-96cb-afda4c157e9c
 - 番組ごとのフォルダに**自動で整理**します。
 
 ### 保存した番組を見る
+
+保存した番組を探して、続きから見る様子です。(35秒)
+
+https://github.com/user-attachments/assets/4a7c0c3c-3aab-4ed1-bbff-a49e6ecc5a06
 
 - 保存した番組を、ブラウザーの画面で探して再生します。途中まで見た番組は、続きから見られます。
 - 見終わった番組だけを選んで、別のフォルダへまとめて移せます。
@@ -109,6 +121,10 @@ https://github.com/user-attachments/assets/26c997af-3a25-4556-a469-4a6308abb964
 
 ### 動かし続ける
 
+動かす時間を決める様子です。(52秒)
+
+https://github.com/user-attachments/assets/c5adc358-0d15-4ad6-998a-1711efa10651
+
 - 曜日と時間帯を指定して、ダウンロードを止めておけます。
 - 動いている間のスリープを防ぎ、終わったらPCの電源を切れます。
 - 動作の状況を、デスクトップの通知でお知らせします。
@@ -130,6 +146,10 @@ https://github.com/user-attachments/assets/26c997af-3a25-4556-a469-4a6308abb964
 - [Tailscale](https://tailscale.com/download)を入れると、iPadやスマートフォンからも使えて、さらに便利になります(別の会社のサービスで、個人の非商用の利用なら無料)。入れなくても、TVerRecを動かしているPCでは、すべての機能を使えます。
 - Dockerでも動かせます。ブラウザーで操作するGUIも、Dockerを動かしているPCから使えます。くわしくは、Wikiの[Dockerコンテナ](https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A)へ。
 
+Dockerで動かす場合の始め方は、71秒の動画で見られます。
+
+https://github.com/user-attachments/assets/5edf805b-90a4-45f0-99b4-80662e637e23
+
 ## 使い方
 
 はじめて使うときは、Wikiの[TVerRecの使い方](https://github.com/dongaba/TVerRec/wiki/TVerRec%E3%81%AE%E4%BD%BF%E3%81%84%E6%96%B9)に、入手してから最初の1本を保存するまでの手順があります。
@@ -140,6 +160,10 @@ https://github.com/user-attachments/assets/26c997af-3a25-4556-a469-4a6308abb964
 https://github.com/user-attachments/assets/0bd9bc0c-c05a-40c6-837e-8ed3f4f501e2
 
 ### ブラウザーの画面で使う
+
+画面の見かたとボタンの働きです。(75秒)
+
+https://github.com/user-attachments/assets/467fa8fa-97d9-4023-959a-2b1f1e85ca0f
 
 次のファイルで起動すると、ブラウザーで画面が開きます。はじめてのときは、初期設定の案内が始まります。
 
@@ -154,6 +178,10 @@ https://github.com/user-attachments/assets/0bd9bc0c-c05a-40c6-837e-8ed3f4f501e2
 
 ### iPadやスマートフォンからも使う
 
+ほかの端末から開けるようにする様子です。(49秒)
+
+https://github.com/user-attachments/assets/86de1a38-4304-432e-b4bc-707e54993ba5
+
 Tailscaleを入れると、TVerRecはPCで動かしたまま、番組を見るのも、ダウンロードを始めるのも、手元の端末でできます。TVerRecは、家のLANにもインターネットにも公開しません。開けるのは、Tailscaleでつながっていて、自分が許可した端末だけです。
 
 1. TVerRecを動かすPCと、使いたい端末に[Tailscale](https://tailscale.com/download)を入れ、同じアカウントでログインします。
@@ -163,6 +191,10 @@ Tailscaleを入れると、TVerRecはPCで動かしたまま、番組を見る�
 くわしくは、Wikiの[ほかの端末から使う](https://github.com/dongaba/TVerRec/wiki/%E3%81%BB%E3%81%8B%E3%81%AE%E7%AB%AF%E6%9C%AB%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86)へ。Dockerで動かしているTVerRecでは、この方法は使えません。
 
 ### コマンドで使う
+
+ファイルを実行して動かす様子です。(61秒)
+
+https://github.com/user-attachments/assets/bd5bd8e2-8679-4ed1-8eaa-c35c923e248f
 
 Windowsは`win`フォルダの`.cmd`、Mac・Linuxは`unix`フォルダの`.sh`を実行します。多くは、その中の`cui`フォルダにあります。
 
