@@ -188,8 +188,8 @@ function Initialize-WebGuiState {
 	$script:webProgress = New-WebProgressHolder
 	# 実行中のプロセスの一覧(gui_web_process_functions.ps1)。少しの間、使い回す
 	$script:webProcessCache = $null
-	# ダウンロードの速度の計算(gui_web_process_functions.ps1)。Samplesは、番組ごとの、調べた日時と大きさ、Ratesは、計算した速度、NextAtは、次に調べる日時
-	$script:webDownloadRate = @{ Samples = @{} ; Rates = @{} ; NextAt = [DateTime]::MinValue }
+	# ダウンロードの速度の計算(gui_web_process_functions.ps1)。Samplesは、番組ごとの、調べた日時と大きさ、Ratesは、計算した速度、Knownは、調べ終わった分割ファイルの大きさ、NextAtは、次に調べる日時、StartedAtとBackgroundは、裏で調べている処理
+	$script:webDownloadRate = @{ Samples = @{} ; Rates = @{} ; Known = @{} ; NextAt = [DateTime]::MinValue ; StartedAt = [DateTime]::MinValue ; Background = $null }
 }
 
 #----------------------------------------------------------------------

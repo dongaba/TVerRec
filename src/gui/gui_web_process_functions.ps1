@@ -156,35 +156,97 @@ function Get-WebDownloadSize {
 		.DESCRIPTION
 			対象は「番組.mp4.part」と、分割してダウンロードしている「番組.mp4.part-Frag12」「番組.mp4.part-Frag12.part」です。
 			ダウンロードが終わったファイルや、後処理のffmpegが書き込むファイルは、ダウンロードの速度と関係がないので数えません。
+			作業フォルダが共有フォルダにあると、1つのファイルの大きさを調べるだけでも時間がかかり、分割したファイルは数百個になることがあります。
+			ダウンロードの終わった分割ファイル(Frag12)は大きさが変わらないので、1度だけ調べます。
+			別の実行空間で動かすので(Start-WebBackground)、この中では、ほかの関数や変数を使いません。
 
 		.PARAMETER Path
 			作業フォルダ。
 
+		.PARAMETER Known
+			調べ終わった分割ファイルの大きさ(キーはファイル名)。次に調べるときに使えるように、この中で書き換えます。
+
 		.OUTPUTS
 			[Hashtable]
-			キーは、ファイル名の最初の「.」より前(TVerの番組ではエピソードID)。値は、Bytes(大きさの合計)と、Parts(ダウンロード中の本体のファイルの名前。映像と音声の切り替わりを見分けるために使う)。
+			At(調べ始めた日時。UTC)、Seconds(かかった秒数)、Sizes(番組ごとの大きさ)。
+			Sizesのキーは、ファイル名の最初の「.」より前(TVerの番組ではエピソードID)。値は、Bytes(大きさの合計)と、Parts(ダウンロード中の本体のファイルの名前。映像と音声の切り替わりを見分けるために使う)。
 	#>
 	[OutputType([Hashtable])]
-	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Path)
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Path,
+		[Parameter(Mandatory = $false)][Hashtable]$Known = @{}
+	)
+	$watch = [System.Diagnostics.Stopwatch]::StartNew()
+	# * 分割ファイルの一覧は調べ始めの時点のものなので、日時もそのときにする。終わりの日時にすると、調べる時間が延びた分だけ、速度が低く計算される
+	$at = [DateTime]::UtcNow
 	$sizes = @{}
-	if (!$Path -or ![System.IO.Directory]::Exists($Path)) { return $sizes }
-	foreach ($file in [System.IO.DirectoryInfo]::new($Path).EnumerateFiles('*.part*')) {
-		if ($file.Name -notmatch '^([^.]+)\..*?\.part(-Frag\d+(?:\.part)?)?$') { continue }
+	$found = @{}
+	# * ファイルの情報を一覧と一緒に受け取ると、すべてのファイルの大きさを調べてしまうので、名前だけを受け取る
+	$files = if ($Path -and [System.IO.Directory]::Exists($Path)) { [System.IO.Directory]::GetFiles($Path, '*.part*') } else { @() }
+	foreach ($file in $files) {
+		$name = [System.IO.Path]::GetFileName($file)
+		if ($name -notmatch '^([^.]+)\..*?\.part(-Frag\d+(\.part)?)?$') { continue }
 		$key = $Matches[1]
 		$isMain = !$Matches.ContainsKey(2)
+		$isFinished = !$isMain -and !$Matches.ContainsKey(3)
 		try {
-			$length = $file.Length
-			if ($isMain -and $IsWindows) {
+			if ($isFinished -and $Known.ContainsKey($name)) { $length = $Known[$name] }
+			elseif ($isMain -and $IsWindows) {
 				# * Windowsのファイルの一覧にある大きさは、書き込み中のファイルでは古いままになるので、開いて調べる。yt-dlpが名前を変えたり消したりできるように、すべての共有を許可する
-				$stream = [System.IO.FileStream]::new($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+				$stream = [System.IO.FileStream]::new($file, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
 				try { $length = $stream.Length } finally { $stream.Dispose() }
-			}
+			} else { $length = [System.IO.FileInfo]::new($file).Length }
 		} catch { continue }	# 調べている間になくなったファイルは、除く
+		if ($isFinished) { $found[$name] = $length }
 		if (!$sizes.ContainsKey($key)) { $sizes[$key] = @{ Bytes = [Int64]0 ; Parts = @() } }
 		$sizes[$key].Bytes += $length
-		if ($isMain) { $sizes[$key].Parts += $file.Name }
+		if ($isMain) { $sizes[$key].Parts += $name }
 	}
-	return $sizes
+	$Known.Clear()
+	foreach ($name in $found.Keys) { $Known[$name] = $found[$name] }
+	return @{ At = $at ; Seconds = $watch.Elapsed.TotalSeconds ; Sizes = $sizes }
+}
+
+#----------------------------------------------------------------------
+# 速度の計算
+#----------------------------------------------------------------------
+function Update-WebDownloadRate {
+	<#
+		.SYNOPSIS
+			調べた大きさを記録に加えて、番組ごとの速度を計算し直します。
+
+		.DESCRIPTION
+			書き込みはまとめて行われ、短い時間では値が大きく揺れるので、約10秒の平均にします。
+			作業フォルダが遅く、前に調べてから12秒を過ぎているときは、前回からの平均にします。
+
+		.PARAMETER Result
+			Get-WebDownloadSizeの結果。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '記録を書き換えるだけで、システムの状態は変更しない')]
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][Hashtable]$Result)
+	$holder = $script:webDownloadRate
+	$samples = @{}
+	$rates = @{}
+	foreach ($key in $Result.Sizes.Keys) {
+		$size = $Result.Sizes[$key]
+		$list = [System.Collections.Generic.List[Object]]::new()
+		if ($holder.Samples.ContainsKey($key)) {
+			# 本体のファイルがなくなっていたら、映像から音声に移ったところなので、計算をやり直す。画面を閉じていた間の古い記録も使わない
+			$usable = @($holder.Samples[$key].Where({ (($Result.At - $_.At).TotalSeconds -le 120) -and !@($_.Parts).Where({ $_ -cnotin $size.Parts }) }))
+			$recent = @($usable.Where({ ($Result.At - $_.At).TotalSeconds -le 12 }))
+			foreach ($sample in $(if ($recent.Count -gt 0) { $recent } else { $usable | Select-Object -Last 1 })) { $list.Add($sample) }
+		}
+		$list.Add(@{ At = $Result.At ; Bytes = $size.Bytes ; Parts = $size.Parts })
+		$samples[$key] = $list
+		$seconds = ($Result.At - $list[0].At).TotalSeconds
+		$rates[$key] = if ($seconds -gt 0) { [Math]::Max(0, ($size.Bytes - $list[0].Bytes) * 8 / $seconds) } else { $null }
+	}
+	$holder.Samples = $samples
+	$holder.Rates = $rates
 }
 
 #----------------------------------------------------------------------
@@ -197,43 +259,35 @@ function Get-WebDownloadRate {
 
 		.DESCRIPTION
 			yt-dlpの画面の出力は、ウィンドウを表示する設定(Windows)では読み取れないため、作業フォルダのファイルを調べます。
-			書き込みはまとめて行われ、短い時間では値が大きく揺れるので、約10秒の平均にします。
-			画面は1秒ごとに状態を取りに来るので、調べるのは2秒に1回にします。作業フォルダが遅いとき(共有フォルダなど)は、画面を止めないように、さらに間隔をあけます。
-
-		.PARAMETER Now
-			今の日時(UTC)。テストで使います。
+			共有フォルダなどでは、調べるのに何十秒もかかることがあるため、裏で調べ、画面を待たせません。終わるまでは、前に計算した速度を返します。
+			画面は1秒ごとに状態を取りに来るので、調べるのは2秒に1回にします。時間がかかるときは、作業フォルダの負担にならないように、かかった時間と同じだけ間隔をあけます。
 
 		.OUTPUTS
 			[Hashtable]
-			キーは、Get-WebDownloadSizeと同じ。値は、1秒あたりのビット数。調べ始めたばかりで、まだ計算できない番組は$null。
+			キーは、Get-WebDownloadSizeのSizesと同じ。値は、1秒あたりのビット数。調べ始めたばかりで、まだ計算できない番組は$null。
 	#>
 	[OutputType([Hashtable])]
-	Param ([Parameter(Mandatory = $false)][DateTime]$Now = [DateTime]::UtcNow)
+	Param ()
 	$holder = $script:webDownloadRate
-	if ($Now -lt $holder.NextAt) { return $holder.Rates }
-	$watch = [System.Diagnostics.Stopwatch]::StartNew()
-	try { $sizes = Get-WebDownloadSize -Path ([String](Get-Variable -Name downloadWorkDir -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) }
-	catch { Write-Debug ('作業フォルダを調べられませんでした: {0}' -f $_.Exception.Message) ; $sizes = @{} }
-	$holder.NextAt = $Now.AddSeconds([Math]::Max(2, $watch.Elapsed.TotalSeconds * 20))
-	$samples = @{}
-	$rates = @{}
-	foreach ($key in $sizes.Keys) {
-		$size = $sizes[$key]
-		$list = [System.Collections.Generic.List[Object]]::new()
-		# 本体のファイルがなくなっていたら、映像から音声に移ったところなので、計算をやり直す。画面を閉じていた間の古い記録も使わない
-		if ($holder.Samples.ContainsKey($key)) {
-			foreach ($sample in $holder.Samples[$key]) {
-				if ((($Now - $sample.At).TotalSeconds -le 12) -and !@($sample.Parts).Where({ $_ -cnotin $size.Parts })) { $list.Add($sample) }
-			}
-		}
-		$list.Add(@{ At = $Now ; Bytes = $size.Bytes ; Parts = $size.Parts })
-		$samples[$key] = $list
-		$seconds = ($Now - $list[0].At).TotalSeconds
-		$rates[$key] = if ($seconds -gt 0) { [Math]::Max(0, ($size.Bytes - $list[0].Bytes) * 8 / $seconds) } else { $null }
+	$now = [DateTime]::UtcNow
+	if (($null -ne $holder.Background) -and $holder.Background.Handle.IsCompleted) {
+		$background = $holder.Background
+		$holder.Background = $null
+		$holder.NextAt = $now.AddSeconds(2)
+		try {
+			$result = $background.PowerShell.EndInvoke($background.Handle) | Select-Object -First 1
+			Update-WebDownloadRate -Result $result
+			$holder.NextAt = $now.AddSeconds([Math]::Max(2, $result.Seconds))
+		} catch { Write-Debug ('作業フォルダを調べられませんでした: {0}' -f $_.Exception.Message) ; $holder.Rates = @{} }
+		finally { $background.PowerShell.Dispose() }
 	}
-	$holder.Samples = $samples
-	$holder.Rates = $rates
-	return $rates
+	if (($null -eq $holder.Background) -and ($now -ge $holder.NextAt)) {
+		$holder.StartedAt = $now
+		$holder.Background = Start-WebBackground -Name 'Get-WebDownloadSize' -Arguments @{ Path = [String](Get-Variable -Name downloadWorkDir -Scope Script -ValueOnly -ErrorAction SilentlyContinue) ; Known = $holder.Known }
+	}
+	# 調べている途中で長く止まったら(共有フォルダにつながらないときなど)、古い速度を出し続けない
+	if (($null -ne $holder.Background) -and (($now - $holder.StartedAt).TotalSeconds -gt 120)) { return @{} }
+	return $holder.Rates
 }
 
 #----------------------------------------------------------------------
