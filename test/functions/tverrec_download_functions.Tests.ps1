@@ -313,6 +313,23 @@ Describe 'Invoke-VideoDownloadの履歴・ダウンロード対象外・失敗�
 			$out | Should -Contain $script:msg.DownloadAgainNotInHistory
 			$script:ytdlCalls | Should -Be 1
 		}
+		It '一括ダウンロードでは、履歴になくても実ファイルがあれば、ダウンロードせず、未検証のスキップとして履歴に記録すること' {
+			New-Item -ItemType File -Path $script:vbFilePath -Force | Out-Null
+			Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false -SkipIfRegistered 6>$null
+			$script:ytdlCalls | Should -Be 0
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.DownloadFileExists }
+			$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+			$rows.Count | Should -Be 1
+			$rows[0].videoName | Should -Be '-- SKIPPED --'
+			$rows[0].videoValidated | Should -Be '0'
+		}
+		It '一括ダウンロードでも、別のエピソードIDで履歴にあれば、実ファイルがあってもダウンロードすること' {
+			Add-VbHistoryRow -Id 'ep_old' -RelPath $script:vbRelPath
+			New-Item -ItemType File -Path $script:vbFilePath -Force | Out-Null
+			$out = @(Invoke-VideoDownload -Keyword 'k' -episodeID 'ep00000001' -Force $false -SkipIfRegistered 6>$null)
+			$out | Should -Contain $script:msg.DownloadEpisodeIdChanged
+			$script:ytdlCalls | Should -Be 1
+		}
 	}
 	Context 'エピソードIDが変わったらダウンロードしない設定' {
 		BeforeEach { $script:downloadWhenEpisodeIdChanged = $false }

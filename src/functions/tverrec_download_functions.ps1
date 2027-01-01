@@ -175,6 +175,10 @@ function Resolve-DownloadDecision {
 		.PARAMETER SkipRebroadcast
 			再配信された保存済みの話を、ダウンロード対象外にします。
 
+		.PARAMETER KeepExistingFile
+			履歴になく、実ファイルだけがある番組を、ダウンロードし直さずに、履歴に登録して検証だけします。
+			(履歴は保持日数を過ぎると消えるため、履歴にないだけでは、エピソードIDが変わったとは言えない)
+
 		.PARAMETER Result
 			判定結果を受け取る変数を参照で指定します。Stop、NewVideo、SkipDownloadを持つオブジェクトが入ります。
 			画面への出力と戻り値が混ざらないよう、結果は参照で返します。
@@ -190,7 +194,8 @@ function Resolve-DownloadDecision {
 		[Parameter(Mandatory = $true)][Ref]$Result,
 		[Switch]$MainEpisodeOnly,
 		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyCollection()][String[]]$NonMainKind,
-		[Switch]$SkipRebroadcast
+		[Switch]$SkipRebroadcast,
+		[Switch]$KeepExistingFile
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$newVideo = $null
@@ -216,22 +221,23 @@ function Resolve-DownloadDecision {
 
 	$checkIgnoreAndDownload = $false
 	$downloadMessage = $null
-	if ($script:downloadWhenEpisodeIdChanged) {
+	$isFileOnly = ($histMatch.Count -eq 0) -and (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath))
+	if ($script:downloadWhenEpisodeIdChanged -and !($isFileOnly -and $KeepExistingFile)) {
 		# 履歴ファイルに同じエピソードIDで存在する	→ダウンロード済みの番組を、もう一度ダウンロードする(個別ダウンロードなど)
 		# 履歴ファイルに別のエピソードIDで存在する	→エピソードIDが変更になったのでダウンロードする
-		# 履歴ファイルに存在しないが、実ファイルが存在する	→エピソードIDが変わったかどうかは分からないが、ダウンロードする
+		# 履歴ファイルに存在しないが、実ファイルが存在する	→個別ダウンロードで指定された番組なので、もう一度ダウンロードする
 		# 履歴ファイルにも実ファイルにも存在しない	→新規の番組なのでダウンロードする
 		$checkIgnoreAndDownload = $true
 		if ($isSameId) { $downloadMessage = $script:msg.DownloadAgainSameId }
 		elseif ($histMatch.Count -ne 0) { $downloadMessage = $script:msg.DownloadEpisodeIdChanged }
-		elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath)) { $downloadMessage = $script:msg.DownloadAgainNotInHistory }
+		elseif ($isFileOnly) { $downloadMessage = $script:msg.DownloadAgainNotInHistory }
 		else { $downloadMessage = $script:msg.DownloadEpisodeAdded }
 	} elseif ($histMatch.Count -ne 0) {
 		# 履歴ファイルに存在する	→スキップして次のファイルに
 		Write-Warning $(if ($isSameId) { $script:msg.DownloadAlreadyInHistory } else { $script:msg.DownloadHistExists })
 		$VideoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '1' ; $VideoInfo.fileName = '-- SKIPPED --'
 		$newVideo = Format-HistoryRecord $VideoInfo ; $skipDownload = $true
-	} elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath)) {
+	} elseif ($isFileOnly) {
 		# 履歴ファイルに存在しないが、実ファイルが存在する	→検証だけする
 		Write-Warning ($script:msg.DownloadFileExists)
 		$VideoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '0' ; $VideoInfo.fileName = '-- SKIPPED --'
@@ -388,6 +394,7 @@ function Invoke-VideoDownload {
 		.PARAMETER SkipIfRegistered
 			別の処理(別のPCなど)が、先に同じ番組のダウンロードを始めていれば、ダウンロードしません。
 			履歴にない番組だけを集めてから順にダウンロードする、一括ダウンロードとリストダウンロードで指定します。
+			履歴になく、ファイルだけがある番組も、ダウンロードし直さずに、履歴に登録して検証だけします。
 
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)をダウンロードしません。一括ダウンロードで、skipNonMainEpisodeを有効にしたときに指定します。
@@ -480,7 +487,7 @@ function Invoke-VideoDownload {
 		#ダウンロード履歴ファイルのデータを読み込み(字幕の判定で読み込み済みの場合は再利用)
 		if (($null -eq $histFileData) -and !(Test-LatestHistoryCacheActive)) { $histFileData = @(Get-LatestHistoryCached) }
 		$decision = $null
-		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision) -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
+		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision) -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast -KeepExistingFile:$SkipIfRegistered
 		if ($decision.Stop) { return }
 		$newVideo = $decision.NewVideo ; $skipDownload = $decision.SkipDownload
 	}
