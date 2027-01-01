@@ -23,6 +23,9 @@ jobs:
 
       - name: Run DevSkim scanner
         uses: microsoft/DevSkim-Action@734c6ed89671b1c7a5211ed334c79db261e3f221 # v1
+        with:
+          # テストには、localhostや架空のURLを書くので、対象から外す(.gitとbinは、もとから外れているもの)
+          ignore-globs: "**/.git/**,**/bin/**,**/test/**"
 
       - name: Upload DevSkim scan results to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v4

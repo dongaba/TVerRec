@@ -220,7 +220,7 @@ function Invoke-StatisticsCheck {
 			$script:statisticsHttpClient.Timeout = [TimeSpan]::FromSeconds(5)
 		}
 		$statisticsBase = 'https://hits.sh/github.com/dongaba/TVerRec/'
-		try { $countTask = $script:statisticsHttpClient.GetAsync(('{0}{1}.svg' -f $statisticsBase, $Operation)) }
+		try { $script:statisticsHttpClient.GetAsync(('{0}{1}.svg' -f $statisticsBase, $Operation)) | Out-Null }
 		catch { Write-Debug ('Failed to collect count') }
 		if ($Operation -eq 'search') { return }
 		$epochTime = [Int64]([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() * 1000)
@@ -263,6 +263,6 @@ function Invoke-StatisticsCheck {
 			if ($DebugPreference -eq 'Continue') { Write-Debug ('GA Response: {0}' -f $gaTask.GetAwaiter().GetResult().Content.ReadAsStringAsync().GetAwaiter().GetResult()) }
 		} catch { Write-Debug ('Failed to collect statistics') }
 	}
-	Remove-Variable -Name operation, statisticsBase, epochTime, userProperties, clientEnv, value, eventParams, clientSetting, paramValue, gaBody, gaURL, gaKey, gaID, gaContent, gaTask, countTask -ErrorAction SilentlyContinue
+	Remove-Variable -Name operation, statisticsBase, epochTime, userProperties, clientEnv, value, eventParams, clientSetting, paramValue, gaBody, gaURL, gaKey, gaID, gaContent, gaTask -ErrorAction SilentlyContinue
 }
 #endregion 環境

@@ -299,6 +299,7 @@ function Test-WebRemoteDevice {
 		.OUTPUTS
 			[Boolean]
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(Right)')]
 	[OutputType([Boolean])]
 	Param (
 		[Parameter(Mandatory = $true)][String]$Address,

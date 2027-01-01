@@ -125,7 +125,7 @@ chrome.declarativeNetRequest.onRuleMatchedDebug.addListener((e) => {
 				searchParams.platform_uid !== undefined &&
 				searchParams.platform_token !== undefined
 			) {
-				console.log("TVerRec Assistant: Add below to user_settings.ps1");
+				console.log("TVerRec Assistant: Add below to user_setting.ps1");
 				console.log(`	$script:myPlatformUID = '${searchParams.platform_uid}'`);
 				console.log(
 					`	$script:myPlatformToken = '${searchParams.platform_token}'`
@@ -138,7 +138,7 @@ chrome.declarativeNetRequest.onRuleMatchedDebug.addListener((e) => {
 			}
 
 			if (searchParams.member_sid !== undefined) {
-				console.log("TVerRec Assistant: Add below to user_settings.ps1");
+				console.log("TVerRec Assistant: Add below to user_setting.ps1");
 				console.log(`	$script:myMemberSID = '${searchParams.member_sid}'`);
 				saveStorageMember(searchParams.member_sid);
 				disableMemberRule(); // SIDを取得したらルールを解除

@@ -491,7 +491,8 @@ function Show-TVerRecNotice {
 		foreach ($notice in $notices) {
 			Write-Output ('')
 			Write-Output ($script:msg.MediumBoldBorder)
-			Write-Warning ($script:msg.NoticeTitle -f $script:msg.('NoticeLevel_{0}' -f $notice.level), $notice.title)
+			$levelKey = 'NoticeLevel_{0}' -f $notice.level
+			Write-Warning ($script:msg.NoticeTitle -f $script:msg.$levelKey, $notice.title)
 			if ($notice.body) { Write-Output ($notice.body) }
 			if ($notice.url) { Write-Output ($script:msg.NoticeDetail -f $notice.url) }
 			Write-Output ($script:msg.MediumBoldBorder)
