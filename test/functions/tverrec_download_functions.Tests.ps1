@@ -830,6 +830,7 @@ Describe 'Invoke-EpisodeDownload' {
 		function Clear-VideoInfoPrefetch { }
 		function Request-VideoInfoBatch { Param ([String[]]$EpisodeIDs) }
 		function Get-VideoInfoPrefetchSubtitle { Param ([String]$EpisodeID) }
+		function Get-SubtitledEpisodeIDSet { }
 	}
 	BeforeEach {
 		$script:edSaved = @{}
@@ -854,6 +855,7 @@ Describe 'Invoke-EpisodeDownload' {
 		$script:edBatches = [System.Collections.Generic.List[String]]::new()
 		$script:edSubtitle = @{}
 		Mock Request-VideoInfoBatch { $script:edBatches.Add(('{0}@{1}' -f $EpisodeIDs.Count, $script:edCalls.Count)) ; foreach ($id in $EpisodeIDs) { if (!$script:edSubtitle.ContainsKey($id)) { $script:edSubtitle[$id] = $false } } }
+		Mock Get-SubtitledEpisodeIDSet { $null }
 		Mock Get-VideoInfoPrefetchSubtitle { $script:edSubtitle[$EpisodeID] }
 		Mock Remove-UnRenamedTempFile { $script:edCalls.Add('cleanup') }
 	}
@@ -891,7 +893,35 @@ Describe 'Invoke-EpisodeDownload' {
 		$output.Where({ $_ -eq ($script:msg.SubtitleRecheckStarted -f 2) }).Count | Should -Be 1
 		$script:edStages | Should -Be @($script:msg.WebProgressDownload, $script:msg.WebProgressSubtitle, $script:msg.WebProgressDownload)
 	}
-	It '字幕の確認では、番組情報を20件ずつ、確認の直前にまとめて読むこと' {
+	It '字幕の確認の対象が多いときは、字幕がある番組の一覧にない番組を、番組情報を読まずに飛ばすこと' {
+		$ids = @(1..45 | ForEach-Object { "ep$_" })
+		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
+		Mock Get-SubtitledEpisodeIDSet { , [System.Collections.Generic.HashSet[String]]::new([String[]]@('ep3', 'ep44', 'epOther')) }
+		$output = @(Invoke-EpisodeDownload -EpisodeID (@('new1') + $ids) -StartTime (Get-Date) -ToastGroup 'Bulk')
+		$script:edCalls | Should -Be @('new1:', 'ep3:', 'ep44:', 'wait', 'clear', 'cleanup')
+		$script:edBatches | Should -Be @('2@1')
+		$output.Where({ $_ -match '^\d+/\d+ - ' }) | Should -Be @('1/1 - new1', '1/2 - ep3', '2/2 - ep44')
+		$output | Should -Contain ($script:msg.SubtitleRecheckStarted -f 45)
+		$output | Should -Contain ($script:msg.SubtitleListChecked -f 45, 2)
+	}
+	It '一覧に、確認する番組が1つもなければ、番組情報を読まずに終わること' {
+		$ids = @(1..21 | ForEach-Object { "ep$_" })
+		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
+		Mock Get-SubtitledEpisodeIDSet { , [System.Collections.Generic.HashSet[String]]::new([String[]]@('epOther')) }
+		$output = @(Invoke-EpisodeDownload -EpisodeID $ids -StartTime (Get-Date) -ToastGroup 'Bulk')
+		$script:edCalls | Should -Be @('wait', 'clear', 'cleanup')
+		$script:edBatches.Count | Should -Be 0
+		$output | Should -Contain ($script:msg.SubtitleListChecked -f 21, 0)
+		$script:edStages[-1] | Should -Be $script:msg.WebProgressDownload
+	}
+	It '確認の対象が20件以下のときは、一覧を取得しないこと' {
+		$ids = @(1..20 | ForEach-Object { "ep$_" })
+		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
+		Invoke-EpisodeDownload -EpisodeID $ids -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null
+		Should -Invoke Get-SubtitledEpisodeIDSet -Times 0 -Exactly
+		$script:edBatches | Should -Be @('20@0')
+	}
+	It '一覧を取得できないときの字幕の確認では、番組情報を20件ずつ、確認の直前にまとめて読むこと' {
 		$ids = @(1..45 | ForEach-Object { "ep$_" })
 		foreach ($id in $ids) { $script:edRecheck.Add($id) | Out-Null }
 		Invoke-EpisodeDownload -EpisodeID (@('new1') + $ids) -StartTime (Get-Date) -ToastGroup 'Bulk' | Out-Null

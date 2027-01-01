@@ -800,6 +800,60 @@ Describe 'Get-VideoInfo(新世代API)' {
 }
 
 #----------------------------------------------------------------------
+# 字幕がある番組の一覧
+#----------------------------------------------------------------------
+Describe 'Get-SubtitledEpisodeIDSet' {
+	BeforeEach {
+		# 応答の代わり。続きの位置(cursor)ごとに、番組と次の位置を決める
+		$script:stTotal = 3
+		$script:stPages = @{ '' = @{ ids = @('ep1', 'ep2') ; next = 'a+b=' } ; 'a+b=' = @{ ids = @('ep2', 'EP3') ; next = $null } }
+		$script:stURLs = [System.Collections.Generic.List[String]]::new()
+		Mock Invoke-RestMethod {
+			$script:stURLs.Add([String]$Uri)
+			if ($Uri -notmatch '/list\?') {
+				return [PSCustomObject]@{ floor = [PSCustomObject]@{ sections = @(
+							[PSCustomObject]@{ section_id = 'tag-series-summary-section' ; total_count = 999 }
+							[PSCustomObject]@{ section_id = 'tag-episode-summary-section' ; total_count = $script:stTotal }) }
+				}
+			}
+			$cursor = if ($Uri -match 'cursor=([^&]+)') { [Uri]::UnescapeDataString($Matches[1]) } else { '' }
+			$page = $script:stPages[$cursor]
+			if (!$page) { throw 'network' }
+			$items = @($page.ids | ForEach-Object { [PSCustomObject]@{ item_type = 'episode' ; id = $_ } }) + [PSCustomObject]@{ item_type = 'banner' ; id = 'bn1' }
+			$floor = [PSCustomObject]@{ sections = @([PSCustomObject]@{ items = $items }) }
+			if ($page.next) { $floor | Add-Member -NotePropertyName 'cursor' -NotePropertyValue $page.next }
+			[PSCustomObject]@{ floor = $floor }
+		}
+	}
+	It '続きの位置をたどって、最後のページまでのエピソードIDを重複なく返すこと' {
+		$result = Get-SubtitledEpisodeIDSet
+		@($result | Sort-Object) | Should -Be @('ep1', 'ep2', 'EP3')
+		$result.Contains('ep3') | Should -BeTrue
+		$script:stURLs.Count | Should -Be 3
+		$script:stURLs[2] | Should -BeExactly 'https://contents-api.tver.jp/contents/api/v2/page/tags/texttrackon/list?type=episode&sort=newest&cursor=a%2Bb%3D'
+	}
+	It '取得できた件数が、TVerの示す件数より少なければ、$nullを返すこと' {
+		$script:stTotal = 4
+		Get-SubtitledEpisodeIDSet | Should -BeNullOrEmpty
+	}
+	It '全体の件数が分からなければ、一覧を取得せずに$nullを返すこと' {
+		$script:stTotal = 0
+		Get-SubtitledEpisodeIDSet | Should -BeNullOrEmpty
+		$script:stURLs.Count | Should -Be 1
+	}
+	It '途中のページの取得に失敗したら、例外にせず$nullを返すこと' {
+		$script:stPages.Remove('a+b=')
+		{ $script:stResult = Get-SubtitledEpisodeIDSet } | Should -Not -Throw
+		$script:stResult | Should -BeNullOrEmpty
+	}
+	It '続きの位置が終わらない応答でも、止まらずに$nullを返すこと' {
+		$script:stPages['a+b='].next = 'a+b='
+		Get-SubtitledEpisodeIDSet | Should -BeNullOrEmpty
+		$script:stURLs.Count | Should -Be 201
+	}
+}
+
+#----------------------------------------------------------------------
 # 新世代APIの番組情報の並列先読み(リスト作成用)
 #----------------------------------------------------------------------
 Describe 'Get-EpisodeIDSortedByEndAt' {

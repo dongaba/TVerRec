@@ -216,6 +216,56 @@ function Clear-VideoInfoPrefetch {
 }
 
 #----------------------------------------------------------------------
+# 字幕がある番組の一覧の取得
+#----------------------------------------------------------------------
+function Get-SubtitledEpisodeIDSet {
+	<#
+		.SYNOPSIS
+			TVerで配信中の、字幕がある番組のエピソードIDの集合(HashSet)を返します。
+
+		.DESCRIPTION
+			TVerの「字幕ガイドあり」のタグ(texttrackon)の一覧を、100件ずつ最後まで取得します。
+			字幕の確認で、番組情報を1件ずつ取得する代わりに使います。
+			一覧が欠けていると、字幕が追加された番組を見落とすため、途中で失敗したときや、
+			取得できた件数がTVerの示す件数より少ないときは、`$null`を返します。
+
+		.OUTPUTS
+			[System.Collections.Generic.HashSet[String]] 大文字小文字を区別しないエピソードIDの集合。一覧をすべて取得できなければ`$null`
+	#>
+	[OutputType([System.Collections.Generic.HashSet[String]])]
+	Param ()
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$tagURL = 'https://contents-api.tver.jp/contents/api/v2/page/tags/texttrackon'
+	$query = 'type=episode&sort=newest'
+	$requestParams = @{ Method = 'GET' ; Headers = $script:commonHttpHeader ; TimeoutSec = $script:timeoutSec ; ErrorAction = 'Stop' }
+	$maxPageNum = 200	# 続きの位置が終わらない応答が返ったときに、止まらなくなるのを防ぐ
+	$idSet = [System.Collections.Generic.HashSet[String]]::new([System.StringComparer]::OrdinalIgnoreCase)
+	try {
+		# 一覧の応答には全体の件数がないため、タグの画面の応答から取得する
+		$tagPage = Invoke-RestMethod -Uri ('{0}?{1}' -f $tagURL, $query) @requestParams
+		$summary = @(Get-JsonProperty $tagPage @('floor', 'sections')).Where({ (Get-JsonProperty $_ @('section_id')) -eq 'tag-episode-summary-section' })
+		$totalCount = if ($summary.Count -gt 0) { [Int](Get-JsonProperty $summary[0] @('total_count')) } else { 0 }
+		if ($totalCount -le 0) { Write-Debug ('{0} - total_count not found' -f $MyInvocation.MyCommand.Name) ; return $null }
+		$cursor = ''
+		for ($pageNum = 1 ; $pageNum -le $maxPageNum ; $pageNum++) {
+			$listURL = '{0}/list?{1}' -f $tagURL, $query
+			if ($cursor) { $listURL += ('&cursor={0}' -f [Uri]::EscapeDataString($cursor)) }
+			$listPage = Invoke-RestMethod -Uri $listURL @requestParams
+			foreach ($section in @(Get-JsonProperty $listPage @('floor', 'sections'))) {
+				foreach ($item in @(Get-JsonProperty $section @('items'))) {
+					$id = [String](Get-JsonProperty $item @('id'))
+					if ($id -and ((Get-JsonProperty $item @('item_type')) -eq 'episode')) { $idSet.Add($id) | Out-Null }
+				}
+			}
+			$cursor = [String](Get-JsonProperty $listPage @('floor', 'cursor'))
+			if (!$cursor) { break }
+		}
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) ; return $null }
+	if ($cursor -or ($idSet.Count -lt $totalCount)) { Write-Debug ('{0} - incomplete {1}/{2}' -f $MyInvocation.MyCommand.Name, $idSet.Count, $totalCount) ; return $null }
+	return , $idSet
+}
+
+#----------------------------------------------------------------------
 # エピソードIDを配信終了日時の昇順(終了が近い順)に並べ替え
 #----------------------------------------------------------------------
 function Get-EpisodeIDSortedByEndAt {

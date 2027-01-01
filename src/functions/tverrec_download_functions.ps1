@@ -734,7 +734,9 @@ function Invoke-EpisodeDownload {
 		.DESCRIPTION
 			一括ダウンロードと、リストダウンロードで使います。
 			まだダウンロードしていない番組を先にダウンロードし、字幕なしで保存済みの番組の字幕の確認は、そのあとで行います(それぞれの中では、指定した順のまま)。
-			字幕の確認では、番組情報を20件ずつまとめて読み、字幕が追加されていない番組は、ダウンロードの空きを待たずに次へ進みます。
+			字幕の確認では、TVerの字幕がある番組の一覧を取得し、一覧にない番組は、番組情報を取得せずに対象から外します。
+			対象が20件以下のときと、一覧を取得できないときは、すべての番組の番組情報で確認します。
+			番組情報は20件ずつまとめて読み、字幕が追加されていない番組は、ダウンロードの空きを待たずに次へ進みます。
 			空き容量が設定より少なくなったときは、警告を表示して、残りの番組をダウンロードしません。
 
 		.PARAMETER EpisodeID
@@ -790,20 +792,31 @@ function Invoke-EpisodeDownload {
 	$videoTotal = $newVideoIDs.Count
 	$videoNum = 0
 	$isRechecking = $false
+	$subtitledIDs = $null
 	Set-WorkProgress -Text $script:msg.WebProgressDownload
 	foreach ($id in @($newVideoIDs) + $recheckVideoIDs) {
 		Invoke-SaveRequest
 		if (!$isRechecking -and ($videoNum -eq $newVideoIDs.Count)) {
 			# ここから先は、字幕の確認。件数と残り時間は、ダウンロードと分けて数え直す
 			$isRechecking = $true
-			$videoTotal = $recheckTotal
 			$videoNum = 0
 			$StartTime = Get-Date
 			Set-WorkProgress -Text $script:msg.WebProgressSubtitle
 			Write-Output ('')
 			Write-Output ($script:msg.MediumBoldBorder)
 			Write-Output ($script:msg.SubtitleRecheckStarted -f $recheckTotal)
+			# 字幕がある番組の一覧にない番組は、字幕が追加されていないので、確認の対象から外す(対象が少なければ、一覧を取得するより1件ずつ確認するほうが、通信が少ない)
+			if ($recheckTotal -gt $recheckBatchSize) {
+				$subtitledIDs = Get-SubtitledEpisodeIDSet
+				if ($null -ne $subtitledIDs) {
+					$recheckVideoIDs = @($recheckVideoIDs.Where({ $subtitledIDs.Contains($_) }))
+					Write-Output ($script:msg.SubtitleListChecked -f $recheckTotal, $recheckVideoIDs.Count)
+					$recheckTotal = $recheckVideoIDs.Count
+				}
+			}
+			$videoTotal = $recheckTotal
 		}
+		if ($isRechecking -and ($null -ne $subtitledIDs) -and !$subtitledIDs.Contains($id)) { continue }
 		$videoNum++
 		# ディレクトリの存在確認
 		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
