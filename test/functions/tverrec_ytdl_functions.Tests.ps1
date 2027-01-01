@@ -434,9 +434,11 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 		$commands.ForEach({ $_.GetCommandName() }) | Should -Be @('Remove-Item', 'Rename-Item')
 		# 同じ名前の古いファイルを消してから、エピソードIDの名前のファイルの名前を変える。角かっこを文字として扱うよう、-LiteralPathを使う
 		$commands.ForEach({ $_.CommandElements[1].ParameterName }) | Should -Be @('LiteralPath', 'LiteralPath')
-		$commands[0].CommandElements[2].Value | Should -BeExactly ('{0}/{1}' -f $dir, $FileName)
-		$commands[1].CommandElements[2].Value | Should -BeExactly ('{0}/epabcd1234.mp4' -f $dir)
-		$commands[1].CommandElements[4].Value | Should -BeExactly $FileName
+		# * 「%」などを含む名前は、「+」でつないだ式になるため、実行した結果で確かめる
+		$getValue = { Param ($Element) & ([ScriptBlock]::Create($Element.Extent.Text)) }
+		& $getValue $commands[0].CommandElements[2] | Should -BeExactly ('{0}/{1}' -f $dir, $FileName)
+		& $getValue $commands[1].CommandElements[2] | Should -BeExactly ('{0}/epabcd1234.mp4' -f $dir)
+		& $getValue $commands[1].CommandElements[4] | Should -BeExactly $FileName
 		$script:spParams['ArgumentList'] | Should -Match '--output "epabcd1234\.mp4"'
 	}
 	It '<Name>: 「youtube-dlオプション」の引用符と角かっこを変えずに、URLより前に渡すこと' -ForEach @(@{ Name = 'Invoke-Ytdl' ; Url = 'https://tver.jp/episodes/epabcd1234' }, @{ Name = 'Invoke-NonTverYtdl' ; Url = 'https://example.com/video' }) {
@@ -450,6 +452,37 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 		$script:ytdlNonTVerFileName = '%(title)s [%(id)s].%(ext)s'
 		try { Invoke-YtdlVariant -Name 'Invoke-NonTverYtdl' 6>$null } finally { $script:ytdlNonTVerFileName = $saved }
 		$script:spParams['ArgumentList'] | Should -BeLike ('*--output "{0}"' -f [WildcardPattern]::Escape('%(title)s [%(id)s].%(ext)s'))
+	}
+	It 'Invoke-Ytdl: 番組名に「%(」があっても、yt-dlpの置き換えの指定として渡さないこと(<_>)' -ForEach @('視聴率20%(関東) SP', '20%(title)s') {
+		# * yt-dlpが、危険な置き換えとしてエラーにし、ダウンロードできない
+		$dir = (Join-Path $TestDrive 'download').Replace('\', '/')
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = $dir ; filePath = ('{0}/{1}.mp4' -f $dir, $_) ; fileName = ('{0}.mp4' -f $_) ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		[Regex]::Match($script:spParams['ArgumentList'], '--exec "after_video:.+?\\""').Value | Should -Not -Match '%\('
+	}
+	It 'Invoke-Ytdl: 保存先のフォルダ名に、PowerShellが引用符とみなす文字(<Code>)があっても、名前を変える命令が壊れないこと' -ForEach @(@{ Code = 0x2018 }, @{ Code = 0x2019 }, @{ Code = 0x201A }, @{ Code = 0x201B }) {
+		$dir = '/d{0}x' -f [char]$Code
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = $dir ; filePath = ('{0}/a.mp4' -f $dir) ; fileName = 'a.mp4' ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		$command = [Regex]::Match($script:spParams['ArgumentList'], '-Command \\"(?<command>.+?)\\""').Groups['command'].Value
+		$command | Should -Not -BeNullOrEmpty
+		$ast = [System.Management.Automation.Language.Parser]::ParseInput($command, [Ref]$null, [Ref]$null)
+		$commands = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true))
+		$commands.ForEach({ $_.GetCommandName() }) | Should -Be @('Remove-Item', 'Rename-Item')
+		$commands[1].CommandElements[2].Value | Should -BeExactly ('{0}/epabcd1234.mp4' -f $dir)
+	}
+	It 'ConvertTo-YtdlExecLiteral: 「<_>」を、yt-dlpやcmdに置き換えられない形にし、PowerShellが読むと元の名前に戻ること' -ForEach @('視聴率20%(関東)', '%d%s', '{}', '%TEMP%', '100%', "It's {} %(id)s", '普通の名前') {
+		$literal = ConvertTo-YtdlExecLiteral -Text $_
+		$literal | Should -Not -Match "%[^']"
+		$literal | Should -Not -Match '\{\}'
+		& ([ScriptBlock]::Create($literal)) | Should -BeExactly $_
+	}
+	It 'Invoke-Ytdl: 保存先のフォルダ名に「$」があっても、シェルで展開されない形で渡すこと' -Skip:$IsWindows {
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = '/d$HOMEx' ; filePath = '/d$HOMEx/a.mp4' ; fileName = 'a.mp4' ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		[Regex]::Match($script:spParams['ArgumentList'], '--exec "after_video:.+?\\""').Value | Should -Not -Match '(?<!\\)\$HOMEx'
+	}
+	It 'Invoke-Ytdl: 保存先がドライブの直下のときも、作業フォルダと同じ変換を通して渡すこと' {
+		Mock Format-YtdlDirPath { 'CONVERTED({0})' -f $Path }
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = 'D:' ; filePath = 'D:/a.mp4' ; fileName = 'a.mp4' ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		$script:spParams['ArgumentList'] | Should -Match 'home:CONVERTED\(D:\)'
 	}
 	It 'Invoke-Ytdl: mp4以外では、マージ形式や埋め込みのオプションを渡さないこと' {
 		$script:videoContainerFormat = 'ts'

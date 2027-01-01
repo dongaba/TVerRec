@@ -341,6 +341,14 @@ Describe 'Invoke-TverrecPathCheck' {
 		{ Invoke-TverrecPathCheck -Path $script:pcDir -errorMessage 'ディレクトリ' } | Should -Not -Throw
 		Should -Invoke Write-Warning -Times 0 -Exactly
 	}
+	It '角かっこを含む名前のフォルダとファイルも、存在すると判定すること' {
+		$dir = Join-Path $script:pcDir '[TV] 録画'
+		[IO.Directory]::CreateDirectory($dir) | Out-Null
+		$file = Join-Path $dir 'a[1].conf'
+		[IO.File]::WriteAllText($file, 'mine')
+		{ Invoke-TverrecPathCheck -Path $dir -errorMessage '保存先' } | Should -Not -Throw
+		{ Invoke-TverrecPathCheck -Path $file -errorMessage '設定' -isFile } | Should -Not -Throw
+	}
 	It 'ファイルが存在すれば、サンプルがあっても上書きしないこと' {
 		$target = Join-Path $script:pcDir 'target.conf'
 		Set-Content -LiteralPath $target -Value 'mine' -NoNewline
@@ -459,6 +467,12 @@ Describe 'Invoke-RequiredFileCheck' {
 		Invoke-RequiredFileCheck | Out-Null
 		$script:saveBaseDirArray | Should -Be @($s1, $s2)
 		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '番組移動先の「;」が余っていても、空の移動先を除いて続行すること(<_>)' -ForEach @('{0};', ';{0}', '{0};;{0}', '{0}; ') {
+		$s1 = Join-Path $script:rfRoot 'save1'
+		$script:saveBaseDir = $_ -f $s1
+		{ Invoke-RequiredFileCheck | Out-Null } | Should -Not -Throw
+		@($script:saveBaseDirArray | Sort-Object -Unique) | Should -Be @($s1)
 	}
 	It '番組移動先が存在しなくても、警告だけで続行すること' {
 		$script:saveBaseDir = ('{0};{1}' -f (Join-Path $script:rfRoot 'save1'), (Join-Path $script:rfRoot 'nosave'))

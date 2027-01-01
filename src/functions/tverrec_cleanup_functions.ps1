@@ -357,6 +357,7 @@ function Remove-EmptyDownloadDirectory {
 			画面に表示する、削除するフォルダの一覧。
 
 		.NOTES
+			作業フォルダや番組移動先がダウンロード先の中にあるときは、空でも削除しません。
 			中身を調べられないフォルダ(アクセス権がないものなど)は、削除せずに飛ばします。
 
 		.EXAMPLE
@@ -366,8 +367,13 @@ function Remove-EmptyDownloadDirectory {
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][String]$ToastGroup)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$emptyDirs = [System.IO.DirectoryInfo[]]@(foreach ($dir in (Get-ChildItem -Path $script:downloadBaseDir -Directory -Recurse -ErrorAction SilentlyContinue)) {
+	# * 共有フォルダなどで、濁点の形式(NFC・NFD)が設定と実際の名前で違うことがあるため、そろえて比べる
+	$keepDirs = @(@(@($script:downloadWorkDir) + @(([String]$script:saveBaseDir).Split(';').Trim())).Where({ $_ }).ForEach({
+				$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_).TrimEnd('\', '/').Normalize([Text.NormalizationForm]::FormC)
+			}))
+	$emptyDirs = [System.IO.DirectoryInfo[]]@(foreach ($dir in (Get-ChildItem -LiteralPath $script:downloadBaseDir -Directory -Recurse -ErrorAction SilentlyContinue)) {
 			if (Test-TrashPath -Path $dir.FullName) { continue }
+			if ($keepDirs -contains $dir.FullName.Normalize([Text.NormalizationForm]::FormC)) { continue }
 			try { $visibleItems = @($dir.GetFileSystemInfos().Where({ !$_.Attributes.HasFlag([System.IO.FileAttributes]::Hidden) })) }
 			catch { Write-Debug ('{0} - {1}' -f $dir.FullName, $_.Exception.Message) ; continue }
 			if ($visibleItems.Count -eq 0) { $dir }

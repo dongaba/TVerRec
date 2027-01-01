@@ -178,6 +178,27 @@ Describe 'Remove-DirectoryWithProgress / Remove-EmptyDownloadDirectory' {
 		$output | Should -Contain '　2/2 - video'
 		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'video') | Should -BeFalse
 	}
+	It 'ダウンロード先の中に作業ディレクトリを置いていたら、空でも残すこと' {
+		$saved = $script:downloadWorkDir
+		$script:downloadWorkDir = Join-Path $script:downloadBaseDir 'tmp'
+		New-Item -ItemType Directory -Path $script:downloadWorkDir -Force | Out-Null
+		try { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Out-Null } finally { $script:downloadWorkDir = $saved }
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'tmp') | Should -BeTrue
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'empty1') | Should -BeFalse
+	}
+	It 'ダウンロード先の中にある番組移動先は、空でも残すこと' {
+		$script:saveBaseDir = ('{0};' -f (Join-Path $script:downloadBaseDir 'empty1/'))
+		try { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Out-Null } finally { $script:saveBaseDir = '' }
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'empty1') | Should -BeTrue
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'empty2') | Should -BeFalse
+	}
+	It 'ダウンロード先の名前に角かっこがあっても、空のフォルダを削除すること' {
+		$saved = $script:downloadBaseDir
+		$script:downloadBaseDir = Join-Path $saved '[TV] 録画'
+		[IO.Directory]::CreateDirectory((Join-Path $script:downloadBaseDir 'empty')) | Out-Null
+		try { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Out-Null } finally { $script:downloadBaseDir = $saved }
+		Test-Path -LiteralPath (Join-Path $saved '[TV] 録画/empty') | Should -BeFalse
+	}
 	It '削除するフォルダがないときは、何も表示しないこと' {
 		$script:downloadBaseDir = Join-Path $script:downloadBaseDir 'video'
 		Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Should -BeNullOrEmpty

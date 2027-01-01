@@ -262,6 +262,13 @@ Describe 'Get-SearchResult' {
 			$lc.specialMainLinks | Should -Be @('sm1')
 			Should -Invoke Write-Warning -Times 0 -Exactly
 		}
+		It '番組のIDがない項目があっても、例外にならず、ほかの番組を取得すること' {
+			Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = @([PSCustomObject]@{ Type = 'episode' }, [PSCustomObject]@{ Type = 'series' ; Content = $null }, (New-Item 'episode' 'ep1' 100)) } } }
+			$lc = New-TestLinkCollection
+			{ Get-SearchResult -baseURL 'https://example/api' -LinkCollection ([Ref]$lc) } | Should -Not -Throw
+			$lc.episodeLinks.Keys | Should -Be @('ep1')
+			$lc.seriesLinks.Count | Should -Be 0
+		}
 		It '匿名アクセス時にplatform_uid/platform_tokenとキーワードが付与されること' {
 			Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ Contents = @() } } }
 			$lc = New-TestLinkCollection
@@ -588,6 +595,19 @@ Describe 'Get-LinkFromTopPage' {
 			{ Get-LinkFromTopPage ([Ref]$lc) } | Should -Not -Throw
 			$lc.episodeLinks.Keys | Should -Be @('ep2')
 		}
+		It '番組の項目が欠けていても(<State>)、例外にならず、ほかの番組を取得すること' -ForEach @(
+			@{ State = 'endAtがない' ; Item = [PSCustomObject]@{ type = 'episode' ; content = [PSCustomObject]@{ id = 'ep1' } } ; Expected = @('ep1', 'ep2') }
+			@{ State = 'contentがない' ; Item = [PSCustomObject]@{ type = 'episode' } ; Expected = @('ep2') }
+			@{ State = 'contentがnull' ; Item = [PSCustomObject]@{ type = 'episode' ; content = $null } ; Expected = @('ep2') }
+			@{ State = 'idがない' ; Item = [PSCustomObject]@{ type = 'series' ; content = [PSCustomObject]@{ title = 'x' } } ; Expected = @('ep2') }
+			@{ State = 'typeがない' ; Item = [PSCustomObject]@{ content = [PSCustomObject]@{ id = 'ep1' } } ; Expected = @('ep2') }
+		) {
+			$script:lackItem = $Item
+			Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{ components = @([PSCustomObject]@{ type = 'newer' ; contents = @($script:lackItem, (New-Item 'episode' 'ep2')) }) } } }
+			$lc = New-TestLinkCollection
+			{ Get-LinkFromTopPage ([Ref]$lc) } | Should -Not -Throw
+			@($lc.episodeLinks.Keys | Sort-Object) | Should -Be $Expected
+		}
 		It 'resultが空(v1廃止時の挙動)でも例外にならず警告を出すこと' {
 			Mock Invoke-RestMethod { [PSCustomObject]@{ Result = [PSCustomObject]@{} } }
 			$lc = New-TestLinkCollection
@@ -625,6 +645,13 @@ Describe 'Get-LinkFromSiteMap' {
 			Mock Write-Warning {}
 		}
 		AfterAll { $script:sitemapParseEpisodeOnly = $true }
+		It 'サイトマップの形が変わっていても(<State>)、例外にならず、警告すること' -ForEach @(@{ State = '画面のHTML' ; Body = '<!DOCTYPE html><html></html>' }, @{ State = '空' ; Body = '' }, @{ State = '番組が0件' ; Body = [Xml]'<urlset/>' }, @{ State = '分割された一覧' ; Body = [Xml]'<sitemapindex><sitemap><loc>https://tver.jp/a.xml</loc></sitemap></sitemapindex>' }) {
+			$script:lackBody = $Body
+			Mock Invoke-RestMethod { $script:lackBody }
+			$lc = New-TestLinkCollection
+			{ Get-LinkFromSiteMap ([Ref]$lc) } | Should -Not -Throw
+			Should -Invoke Write-Warning -Times 1 -Exactly
+		}
 
 		It 'エピソードのみ処理する設定ではエピソードだけを抽出すること' {
 			$script:sitemapParseEpisodeOnly = $true
@@ -774,6 +801,9 @@ Describe 'Format-VideoInfoText' {
 			@{ Num = '1' ; Name = '100人に聞く' ; Expected = '01' }
 		) {
 			(Format-VideoInfoText -seriesName 'S' -seasonName '' -episodeName $Name -episodeNum $Num -broadcastDate '').episodeNum | Should -BeExactly $Expected
+		}
+		It 'TVerの話数が大きな数でも、例外にならないこと' {
+			(Format-VideoInfoText -seriesName 'S' -seasonName '' -episodeName 'T' -episodeNum '20250117001' -broadcastDate '').episodeNum | Should -BeExactly '20250117001'
 		}
 		It '《》で挟まれた長い注記が設定有効時に除去されること' {
 			$script:removeSpecialNote = $true
@@ -940,6 +970,10 @@ Describe 'Get-VideoInfo(新世代API)' {
 		It '新世代APIのレスポンスにepisodeがないときは旧APIにフォールバックすること' {
 			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { [PSCustomObject]@{ code = 4002 } } else { New-LegacyApiResponse -uri $Uri } }
 			(Get-VideoInfo -episodeID 'ep1').mediaName | Should -BeExactly '旧API放送局名'
+		}
+		It '新世代APIに番組名とエピソード名の両方がないときは、旧APIにフォールバックすること(ファイル名が「.mp4」にならないように)' {
+			Mock Invoke-RestMethod { if ($Uri -like '*contents-api*') { $response = New-ContentsApiResponse ; $response.episode.title = $null ; $response.series.title = $null ; $response } else { New-LegacyApiResponse -uri $Uri } }
+			(Get-VideoInfo -episodeID 'ep1').seriesName | Should -BeExactly 'S'
 		}
 		It '新世代APIの項目が<State>でも、番組名があれば、例外にならず、ほかは空の値と話数00で返し、旧APIを呼ばないこと' -ForEach @(@{ State = 'null' }, @{ State = 'ない状態' }) {
 			$script:lackState = $State

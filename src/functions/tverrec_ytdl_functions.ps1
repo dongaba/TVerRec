@@ -100,6 +100,42 @@ function Format-YtdlDirPath {
 }
 
 #----------------------------------------------------------------------
+# youtube-dlの--execで実行するPowerShellの命令に書く文字列の整形
+#----------------------------------------------------------------------
+function ConvertTo-YtdlExecLiteral {
+	<#
+		.SYNOPSIS
+			ファイルやフォルダの名前を、youtube-dlの--execで実行するPowerShellの命令に書ける文字列にします。
+
+		.DESCRIPTION
+			命令は、youtube-dl、シェル(Windowsはcmd、macOS・Linuxはsh)、PowerShellの順に解釈されるため、それぞれで特別な意味を持つ文字をそのまま渡せるようにします。
+			- PowerShell: 引用符(「'」と、PowerShellが引用符とみなす曲がった引用符)を二重にする
+			- youtube-dl: 「%(」や「%d」と「{}」は、番組の情報に置き換えられるため、文字列を分けて「+」でつなぐ
+			- cmd: 「%名前%」は、環境変数に置き換えられるため、同じく「%」の後で分ける
+			- sh: 「$」「`」「\」の前に「\」を付ける
+
+		.PARAMETER Text
+			ファイルやフォルダの名前を指定します。
+
+		.OUTPUTS
+			[String]
+			引用符で囲んだ文字列。分けてつないだときは、かっこで囲みます。
+
+		.EXAMPLE
+			ConvertTo-YtdlExecLiteral -Text '視聴率20%(関東).mp4'
+
+			('視聴率20%'+'(関東).mp4')
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$literal = "'{0}'" -f [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Text)
+	$splitLiteral = $literal.Replace('%', "%'+'").Replace('{}', "{'+'}")
+	if ($splitLiteral -cne $literal) { $literal = '({0})' -f $splitLiteral }
+	if (!$IsWindows) { $literal = $literal -creplace '([\\$`])', '\$1' }
+	return $literal
+}
+
+#----------------------------------------------------------------------
 # youtube-dlのmp4用(マージ・埋め込み)引数の生成
 #----------------------------------------------------------------------
 function Get-YtdlMp4Argument {
@@ -343,17 +379,17 @@ function Invoke-Ytdl {
 	$fileDir = Resolve-ExistingPath -Path $VideoInfo.fileDir
 	# 既存の同名ファイルも、分解形式(NFD)で保存されていれば実在する名前で削除する(削除できないと、リネームが「すでに存在します」で失敗する)
 	$filePath = Resolve-ExistingPath -Path $VideoInfo.filePath
-	$saveDir = ('home:{0}' -f $fileDir)
+	$saveDir = ('home:{0}' -f (Format-YtdlDirPath -Path $fileDir))
 
 	$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs $script:ytdlBaseArgs -SaveDir $saveDir -TempDir $tmpDir)
 	if ($script:videoContainerFormat -eq 'mp4') { $ytdlArgs += Get-YtdlMp4Argument -Title $VideoInfo.fileTitle }
 	# * 同じ種類の指定は、後ろのものが優先されるため、Get-YtdlMp4Argumentより後に付ける
 	$ytdlArgs += Get-YtdlSubtitleFileArgument -SaveDir $fileDir -FileName $VideoInfo.fileName
 
-	$pwshRemoveIfExists = 'Remove-Item -LiteralPath ''{0}'' -Force -ErrorAction SilentlyContinue' -f $filePath.Replace("'", "''")
-	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir.Replace("'", "''"), $VideoInfo.episodeID, $script:videoContainerFormat)
+	$pwshRemoveIfExists = 'Remove-Item -LiteralPath {0} -Force -ErrorAction SilentlyContinue' -f (ConvertTo-YtdlExecLiteral -Text $filePath)
+	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir, $VideoInfo.episodeID, $script:videoContainerFormat)
 	# リネーム失敗を握りつぶさず、エラー内容をyoutube-dlの標準エラー出力(ログ)に残す。$記号はシェルに展開されるため使わない
-	$pwshRenameFile = 'Rename-Item -LiteralPath ''{0}'' -NewName ''{1}'' -Force -ErrorAction Continue' -f $ytdlTempOutFile, $VideoInfo.fileName.Replace("'", "''")
+	$pwshRenameFile = 'Rename-Item -LiteralPath {0} -NewName {1} -Force -ErrorAction Continue' -f (ConvertTo-YtdlExecLiteral -Text $ytdlTempOutFile), (ConvertTo-YtdlExecLiteral -Text $VideoInfo.fileName)
 	$ytdlExecArg = 'pwsh -NoProfile -Command \"{0} ; {1}\"' -f $pwshRemoveIfExists, $pwshRenameFile
 	$ytdlArgs += ('--exec "after_video:{0}"' -f $ytdlExecArg)
 	$ytdlArgs += $script:ytdlOption, $VideoInfo.episodePageURL, ('--output "{0}.{1}"' -f $VideoInfo.episodeID, $script:videoContainerFormat)

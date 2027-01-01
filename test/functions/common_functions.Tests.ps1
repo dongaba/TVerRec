@@ -404,6 +404,8 @@ Describe 'いくつかの特殊文字を置換' {
 		@{Target = '\'     ; Expected = '＼' }
 		@{Target = "`u{2018}" ; Expected = "'" }
 		@{Target = "`u{2019}" ; Expected = "'" }
+		@{Target = "`u{201A}" ; Expected = "'" }
+		@{Target = "`u{201B}" ; Expected = "'" }
 		@{Target = '<'     ; Expected = '＜' }
 		@{Target = '>'     ; Expected = '＞' }
 		@{Target = '$'     ; Expected = '＄' }

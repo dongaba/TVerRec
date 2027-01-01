@@ -117,6 +117,23 @@ Describe 'move_video.ps1' {
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down') -Recurse -File).Name | Sort-Object | Should -Be @('a.mp4', 'b.mp4')
 		foreach ($path in '番組/a.mp4', '番組 [x]/b.mp4') { Test-Path -LiteralPath (Join-Path $script:sandbox ('down/{0}' -f $path)) | Should -BeTrue -Because $path }
 	}
+	It 'フォルダ名が、見た目の似た別の文字(ⅡとII)で違っていても、止まらずに、ほかの番組を移動すること' {
+		New-TestVideo 'down/番組Ⅱ/a.mp4'
+		New-TestVideo 'down/別の番組/z.mp4'
+		foreach ($dir in 'save/番組II', 'save/別の番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^ERROR ' }) | Should -BeNullOrEmpty
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'save/別の番組/z.mp4') | Should -BeTrue
+		@(Get-ChildItem -LiteralPath $script:sandbox -Recurse -File -Filter 'a.mp4').Count | Should -Be 1
+	}
+	It '番組移動先の「;」が余っていても、空の移動先を探さずに、番組を移動すること' {
+		# * 空の移動先を探すと、Windowsでは、実行中のフォルダの中が移動先になる
+		New-TestVideo 'down/番組/a.mp4'
+		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'save/番組') -Force | Out-Null
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = '';{0}; ;''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^ERROR |find:' }) | Should -BeNullOrEmpty
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'save/番組/a.mp4') | Should -BeTrue
+	}
 	It '移動先に同じ名前のフォルダが複数あるとき、番組のジャンルで移し分け、ジャンルが分からない番組は残すこと(設定: <setting>)' -ForEach @(@{ setting = 'アニメ=■Anime;ドラマ=★Drama' }, @{ setting = 'アニメ=■Anime' }, @{ setting = '' }) {
 		foreach ($name in 'アニメ版.mp4', 'アニメ版.srt', 'アニメ版.ja.srt', 'ドラマ版.mp4', '不明.mp4') { New-TestVideo ('down/同名の番組/{0}' -f $name) }
 		foreach ($dir in 'save/★Drama/2023/同名の番組', 'save/■Anime/同名の番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
@@ -215,6 +232,19 @@ Describe 'delete_trash.ps1' {
 		foreach ($name in 'a.mp4', 'a.ja.srt', 'b.ja.srt') { New-TestVideo ('down/番組/{0}' -f $name) }
 		Invoke-ScriptInSandbox -Name 'delete_trash' -Setting '$script:cleanupDownloadBaseDir = $true' | Out-Null
 		(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/番組')).Name | Sort-Object | Should -Be @('a.ja.srt', 'a.mp4')
+	}
+	It 'ダウンロード先、作業フォルダ、移動先の名前に角かっこがあり、移動先の「;」が余っていても、途中のファイルと空のフォルダを削除すること' {
+		$setting = @('$script:cleanupDownloadBaseDir = $true', '$script:cleanupSaveBaseDir = $true')
+		foreach ($item in @(@('downloadBaseDir', '[TV] 録画', ''), @('downloadWorkDir', '[TV] 作業', ''), @('saveBaseDir', '[TV] 保存', ';'))) {
+			New-TestVideo ('{0}/番組/a.mp4' -f $item[1])
+			New-TestVideo ('{0}/番組/epabcdefgh.mp4.part' -f $item[1])
+			$setting += '$script:{0} = ''{1}{2}''' -f $item[0], (Join-Path $script:sandbox $item[1]), $item[2]
+		}
+		[IO.Directory]::CreateDirectory((Join-Path $script:sandbox '[TV] 録画/empty')) | Out-Null
+		$output = Invoke-ScriptInSandbox -Name 'delete_trash' -Setting $setting
+		$output.Where({ $_ -cmatch '^ERROR ' }) | Should -BeNullOrEmpty
+		foreach ($dir in '[TV] 録画', '[TV] 作業', '[TV] 保存') { (Get-ChildItem -LiteralPath (Join-Path $script:sandbox ('{0}/番組' -f $dir))).Name | Should -Be @('a.mp4') -Because $dir }
+		Test-Path -LiteralPath (Join-Path $script:sandbox '[TV] 録画/empty') | Should -BeFalse
 	}
 	It '残す日数を過ぎた実行ログだけを削除すること。0日なら削除しないこと(残す日数: <days>)' -ForEach @(@{ days = 7 ; expected = @('exec_pc_20260108.log', 'other.log') }, @{ days = 0 ; expected = @('exec_pc_20260101.log', 'exec_pc_20260108.log', 'other.log') }) {
 		# ログのフォルダは、スクリプトの準備で作られるため、起動後に読み込まれるdev_functions.ps1の中で、古いファイルを置く

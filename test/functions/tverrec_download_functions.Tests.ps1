@@ -590,6 +590,24 @@ Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 		Format-VideoFileInfo -videoInfo $videoInfo
 		$videoInfo.fileName | Should -BeExactly ('{0} 2026年04月02日放送 Ep01.mp4' -f $name)
 	}
+	It '最後の部分だけが違う長い題名(<First>と<Second>)が、切り詰めても、別のファイル名になること' -ForEach @(
+		@{ First = '(前編)' ; Second = '(後編)' }, @{ First = '【前編】' ; Second = '【後編】' }, @{ First = '前編' ; Second = '後編' }, @{ First = '#1' ; Second = '#2' }, @{ First = '第1話' ; Second = '第2話' }
+	) {
+		$names = foreach ($part in $First, $Second) {
+			$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'S' ; seasonName = '' ; episodeName = (('長い題名' * 20) + $part) ; broadcastDate = '' ; episodeNum = '01' }
+			Format-VideoFileInfo -videoInfo $videoInfo
+			Get-FileNameByteCount $videoInfo.fileName | Should -BeLessOrEqual 255
+			$videoInfo.fileName
+		}
+		$names[0] | Should -Not -BeExactly $names[1]
+		$names[0] | Should -BeLike ('*長い題名*……{0}.mp4' -f $First)
+	}
+	It '番組名もエピソード名もないときは、エピソードIDをファイル名にすること' {
+		foreach ($name in 'addBroadcastDate', 'addEpisodeNumber') { Set-Variable -Name $name -Scope Script -Value $false }
+		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = '' ; seasonName = '' ; episodeName = '' ; broadcastDate = '' ; episodeNum = '00' ; episodeID = 'epabcd1234' }
+		Format-VideoFileInfo -videoInfo $videoInfo
+		$videoInfo.fileName | Should -BeExactly 'epabcd1234.mp4'
+	}
 	It '上限が0以下(fileNameLengthMaxが30以下)でも、例外にならないこと' {
 		$script:fileNameLengthMax = 20
 		$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'Series' ; seasonName = '' ; episodeName = 'Episode' ; broadcastDate = '' ; episodeNum = 1 }

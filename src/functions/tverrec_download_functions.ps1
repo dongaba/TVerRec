@@ -621,12 +621,18 @@ function Format-VideoFileInfo {
 	}
 	# ファイル名にできない文字列を除去
 	$videoName = ((Get-FileNameWoInvalidChar (Remove-SpecialCharacter $videoName)) -replace '\s+', ' ').Trim()
+	# * 番組名もエピソード名もないと、ファイル名が「.mp4」だけになるため、エピソードIDを使う
+	if (!$videoName) { $videoName = [String]$VideoInfo.episodeID }
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileTitle' -Value $videoName
 	# SMBで255バイトまでしかファイル名を持てないらしいので、超えないようにファイル名をトリミング。安全目の上限値としており、限界値は攻めていない
 	# * macOSでは濁点などが分解(NFD)されて増えるため、NFDでのバイト数で数える
 	$fileNameLimit = $script:fileNameLengthMax - 30
 	if ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) {
-		$videoName = ('{0}……' -f (Limit-FileNameByteCount -Name $videoName -Limit $fileNameLimit))
+		# * 「(前編)」「#3」のような最後の部分だけが違う番組が、同じファイル名にならないように、最後の部分は残す
+		$videoNameTail = if ($videoName -match '(?:[\((【\[][^\((【\[\))】\]]{1,20}[\))】\]]|[前中後][編篇]|(?:#|第|Part|Vol\.?)\s*\d{1,5}[話回]?)$') { $Matches[0] } else { '' }
+		if ((Get-FileNameByteCount $videoNameTail) -ge $fileNameLimit) { $videoNameTail = '' }
+		$videoNameHead = $videoName.Substring(0, $videoName.Length - $videoNameTail.Length)
+		$videoName = ('{0}……{1}' -f (Limit-FileNameByteCount -Name $videoNameHead -Limit ($fileNameLimit - (Get-FileNameByteCount $videoNameTail))), $videoNameTail)
 	}
 	$videoName = ('{0}.{1}' -f $videoName, $script:videoContainerFormat)
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileName' -Value $videoName
@@ -655,7 +661,7 @@ function Format-VideoFileInfo {
 	$videoFileRelPath = $videoFilePath.Replace($script:downloadBaseDir, '')
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileRelPath' -Value $videoFileRelPath.Replace('\', '/').TrimStart('/')
 
-	Remove-Variable -Name videoName, fileNameLimit, seriesDirName, dirNameLimit, videoFileDir, videoFilePath, videoFileRelPath -ErrorAction SilentlyContinue
+	Remove-Variable -Name videoName, videoNameHead, videoNameTail, fileNameLimit, seriesDirName, dirNameLimit, videoFileDir, videoFilePath, videoFileRelPath -ErrorAction SilentlyContinue
 }
 #endregion ダウンロード関連
 
@@ -831,7 +837,7 @@ function Invoke-EpisodeDownload {
 		if ($isRechecking -and ($null -ne $subtitledIDs) -and !$subtitledIDs.Contains($id)) { continue }
 		$videoNum++
 		# ディレクトリの存在確認
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
+		if (!(Test-Path -LiteralPath $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
 
 		# 空き容量少ないときは中断
 		if ((Get-RemainingCapacity $script:downloadWorkDir) -lt $script:minDownloadWorkDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadWorkDir ) ; break }
