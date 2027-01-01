@@ -85,11 +85,12 @@ Suspend-Process
 # 1/3移動先ディレクトリを起点として、配下のディレクトリを取得
 Write-Output ('')
 Write-Output ($script:msg.MediumBoldBorder)
-Write-Output ($script:msg.ListUpDestinationDirs)
+if ($script:saveBaseDir) { Write-Output ($script:msg.ListUpDestinationDirs) }
+else { Write-Output ($script:msg.MoveVideosSkipped) }
 
 $toastShowParams = @{
 	Text1      = $script:msg.MoveVideos
-	Text2      = $script:msg.MoveVideosStep1
+	Text2      = if ($script:saveBaseDir) { $script:msg.MoveVideosStep1 } else { $script:msg.MoveVideosSkipped }
 	WorkDetail = ''
 	Tag        = $script:appName
 	Silent     = $false
@@ -149,19 +150,21 @@ if ($script:saveBaseDir) {
 }
 
 # ダウンロードディレクトリ配下のディレクトリ一覧
-Write-Output ('')
-Write-Output ($script:msg.MediumBoldBorder)
-Write-Output ($script:msg.ListUpSourceDirs)
 $moveFromPathsHash = @{}
 if ($script:saveBaseDir) {
+	Write-Output ('')
+	Write-Output ($script:msg.MediumBoldBorder)
+	Write-Output ($script:msg.ListUpSourceDirs)
 	$moveFromFiles = @(Get-ChildItem -LiteralPath $script:downloadBaseDir -Include @('*.mp4', '*.ts') -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { !(Test-TrashPath -Path $_.FullName) })
 	$moveFromPathsHash = Group-DirectoryPathByLeaf -Path @($moveFromFiles.ForEach({ $_.Directory.FullName }))
 }
 
 # 移動先ディレクトリとダウンロードディレクトリの一致を抽出
-Write-Output ('')
-Write-Output ($script:msg.MediumBoldBorder)
-Write-Output ($script:msg.MatchingTargetAndSource)
+if ($script:saveBaseDir) {
+	Write-Output ('')
+	Write-Output ($script:msg.MediumBoldBorder)
+	Write-Output ($script:msg.MatchingTargetAndSource)
+}
 if ($moveToPathsHash.Count -gt 0) {
 	$moveDirs = New-Object System.Collections.Generic.List[Object]
 	foreach ($item in Compare-Object -ReferenceObject @($moveToPathsHash.Keys) -DifferenceObject @($moveFromPathsHash.Keys) -IncludeEqual -ExcludeDifferent) {
@@ -171,12 +174,14 @@ if ($moveToPathsHash.Count -gt 0) {
 
 #======================================================================
 # 2/3移動先ディレクトリと同名のディレクトリ配下の番組を移動
-Write-Output ('')
-Write-Output ($script:msg.MediumBoldBorder)
-Write-Output ($script:msg.MovingVideos)
+if ($script:saveBaseDir) {
+	Write-Output ('')
+	Write-Output ($script:msg.MediumBoldBorder)
+	Write-Output ($script:msg.MovingVideos)
 
-$toastShowParams.Text2 = $script:msg.MoveVideosStep2
-Show-ProgressToast @toastShowParams
+	$toastShowParams.Text2 = $script:msg.MoveVideosStep2
+	Show-ProgressToast @toastShowParams
+}
 
 #----------------------------------------------------------------------
 $totalStartTime = Get-Date
@@ -233,12 +238,12 @@ if ($moveDirs) {
 # 3/3空ディレクトリと隠しファイルしか入っていないディレクトリを一気に削除
 Write-Output ('')
 Write-Output ($script:msg.MediumBoldBorder)
-Write-Output ($script:msg.DeleteEmptyDirs)
-
-$toastShowParams.Text2 = $script:msg.MoveVideosStep3
-Show-ProgressToast @toastShowParams
-
-if ($script:emptyDownloadBaseDir) { Remove-EmptyDownloadDirectory -ToastGroup 'Move' }
+if ($script:emptyDownloadBaseDir) {
+	Write-Output ($script:msg.DeleteEmptyDirs)
+	$toastShowParams.Text2 = $script:msg.MoveVideosStep3
+	Show-ProgressToast @toastShowParams
+	Remove-EmptyDownloadDirectory -ToastGroup 'Move'
+} else { Write-Output ($script:msg.DeleteEmptyDirsSkipped) }
 
 $toastUpdateParams = @{
 	Title     = $script:msg.MoveVideo

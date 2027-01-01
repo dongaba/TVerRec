@@ -75,6 +75,20 @@ Describe 'move_video.ps1' {
 		($output -join "`n") | Should -Not -Match 'toastUpdateParams|cannot be retrieved'
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down')).Count | Should -Be 0
 	}
+	It '移動先が設定されていなければ、移動を飛ばすことだけを知らせ、番組を動かさないこと' {
+		New-TestVideo 'down/番組/a.mp4'
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting '$script:preferredLanguage = ''ja-JP''', '$script:saveBaseDir = '''''
+		$output | Should -Contain '移動先が設定されていないため、番組の移動をスキップします'
+		($output -join "`n") | Should -Not -Match '作成しています|抽出しています|移動しています|ERROR'
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'down/番組/a.mp4') | Should -BeTrue
+	}
+	It '<name>で、空ディレクトリの削除が無効なら、削除せず、飛ばすことを知らせること' -ForEach @(@{ name = 'move_video' }, @{ name = 'delete_trash' }) {
+		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'down/empty') | Out-Null
+		$output = Invoke-ScriptInSandbox -Name $name -Setting '$script:preferredLanguage = ''ja-JP''', '$script:emptyDownloadBaseDir = $false'
+		$output | Should -Contain '設定で無効にしているため、空ディレクトリの削除をスキップします'
+		$output | Should -Not -Contain '空ディレクトリを削除します'
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'down/empty') | Should -BeTrue
+	}
 	It '「$」や空白を含む移動先や、濁点の形式が違う名前のフォルダへも移動し、ダウンロード先の中の移動先にある番組の名前は変えないこと' {
 		$nfd = 'がぎ番組'.Normalize([Text.NormalizationForm]::FormD)
 		$nfc = 'がぎ番組'.Normalize([Text.NormalizationForm]::FormC)

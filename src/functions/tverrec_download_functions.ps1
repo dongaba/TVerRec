@@ -199,8 +199,15 @@ function Resolve-DownloadDecision {
 		# * 履歴が渡されていない(キャッシュ有効)ときは索引で判定し、履歴の全件走査を避ける
 		if ($null -eq $HistFileData) {
 			Sync-LatestHistoryCache
-			$histMatch = @(if ((Get-HistoryCacheIndex).Paths.Contains([String]$VideoInfo.fileRelPath)) { $true })
-		} else { $histMatch = @($HistFileData.Where({ $_.videoPath -eq $VideoInfo.fileRelPath })) }
+			$histIndex = Get-HistoryCacheIndex
+			$histMatch = @(if ($histIndex.Paths.Contains([String]$VideoInfo.fileRelPath)) { $true })
+			$sameIdRecord = $null
+			if ($VideoInfo.episodePageURL) { $histIndex.ByPage.TryGetValue([String]$VideoInfo.episodePageURL, [Ref]$sameIdRecord) | Out-Null }
+			$isSameId = ($null -ne $sameIdRecord) -and ($sameIdRecord.videoPath -eq $VideoInfo.fileRelPath)
+		} else {
+			$histMatch = @($HistFileData.Where({ $_.videoPath -eq $VideoInfo.fileRelPath }))
+			$isSameId = $histMatch.Where({ $_.videoPage -eq $VideoInfo.episodePageURL }).Count -ne 0
+		}
 	} else {
 		Write-Warning ($script:msg.FileNameRetrievalFailed)
 		$Result.Value = [PSCustomObject]@{ Stop = $true ; NewVideo = $null ; SkipDownload = $false }
@@ -210,14 +217,18 @@ function Resolve-DownloadDecision {
 	$checkIgnoreAndDownload = $false
 	$downloadMessage = $null
 	if ($script:downloadWhenEpisodeIdChanged) {
-		# 履歴ファイルまたは実ファイルに存在する	→エピソードIDが変更になったのでダウンロードする
+		# 履歴ファイルに同じエピソードIDで存在する	→ダウンロード済みの番組を、もう一度ダウンロードする(個別ダウンロードなど)
+		# 履歴ファイルに別のエピソードIDで存在する	→エピソードIDが変更になったのでダウンロードする
+		# 履歴ファイルに存在しないが、実ファイルが存在する	→エピソードIDが変わったかどうかは分からないが、ダウンロードする
 		# 履歴ファイルにも実ファイルにも存在しない	→新規の番組なのでダウンロードする
 		$checkIgnoreAndDownload = $true
-		if (($histMatch.Count -ne 0) -or (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath))) { $downloadMessage = $script:msg.DownloadEpisodeIdChanged }
+		if ($isSameId) { $downloadMessage = $script:msg.DownloadAgainSameId }
+		elseif ($histMatch.Count -ne 0) { $downloadMessage = $script:msg.DownloadEpisodeIdChanged }
+		elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath)) { $downloadMessage = $script:msg.DownloadAgainNotInHistory }
 		else { $downloadMessage = $script:msg.DownloadEpisodeAdded }
 	} elseif ($histMatch.Count -ne 0) {
 		# 履歴ファイルに存在する	→スキップして次のファイルに
-		Write-Warning ($script:msg.DownloadHistExists)
+		Write-Warning $(if ($isSameId) { $script:msg.DownloadAlreadyInHistory } else { $script:msg.DownloadHistExists })
 		$VideoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '1' ; $VideoInfo.fileName = '-- SKIPPED --'
 		$newVideo = Format-HistoryRecord $VideoInfo ; $skipDownload = $true
 	} elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath)) {

@@ -92,7 +92,7 @@ Invoke-RequiredFileCheck
 Write-Output ($script:msg.ProcessStartedAt -f (Get-TimeStamp))
 
 #======================================================================
-# 1/3ダウンロードが中断した際にできたゴミファイルは削除
+# 1/3古いログと、ダウンロードの途中で残ったファイルを削除
 Write-Output ('')
 Write-Output ($script:msg.LongBoldBorder)
 Write-Output ($script:msg.DeleteTrashFiles)
@@ -226,12 +226,12 @@ if ($script:forceSingleDownload) {
 # 3/3空ディレクトリと隠しファイルしか入っていないディレクトリを一気に削除
 Write-Output ('')
 Write-Output ($script:msg.MediumBoldBorder)
-Write-Output ($script:msg.DeleteEmptyDirs)
-
-$toastShowParams.Text2 = $script:msg.DeleteTrashesStep3
-Show-ProgressToast @toastShowParams
-
-if ($script:emptyDownloadBaseDir) { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' }
+if ($script:emptyDownloadBaseDir) {
+	Write-Output ($script:msg.DeleteEmptyDirs)
+	$toastShowParams.Text2 = $script:msg.DeleteTrashesStep3
+	Show-ProgressToast @toastShowParams
+	Remove-EmptyDownloadDirectory -ToastGroup 'Delete'
+} else { Write-Output ($script:msg.DeleteEmptyDirsSkipped) }
 
 $toastUpdateParams.Title = $script:msg.DeleteTrash
 $toastUpdateParams.Rate = 1

@@ -726,7 +726,7 @@ if ((Test-Path -LiteralPath $userSettingPath) -and (Test-Path -LiteralPath $migr
 if (!$IsWindows) {
 	Write-Output ('')
 	Write-Output ('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━')
-	Write-Output ('実行権限の付与します')
+	Write-Output ('実行権限を付与します')
 	# * パスに空白を含むと、外部コマンドに渡した「*」は展開されないため、ファイルを1つずつ渡す
 	$launchers = @(Get-ChildItem -LiteralPath (Join-Path $script:scriptRoot '../unix') -File -Recurse).Where({ $_.Extension -in '.sh', '.command' })
 	foreach ($file in $launchers) { & chmod a+x $file.FullName }
@@ -754,7 +754,7 @@ if (Test-Path -LiteralPath $histFilePath -PathType Leaf) {
 
 # アップデータ自体の更新のためのファイル作成
 New-Item (Join-Path $script:scriptRoot '../log/updater_update.txt') -Type file -Force | Out-Null
-'このファイルはアップデータ自身のアプデートを完了させるために必要です。' | Out-File -FilePath (Join-Path $script:scriptRoot '../log/updater_update.txt')
+'このファイルはアップデータ自身のアップデートを完了させるために必要です。' | Out-File -FilePath (Join-Path $script:scriptRoot '../log/updater_update.txt')
 
 # 起動ファイルの場所が変わったことの案内(ほかの表示に埋もれないように、最後に表示する)
 if ($movedLaunchers.Count -gt 0) {

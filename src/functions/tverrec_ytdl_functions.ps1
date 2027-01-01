@@ -243,7 +243,7 @@ function Start-YtdlProcess {
 		foreach ($logFile in $logFiles) {
 			$logFilePath = $logFile.Path.Replace('.log', ('_{0}.log' -f $randomNum))
 			try { New-Item -Path $logFilePath -ItemType File -Force -ErrorAction Stop | Out-Null }
-			catch { Write-Warning ($script:msg.FfmpegErrFileInitializeFailed) ; return }
+			catch { Write-Warning ($script:msg.YtdlLogFileInitializeFailed) ; return }
 			$startProcessParams[$logFile.Redirect] = $logFilePath
 		}
 	}

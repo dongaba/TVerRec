@@ -494,7 +494,7 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 		It '<Name>: ログファイルを作れなければ、警告を出し、yt-dlpを起動しないこと' -Skip:$IsWindows -ForEach @(@{ Name = 'Invoke-Ytdl' }, @{ Name = 'Invoke-NonTverYtdl' }) {
 			Mock New-Item { throw 'denied' }
 			Invoke-YtdlVariant -Name $Name 6>$null
-			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.FfmpegErrFileInitializeFailed }
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $script:msg.YtdlLogFileInitializeFailed }
 			$script:spCalls | Should -Be 0
 		}
 	}

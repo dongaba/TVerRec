@@ -163,7 +163,7 @@ try {
 	# 後処理
 	#======================================================================
 	$toastUpdateParams = @{
-		Title     = $script:msg.ExtractingVideoFromKeywords
+		Title     = $script:msg.ListCreation
 		Rate      = 1
 		LeftText  = ''
 		RightText = $script:msg.Completed

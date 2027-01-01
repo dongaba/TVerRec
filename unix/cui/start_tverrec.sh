@@ -21,7 +21,7 @@ export PIDFile="../log/pid-$HostName.txt"
 for file in "$PIDFile" "pid-$HostName.txt" ; do
 	runningPID="$(find_loop_processes "$file")"
 	if [ -n "$runningPID" ] ; then
-		echo "⚠️ 無限一括ダウンロードは、すでに動いています。TVerRec is already running. (PID: ${runningPID%% *})"
+		echo "⚠️ ループ実行は、すでに動いています。TVerRec is already running. (PID: ${runningPID%% *})"
 		echo "　　止めるときは、stop_tverrec.sh を実行してください。Run stop_tverrec.sh to stop it."
 		exit 1
 	fi
