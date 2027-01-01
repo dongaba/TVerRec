@@ -416,7 +416,7 @@ function Invoke-WebRequestHandler {
 			[Int]::TryParse([String]$Request.Query['since'], [Ref]$since) | Out-Null
 			$generation = 0
 			[Int]::TryParse([String]$Request.Query['gen'], [Ref]$generation) | Out-Null
-			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation -Self $self) -HideSecret:$isRemote)
+			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation) -HideSecret:$isRemote)
 		}
 		'GET /api/connections' { return (New-WebJsonResponse -Data (Get-WebConnectionData -Self $self)) }
 		'GET /api/processes' { return (New-WebJsonResponse -Data (Get-WebProcessData) -HideSecret:$isRemote) }

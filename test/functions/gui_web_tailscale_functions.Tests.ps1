@@ -550,13 +550,17 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$script:webConnections.Count | Should -Be 0
 		}
 
-		It 'ほかの端末で開いた画面には、自分の印を付けて、数には入れないこと' {
-			Invoke-TestPeer | Out-Null
-			Set-WebRemoteDevice -Id 'nPad' -Right 'all' | Should -BeTrue
-			(Invoke-TestPeer -Path '/api/state').Data.connections.active | Should -Be 0
-			(Get-TestCount).active | Should -Be 1
-			(Invoke-TestPeer -Path '/api/connections').Data.connections.self | Should -BeTrue
-			(Get-TestConnection).connections.self | Should -BeFalse
+		It '2台でつなぐと、どの画面から見ても、一覧と同じ2と数え、自分の端末にだけ印を付けること' {
+			foreach ($address in '100.64.0.2', '100.64.0.3') { Invoke-TestPeer -Address $address | Out-Null }
+			foreach ($id in 'nPad', 'nOther') { Set-WebRemoteDevice -Id $id -Right 'all' | Should -BeTrue }
+			Invoke-TestPeer -Path '/api/state' | Out-Null
+			(Invoke-TestPeer -Path '/api/state' -Address '100.64.0.3').Data.connections.active | Should -Be 2
+			(Invoke-TestPeer -Path '/api/state').Data.connections.active | Should -Be 2
+			(Get-TestCount).active | Should -Be 2
+			$items = (Invoke-TestPeer -Path '/api/connections').Data.connections
+			$items | Should -HaveCount 2
+			$items.Where({ $_.self }).name | Should -Be 'ipad'
+			(Get-TestConnection).connections.self | Should -Not -Contain $true
 		}
 
 		It '「番組を見る」だけの端末には、ほかの端末の様子を見せないこと' {

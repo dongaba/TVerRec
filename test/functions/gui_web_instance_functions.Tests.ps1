@@ -223,7 +223,7 @@ Describe '起動中かどうかの確認' {
 		$script:tiBase = Join-Path $TestDrive ('local{0}' -f [Guid]::NewGuid().ToString('N'))
 		$script:tiPath = Get-WebInstanceFilePath -BaseDir $script:tiBase
 		Initialize-WebGuiState
-		$script:tiWeb = Start-WebListener -Port (Get-Random -Minimum 20000 -Maximum 50000)
+		$script:tiWeb = Start-WebListener -Port (Get-Random -Minimum 20000 -Maximum 49000)
 	}
 	AfterEach { Stop-WebGui -Listener $script:tiWeb.Listener }
 

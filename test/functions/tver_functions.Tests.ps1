@@ -1513,6 +1513,22 @@ Describe 'Get-JpIP' {
 			{ Get-JpIP } | Should -Not -Throw
 		}
 	}
+
+	Context '付属の一覧(resources/geoip/jp.csv)' {
+		It 'すべての行が正しい範囲で、重ならずに小さい順に並んでいること' {
+			$rows = @(Import-Csv -LiteralPath (Join-Path $PSScriptRoot '../../resources/geoip/jp.csv'))
+			$rows.Count | Should -BeGreaterThan 1000
+			$toNumber = { param($ip) $bytes = [System.Net.IPAddress]::Parse($ip).GetAddressBytes() ; [Array]::Reverse($bytes) ; [BitConverter]::ToUInt32($bytes, 0) }
+			$last = [Int64]-1
+			$wrong = foreach ($row in $rows) {
+				$start = [Int64](& $toNumber $row.start)
+				$end = [Int64](& $toNumber $row.end)
+				if (($start -le $last) -or ($end -lt $start)) { '{0}-{1}' -f $row.start, $row.end }
+				$last = $end
+			}
+			$wrong | Should -BeNullOrEmpty
+		}
+	}
 }
 
 #----------------------------------------------------------------------
