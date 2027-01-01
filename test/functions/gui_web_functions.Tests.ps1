@@ -18,6 +18,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/setting_migration_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	. $targetFile
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_process_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_video_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_remote_functions.ps1')

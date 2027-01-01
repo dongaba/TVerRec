@@ -185,6 +185,8 @@ function Initialize-WebGuiState {
 	$script:webProgress = New-WebProgressHolder
 	# 実行中のプロセスの一覧(gui_web_process_functions.ps1)。少しの間、使い回す
 	$script:webProcessCache = $null
+	# ダウンロードの速度の計算(gui_web_process_functions.ps1)。Samplesは、番組ごとの、調べた日時と大きさ、Ratesは、計算した速度、NextAtは、次に調べる日時
+	$script:webDownloadRate = @{ Samples = @{} ; Rates = @{} ; NextAt = [DateTime]::MinValue }
 }
 
 #----------------------------------------------------------------------
@@ -421,7 +423,7 @@ function Get-WebStateData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、input、powerOff、proposals(確認を待っている、AIからの提案の数)、connections(つないでいる端末とAIの数)、moving(視聴済みの番組を移動している途中かどうか)。
+			gen、seq(返した最後の通し番号)、logs、more、running、status、statusKind、progress、speed(ダウンロードの速度)、input、powerOff、proposals(確認を待っている、AIからの提案の数)、connections(つないでいる端末とAIの数)、moving(視聴済みの番組を移動している途中かどうか)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -452,6 +454,7 @@ function Get-WebStateData {
 		status      = if ($script:webStatusKey) { [String]$script:msg.($script:webStatusKey) } else { '' }
 		statusKind  = [String]$script:webStatusKind
 		progress    = Get-WebProgressData
+		speed       = Get-WebDownloadSpeedData
 		input       = [Boolean]$script:webBridge.Pending
 		powerOff    = [Ordered]@{ on = [Boolean]$script:webPowerOff ; sec = Get-WebPowerOffSecond }
 		proposals   = $script:webProposals.Count

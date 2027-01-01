@@ -125,6 +125,29 @@ test('「AIからの提案」のボタンは、メニューの中でも、色の
 	await page.context().close();
 });
 
+test('ダウンロード中は、速度の合計と本数を状態の帯に、番組ごとの速度をプロセスの一覧に表示すること', async () => {
+	const page = await openPage();
+	let speed = { bps: 82400000, count: 2 };
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...await response.json(), speed } });
+	});
+	await page.route('**/api/processes', (route) => route.fulfill({ json: { id: 1, processes: [
+		{ id: 2, parent: 0, name: 'yt-dlp', target: '番組A.mp4', seconds: 5, own: true, bps: 4740000 },
+		{ id: 3, parent: 0, name: 'yt-dlp', target: '番組B.mp4', seconds: 5, own: true, bps: null },
+	] } }));
+	await page.evaluate(() => refresh());
+	assert.equal(await page.textContent('#speedValue'), '82 Mbps');
+	assert.equal(await page.textContent('#speedCount'), '2本をダウンロード中');
+	await page.click('#processPanel summary');
+	await page.waitForSelector('.process-speed');
+	assert.deepEqual(await page.locator('.process-speed').allTextContents(), ['4.7 Mbps']);
+	speed = null;
+	await page.evaluate(() => refresh());
+	assert.equal(await page.isVisible('#speed'), false);
+	await page.context().close();
+});
+
 test('左のメニューをたたむと、アイコンだけになり、開き直しても、たたんだままであること', async () => {
 	const page = await openPage();
 	const width = () => page.evaluate(() => document.getElementById('controls').getBoundingClientRect().width);

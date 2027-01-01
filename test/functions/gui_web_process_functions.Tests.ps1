@@ -14,6 +14,18 @@ BeforeAll {
 		$script:ffprobePath = '/opt/tverrec/bin/ffprobe'
 		$script:webProgress = New-WebProgressHolder
 		$script:webProcessCache = $null
+		$script:webDownloadRate = @{ Samples = @{} ; Rates = @{} ; NextAt = [DateTime]::MinValue }
+		$script:downloadWorkDir = Join-Path $TestDrive 'work'
+		$script:webRunning = 'btnBulk'
+		$script:webForceStopRequested = $false
+		Remove-Item -LiteralPath $script:downloadWorkDir -Recurse -Force -ErrorAction SilentlyContinue
+		New-Item -Path $script:downloadWorkDir -ItemType Directory -Force | Out-Null
+	}
+
+	# 作業フォルダに、指定した大きさのファイルを置く
+	function script:Set-TestPart {
+		Param ([String]$Name, [Int]$Size)
+		[System.IO.File]::WriteAllBytes((Join-Path $script:downloadWorkDir $Name), [Byte[]]::new($Size))
 	}
 
 	function script:New-TestEntry {
@@ -109,6 +121,20 @@ Describe 'Get-WebProcessData' {
 		$data.processes[0].seconds | Should -BeIn (0..110)
 	}
 
+	It 'ダウンロード中のyt-dlpにだけ、番組の速度を付けること' {
+		Set-StrictMode -Version Latest
+		Mock Get-WebDownloadRate { @{ ep1 = 47000000.5 } }
+		Mock Get-WebProcessEntry {
+			New-TestEntry -Id $script:tpId[0] -ParentId $PID -CommandLine '/opt/tverrec/bin/yt-dlp https://tver.jp/episodes/ep1 --output ep1.mp4'
+			New-TestEntry -Id $script:tpId[1] -ParentId $PID -CommandLine '/opt/tverrec/bin/yt-dlp https://tver.jp/episodes/ep2 --output ep2.mp4'
+			New-TestEntry -Id $script:tpId[2] -ParentId $script:tpId[1] -CommandLine '/opt/tverrec/bin/ffmpeg -i file:/work/ep2.mp4 -c copy'
+		}
+		$data = Get-WebProcessData
+		$data.processes[0].bps | Should -Be 47000000
+		$data.processes[1].bps | Should -BeNullOrEmpty
+		$data.processes[2].bps | Should -BeNullOrEmpty
+	}
+
 	It '間に別のプロセスが入っていても、親のツールをたどり、終了したプロセスは除くこと' {
 		Set-StrictMode -Version Latest
 		$finished = if ($IsWindows) { Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'exit 0' -WindowStyle Hidden -PassThru -Wait } else { Start-Process -FilePath 'sh' -ArgumentList '-c', 'exit 0' -PassThru -Wait }
@@ -127,6 +153,121 @@ Describe 'Get-WebProcessData' {
 		(Get-WebProcessData | ConvertTo-Json -Compress) | Should -Be ('{{"id":{0},"processes":[]}}' -f $PID)
 		Get-WebProcessData | Out-Null
 		Should -Invoke Get-WebProcessEntry -Times 1 -Exactly
+	}
+}
+
+Describe 'Get-WebDownloadSize' {
+	BeforeEach { Reset-TestProcess }
+
+	It 'ダウンロード中のファイルだけを、番組ごとに合計すること' {
+		Set-StrictMode -Version Latest
+		Set-TestPart -Name 'ep1.mp4.part' -Size 1000
+		Set-TestPart -Name 'ep1.mp4.part-Frag12' -Size 200
+		Set-TestPart -Name 'ep1.mp4.part-Frag13.part' -Size 30
+		Set-TestPart -Name 'ep1.f1.mp4' -Size 5000
+		Set-TestPart -Name 'ep1.temp.mp4' -Size 5000
+		Set-TestPart -Name 'ep1.mp4.ytdl' -Size 5000
+		Set-TestPart -Name 'ep2.f2.m4a.part' -Size 7
+		$sizes = Get-WebDownloadSize -Path $script:downloadWorkDir
+		@($sizes.Keys | Sort-Object) | Should -Be @('ep1', 'ep2')
+		$sizes['ep1'].Bytes | Should -Be 1230
+		$sizes['ep1'].Parts | Should -Be @('ep1.mp4.part')
+		$sizes['ep2'].Bytes | Should -Be 7
+	}
+
+	It '書き込み中のファイルの、今の大きさを返し、書き込みや名前の変更を妨げないこと' {
+		Set-StrictMode -Version Latest
+		$path = Join-Path $script:downloadWorkDir 'ep1.mp4.part'
+		$stream = [System.IO.FileStream]::new($path, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+		try {
+			$stream.Write([Byte[]]::new(300000), 0, 300000)
+			$stream.Flush()
+			(Get-WebDownloadSize -Path $script:downloadWorkDir)['ep1'].Bytes | Should -Be 300000
+		} finally { $stream.Dispose() }
+		{ Rename-Item -LiteralPath $path -NewName 'ep1.mp4' -ErrorAction Stop } | Should -Not -Throw
+	}
+
+	It '作業フォルダがないとき、設定されていないときは、空を返すこと' {
+		Set-StrictMode -Version Latest
+		(Get-WebDownloadSize -Path (Join-Path $TestDrive 'none')).Count | Should -Be 0
+		(Get-WebDownloadSize -Path '').Count | Should -Be 0
+	}
+}
+
+Describe 'Get-WebDownloadRate' {
+	BeforeEach { Reset-TestProcess ; $script:tpStart = [DateTime]::new(2027, 1, 1, 0, 0, 0, [DateTimeKind]::Utc) }
+
+	It '大きさの増え方から、約10秒の平均の速度を計算すること' {
+		Set-StrictMode -Version Latest
+		Set-TestPart -Name 'ep1.mp4.part' -Size 0
+		(Get-WebDownloadRate -Now $script:tpStart)['ep1'] | Should -BeNullOrEmpty -Because '1回だけでは、計算できない'
+		Set-TestPart -Name 'ep1.mp4.part' -Size 500000
+		(Get-WebDownloadRate -Now $script:tpStart.AddSeconds(1))['ep1'] | Should -BeNullOrEmpty -Because 'すぐには調べ直さない'
+		(Get-WebDownloadRate -Now $script:tpStart.AddSeconds(4))['ep1'] | Should -Be 1000000
+		(Get-WebDownloadRate -Now $script:tpStart.AddSeconds(8))['ep1'] | Should -Be 500000
+		(Get-WebDownloadRate -Now $script:tpStart.AddSeconds(14))['ep1'] | Should -Be 0 -Because '12秒より前の記録は使わない'
+	}
+
+	It '映像から音声に移ったときは、計算をやり直すこと' {
+		Set-StrictMode -Version Latest
+		Set-TestPart -Name 'ep1.f1.mp4.part' -Size 900000
+		Get-WebDownloadRate -Now $script:tpStart | Out-Null
+		Rename-Item -LiteralPath (Join-Path $script:downloadWorkDir 'ep1.f1.mp4.part') -NewName 'ep1.f1.mp4'
+		Set-TestPart -Name 'ep1.f2.m4a.part' -Size 1000
+		(Get-WebDownloadRate -Now $script:tpStart.AddSeconds(4))['ep1'] | Should -BeNullOrEmpty
+		Set-TestPart -Name 'ep1.f2.m4a.part' -Size 501000
+		(Get-WebDownloadRate -Now $script:tpStart.AddSeconds(8))['ep1'] | Should -Be 1000000
+	}
+
+	It 'つないだ断片が消えて小さくなっても、マイナスにしないこと' {
+		Set-StrictMode -Version Latest
+		Set-TestPart -Name 'ep1.mp4.part' -Size 100
+		Set-TestPart -Name 'ep1.mp4.part-Frag1' -Size 100
+		Get-WebDownloadRate -Now $script:tpStart | Out-Null
+		Remove-Item -LiteralPath (Join-Path $script:downloadWorkDir 'ep1.mp4.part-Frag1')
+		(Get-WebDownloadRate -Now $script:tpStart.AddSeconds(4))['ep1'] | Should -Be 0
+	}
+
+	It '作業フォルダを調べるのに時間がかかるときは、間隔をあけること' {
+		Set-StrictMode -Version Latest
+		Mock Get-WebDownloadSize { Start-Sleep -Milliseconds 300 ; return @{} }
+		Get-WebDownloadRate -Now $script:tpStart | Out-Null
+		Get-WebDownloadRate -Now $script:tpStart.AddSeconds(4) | Out-Null
+		Should -Invoke Get-WebDownloadSize -Times 1 -Exactly
+	}
+}
+
+Describe 'Get-WebDownloadSpeedData' {
+	BeforeEach { Reset-TestProcess }
+
+	It 'この処理でダウンロードを始めた番組だけを、合計すること' {
+		Set-StrictMode -Version Latest
+		$script:webProgress.Titles['epaaaaaaaa'] = '番組A.mp4'
+		$script:webProgress.Titles['epbbbbbbbb'] = '番組B.mp4'
+		Mock Get-WebDownloadRate { @{ epaaaaaaaa = 47000000 ; epbbbbbbbb = 35000000 ; epcccccccc = 9000000 ; 'ほかの動画' = 1000000 } }
+		$speed = Get-WebDownloadSpeedData
+		$speed.bps | Should -Be 82000000
+		$speed.count | Should -Be 2
+	}
+
+	It '個別ダウンロードでは、TVer以外の動画も合計に入れること' {
+		Set-StrictMode -Version Latest
+		$script:webRunning = 'btnSingle'
+		Mock Get-WebDownloadRate { @{ epcccccccc = 9000000 ; 'ほかの動画' = 1000000 } }
+		(Get-WebDownloadSpeedData).bps | Should -Be 1000000
+	}
+
+	It '実行中でないとき、強制停止を要求したとき、まだ計算できないときは、何も返さないこと' {
+		Set-StrictMode -Version Latest
+		$script:webProgress.Titles['epaaaaaaaa'] = '番組A.mp4'
+		Mock Get-WebDownloadRate { @{ epaaaaaaaa = $null } }
+		Get-WebDownloadSpeedData | Should -BeNullOrEmpty
+		Mock Get-WebDownloadRate { @{ epaaaaaaaa = 1000 } }
+		$script:webForceStopRequested = $true
+		Get-WebDownloadSpeedData | Should -BeNullOrEmpty
+		$script:webForceStopRequested = $false
+		$script:webRunning = ''
+		Get-WebDownloadSpeedData | Should -BeNullOrEmpty
 	}
 }
 

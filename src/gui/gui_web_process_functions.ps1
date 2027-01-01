@@ -146,6 +146,123 @@ function Get-WebProcessTarget {
 }
 
 #----------------------------------------------------------------------
+# ダウンロード中のファイルの大きさ
+#----------------------------------------------------------------------
+function Get-WebDownloadSize {
+	<#
+		.SYNOPSIS
+			作業フォルダにある、yt-dlpがダウンロードしている途中のファイルの大きさを、番組ごとに合計して返します。
+
+		.DESCRIPTION
+			対象は「番組.mp4.part」と、分割してダウンロードしている「番組.mp4.part-Frag12」「番組.mp4.part-Frag12.part」です。
+			ダウンロードが終わったファイルや、後処理のffmpegが書き込むファイルは、ダウンロードの速度と関係がないので数えません。
+
+		.PARAMETER Path
+			作業フォルダ。
+
+		.OUTPUTS
+			[Hashtable]
+			キーは、ファイル名の最初の「.」より前(TVerの番組ではエピソードID)。値は、Bytes(大きさの合計)と、Parts(ダウンロード中の本体のファイルの名前。映像と音声の切り替わりを見分けるために使う)。
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Path)
+	$sizes = @{}
+	if (!$Path -or ![System.IO.Directory]::Exists($Path)) { return $sizes }
+	foreach ($file in [System.IO.DirectoryInfo]::new($Path).EnumerateFiles('*.part*')) {
+		if ($file.Name -notmatch '^([^.]+)\..*?\.part(-Frag\d+(?:\.part)?)?$') { continue }
+		$key = $Matches[1]
+		$isMain = !$Matches.ContainsKey(2)
+		try {
+			$length = $file.Length
+			if ($isMain -and $IsWindows) {
+				# * Windowsのファイルの一覧にある大きさは、書き込み中のファイルでは古いままになるので、開いて調べる。yt-dlpが名前を変えたり消したりできるように、すべての共有を許可する
+				$stream = [System.IO.FileStream]::new($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+				try { $length = $stream.Length } finally { $stream.Dispose() }
+			}
+		} catch { continue }	# 調べている間になくなったファイルは、除く
+		if (!$sizes.ContainsKey($key)) { $sizes[$key] = @{ Bytes = [Int64]0 ; Parts = @() } }
+		$sizes[$key].Bytes += $length
+		if ($isMain) { $sizes[$key].Parts += $file.Name }
+	}
+	return $sizes
+}
+
+#----------------------------------------------------------------------
+# 番組ごとのダウンロードの速度
+#----------------------------------------------------------------------
+function Get-WebDownloadRate {
+	<#
+		.SYNOPSIS
+			ダウンロード中の番組ごとの速度を、ファイルの大きさの増え方から計算して返します。
+
+		.DESCRIPTION
+			yt-dlpの画面の出力は、ウィンドウを表示する設定(Windows)では読み取れないため、作業フォルダのファイルを調べます。
+			書き込みはまとめて行われ、短い時間では値が大きく揺れるので、約10秒の平均にします。
+			画面は1秒ごとに状態を取りに来るので、調べるのは2秒に1回にします。作業フォルダが遅いとき(共有フォルダなど)は、画面を止めないように、さらに間隔をあけます。
+
+		.PARAMETER Now
+			今の日時(UTC)。テストで使います。
+
+		.OUTPUTS
+			[Hashtable]
+			キーは、Get-WebDownloadSizeと同じ。値は、1秒あたりのビット数。調べ始めたばかりで、まだ計算できない番組は$null。
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $false)][DateTime]$Now = [DateTime]::UtcNow)
+	$holder = $script:webDownloadRate
+	if ($Now -lt $holder.NextAt) { return $holder.Rates }
+	$watch = [System.Diagnostics.Stopwatch]::StartNew()
+	try { $sizes = Get-WebDownloadSize -Path ([String](Get-Variable -Name downloadWorkDir -Scope Script -ValueOnly -ErrorAction SilentlyContinue)) }
+	catch { Write-Debug ('作業フォルダを調べられませんでした: {0}' -f $_.Exception.Message) ; $sizes = @{} }
+	$holder.NextAt = $Now.AddSeconds([Math]::Max(2, $watch.Elapsed.TotalSeconds * 20))
+	$samples = @{}
+	$rates = @{}
+	foreach ($key in $sizes.Keys) {
+		$size = $sizes[$key]
+		$list = [System.Collections.Generic.List[Object]]::new()
+		# 本体のファイルがなくなっていたら、映像から音声に移ったところなので、計算をやり直す。画面を閉じていた間の古い記録も使わない
+		if ($holder.Samples.ContainsKey($key)) {
+			foreach ($sample in $holder.Samples[$key]) {
+				if ((($Now - $sample.At).TotalSeconds -le 12) -and !@($sample.Parts).Where({ $_ -cnotin $size.Parts })) { $list.Add($sample) }
+			}
+		}
+		$list.Add(@{ At = $Now ; Bytes = $size.Bytes ; Parts = $size.Parts })
+		$samples[$key] = $list
+		$seconds = ($Now - $list[0].At).TotalSeconds
+		$rates[$key] = if ($seconds -gt 0) { [Math]::Max(0, ($size.Bytes - $list[0].Bytes) * 8 / $seconds) } else { $null }
+	}
+	$holder.Samples = $samples
+	$holder.Rates = $rates
+	return $rates
+}
+
+#----------------------------------------------------------------------
+# ダウンロードの速度の合計
+#----------------------------------------------------------------------
+function Get-WebDownloadSpeedData {
+	<#
+		.SYNOPSIS
+			この画面で実行中の処理がダウンロードしている番組の、速度の合計と本数を返します。
+
+		.DESCRIPTION
+			作業フォルダを複数のPCで共有していても、ほかのPCの分や、前に途中で止まった番組を数えないように、この処理でダウンロードを始めた番組だけを合計します。
+			個別ダウンロードでは、TVer以外の動画(ファイル名が動画の題名になる)も合計に入れます。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			bps(1秒あたりのビット数)、count(ダウンロード中の本数)。実行中でないとき、ダウンロード中の番組がないとき、まだ計算できないときは、$null。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ()
+	if (!$script:webRunning -or $script:webForceStopRequested) { return $null }
+	$rates = Get-WebDownloadRate
+	$isSingle = $script:webRunning -eq 'btnSingle'
+	$values = @($rates.Keys.Where({ ($null -ne $rates[$_]) -and ($script:webProgress.Titles.ContainsKey($_) -or ($isSingle -and ($_ -cnotmatch '^ep[a-z0-9]{8,}$'))) }).ForEach({ $rates[$_] }))
+	if ($values.Count -eq 0) { return $null }
+	return [Ordered]@{ bps = [Int64]($values | Measure-Object -Sum).Sum ; count = $values.Count }
+}
+
+#----------------------------------------------------------------------
 # 画面に返すプロセスの一覧
 #----------------------------------------------------------------------
 function Get-WebProcessData {
@@ -161,7 +278,8 @@ function Get-WebProcessData {
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
 			id(このGUIのプロセスID)と、processes。processesの1件は、id、parent(親のツールのID。なければ0)、
-			name(ツールの名前)、target(番組やファイルの名前)、seconds(起動してからの秒数)、own(このGUIから起動されたか)。
+			name(ツールの名前)、target(番組やファイルの名前)、seconds(起動してからの秒数)、own(このGUIから起動されたか)、
+			bps(TVerの番組をダウンロードしている速度。1秒あたりのビット数。ダウンロード中でなければ$null)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
@@ -190,6 +308,7 @@ function Get-WebProcessData {
 	}
 	# yt-dlpが起動したyt-dlpは、同じ1回の実行なので、親のほうにまとめる
 	$isInner = { Param ($Id) ($tools[$Id] -eq $ytdlName) -and ($parents[$Id] -ne 0) -and ($tools[$parents[$Id]] -eq $ytdlName) }
+	$rates = if ($tools.Values -contains $ytdlName) { Get-WebDownloadRate } else { @{} }
 	$processes = foreach ($id in @($tools.Keys | Sort-Object)) {
 		if (& $isInner $id) { continue }
 		$parentId = $parents[$id]
@@ -203,6 +322,7 @@ function Get-WebProcessData {
 			target  = Get-WebProcessTarget -CommandLine $entries[$id].CommandLine -IsYtdl ($tools[$id] -eq $ytdlName)
 			seconds = [Math]::Max(0, [Int]([DateTime]::Now - $startTime).TotalSeconds)
 			own     = $owned[$id]
+			bps     = if (($tools[$id] -eq $ytdlName) -and ($entries[$id].CommandLine -match '\shttps://tver\.jp/episodes/(\w+)') -and ($null -ne $rates[$Matches[1]])) { [Int64]$rates[$Matches[1]] } else { $null }
 		}
 	}
 	$data = [Ordered]@{ id = $PID ; processes = @($processes) }

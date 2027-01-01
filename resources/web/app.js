@@ -246,6 +246,21 @@ function showWorkProgress(progress) {
 	$('workProgressBar').value = progress.rate;
 }
 
+// ダウンロードの速度(「82 Mbps」の形)。単位は、ダウンロード帯域制限の設定に合わせる
+function formatSpeed(bps) {
+	const mbps = bps / 1000000;
+	return `${mbps >= 10 ? Math.round(mbps) : mbps.toFixed(1)} Mbps`;
+}
+
+// 速度の合計と、ダウンロード中の本数。分からない間は表示しない
+function showSpeed(speed) {
+	$('speed').hidden = !speed;
+	if (!speed) return;
+	$('speed').title = label('WebSpeedHint');
+	$('speedValue').textContent = formatSpeed(speed.bps);
+	$('speedCount').textContent = label('WebSpeedCount', speed.count);
+}
+
 // ---------------------------------------------------------------- メイン画面の並べ方(左のメニューをたたむ、実行中のプロセスの位置)
 // 選んだ並べ方は、配色と同じように、このブラウザーに覚えさせる
 const MENU_KEY = 'tverrec.menu';
@@ -319,10 +334,11 @@ function formatElapsed(seconds) {
 	return parts.map((part, index) => (index ? String(part).padStart(2, '0') : part)).join(':');
 }
 
-function buildProcessRow(name, target, id, seconds) {
+function buildProcessRow(name, target, id, seconds, bps) {
 	return el('div', { className: 'process-row' }, [
 		el('span', { className: 'process-name', textContent: name }),
 		el('span', { className: 'process-target', textContent: target, title: target }),
+		...(typeof bps === 'number' ? [el('span', { className: 'process-speed', textContent: formatSpeed(bps), title: label('WebSpeedHint') })] : []),
 		el('span', { className: 'process-id', textContent: id ? `PID ${id}` : '' }),
 		el('span', { className: 'process-time', textContent: seconds === undefined ? '' : formatElapsed(seconds) }),
 	]);
@@ -332,7 +348,7 @@ function buildProcessRow(name, target, id, seconds) {
 function buildProcessTree(processes, all) {
 	return el('ul', {}, processes.map((item) => {
 		const children = all.filter((child) => child.parent === item.id);
-		return el('li', {}, [buildProcessRow(item.name, item.target, item.id, item.seconds), ...(children.length ? [buildProcessTree(children, all)] : [])]);
+		return el('li', {}, [buildProcessRow(item.name, item.target, item.id, item.seconds, item.bps), ...(children.length ? [buildProcessTree(children, all)] : [])]);
 	}));
 }
 
@@ -385,6 +401,7 @@ function applyState(data) {
 	showStatus(data);
 	showPowerOff(data);
 	showWorkProgress(data.progress);
+	showSpeed(data.speed);
 	showInputPanel(data.input);
 	showProposalCount(data.proposals);
 	showConnectionCount(data.connections);

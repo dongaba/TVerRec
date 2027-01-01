@@ -164,6 +164,9 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .work-progress ::-webkit-progress-bar { background: var(--line-strong); }
 .work-progress ::-webkit-progress-value { background: var(--brand-strong); }
 .work-progress ::-moz-progress-bar { background: var(--brand-strong); }
+.speed { flex: none; color: var(--selected-ink); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+.speed[hidden] { display: none; }
+.speed strong { display: block; font-size: var(--title-view); line-height: 1.25; }
 .status-row[data-kind="stopped"] .status { color: var(--log-Warning); }
 
 /* 終わったら電源を切る(実行中だけ表示する) */
@@ -216,6 +219,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .process-row { display: flex; gap: 12px; align-items: baseline; min-height: 28px; padding: 3px 0; }
 .process-name { flex: none; color: var(--ink); font-weight: 600; }
 .process-target { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); text-overflow: ellipsis; white-space: nowrap; }
+.process-speed { flex: none; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .process-id, .process-time { flex: none; font-variant-numeric: tabular-nums; }
 .process-time { min-width: 4.5em; text-align: right; }
 
@@ -674,6 +678,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.work { display: contents; }
 	.status-row { order: 1; position: sticky; top: 8px; z-index: 2; flex-wrap: wrap; }
 	.status-row > :first-child { flex: 1 1 100%; }
+	.speed { display: flex; flex: 1 1 100%; gap: 8px; align-items: baseline; }
+	.speed[hidden] { display: none; }
 	.controls { order: 2; overflow: visible; padding: 14px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
 
 	/* たたんだメニューは、アイコンを横に並べた帯にする(iPadの縦向きなどで、実行ログの場所を広く取る) */
