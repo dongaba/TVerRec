@@ -710,7 +710,9 @@ function Wait-SaveRequest {
 	$queue = Get-Variable -Name guiSaveQueue -Scope Global -ValueOnly -ErrorAction SilentlyContinue
 	if ($null -eq $queue) { Start-Sleep -Seconds $Seconds ; return }
 	$endAt = [DateTime]::UtcNow.AddSeconds($Seconds)
-	while (($rest = ($endAt - [DateTime]::UtcNow).TotalMilliseconds) -gt 0) {
+	while ($true) {
+		$rest = ($endAt - [DateTime]::UtcNow).TotalMilliseconds
+		if ($rest -le 0) { return }
 		if ($queue.IsEmpty) { Start-Sleep -Milliseconds ([Int][Math]::Min(2000, [Math]::Ceiling($rest))) ; continue }
 		# 空の入力を渡し、頼まれた番組だけで終わらせる
 		$bridge = @{ Pending = $false ; Queue = [System.Collections.Concurrent.ConcurrentQueue[String]]::new() }

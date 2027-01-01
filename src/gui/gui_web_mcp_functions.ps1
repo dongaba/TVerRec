@@ -386,11 +386,13 @@ function Get-WebMcpTool {
 		@{ Name = 'propose_settings' ; Key = 'McpProposeSetting' ; Properties = [Ordered]@{ changes = $changes ; reason = (& $text 'McpArgReason') } ; Required = @('changes', 'reason') ; Write = $true }
 	)
 	return @($definitions.ForEach({
-				$title = [String]$script:msg.('{0}Title' -f $_.Key)
+				$titleKey = '{0}Title' -f $_.Key
+				$textKey = '{0}Text' -f $_.Key
+				$title = [String]$script:msg.$titleKey
 				$schema = [Ordered]@{ type = 'object' ; properties = $_.Properties ; additionalProperties = $false }
 				if ($_.ContainsKey('Required')) { $schema.required = $_.Required }
 				[Ordered]@{
-					name = $_.Name ; title = $title ; description = [String]$script:msg.('{0}Text' -f $_.Key) ; inputSchema = $schema
+					name = $_.Name ; title = $title ; description = [String]$script:msg.$textKey ; inputSchema = $schema
 					annotations = [Ordered]@{ title = $title ; readOnlyHint = !$_.ContainsKey('Write') ; destructiveHint = $_.ContainsKey('Destructive') ; idempotentHint = $true ; openWorldHint = $_.ContainsKey('Open') }
 				}
 			}))

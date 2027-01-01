@@ -213,7 +213,7 @@ function Add-WebNoteLine {
 			$stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::OpenOrCreate, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 			try {
 				# 書きかけの行が残っていれば、次の行とつながらないようにする
-				if ($stream.Length -gt 0) { $stream.Position = $stream.Length - 1 ; if ($stream.ReadByte() -ne 10) { $stream.WriteByte(10) } }
+				if ($stream.Length -gt 0) { $stream.Position = $stream.Length - 1 ; if ($stream.ReadByte() -ne 10) { $stream.Write([Byte[]]@(10), 0, 1) } }
 				$stream.Position = $stream.Length
 				$stream.Write($bytes, 0, $bytes.Length)
 			} finally { $stream.Dispose() }

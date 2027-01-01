@@ -67,6 +67,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 
 /* 上の帯(ロゴ、メニュー、配色の切り替え) */
 .brand { flex: none; display: flex; align-items: center; gap: 16px; height: 60px; padding: 0 16px 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+
 /* 運営からのお知らせ(画面の上の帯) */
 .news-bar { flex: none; display: flex; flex-direction: column; max-height: 40vh; overflow-y: auto; border-bottom: 1px solid var(--line); }
 .news { display: flex; align-items: flex-start; gap: 12px; padding: 10px 16px; background: var(--panel); border-left: 5px solid var(--log-Information); }
@@ -88,10 +89,12 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .top-nav { flex: none; display: flex; gap: 2px; }
 .top-nav .btn { padding: 6px 10px; background: transparent; font-weight: 400; white-space: nowrap; }
 .top-nav .btn:hover:not(:disabled) { background: var(--btn); }
+
 /* 色のついたボタン(AIからの提案)は、メニューの中でも色を残す。透明にすると、白い文字が読めない */
 .top-nav .btn-primary { background: var(--brand-strong); }
 .top-nav .btn-primary:hover:not(:disabled) { background: var(--brand-deep); }
 .top-nav .btn[aria-current], .top-nav .btn[aria-current]:disabled { background: var(--selected); color: var(--selected-ink); font-weight: 600; }
+
 /* 画面を切り替えるタブ。いま開いている画面に、下線を引く */
 .top-tabs { display: flex; gap: 2px; margin-right: 12px; padding-right: 12px; border-right: 1px solid var(--line); }
 .top-nav .top-tabs .btn[aria-current] { background: transparent; box-shadow: inset 0 -3px var(--brand-strong); border-radius: var(--radius-s) var(--radius-s) 0 0; opacity: 1; }
@@ -243,8 +246,10 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .setting-tabs button { appearance: none; border: 0; border-radius: var(--radius-s); padding: 9px 12px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .setting-tabs button:hover { background: var(--btn); }
 .setting-tabs button[aria-selected="true"] { background: var(--selected); color: var(--selected-ink); font-weight: 600; }
+
 /* 日本語を、単語の途中で折り返さない(対応していないブラウザーでは、ふつうに折り返す) */
 .setting-body { overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 22px 20px; line-break: strict; word-break: auto-phrase; }
+
 /* 保存先と、説明をまとめて開く・たたむボタン。下に送っても押せるように、上に残す */
 .setting-head { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -22px; padding: 6px 22px; background: var(--panel); }
 .setting-head .btn { flex: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
@@ -439,6 +444,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .video-status { padding: 8px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
 .video-watched { align-self: flex-start; }
 .video-chapters { flex: none; border: 1px solid var(--line); border-radius: var(--radius-s); padding: 10px 12px; }
+
 /* 目次があるときは、映像と目次が一緒に見えるように、映像を小さくする */
 .video-player:has(.video-chapters:not([hidden])) video { max-height: max(200px, calc(100vh - 520px)); }
 .video-chapters-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -538,8 +544,10 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .code-view { position: absolute; inset: 0; margin: 0; padding: 8px 10px; overflow: hidden; border: 1px solid transparent; color: var(--ink); font: 13px/1.5 var(--mono); tab-size: 8; white-space: pre; pointer-events: none; }
 .code-view code { display: block; width: max-content; font: inherit; }
 .code-view span { color: var(--comment); }
+
 /* iPad・iPhoneの入力欄は、左右の余白が、指定より3px広い */
 @supports (-webkit-touch-callout: none) { .code-view { padding-left: 13px; } }
+
 /* OSのハイコントラストの配色では、文字を透明にできないので、入力欄の文字だけを見せる */
 @media (forced-colors: active) { .code-view { display: none; } }
 .dialog::backdrop { background: var(--backdrop); }
@@ -584,6 +592,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 #moveNote { white-space: pre-line; overflow-wrap: anywhere; }
 #moveNote:empty, .pick-error:empty { margin: 0; }
 .pick-error { margin: 10px 0 0; color: var(--selected-ink); font-weight: 600; }
+
 @media (max-width: 600px) {
 	.proposal-item { grid-template-columns: auto 1fr; gap: 0 10px; }
 	.proposal-note { grid-column: 2; }
@@ -655,6 +664,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.video-player video, .video-blank { max-height: 45vh; }
 	.video-player:has(.video-chapters:not([hidden])) video { max-height: 30vh; }
 	.video-chapters ol { max-height: 150px; }
+
 	/* 再生画面は上に残るので、説明文などで、番組の一覧が隠れないようにする */
 	.video-chapters .file-note { display: none; }
 	.video-library { flex: none; }
@@ -665,6 +675,7 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 	.status-row { order: 1; position: sticky; top: 8px; z-index: 2; flex-wrap: wrap; }
 	.status-row > :first-child { flex: 1 1 100%; }
 	.controls { order: 2; overflow: visible; padding: 14px 10px; border: 1px solid var(--line); border-radius: var(--radius); }
+
 	/* たたんだメニューは、アイコンを横に並べた帯にする(iPadの縦向きなどで、実行ログの場所を広く取る) */
 	.main.is-compact .controls { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
 	.is-compact .group, .is-compact .tools, .is-compact .links { display: contents; }
