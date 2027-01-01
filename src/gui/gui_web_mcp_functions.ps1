@@ -1018,13 +1018,13 @@ function Set-WebMcpKeyword {
 function Start-WebMcpDownload {
 	<#
 		.SYNOPSIS
-			画面のボタンと同じように、無限一括ダウンロードか、1回だけの一括ダウンロードを始めます。
+			画面のボタンと同じように、ループ実行か、1回だけの一括ダウンロードを始めます。
 
 		.DESCRIPTION
 			始められるのは、この2つだけです。削除や移動だけの処理は、AIからは始められません。
 
 		.PARAMETER Mode
-			loop(無限一括ダウンロード)か、once(1回だけの一括ダウンロード)。空文字列なら、loop。
+			loop(ループ実行)か、once(1回だけの一括ダウンロード)。空文字列なら、loop。
 
 		.OUTPUTS
 			[Object]

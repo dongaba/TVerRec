@@ -89,8 +89,8 @@ try {
 	# ダウンロードリストを読み込み
 	$resultLinks = @(Get-LinkFromDownloadList)
 	if ($script:endedEpisodeCount -gt 0) { Write-Output ($script:msg.EndedEpisodeSkipped -f $script:endedEpisodeCount) }
-	if ($null -eq $resultLinks) { Write-Warning ($script:msg.DownloadListZero) ; exit 0 }
 	$resultLinks = $resultLinks -ne ''
+	if ($resultLinks.Count -eq 0) { Write-Warning ($script:msg.DownloadListZero) }
 
 	# 履歴チェックと重複排除
 	if ($resultLinks.Count -ne 0) { $episodeIDs, $processedCount = Invoke-HistoryMatchCheck $resultLinks }

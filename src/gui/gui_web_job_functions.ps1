@@ -152,7 +152,7 @@ function Update-WebJobState {
 function Get-WebStartLoopPC {
 	<#
 		.SYNOPSIS
-			設定($script:guiStartLoop)に書かれた、起動時に無限一括ダウンロードを自動で始めるPCの名前を返します。
+			設定($script:guiStartLoop)に書かれた、起動時にループ実行を自動で始めるPCの名前を返します。
 
 		.OUTPUTS
 			[String]
@@ -168,7 +168,7 @@ function Get-WebStartLoopPC {
 function Test-WebStartLoop {
 	<#
 		.SYNOPSIS
-			このPCで、起動時に無限一括ダウンロードを自動で始める設定になっているかどうかを返します。
+			このPCで、起動時にループ実行を自動で始める設定になっているかどうかを返します。
 
 		.DESCRIPTION
 			設定ファイルは、複数のPCで共有することがあるので、設定に、このPCの名前が書かれているときだけ始めます。
@@ -186,7 +186,7 @@ function Test-WebStartLoop {
 function Get-WebStartLoopCheckItem {
 	<#
 		.SYNOPSIS
-			起動時に無限一括ダウンロードを自動で始めるPCを、設定画面で選ぶための選択肢を返します。
+			起動時にループ実行を自動で始めるPCを、設定画面で選ぶための選択肢を返します。
 
 		.OUTPUTS
 			[Hashtable]
@@ -202,7 +202,7 @@ function Get-WebStartLoopCheckItem {
 function Start-WebLoopIfDue {
 	<#
 		.SYNOPSIS
-			無限一括ダウンロードを始める時刻($script:webLoopStartAt)を過ぎていて、ほかの処理が動いていなければ、始めます。
+			ループ実行を始める時刻($script:webLoopStartAt)を過ぎていて、ほかの処理が動いていなければ、始めます。
 
 		.DESCRIPTION
 			待ち受けのループから、繰り返し呼び出します。

@@ -386,10 +386,13 @@ Describe 'download_list.ps1' {
 	It 'リストの番組のうち、「#」を付けていない番組だけをダウンロードすること' {
 		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,', '#eptwo,https://tver.jp/episodes/eptwo,,,,,,,,,,,,,,', 'epthree,https://tver.jp/episodes/epthree,,,,,,,,,,,,,,') }
 		$output.Where({ $_ -cmatch '^(DOWNLOAD|ERROR) ' }) | Should -Be @('DOWNLOAD [epone,epthree]')
+		$output.Where({ $_ -cmatch 'ダウンロードする番組がありません|no programs to download' }) | Should -BeNullOrEmpty
 	}
-	It 'リストに番組がなければ、何もダウンロードせずに終わること' {
-		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader) }
+	It 'リストにダウンロードする番組がなければ(<name>)、警告を表示し、何もダウンロードせずに終わること' -ForEach @(@{ name = '見出しだけ' ; rows = @() }, @{ name = 'すべて「#」付き' ; rows = @('#epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,') }) {
+		$output = Invoke-ScriptInSandbox -Name 'download_list' -Setting '$script:preferredLanguage = ''ja-JP''' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader) + $rows }
 		$output.Where({ $_ -cmatch '^(DOWNLOAD|ERROR) ' }) | Should -Be @('DOWNLOAD []')
+		$output.Where({ $_ -cmatch 'ダウンロードする番組がありません' }).Count | Should -Be 1
+		$output | Should -Contain 'リストダウンロード処理を終了しました'
 	}
 	It 'ダウンロードで失敗したら、理由を表示して終わること' {
 		$output = Invoke-ScriptInSandbox -Name 'download_list' -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,') } -DevFunction ($script:listFunction + 'function Invoke-EpisodeDownload { throw ''失敗しました'' }')
