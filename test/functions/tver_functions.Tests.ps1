@@ -201,7 +201,7 @@ Describe 'Get-LinkFromKeyword' {
 		BeforeEach { Mock Get-SearchResult {} }
 
 		It '<linkType> で正しいURLとTypeが渡されること' -ForEach @(
-			@{ linkType = 'seriesLinks' ; id = 'sr1' ; url = 'https://platform-api.tver.jp/service/api/v1/callSeriesSeasons/sr1' ; type = '' }
+			@{ linkType = 'seriesLinks' ; id = 'sr1' ; url = 'https://platform-api.tver.jp/service/api/v1/callSeriesEpisodes/sr1' ; type = 'series' }
 			@{ linkType = 'seasonLinks' ; id = 's1' ; url = 'https://platform-api.tver.jp/service/api/v1/callSeasonEpisodes/s1' ; type = '' }
 			@{ linkType = 'talentLinks' ; id = 't1' ; url = 'https://platform-api.tver.jp/service/api/v1/callTalentEpisode/t1' ; type = '' }
 			@{ linkType = 'specialMainLinks' ; id = 'sm1' ; url = 'https://platform-api.tver.jp/service/api/v1/callSpecialContents/sm1' ; type = 'specialmain' }
@@ -337,16 +337,16 @@ Describe 'Get-SearchResult' {
 			$lc1.episodeLinks['ep1'] | Should -Be 100
 			$lc2.episodeLinks['ep1'] | Should -Be 100
 		}
-		It 'シーズン・タレントのAPIもキャッシュされること' {
+		It 'シリーズの番組・シーズン・タレントのAPIもキャッシュされること' {
 			$script:searchCache = @{}
 			Mock Invoke-RestMethod { $script:seriesResponse }
-			foreach ($url in 'https://example/callSeasonEpisodes/s1', 'https://example/callTalentEpisode/t1') {
+			foreach ($url in 'https://example/callSeriesEpisodes/sr1', 'https://example/callSeasonEpisodes/s1', 'https://example/callTalentEpisode/t1') {
 				$lc = New-TestLinkCollection
 				Get-SearchResult -baseURL $url -LinkCollection ([Ref]$lc)
 				$lc = New-TestLinkCollection
 				Get-SearchResult -baseURL $url -LinkCollection ([Ref]$lc)
 			}
-			Should -Invoke Invoke-RestMethod -Times 2 -Exactly
+			Should -Invoke Invoke-RestMethod -Times 3 -Exactly
 		}
 		It 'IDが違えば別のAPIとして呼ばれること' {
 			$script:searchCache = @{}
@@ -394,6 +394,66 @@ Describe 'Get-SearchResult' {
 			Should -Invoke Invoke-RestMethod -Times 2 -Exactly
 			Test-Path Variable:Script:searchCache | Should -BeFalse
 		}
+	}
+}
+
+#----------------------------------------------------------------------
+# シリーズの番組をまとめて取得
+#----------------------------------------------------------------------
+Describe 'シリーズの番組の取得' {
+	BeforeEach {
+		Mock Write-Warning {}
+		Mock Invoke-StatisticsCheck {}
+		# 応答の代わり。URLに含まれる文字ごとに、返すものを決める(ないものは、通信の失敗にする)
+		$script:srURLs = [System.Collections.Generic.List[String]]::new()
+		$script:srResponses = @{}
+		Mock Invoke-RestMethod {
+			$path = ([String]$Uri -split 'v1/|\?')[1]
+			$script:srURLs.Add($path)
+			if (!$script:srResponses.ContainsKey($path)) { throw 'Response status code does not indicate success: 500 (Server Error).' }
+			ConvertTo-Json -InputObject $script:srResponses[$path] -Depth 9 | ConvertFrom-Json
+		}
+		# 20件を超えるシーズン(s2)は、最初の2件だけが返る
+		$script:srResponses['callSeriesEpisodes/sr1'] = @{ result = @{
+				contents = @(
+					@{ seasonTitle = '本編' ; hasNext = $false ; contents = @(@{ type = 'episode' ; content = @{ id = 'ep1' ; endAt = 300 ; seriesID = 'sr1' } }, @{ type = 'live' ; content = @{ id = 'live1' } }) }
+					@{ seasonTitle = '予告' ; hasNext = $true ; contents = @(@{ type = 'episode' ; content = @{ id = 'ep2' ; endAt = 100 ; seriesID = 'sr1' } }) }
+				)
+				seasons  = @(@{ type = 'season' ; content = @{ id = 's1' ; title = '本編' } }, @{ type = 'season' ; content = @{ id = 's2' ; title = '予告' } })
+			}
+		}
+		$script:srResponses['callSeasonEpisodes/s1'] = @{ result = @{ contents = @(@{ type = 'episode' ; content = @{ id = 'ep1' ; endAt = 300 } }) } }
+		$script:srResponses['callSeasonEpisodes/s2'] = @{ result = @{ contents = @(@{ type = 'episode' ; content = @{ id = 'ep2' ; endAt = 100 } }, @{ type = 'episode' ; content = @{ id = 'ep3' ; endAt = 200 } }) } }
+		$script:srResponses['callSeriesSeasons/sr1'] = @{ result = @{ contents = $script:srResponses['callSeriesEpisodes/sr1'].result.seasons } }
+	}
+
+	It 'まとめて取得し、続きがあるシーズンだけを取得し直して、すべての番組を返すこと' {
+		Get-VideoLinksFromKeyword 'series/sr1' | Should -Be @('ep2', 'ep3', 'ep1')
+		$script:srURLs | Should -Be @('callSeriesEpisodes/sr1', 'callSeasonEpisodes/s2')
+		$script:videoEndAtMap['ep1'] | Should -Be 300
+		$script:episodeSeriesMap['ep1'] | Should -Be 'sr1'
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '続きの取得に失敗しても、まとめて取得できた番組は返すこと' {
+		$script:srResponses.Remove('callSeasonEpisodes/s2')
+		Get-VideoLinksFromKeyword 'series/sr1' | Should -Be @('ep2', 'ep1')
+		Should -Invoke Write-Warning -Times 1 -Exactly
+	}
+	It '配信中の番組がないシリーズでは、ほかのAPIを呼ばずに終わること' {
+		$script:srResponses['callSeriesEpisodes/sr1'] = @{ result = @{ contents = @() ; seasons = @() } }
+		Get-VideoLinksFromKeyword 'series/sr1' | Should -BeNullOrEmpty
+		$script:srURLs | Should -Be @('callSeriesEpisodes/sr1')
+	}
+	It '<case>ときは、シーズンごとの取得に切り替えて、すべての番組を返すこと' -ForEach @(
+		@{ case = '通信に失敗した' ; change = { $script:srResponses.Remove('callSeriesEpisodes/sr1') } }
+		@{ case = '結果がない' ; change = { $script:srResponses['callSeriesEpisodes/sr1'] = @{ code = 70002 } } }
+		@{ case = 'シーズンの数が合わない' ; change = { $script:srResponses['callSeriesEpisodes/sr1'].result.seasons = @($script:srResponses['callSeriesEpisodes/sr1'].result.seasons[1]) } }
+		@{ case = 'シーズンの並びが違う' ; change = { $script:srResponses['callSeriesEpisodes/sr1'].result.contents[0].seasonTitle = '別のシーズン' } }
+	) {
+		& $change
+		Get-VideoLinksFromKeyword 'series/sr1' | Should -Be @('ep2', 'ep3', 'ep1')
+		$script:srURLs | Should -Be @('callSeriesEpisodes/sr1', 'callSeriesSeasons/sr1', 'callSeasonEpisodes/s1', 'callSeasonEpisodes/s2')
+		Should -Invoke Write-Warning -Times 0 -Exactly
 	}
 }
 
@@ -1334,10 +1394,11 @@ Describe 'TVerとの接続確認' -Tag 'TVer' {
 		Get-LinkFromKeyword -id 'drama' -linkType 'category' -LinkCollection ([Ref]$lc)
 		($lc.episodeLinks.Count + $lc.seriesLinks.Count + $lc.specialMainLinks.Count) | Should -BeGreaterOrEqual 1
 	}
-	It 'シリーズからシーズンが取得できること' {
+	It 'シリーズの番組を、シーズンごとの取得に切り替えずに取得できること' {
+		# 切り替わったときは、シーズンのリンクだけになり、番組はまだ取得されない
 		$lc = New-TestLinkCollection
 		Get-LinkFromKeyword -id 'sre2549ef6' -linkType 'seriesLinks' -LinkCollection ([Ref]$lc)
-		$lc.seasonLinks.Count | Should -BeGreaterOrEqual 1
+		$lc.episodeLinks.Count | Should -BeGreaterOrEqual 1
 	}
 	It '番組情報が取得できること' {
 		$info = Get-VideoInfo -episodeID $script:liveEpisodeID
