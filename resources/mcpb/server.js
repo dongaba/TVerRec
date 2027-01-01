@@ -24,7 +24,8 @@ function runLocal() {
 	const fail = (text) => { process.stderr.write(`TVerRec: ${text}\n`, () => process.exit(1)); };
 	child.on('error', (error) => fail(error.message));
 	child.on('close', (code) => { if (code) fail(`exit code ${code}`); else process.exit(0); });
-	child.stdin.on('error', () => { /* 終わった理由は、上で伝える */ });
+	// 書き込みの失敗は、ここでは何もしない。終わった理由は、上で伝える
+	child.stdin.on('error', () => undefined);
 	process.stdin.pipe(child.stdin);
 	child.stdout.pipe(process.stdout);
 	child.stderr.pipe(process.stderr);
@@ -47,12 +48,22 @@ function getHeaders(message) {
 function getOfflineAnswer(message, reason) {
 	const offline = load('offline.json');
 	const isModern = Boolean(message.params?._meta?.[versionKey]);
-	const result = offline[isModern ? 'modern' : 'old'][message.method];
-	if (!result) return { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } };
+	const results = offline[isModern ? 'modern' : 'old'];
+	if (!Object.hasOwn(results, message.method)) return { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } };
+	const result = results[message.method];
 	const requested = message.params?.protocolVersion;
 	if (message.method === 'initialize' && offline.versions.includes(requested)) result.protocolVersion = requested;
 	if (message.method === 'tools/call') result.content = [{ type: 'text', text: reason || offline.reason }];
 	return { jsonrpc: '2.0', id: message.id, result };
+}
+
+// TVerRecの応答を読む。要求への応答でなければ、つながらない理由だけを返す
+async function readAnswer(response, id) {
+	let answer = null;
+	try { answer = JSON.parse(await response.text()); } catch (error) { /* TVerRecが起動していないと、Tailscaleが、JSONではない応答を返す */ }
+	if (answer?.jsonrpc === '2.0' && answer.id === id) return { answer };
+	// まだ許可されていないとき。直し方が、応答に書いてある
+	return { reason: response.status === 403 ? answer?.error?.message : '' };
 }
 
 async function relay(message) {
@@ -60,13 +71,10 @@ async function relay(message) {
 	const limit = quickMethods.includes(message.method) ? quickTimeout : callTimeout;
 	try {
 		const response = await fetch(config.url, { method: 'POST', headers: getHeaders(message), body: JSON.stringify(message), redirect: 'error', signal: AbortSignal.timeout(limit) });
-		const text = await response.text();
+		const result = await readAnswer(response, message.id);
 		if (message.id === undefined) return null;
-		let answer = null;
-		try { answer = JSON.parse(text); } catch (error) { /* TVerRecが起動していないと、Tailscaleが、JSONではない応答を返す */ }
-		if (answer?.jsonrpc === '2.0' && answer.id === message.id) return answer;
-		// まだ許可されていないとき。直し方が、応答に書いてある
-		if (response.status === 403) reason = answer?.error?.message;
+		if (result.answer) return result.answer;
+		reason = result.reason;
 	} catch (error) { process.stderr.write(`TVerRec: ${error.cause?.message || error.message}\n`); }
 	return message.id === undefined ? null : getOfflineAnswer(message, reason);
 }

@@ -230,6 +230,7 @@ function Get-WebSecretMark {
 			[Hashtable]
 			認証情報をキー、印を値にしたもの。
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseLiteralInitializerForHashtable', '', Justification = '大文字と小文字を区別する必要があるため')]
 	[OutputType([Hashtable])]
 	Param ()
 	# 大文字と小文字だけが違う値も、別のものとして扱う

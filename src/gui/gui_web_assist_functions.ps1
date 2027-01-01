@@ -1205,6 +1205,7 @@ function Complete-WebProposal {
 			ok、message。
 	#>
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面のボタンからのみ呼び出し、確認は画面で行う')]
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(Id、Item)')]
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Id,

@@ -156,6 +156,7 @@ function Get-WebConnectionCount {
 			[System.Collections.Specialized.OrderedDictionary]
 			active(いまつないでいる数)、known(控えてある数)、pending(許可を待っている数)。
 	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'スクリプトブロックの中で使っている(Self)')]
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ([Parameter(Mandatory = $false)][AllowEmptyString()][String]$Self = '')
 	$now = [DateTime]::UtcNow
