@@ -1,5 +1,11 @@
 # Change Log
 
+## [4.0.1](https://github.com/dongaba/TVerRec/releases/tag/v4.0.1)
+
+### 4.0.1 Added
+
+- 番組ごとのフォルダの名前に、番組ID(TVerのシリーズID)を付ける設定`$script:addSeriesIdToDir`を追加。同じ番組名のドラマとアニメなどを、ダウンロードの時点で別のフォルダに分けることが可能(例: `番組名 (sr1234abcd)`)。既定は無効(`$false`)。有効にした場合、番組移動で移動するのは、移動先に同じ番組IDの付いたフォルダがある番組だけ ([元の投稿](https://github.com/dongaba/TVerRec/discussions/12#discussioncomment-20970392))
+
 ## [4.0.0](https://github.com/dongaba/TVerRec/releases/tag/v4.0.0)
 
 ### 4.0.0 大きく変わったこと
