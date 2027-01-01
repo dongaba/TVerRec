@@ -446,7 +446,7 @@ Describe 'loop.ps1' {
 			'function Remove-UnMovedTempFile { Write-Host ''STEP trash'' }'
 			'function Optimize-HistoryFile { Write-Host ''STEP validate'' }'
 			'function Test-WorkStopRequested { [Bool](Get-Variable -Name tvTestStop -Scope Global -ValueOnly -ErrorAction SilentlyContinue) }'
-			'function Wait-SaveRequest { Param ($Seconds) ; Write-Host (''WAIT {0}'' -f $Seconds) ; $global:tvTestWait++ ; if ($global:tvTestWait -ge 3) { $global:tvTestStop = $true } }'
+			'function Wait-SaveRequest { Param ($Seconds) ; Write-Host (''WAIT {0}'' -f $Seconds) ; $global:tvTestWait++ ; if ($global:tvTestWait -ge $global:tvTestWaitMax) { $global:tvTestStop = $true } }'
 			'function Set-WorkProgress { Param ($Text, $WaitSec) ; if ($WaitSec) { Write-Host (''PROGRESS {0}'' -f $WaitSec) } }'
 		)
 	}
@@ -454,20 +454,23 @@ Describe 'loop.ps1' {
 		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		foreach ($dir in 'app', 'down', 'work', 'save') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
 	}
-	AfterEach { Remove-Variable -Name tvTestStop, tvTestWait -Scope Global -ErrorAction SilentlyContinue }
-	It 'ダウンロード、不要なファイルの削除、検証、移動の順に実行し、設定した時間を1分ずつに分けて待ち、残り時間を分で表示すること(<Setting>)' -ForEach @(
-		@{ Setting = '$script:loopIntervalMin = 3' ; Progress = 180 ; FirstWait = 60 ; Texts = '3分', '2分', '1分' }
-		@{ Setting = '$script:loopIntervalMin = 2.5' ; Progress = 150 ; FirstWait = 30 ; Texts = '3分', '2分', '1分' }
-		@{ Setting = '$script:loopCycle = 3720 # 以前の設定(秒)' ; Progress = 3720 ; FirstWait = 60 ; Texts = '1時間2分', '1時間1分', '1時間0分', '59分' }
+	AfterEach { Remove-Variable -Name tvTestStop, tvTestWait, tvTestWaitMax -Scope Global -ErrorAction SilentlyContinue }
+	It 'ダウンロード、不要なファイルの削除、検証、移動の順に実行し、設定した時間を1分ずつに分けて待ち、残り時間を5分ごとに表示すること(<Setting>)' -ForEach @(
+		@{ Setting = '$script:loopIntervalMin = 3' ; Progress = 180 ; FirstWait = 60 ; WaitMax = 3 ; Texts = @('3分') }
+		@{ Setting = '$script:loopIntervalMin = 10' ; Progress = 600 ; FirstWait = 60 ; WaitMax = 10 ; Texts = '10分', '5分' }
+		@{ Setting = '$script:loopIntervalMin = 11.5' ; Progress = 690 ; FirstWait = 30 ; WaitMax = 12 ; Texts = '12分', '10分', '5分' }
+		@{ Setting = '$script:loopCycle = 3720 # 以前の設定(秒)' ; Progress = 3720 ; FirstWait = 60 ; WaitMax = 12 ; Texts = '1時間2分', '1時間0分', '55分', '50分' }
 	) {
 		$global:tvTestWait = 0
+		$global:tvTestWaitMax = $WaitMax
 		$output = Invoke-ScriptInSandbox -Name 'loop' -Keyword 'ドラマ' -DevFunction $script:loopFunction -Setting '$script:preferredLanguage = ''ja-JP''', $Setting, ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
-		$output.Where({ $_ -cmatch '^(STEP|WAIT|PROGRESS|ERROR) ' }) | Should -Be @('STEP bulk', 'STEP trash', 'STEP validate', ('PROGRESS {0}' -f $Progress), ('WAIT {0}' -f $FirstWait), 'WAIT 60', 'WAIT 60')
+		$output.Where({ $_ -cmatch '^(STEP|WAIT|PROGRESS|ERROR) ' }) | Should -Be (@('STEP bulk', 'STEP trash', 'STEP validate', ('PROGRESS {0}' -f $Progress), ('WAIT {0}' -f $FirstWait)) + @('WAIT 60') * ($WaitMax - 1))
 		$waitLines = @($output -match '(待機します|残り.+に開始)')
-		$waitLines.Count | Should -Be $Texts.Count -Because '始めに1行と、区切りごとに1行。残りが0になったときは表示しない'
+		$waitLines.Count | Should -Be $Texts.Count -Because '始めに1行と、残りが5分の倍数になるたびに1行。残りが0になったときは表示しない'
 		$waitLines[0] | Should -Match ('^{0}待機します\(次の開始は(\d+/\d+ )?\d+:\d\dごろ\)$' -f $Texts[0])
-		$waitLines[1] | Should -Match ('^█*▁* 残り{0}\((\d+/\d+ )?\d+:\d\dごろに開始\)$' -f $Texts[1])
-		$waitLines[2] | Should -Match (' 残り{0}\(' -f $Texts[2])
+		for ($i = 1 ; $i -lt $Texts.Count ; $i++) {
+			$waitLines[$i] | Should -Match ('^█*▁* 残り{0}\((\d+/\d+ )?\d+:\d\dごろに開始\)$' -f $Texts[$i])
+		}
 	}
 	It '終わったら止める指示があれば、1周で終わり、待たないこと' {
 		$global:tvTestStop = $true
