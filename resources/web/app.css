@@ -553,6 +553,24 @@ button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #ff
 .connection-list p { grid-column: 2 / -1; overflow-wrap: anywhere; }
 .connection-list .is-active p { color: var(--ink); }
 .connection-list p:empty { display: none; }
+.connection-tabs { align-self: flex-start; margin-bottom: 12px; }
+.activity-list { margin: -4px 0 0; padding: 0; list-style: none; }
+.activity-list li { display: grid; grid-template-columns: 7.5em auto minmax(0, 1fr); gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+.activity-list time { font-size: 12.5px; font-variant-numeric: tabular-nums; line-height: 1.7; }
+.activity-list .icon { margin-top: 3px; }
+.activity-list .is-change .icon { color: var(--brand-ink); }
+.activity-list p { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.activity-list .is-change p { font-weight: 600; }
+.activity-list p small { margin-left: 8px; color: var(--muted); font-weight: 400; }
+.activity-list b { margin-left: 8px; padding: 1px 7px; border-radius: 99px; background: var(--btn); color: var(--log-Error); font-size: 12px; font-weight: 600; white-space: nowrap; }
+#activityMore { margin-top: 12px; }
+#activityFilter { width: fit-content; max-width: 100%; }
+
+/* 狭い画面では、時刻の幅を詰める(「22:28–22:29」は2行に折り返す) */
+@media (max-width: 600px) {
+	.activity-list li { grid-template-columns: 3.2em auto minmax(0, 1fr); }
+}
+
 .connection-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .connection-pending p { flex: 1 1 260px; }
 #remoteDevices .remote-hint { margin-top: 8px; color: var(--muted); font-size: 12.5px; }

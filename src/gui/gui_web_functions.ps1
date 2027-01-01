@@ -38,6 +38,7 @@ Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'gui_web_file_functions.ps1')
 . (Join-Path $PSScriptRoot 'gui_web_server_functions.ps1')
 . (Join-Path $PSScriptRoot 'gui_web_connection_functions.ps1')
+. (Join-Path $PSScriptRoot 'gui_web_activity_functions.ps1')
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #region 定義
@@ -153,6 +154,11 @@ function Initialize-WebGuiState {
 	$script:webRemotePending = @{}
 	# つないでいる端末とAIの控え(gui_web_connection_functions.ps1)
 	$script:webConnections = @{}
+	# ほかの端末とAIの操作の記録(gui_web_activity_functions.ps1)。Noteは、処理している要求のうち記録する内容、Blockedは、断った端末を最後に記録した時刻、Existsは、記録があるかどうか(まだ調べていなければ$null)
+	$script:webActivityNote = $null
+	$script:webActivityBlocked = @{}
+	$script:webActivityExists = $null
+	$script:webActivityFailed = $false
 	# AI専用の窓口(gui_web_mcp_functions.ps1)。Callsは、最近の操作の時刻、Diagnosingは、AIが診断の結果を待っているかどうか
 	$script:webMcpCalls = [System.Collections.Generic.Queue[DateTime]]::new()
 	$script:webMcpDiagnosing = $false

@@ -3045,13 +3045,13 @@ async function openRemote() {
 // ---------------------------------------------------------------- つないでいる端末とAI
 const connection = { timer: 0, key: '' };
 
-// 上の帯のボタン。許可を待っている端末があるときは、色を付けて目立たせる。つないだ端末がまだなければ、出さない
-function showConnectionCount({ active, known, pending }) {
-	const key = JSON.stringify([active, known, pending]);
+// 上の帯のボタン。許可を待っている端末があるときは、色を付けて目立たせる。つないだ端末も、操作の記録もなければ、出さない
+function showConnectionCount({ active, known, pending, logged }) {
+	const key = JSON.stringify([active, known, pending, logged]);
 	if (connection.key === key) return;
 	connection.key = key;
 	const button = $('btnConnection');
-	button.hidden = !known && !pending;
+	button.hidden = !known && !pending && !logged;
 	button.classList.toggle('btn-primary', pending > 0);
 	button.classList.toggle('is-active', active > 0 && !pending);
 	button.replaceChildren(buildIcon('devices'), ` ${pending ? label('WebConnPendingCount', pending) : label('WebConnCount', active)}`);
@@ -3096,12 +3096,68 @@ function showConnections({ connections, pending }) {
 async function openConnections() {
 	try {
 		showConnections(await api('GET', '/api/connections'));
+		showConnectionView('now');
 		if (!$('dlgConnection').open) $('dlgConnection').showModal();
 		clearInterval(connection.timer);
 		connection.timer = setInterval(async () => {
 			if (!$('dlgConnection').open) { clearInterval(connection.timer); return; }
 			try { showConnections(await api('GET', '/api/connections')); } catch (error) { /* 次の回に調べ直す */ }
 		}, 3000);
+	} catch (error) { showMessage(error.message); }
+}
+
+// ---------------------------------------------------------------- ほかの端末とAIの操作の記録
+const activity = { filter: 'all', next: '', day: '', turn: 0 };
+
+function showConnectionView(view) {
+	for (const button of $('connectionTabs').children) button.setAttribute('aria-pressed', String(button.dataset.view === view));
+	$('connectionNow').hidden = view !== 'now';
+	$('activity').hidden = view !== 'log';
+	if (view === 'log') loadActivity();
+}
+
+function describeActivity(item) {
+	const action = item.tool || label(`WebActivity_${item.action}`);
+	return item.target ? label('WebActivityLine', action, item.target) : action;
+}
+
+function activityRow(item) {
+	const time = (value) => new Date(value).toLocaleTimeString(document.documentElement.lang, { hour: 'numeric', minute: '2-digit' });
+	const kind = item.kind === 'ai' ? item.app || 'AI' : item.os;
+	const from = time(item.since);
+	const to = time(item.at);
+	return el('li', { className: item.change ? 'is-change' : '' }, [
+		el('time', { textContent: from === to ? to : `${from}–${to}` }),
+		buildIcon(item.kind === 'ai' ? 'ai' : item.action === 'watch' ? 'play' : 'devices', label(item.kind === 'ai' ? 'WebConnKindAi' : 'WebConnKindScreen')),
+		el('div', {}, [
+			el('p', {}, [
+				describeActivity(item),
+				item.count > 1 && el('small', { textContent: label('WebActivityTimes', item.count) }),
+				item.result !== 'ok' && el('b', { className: `activity-${item.result}`, textContent: label(item.result === 'blocked' ? 'WebActivityBlocked' : 'WebActivityFailed') }),
+			].filter(Boolean)),
+			el('small', { textContent: [item.name || label(item.local ? 'WebConnThisPC' : 'WebConnToken'), kind].filter(Boolean).join(' · ') }),
+		]),
+	]);
+}
+
+// 日付ごとに見出しを付ける。続きを読んだときは、同じ日の一覧に足す
+async function loadActivity(isMore = false) {
+	const turn = ++activity.turn;
+	try {
+		const data = await api('GET', `/api/activity?filter=${activity.filter}${isMore ? `&before=${activity.next}` : ''}`);
+		// 待っている間に、別の絞り込みを選んだら、あとの結果だけを出す
+		if (turn !== activity.turn) return;
+		const list = $('activityList');
+		if (!isMore) { list.replaceChildren(); activity.day = ''; }
+		for (const item of data.items) {
+			const day = new Date(item.at).toLocaleDateString(document.documentElement.lang, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+			if (day !== activity.day) { list.append(el('h4', { textContent: day }), el('ul', { className: 'activity-list' })); activity.day = day; }
+			list.lastElementChild.append(activityRow(item));
+		}
+		if (!list.children.length) list.append(el('p', { textContent: label('WebActivityNone') }));
+		activity.next = data.next;
+		$('activityMore').hidden = !data.next;
+		$('activityNote').textContent = label('WebActivityNote', data.days);
 	} catch (error) { showMessage(error.message); }
 }
 
@@ -3286,6 +3342,15 @@ function bindMain() {
 	$('powerOffCancel').addEventListener('click', () => setPowerOff(false));
 	$('btnMcp').addEventListener('click', openMcp);
 	$('btnConnection').addEventListener('click', openConnections);
+	for (const button of $('connectionTabs').children) button.addEventListener('click', () => showConnectionView(button.dataset.view));
+	for (const button of $('activityFilter').children) {
+		button.addEventListener('click', () => {
+			activity.filter = button.dataset.filter;
+			for (const other of $('activityFilter').children) other.setAttribute('aria-pressed', String(other === button));
+			loadActivity();
+		});
+	}
+	$('activityMore').addEventListener('click', () => loadActivity(true));
 	for (const id of ['connectionRemote', 'connectionAllow']) $(id).addEventListener('click', () => { $('dlgConnection').close(); openRemote(); });
 	$('btnProposal').addEventListener('click', openProposal);
 	$('proposalYes').addEventListener('click', () => answerProposal(true));

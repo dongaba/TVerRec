@@ -69,6 +69,7 @@ function Invoke-WebMcpRequest {
 	if ($Request.Peer) {
 		if (!(Test-WebRemoteDevice -Address $Request.Peer -Right 'ai')) {
 			$name = Add-WebRemotePending -Address $Request.Peer -Mcp
+			if ($name) { Add-WebActivity -Kind ai -Address $Request.Peer -Action 'connect' -Result blocked }
 			return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$(if ($name) { $script:msg.McpWait -f $name } else { $script:msg.WebRemoteUnknown })))
 		}
 	} elseif ($Request.RemoteHost -or ([String]$Request.Authorization -cne ('Bearer {0}' -f $script:webToken))) {
@@ -194,6 +195,9 @@ function Invoke-WebMcpMessage {
 				$result = Invoke-WebMcpTool -Name $toolName -Arguments $arguments
 				# どの操作からも、認証情報が出ないようにする
 				foreach ($content in $result.content) { $content.text = Hide-WebMcpSecret -Text $content.text }
+				$isChange = !@((Get-WebMcpTool).Where({ $_.name -ceq $toolName }, 'First'))[0].annotations.readOnlyHint
+				$target = Get-WebActivityToolTarget -Name $toolName -Arguments $arguments -Answer $(if ($result.isError) { '' } else { [String]$result.content[0].text })
+				Add-WebActivity -Kind ai -Address $Address -Action ('tool:{0}' -f $toolName) -Target $target -Result $(if ($result.isError) { 'failed' } else { 'ok' }) -Change:$isChange
 			}
 		}
 	}

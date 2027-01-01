@@ -478,13 +478,30 @@
 
 <dialog id="dlgConnection" class="dialog dialog-wide">
 	<form method="dialog">
-		<h3 data-label="WebConnTitle"></h3>
+		<h3 data-label="WebConnTitle" id="connectionTitle"></h3>
+		<div class="theme-switch connection-tabs" id="connectionTabs" role="group" aria-labelledby="connectionTitle">
+			<button type="button" data-view="now" data-label="WebConnNow" aria-pressed="true"></button>
+			<button type="button" data-view="log" data-label="WebActivityTab" aria-pressed="false"></button>
+		</div>
 		<div class="notice connection-pending" id="connectionPending" role="status" hidden>
 			<p id="connectionPendingText"></p>
 			<button type="button" class="btn btn-primary" id="connectionAllow" data-label="WebConnAllow"></button>
 		</div>
-		<div id="connectionList"></div>
-		<p class="file-note" data-label="WebConnNote"></p>
+		<div id="connectionNow">
+			<div id="connectionList"></div>
+			<p class="file-note" data-label="WebConnNote"></p>
+		</div>
+		<div id="activity" hidden>
+			<div class="theme-switch" id="activityFilter" role="group" data-aria-label="WebActivityFilter">
+				<button type="button" data-filter="all" data-label="WebActivityFilterAll" aria-pressed="true"></button>
+				<button type="button" data-filter="change" data-label="WebActivityFilterChange" aria-pressed="false"></button>
+				<button type="button" data-filter="ai" data-label="WebActivityFilterAi" aria-pressed="false"></button>
+				<button type="button" data-filter="screen" data-label="WebActivityFilterScreen" aria-pressed="false"></button>
+			</div>
+			<div id="activityList"></div>
+			<button type="button" class="btn" id="activityMore" data-label="WebActivityMoreOld" hidden></button>
+			<p class="file-note" id="activityNote"></p>
+		</div>
 		<div class="dialog-buttons">
 			<button type="button" class="btn" id="connectionRemote" data-label="WebRemoteOpen"></button>
 			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>

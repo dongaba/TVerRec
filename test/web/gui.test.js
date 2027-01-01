@@ -848,6 +848,30 @@ test('AIがつなぐと、上の帯に数を出し、一覧に、名乗った名
 	await page.context().close();
 });
 
+test('「操作の記録」で、AIがしたことを表示し、絞り込めること', async () => {
+	const page = await openPage();
+	const { origin, searchParams } = new URL(gui.url);
+	const send = (name, args) => fetch(`${origin}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${searchParams.get('token')}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+	await send('list_keywords', {});
+	await send('search_saved_videos', { query: '<i>x</i>' });
+	await send('search_saved_videos', { query: '<i>x</i>' });
+	await send('stop_download', {});
+	await page.click('#btnConnection');
+	await page.click('#connectionTabs [data-view=log]');
+	// 検索した言葉は、文字として表示する。続けた同じ操作は、1件にまとめる
+	const row = page.locator('#activityList li', { hasText: '<i>x</i>' });
+	await row.first().waitFor();
+	assert.equal(await row.count(), 1);
+	assert.match(await row.textContent(), /2回/);
+	assert.equal(await page.isVisible('#connectionList'), false);
+	await page.click('#activityFilter [data-filter=change]');
+	await row.waitFor({ state: 'detached' });
+	assert.match(await page.textContent('#activityList'), /ダウンロードを止める.*できませんでした/);
+	await page.click('#activityFilter [data-filter=screen]');
+	await page.waitForSelector('#activityList > p');
+	await page.context().close();
+});
+
 // 「AIとつなぐ」でダウンロードした、Claude用の配布ファイルを展開する
 async function getBundle(page, selector, name) {
 	const [download] = await Promise.all([page.waitForEvent('download'), page.click(selector)]);

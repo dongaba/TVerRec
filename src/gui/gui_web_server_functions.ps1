@@ -352,6 +352,7 @@ function Invoke-WebRequestHandler {
 	$isAuthorized = Test-WebRequestAuthorized -Request $Request
 	if ($Request.Peer -and ($method -eq 'GET') -and ($path -eq '/') -and !$isAuthorized) {
 		$name = Add-WebRemotePending -Address $Request.Peer
+		if ($name) { Add-WebActivity -Kind screen -Address $Request.Peer -Action 'connect' -Result blocked }
 		$html = [System.IO.File]::ReadAllText((Join-Path $script:webDir 'wait.html'))
 		$text = if (!$name) { $script:msg.WebRemoteUnknown } elseif (Test-WebRemoteDevice -Address $Request.Peer -Right 'ai') { $script:msg.WebRemoteAiOnly } else { $script:msg.WebRemoteWait }
 		$html = $html.Replace('{text}', [System.Net.WebUtility]::HtmlEncode([String]$text))
@@ -403,6 +404,8 @@ function Invoke-WebRequestHandler {
 		if (($route -ceq 'POST /api/videos/now') -and [Int]::TryParse([String]$body['at'], [Ref]$position)) { $watching = @{ Video = [String]$body['id'] ; Position = $position ; Paused = $body['paused'] -eq $true } }
 		elseif ($route -cmatch '\AGET /api/video/([0-9a-f]{16})\z') { $watching = @{ Video = $Matches[1] } }
 		Add-WebConnection -Kind screen -Address $Request.Peer @watching
+		# 結果が分かってから(Invoke-WebPendingRequest)、操作の記録に残す
+		if ($method -eq 'POST') { $script:webActivityNote = Get-WebActivityNote -Route $route -Body $body }
 	}
 
 	if (($method -eq 'GET') -and ($path -cmatch '\A/api/video/([0-9a-f]{16})\z')) { return (New-WebVideoResponse -Id $Matches[1] -Range ([String]$Request.Range) -IfRange ([String]$Request.IfRange)) }
@@ -419,6 +422,7 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Data (Get-WebStateData -Since $since -Generation $generation) -HideSecret:$isRemote)
 		}
 		'GET /api/connections' { return (New-WebJsonResponse -Data (Get-WebConnectionData -Self $self)) }
+		'GET /api/activity' { return (New-WebJsonResponse -Data (Get-WebActivityData -Filter ([String]$Request.Query['filter']) -Before ([String]$Request.Query['before']))) }
 		'GET /api/processes' { return (New-WebJsonResponse -Data (Get-WebProcessData) -HideSecret:$isRemote) }
 		'POST /api/run' {
 			# URLを付けた個別ダウンロード(TVerのページから番組を追加したときに使う)。TVerのエピソードのURLだけを受け付ける
@@ -915,10 +919,23 @@ function Invoke-WebPendingRequest {
 		if (!$isReady) { break }
 		$context = $script:webContextTask.Result
 		$script:webContextTask = $null
+		$script:webActivityNote = $null
+		$peer = ''
 		try {
-			$response = Invoke-WebRequestHandler -Request (ConvertTo-WebRequest -Context $context)
+			$request = ConvertTo-WebRequest -Context $context
+			$peer = [String]$request.Peer
+			$response = Invoke-WebRequestHandler -Request $request
+			if ($null -ne $script:webActivityNote) {
+				$note = $script:webActivityNote
+				$script:webActivityNote = $null
+				Add-WebActivity -Kind screen -Address $peer @note -Result $(if ($response.Status -lt 400) { 'ok' } else { 'failed' }) -Change
+			}
 			Send-WebResponse -Context $context -Response $response
 		} catch {
+			if ($null -ne $script:webActivityNote) {
+				$note = $script:webActivityNote
+				Add-WebActivity -Kind screen -Address $peer @note -Result failed -Change
+			}
 			Write-Warning ('{0} {1}: {2}' -f $context.Request.HttpMethod, $context.Request.Url.AbsolutePath, $_.Exception.Message)
 			try { Send-WebResponse -Context $context -Response (New-WebJsonResponse -Status 500 -Data @{ error = [String]$_.Exception.Message }) }
 			catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
