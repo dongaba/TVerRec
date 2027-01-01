@@ -440,6 +440,8 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$windows = ($remotes.Where({ $_.id -eq 'ClaudeWindows' })[0].text | ConvertFrom-Json).mcpServers.tverrec
 			$windows.command | Should -Be 'cmd'
 			$windows.args | Should -Be @('/c', 'npx', '-y', 'mcp-remote@0.1.38', $url)
+			$remotes.Where({ $_.id -eq 'GrokBuild' })[0].text | Should -Be ('grok mcp add --transport http tverrec {0}' -f $url)
+			($remotes.Where({ $_.id -eq 'LmStudio' })[0].text | ConvertFrom-Json).mcpServers.tverrec.url | Should -Be $url
 		}
 
 		It 'Claude用の配布ファイルに、ほかの端末ではURLを、このPCではコマンドを入れること' {
