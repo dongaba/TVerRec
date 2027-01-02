@@ -25,6 +25,25 @@ Describe 'ConvertTo-RebroadcastTitle' {
 		@{ Title = '【予告】再会' ; Text = '予告再会' ; Number = '' }
 		@{ Title = '第1話・第2話 一挙' ; Text = '一挙' ; Number = '1,2' }
 		@{ Title = '' ; Text = '' ; Number = '' }
+		@{ Title = 'No.5 旅立ち' ; Text = '旅立ち' ; Number = '5' }
+		@{ Title = '№5「旅立ち」' ; Text = '旅立ち' ; Number = '5' }
+		@{ Title = '【最新話まで無料】ＮＯ．０５ 旅立ち' ; Text = '旅立ち' ; Number = '5' }
+		@{ Title = '旅立ち (No.5)' ; Text = '旅立ち' ; Number = '5' }
+		@{ Title = 'Vol.5 旅立ち' ; Text = '旅立ち' ; Number = '5' }
+		@{ Title = '[Vol.31]旅立ち' ; Text = '旅立ち' ; Number = '31' }
+		@{ Title = '旅立ち 編 vol5' ; Text = '旅立ち編' ; Number = '5' }
+		@{ Title = '５話　旅立ち' ; Text = '旅立ち' ; Number = '5' }
+		@{ Title = '5話「旅立ち」' ; Text = '旅立ち' ; Number = '5' }
+		@{ Title = '5話' ; Text = '' ; Number = '5' }
+		@{ Title = 'No.1決定戦' ; Text = 'no1決定戦' ; Number = '' }
+		@{ Title = '今年一番おいしかったNo.1飯' ; Text = '今年一番おいしかったno1飯' ; Number = '' }
+		@{ Title = '「歌うま県ランキング」No.1は青森県!' ; Text = '歌うま県ランキングno1は青森県' ; Number = '' }
+		@{ Title = '全10話 一挙' ; Text = '全10話一挙' ; Number = '' }
+		@{ Title = '1話から3話' ; Text = '1話から3話' ; Number = '' }
+		@{ Title = '1～3話ダイジェスト' ; Text = '13話ダイジェスト' ; Number = '' }
+		@{ Title = 'Vol.1〜3 総集編' ; Text = 'vol13総集編' ; Number = '' }
+		@{ Title = '【1話予告】旅立ち' ; Text = '1話予告旅立ち' ; Number = '' }
+		@{ Title = '#9 常識人No.1' ; Text = '常識人no1' ; Number = '9' }
 	) {
 		$result = ConvertTo-RebroadcastTitle -Title $Title
 		$result.Text | Should -BeExactly $Text
@@ -68,6 +87,20 @@ Describe '保存した番組の一覧と、再配信の判定' {
 	) {
 		Add-SavedEpisode -VideoInfo (New-RebroadcastInfo -Id 'epOld' -Date '2026年07月01日')
 		Find-SavedBroadcast -VideoInfo (New-RebroadcastInfo @Change) | Should -BeNullOrEmpty
+	}
+	It '保存済みの「#7 再会」と、再配信の「<Title>」を、同じ話とみなすこと' -ForEach @(
+		@{ Title = 'No.7 再会' } ; @{ Title = 'Vol.7 再会' } ; @{ Title = '7話 再会' }
+	) {
+		Add-SavedEpisode -VideoInfo (New-RebroadcastInfo -Id 'epOld' -Title '#7 再会' -Date '2026年07月01日')
+		(Find-SavedBroadcast -VideoInfo (New-RebroadcastInfo -Title $Title)).episodeID | Should -Be 'epOld'
+	}
+	It '「No.」などの話数は、<Name>ときは、同じ話とみなさないこと' -ForEach @(
+		@{ Name = '数字が違う' ; Old = 'No.7 再会' ; OldNum = '' ; New = 'No.8 再会' ; NewNum = '' }
+		@{ Name = '番組情報の話数が違う' ; Old = 'No.1 ラーメン' ; OldNum = '7' ; New = 'No.1 ラーメン' ; NewNum = '8' }
+		@{ Name = '片方の話数が分からない' ; Old = 'ラーメン' ; OldNum = '' ; New = 'No.1 ラーメン' ; NewNum = '' }
+	) {
+		Add-SavedEpisode -VideoInfo (New-RebroadcastInfo -Id 'epOld' -Title $Old -Num $OldNum -Date '2026年07月01日')
+		Find-SavedBroadcast -VideoInfo (New-RebroadcastInfo -Title $New -Num $NewNum) | Should -BeNullOrEmpty
 	}
 	It '題名がない、またはシリーズ名と同じ番組は、話数が分かるときだけ、同じ話とみなすこと' {
 		Add-SavedEpisode -VideoInfo (New-RebroadcastInfo -Id 'epOld' -Title '番組' -Num '' -Date '2026年07月01日')

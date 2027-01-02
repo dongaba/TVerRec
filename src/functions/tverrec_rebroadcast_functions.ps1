@@ -38,6 +38,8 @@ function ConvertTo-RebroadcastTitle {
 
 		.DESCRIPTION
 			全角と半角、空白、かっこ、記号の違いと、「第7話」「#7」などの話数、【】に入った宣伝を取り除きます。
+			「Vol.7」「No.7」「7話」は、話数ではないこと(「No.1決定戦」「全7話」など)もあるので、ほかに話数がなく、次の場所にあるときだけ、話数とみなします。
+			「Vol.7」はどこでも、「No.7」は題名の最初か最後、「7話」は題名の最初。「1〜3話」のような範囲は、話数とみなしません。
 			ただし、【】の中が、前編・後編、「完全版」、数字、本編ではないことを表す言葉(【予告】など)のときは、別の番組を同じとみなさないように残します。
 
 		.PARAMETER Title
@@ -45,11 +47,11 @@ function ConvertTo-RebroadcastTitle {
 
 		.OUTPUTS
 			[PSCustomObject]
-			Text(比べるための題名)、Number(題名に書かれた話数。複数なら「,」でつなぐ。なければ空文字)。
+			Text(比べるための題名)、Number(題名に書かれた話数。複数なら「,」でつなぐ。なければ空文字)、Loose(話数が「Vol.7」「No.7」「7話」の書き方なら$true)。
 	#>
 	[OutputType([PSCustomObject])]
 	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$Title)
-	if ([String]::IsNullOrWhiteSpace($Title)) { return [PSCustomObject]@{ Text = '' ; Number = '' } }
+	if ([String]::IsNullOrWhiteSpace($Title)) { return [PSCustomObject]@{ Text = '' ; Number = '' ; Loose = $false } }
 	$text = $Title.Normalize([Text.NormalizationForm]::FormKC)
 	$text = [Regex]::Replace($text, '【([^】]*)】', {
 			Param ($Tag)
@@ -58,10 +60,20 @@ function ConvertTo-RebroadcastTitle {
 		})
 	$numberPattern = '第\s*(\d+)\s*[話回夜章週]|[#♯]\s*(\d+)|(?<![a-z])(?:episode|ep)\.?\s*(\d+)'
 	$numbers = foreach ($match in [Regex]::Matches($text, $numberPattern, 'IgnoreCase')) { [String][Int64]($match.Groups[1].Value + $match.Groups[2].Value + $match.Groups[3].Value) }
+	$isLoose = $false
+	if (!$numbers) {
+		# 題名の最初(【】の後も含む)と、話数の後に続く文字。後に文字が続くもの(「No.1決定戦」「1話から」)と、範囲(「Vol.1〜3」)は、話数とみなさない
+		$head = '(?<=^(?:[\s\[(「『]|【[^】]*】)*)'
+		$tail = '(?=$|[\s\])」』「『(:])(?!\s*[~〜\-–&・,、]\s*\d)'
+		$loosePattern = '(?<![a-z])vol\.?\s*(\d+)(?![\d.]*\d|\s*[~〜\-–&・,、]\s*(?:vol\.?\s*)?\d)|{0}no\.?\s*(\d+){1}|(?<=[\s\[(「『])no\.?\s*(\d+)(?=[\s\])」』]*$)|{0}(\d+)\s*話{1}' -f $head, $tail
+		$numbers = foreach ($match in [Regex]::Matches($text, $loosePattern, 'IgnoreCase')) { [String][Int64]($match.Groups[1].Value + $match.Groups[2].Value + $match.Groups[3].Value + $match.Groups[4].Value) }
+		$isLoose = [Bool]$numbers
+		$numberPattern = $loosePattern
+	}
 	$text = [Regex]::Replace($text, $numberPattern, ' ', 'IgnoreCase')
 	# 文字と数字以外(空白、かっこ、記号)を取り除く
 	$text = ($text -replace '[^\p{L}\p{M}\p{N}ー]').ToLowerInvariant()
-	return [PSCustomObject]@{ Text = $text ; Number = (@($numbers) -join ',') }
+	return [PSCustomObject]@{ Text = $text ; Number = (@($numbers) -join ',') ; Loose = $isLoose }
 }
 
 #----------------------------------------------------------------------
@@ -189,6 +201,7 @@ function Find-SavedBroadcast {
 		.DESCRIPTION
 			シリーズ・シーズン・題名・話数が同じで、放送日だけが違う番組を、再配信とみなします。
 			話数は、両方で分かるときだけ比べます。題名がない(またはシリーズ名と同じ)番組は、両方の話数が分かって同じときだけ、再配信とみなします。
+			題名の話数が「Vol.7」「No.7」「7話」の書き方のときは、話数ではないおそれがあるので、両方の話数が分かり、番組情報の話数も食い違わないときだけ、再配信とみなします。
 			長さが2分以上違う番組は、別の編集(特別版など)とみなします。
 			放送日が同じでエピソードIDだけが違う番組は、再配信ではなくIDの変更なので、対象にしません($script:downloadWhenEpisodeIdChangedに従います)。
 
@@ -227,7 +240,8 @@ function Find-SavedBroadcast {
 		$savedTitle = $script:savedEpisodes.Parsed[$parsedID]
 		if ($savedTitle.Text -ne $title.Text) { continue }
 		if ($title.Number -and $savedTitle.Number) { if ($title.Number -ne $savedTitle.Number) { continue } }
-		elseif (!$title.Text) { continue }
+		elseif (!$title.Text -or $title.Loose -or $savedTitle.Loose) { continue }
+		if (($title.Loose -or $savedTitle.Loose) -and ($VideoInfo.episodeNum -match '^\d+$') -and ($record.episodeNum -match '^\d+$') -and ([Int64]$VideoInfo.episodeNum -ne [Int64]$record.episodeNum)) { continue }
 		return $record
 	}
 	return $null

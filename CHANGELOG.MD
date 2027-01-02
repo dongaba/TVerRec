@@ -1,5 +1,11 @@
 # Change Log
 
+## [4.0.3](https://github.com/dongaba/TVerRec/releases/tag/v4.0.3)
+
+### 4.0.3 Changed
+
+- 「再配信された同じ話をダウンロードしない」で、「No.5」「Vol.5」「5話」の書き方の話数も読み取るように変更。「No.1決定戦」や「全10話」のように、話数ではないものは対象外 ([元の投稿](https://github.com/dongaba/TVerRec/issues/190#issuecomment-8299273611))
+
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 
 ### 4.0.2 Added
