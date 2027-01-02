@@ -556,6 +556,7 @@ function Invoke-WebYtdlAction {
 		.DESCRIPTION
 			自動アップデートが有効なら、設定を変えるだけにします(次に始める処理が、切り替えたyt-dlpを取得するため)。無限一括ダウンロードの実行中も切り替えられます。
 			自動アップデートが無効なら、yt-dlpの更新を、処理として始めます。ほかの処理の実行中は始められないので、設定も変えずに断ります。
+			案内は、更新できたときに消します。更新に失敗したときは、もう一度押せるように残します。
 
 		.PARAMETER Name
 			update(更新する)か、nightly(開発版に切り替える)。
@@ -573,8 +574,9 @@ function Invoke-WebYtdlAction {
 		$problem = Set-WebProposedSetting -Change @(@{ name = $item.name ; label = $item.label ; from = $item.value ; to = 'yt-dlp-nightly' })
 		if ($problem) { return [Ordered]@{ ok = $false ; message = $problem } }
 	}
+	# 更新を始めたときは、更新できたことを確かめてから案内を消す(Update-WebJobState)
 	if ($needUpdate) { Start-WebJob -Name 'ytdlUpdate' | Out-Null }
-	Save-DownloadFailureCount -Count 0
+	else { Save-DownloadFailureCount -Count 0 }
 	$script:webNotice.At = [DateTime]::MinValue
 	return [Ordered]@{ ok = $true ; message = [String]$(if ($needUpdate) { $script:msg.WebYtdlStarted } else { $script:msg.WebYtdlNightly }) }
 }

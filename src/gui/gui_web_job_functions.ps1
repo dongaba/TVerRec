@@ -128,6 +128,11 @@ function Update-WebJobState {
 		Add-WebLog -Text $retryMessage -Type 'Warning'
 		if ($script:webContainer) { Write-Warning $retryMessage }
 	}
+	# yt-dlpを更新できたら、ダウンロードの失敗が続いたときの案内を消す
+	if (($script:webRunning -eq 'ytdlUpdate') -and ($jobState -eq 'Completed') -and !$script:webForceStopRequested) {
+		Save-DownloadFailureCount -Count 0
+		$script:webNotice.At = [DateTime]::MinValue
+	}
 	Remove-Job -Job $job -Force
 	$script:webJob = $null
 	$script:webRunning = ''

@@ -2971,6 +2971,28 @@ Describe 'ダウンロードの失敗が続いたときの案内' {
 		Should -Invoke Start-WebJob -Times 1 -Exactly -ParameterFilter { $Name -eq 'ytdlUpdate' }
 		Should -Invoke Set-WebProposedSetting -Times $change -Exactly
 	}
+	It 'yt-dlpの更新を始めただけでは、案内を消さないこと(<name>)' -ForEach @(@{ name = 'update' }, @{ name = 'nightly' }) {
+		$script:disableUpdateYoutubedl = $true
+		Save-DownloadFailureCount -Count 5
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/ytdl' -Body @{ name = $name }).Status | Should -Be 200
+		Read-DownloadFailureCount | Should -Be 5
+	}
+	It '<name>が<result>で終わったら、続けて失敗した本数は<expected>本になること' -ForEach @(
+		@{ name = 'ytdlUpdate' ; result = '成功' ; fail = $false ; force = $false ; expected = 0 }
+		@{ name = 'ytdlUpdate' ; result = '失敗' ; fail = $true ; force = $false ; expected = 5 }
+		@{ name = 'ytdlUpdate' ; result = '強制停止' ; fail = $false ; force = $true ; expected = 5 }
+		@{ name = 'btnValidate' ; result = '成功' ; fail = $false ; force = $false ; expected = 5 }
+	) {
+		Mock Stop-SleepPrevention {}
+		Save-DownloadFailureCount -Count 5
+		$script:webRunning = $name
+		$script:webForceStopRequested = $force
+		$script:webJob = Start-ThreadJob -ArgumentList $fail -ScriptBlock { if ($args[0]) { throw 'x' } }
+		Wait-Job -Job $script:webJob | Out-Null
+		Update-WebJobState
+		$script:webRunning | Should -Be ''
+		Read-DownloadFailureCount | Should -Be $expected
+	}
 	It '自動アップデートが無効で、ほかの処理の実行中なら、設定も変えずに断ること' {
 		$script:disableUpdateYoutubedl = $true
 		$script:webRunning = 'btnBulk'
