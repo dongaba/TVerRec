@@ -32,6 +32,7 @@
 - Tailscaleでの自分のPCの名前が変わると、「ほかの端末で開く」に、開けない前のURLが出たままになる問題を修正。名前が変わったことを知らせ、ボタンを押すと、新しい名前で開けるように変更 ([#385](https://github.com/dongaba/TVerRec/issues/385))
 - 個別ダウンロードで番組を保存できなかったときに、失敗したことが画面に出ない問題を修正。一括ダウンロードと同じように、終わったあとに保存と失敗の本数を表示し、保存できなかった番組は、番組名を表示して履歴から外すように変更 ([#386](https://github.com/dongaba/TVerRec/issues/386))
 - yt-dlpとffmpegの自動更新に失敗したときに、失敗した理由も表示するように変更 ([#386](https://github.com/dongaba/TVerRec/issues/386))
+- 起動元が終了して取り残されたyt-dlpがあると、ダウンロードの終了を待ち続けて、整合性検証に進まない問題を修正。取り残されたものは、ダウンロード中には数えず、見つけたことをプロセスIDと一緒に表示するように変更 ([#387](https://github.com/dongaba/TVerRec/issues/387)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/349#discussioncomment-21014318))
 
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 
