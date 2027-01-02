@@ -193,6 +193,35 @@ Describe 'gui_web.ps1' {
 		$output.Where({ $_ -cmatch '^(LOOPDUE|ERROR) ' }) | Should -Be @('LOOPDUE True', 'LOOPDUE True', 'ERROR テストを終わります')
 		($output -join "`n") | Should -Not -Match 'TVerRec GUI: http'
 	}
+	It 'コンテナでは、Tailscaleを使うとき(<Tailnet>)は、ほかの端末から開くURLが後に出ることを知らせること' -ForEach @(
+		@{ Tailnet = $true ; Expected = 'WebGuiOpenContainerTailnet' ; Other = 'WebGuiOpenContainer' }
+		@{ Tailnet = $false ; Expected = 'WebGuiOpenContainer' ; Other = 'WebGuiOpenContainerTailnet' }
+	) {
+		Initialize-GuiSandbox -DevFunction @(
+			'function Stop-TestLoop { throw ''テストを終わります'' }'
+			'Set-Alias -Name Invoke-WebPowerOffIfDue -Value Stop-TestLoop -Scope Script'
+			'function Show-TestTailnet { Write-Host ''TAILNET'' }'
+			'Set-Alias -Name Start-WebTailnet -Value Show-TestTailnet -Scope Script'
+			'function Skip-TestLoopStart { }'
+			'Set-Alias -Name Start-WebLoopIfDue -Value Skip-TestLoopStart -Scope Script'
+		)
+		$containerDir = Join-Path $script:appDir 'container-data'
+		New-Item -ItemType Directory -Path $containerDir -Force | Out-Null
+		$location = Get-Location
+		$env:TVERREC_TAILSCALE = $(if ($Tailnet) { '1' } else { $null })
+		try { $output = @(& { try { & (Join-Path $script:appDir 'src/gui/gui_web.ps1') -Port (Get-FreePort) -RemotePort (Get-FreePort) -Container } catch { Write-Output ('ERROR {0}' -f $_) } } *>&1 | ForEach-Object { [String]$_ }) }
+		finally {
+			$env:TVERREC_TAILSCALE = $null
+			Set-Location -LiteralPath $location.Path
+			Remove-Item -LiteralPath $containerDir -Recurse -Force -ErrorAction SilentlyContinue
+		}
+		# 表示の言語は、動かしているパソコンに合わせて変わる
+		$messages = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+		$output.Where({ $_ -cin $messages.'ja-JP'.$Expected, $messages.'en-US'.$Expected }) | Should -HaveCount 1
+		$output.Where({ $_ -cin $messages.'ja-JP'.$Other, $messages.'en-US'.$Other }) | Should -BeNullOrEmpty
+		($output -ccontains 'TAILNET') | Should -Be $Tailnet
+		$output | Should -Contain 'ERROR テストを終わります'
+	}
 }
 
 Describe 'mcp_bridge.ps1 (このPCのAIのアプリとの橋渡し)' -Skip:$IsWindows {

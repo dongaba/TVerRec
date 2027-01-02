@@ -134,7 +134,7 @@ ssh -L 8765:127.0.0.1:8765 ユーザー名@NASのアドレス
 
 1. `docker-compose.yaml`の`environment:`に`TVERREC_TAILSCALE: 1`を足して、`docker compose up -d`を実行します。
 2. `docker compose logs`に出るURLを手元のPCで開いて、Tailscaleにログインします。
-3. もう一度`docker compose logs`を見ると、最後に`?token=`の付いた`https://`のURLが出ます。使いたい端末で開くと、その端末に「操作と設定」が許可されます。
+3. もう一度`docker compose logs`を見ると、最後に`?token=`の付いた`https://`のURLが出ます。使いたい端末で開くと、その端末に「操作と設定」が許可されます。はじめに出る`http://127.0.0.1`のURLは、Dockerを動かしているPCで開くためのものです。
 
 - `?token=`の付いたURLは、ほかの人に見せないでください。
 - HTTPSを使う許可を求められたら、出てきたURLを開いて許可します。
