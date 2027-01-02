@@ -110,6 +110,7 @@ Describe '廃止したファイルの削除' {
 		@{ file = 'src/gui/gui_wpf_functions.ps1' }
 		@{ file = 'resources/b64' }
 		@{ file = 'resources/xaml' }
+		@{ file = 'README.en.md' }
 	) {
 		Test-Path -LiteralPath (Join-Path $script:repoRoot $file) | Should -BeFalse
 		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/functions/update_tverrec.ps1') -Raw

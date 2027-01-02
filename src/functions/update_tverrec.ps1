@@ -667,6 +667,9 @@ foreach ($name in 'beta', 'dev') {
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../win/debug_console.cmd')
 Remove-IfExist -Path (Join-Path $script:scriptRoot '../unix/debug_console.sh')
 
+# 英語のREADMEを、README.mdに統合(v4.0.1→v4.0.2)
+Remove-IfExist -Path (Join-Path $script:scriptRoot '../README.en.md')
+
 # コマンドで使う起動ファイルを、cuiフォルダに移動(v3.4.9→v4.0.0)
 # * 新しい場所にファイルがあるときだけ削除する(移動する前の版を配置したときに、起動ファイルがなくならないようにするため)
 $movedLaunchers = @(
