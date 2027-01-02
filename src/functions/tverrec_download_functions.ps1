@@ -457,6 +457,8 @@ function Invoke-VideoDownload {
 	Format-VideoFileInfo $videoInfo
 	# 番組タイトルが取得できなかった場合はスキップ次の番組へ
 	if (($videoInfo.fileName -eq '.mp4') -or ($videoInfo.fileName -eq '.ts')) { Write-Warning ($script:msg.EpisodeTitleRetrievalFailed) ; return }
+	# 長い名前を切り詰めた結果、別の番組と同じファイル名になるなら、エピソードIDを付けて分ける
+	Resolve-VideoFileNameConflict -VideoInfo $videoInfo
 	# 番組情報のコンソール出力
 	Show-VideoInfo $videoInfo
 	if ($DebugPreference -ne 'SilentlyContinue') { Show-VideoDebugInfo $videoInfo }
@@ -637,7 +639,7 @@ function Format-VideoFileInfo {
 	$fileNameLimit = $script:fileNameLengthMax - 30
 	if ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) {
 		# * 「(前編)」「#3」のような最後の部分だけが違う番組が、同じファイル名にならないように、最後の部分は残す
-		$videoNameTail = if ($videoName -match '(?:[\((【\[][^\((【\[\))】\]]{1,20}[\))】\]]|[前中後][編篇]|(?:#|第|Part|Vol\.?)\s*\d{1,5}[話回]?)$') { $Matches[0] } else { '' }
+		$videoNameTail = if ($videoName -match '(?:[\(\uFF08【\[][^\(\uFF08【\[\)\uFF09】\]]{1,20}[\)\uFF09】\]]|[前中後][編篇]|(?:#|第|Part|Vol\.?)\s*\d{1,5}[話回]?)$') { $Matches[0] } else { '' }
 		if ((Get-FileNameByteCount $videoNameTail) -ge $fileNameLimit) { $videoNameTail = '' }
 		$videoNameHead = $videoName.Substring(0, $videoName.Length - $videoNameTail.Length)
 		$videoName = ('{0}……{1}' -f (Limit-FileNameByteCount -Name $videoNameHead -Limit ($fileNameLimit - (Get-FileNameByteCount $videoNameTail))), $videoNameTail)
@@ -670,6 +672,56 @@ function Format-VideoFileInfo {
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileRelPath' -Value $videoFileRelPath.Replace('\', '/').TrimStart('/')
 
 	Remove-Variable -Name videoName, videoNameHead, videoNameTail, fileNameLimit, seriesDirName, dirNameLimit, videoFileDir, videoFilePath, videoFileRelPath -ErrorAction SilentlyContinue
+}
+
+#----------------------------------------------------------------------
+# 切り詰めたファイル名が、別の番組と同じになるときに、エピソードIDを付ける
+#----------------------------------------------------------------------
+function Resolve-VideoFileNameConflict {
+	<#
+		.SYNOPSIS
+			長い名前を切り詰めたために、履歴にある別の番組と同じファイル名になるときに、ファイル名の最後にエピソードIDを付けます。
+
+		.DESCRIPTION
+			別の番組のファイルを上書きしないためのものです。Format-VideoFileInfoで決めた、fileName、filePath、fileRelPathを書き換えます。
+			エピソードIDと題名の両方が違うときだけ、別の番組とみなします(題名が同じなら、エピソードIDの変更とみなして、名前を変えません)。
+			この番組を、前にエピソードIDの付いた名前で保存していれば、相手の番組が履歴から消えたあとも、同じ名前を使います。
+			履歴から消えた番組とは、比べられません。
+
+		.PARAMETER VideoInfo
+			Format-VideoFileInfoで、ファイル名を決めた番組の情報を指定します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
+	if (!$VideoInfo.fileRelPath) { return }
+	# 切り詰めていない名前は、対象にしない
+	$extension = '.{0}' -f $script:videoContainerFormat
+	$baseName = $VideoInfo.fileName.Substring(0, $VideoInfo.fileName.Length - $extension.Length)
+	if (($baseName -ceq $VideoInfo.fileTitle) -or !$VideoInfo.episodeID) { return }
+	$cutIndex = $baseName.LastIndexOf('……')
+	if ($cutIndex -lt 0) { return }
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$tail = '{0} ({1})' -f $baseName.Substring($cutIndex + 2), $VideoInfo.episodeID
+	$head = Limit-FileNameByteCount -Name $baseName.Substring(0, $cutIndex) -Limit ($script:fileNameLengthMax - 30 - (Get-FileNameByteCount $tail))
+	$newName = '{0}……{1}{2}' -f $head, $tail, $extension
+	$oldRelPath = [String]$VideoInfo.fileRelPath
+	$parentLength = $oldRelPath.Length - $VideoInfo.fileName.Length
+	$newRelPath = $oldRelPath.Substring(0, $parentLength) + $newName
+	$newPath = $VideoInfo.filePath.Substring(0, $VideoInfo.filePath.Length - $VideoInfo.fileName.Length) + $newName
+	$useNewName = $false
+	$ownRecord = Get-LatestHistoryRecord -VideoPage $VideoInfo.episodePageURL
+	if ($ownRecord -and ($ownRecord.videoPath -in $oldRelPath, $newRelPath)) { $useNewName = ($ownRecord.videoPath -eq $newRelPath) }
+	elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $newPath) -PathType Leaf) { $useNewName = $true }
+	else {
+		$useNewName = @(Get-LatestHistoryCached).Where({ $_ -and ($_.videoPath -eq $oldRelPath) -and ($_.videoPage -ne $VideoInfo.episodePageURL) -and ($_.title -cne $VideoInfo.episodeName) }, 'First').Count -ne 0
+	}
+	if (!$useNewName) { return }
+	$VideoInfo.fileName = $newName
+	$VideoInfo.filePath = $newPath
+	$VideoInfo.fileRelPath = $newRelPath
 }
 #endregion ダウンロード関連
 
