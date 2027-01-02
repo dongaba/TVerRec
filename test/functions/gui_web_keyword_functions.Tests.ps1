@@ -11,6 +11,8 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_destination_functions.ps1')
 	$script:msg = (Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw -Encoding UTF8 | ConvertFrom-Json).'ja-JP'
+	# GUI本体(gui_web.ps1)が起動時に設定する値
+	$script:webContainer = $false
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	function script:Set-TestKeywordFile {

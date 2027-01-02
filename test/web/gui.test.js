@@ -1049,8 +1049,11 @@ test('Dockerで動いているときは、使えない機能の説明を出し�
 		saved = route.request().postDataJSON();
 		await route.fulfill({ json: {} });
 	});
+	const isNoteHidden = () => page.evaluate(() => document.getElementById('saveDirContainer').hidden);
+	assert.equal(await isNoteHidden(), true);
 	await page.reload();
 	await page.click('#btnContainer');
+	assert.equal(await isNoteHidden(), false);
 	await page.waitForSelector('#dlgContainer[open]');
 	assert.equal(await page.locator('#containerItems dt').count(), 7);
 	assert.equal(await page.locator('#containerItems :is(dt, dd)').evaluateAll((list) => list.every((item) => item.textContent && !/^Web|^btn/.test(item.textContent))), true);

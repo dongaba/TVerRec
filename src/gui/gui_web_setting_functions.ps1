@@ -151,6 +151,7 @@ function Get-WebSettingDefinition {
 			downloadBaseDir          = 'WebContainerFolder'
 			downloadWorkDir          = 'WebContainerFolder'
 			saveBaseDir              = 'WebContainerFolder'
+			namedSaveDir             = 'WebContainerSaveDir'
 			disableToastNotification = 'WebContainerLocked'
 			guiMinimizeWindow        = 'WebContainerLocked'
 			preventSleep             = 'WebContainerLocked'

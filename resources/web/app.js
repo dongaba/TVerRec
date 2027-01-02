@@ -3523,7 +3523,7 @@ async function loadInit() {
 	$('videoRemote').hidden = !init.canRemote;
 	$('btnMcp').hidden = !init.canMcp;
 	state.isContainer = init.container;
-	$('btnContainer').hidden = $('wizContainer').hidden = !init.container;
+	$('btnContainer').hidden = $('wizContainer').hidden = $('saveDirContainer').hidden = !init.container;
 	// 合言葉で開いた端末からは、端末の許可を変えられない
 	$('connectionRemote').hidden = $('connectionAllow').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
