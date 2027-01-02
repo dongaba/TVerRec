@@ -4,7 +4,7 @@
 
 ### 4.0.3 Changed
 
-- ダウンロードと番組の整合性検証の間も、ほかのアプリが先にCPUを使えるように、yt-dlpとffmpegの優先度を下げて起動するように変更 ([#376](https://github.com/dongaba/TVerRec/issues/376))
+- ダウンロードと番組の整合性検証の間も、ほかのアプリが先にCPUを使えるように、yt-dlpとffmpegの優先度を下げて起動するように変更。設定画面の「処理中もほかのアプリを優先」(`$script:lowerToolPriority`)で、元の動きに戻せる ([#376](https://github.com/dongaba/TVerRec/issues/376))
 
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 

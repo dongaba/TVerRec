@@ -52,7 +52,7 @@ function Get-WebSettingDefinition {
 		Layout         = [Ordered]@{
 			'' = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 			'tabOperation' = @(
-				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog',
+				'enableMultithread', 'multithreadNum', 'disableToastNotification', 'guiMaxExecLogLines', 'guiMinimizeWindow', 'preventSleep', 'lowerToolPriority', 'saveExecLog',
 				'execLogRetentionDays', 'histRetentionPeriod', 'guiStartLoop', 'loopIntervalMin',
 				'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck', 'skipEndedEpisodeInList', 'cleanupDownloadBaseDir',
 				'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile', 'trashRetentionDays', 'moveConflictAction', 'moveDirByGenre', 'deleteSubtitleLessOnMove',
@@ -83,7 +83,7 @@ function Get-WebSettingDefinition {
 			guiMaxExecLogLines       = 'maxExecLogLinesHeader'
 		}
 		TrueFalseItems = @(
-			'enableMultithread', 'disableToastNotification', 'guiMinimizeWindow', 'preventSleep', 'saveExecLog', 'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck',
+			'enableMultithread', 'disableToastNotification', 'guiMinimizeWindow', 'preventSleep', 'lowerToolPriority', 'saveExecLog', 'detailedProgress', 'extractDescTextToList', 'listGenHistoryCheck',
 			'skipEndedEpisodeInList', 'cleanupDownloadBaseDir', 'cleanupSaveBaseDir', 'emptyDownloadBaseDir', 'deleteUnrenamedFile',
 			'deleteSubtitleLessOnMove', 'embedSubtitle', 'saveSubtitleFile', 'embedMetatag', 'embedFileNameAsTitle', 'embedWithoutPageUrl', 'embedThumbnail', 'redownloadWhenSubtitleAdded',
 			'sortVideoBySeries', 'sortVideoByMedia', 'addSeriesIdToDir', 'forceSingleDownload', 'sitemapParseEpisodeOnly', 'downloadWhenEpisodeIdChanged', 'skipRebroadcastEpisode',

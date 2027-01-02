@@ -1681,6 +1681,17 @@ Describe 'Initialize-MinimizedLauncher' -Skip:(-not $IsWindows) {
 }
 
 Describe 'Get-LowPriorityCommand・Set-LowPriority' {
+	BeforeEach { $script:lowerToolPriority = $true }
+	It '設定で「しない」を選ぶと、優先度を下げないこと' {
+		$script:lowerToolPriority = $false
+		$tool = (Get-Process -Id $PID).Path
+		$command = Get-LowPriorityCommand -FilePath $tool -ArgumentList '-i a'
+		$command.FilePath | Should -BeExactly $tool
+		$command.ArgumentList | Should -BeExactly '-i a'
+		$process = [PSCustomObject]@{ PriorityClass = 'Normal' }
+		Set-LowPriority -Process $process
+		$process.PriorityClass | Should -BeExactly 'Normal'
+	}
 	It '優先度を下げて起動し、そこから起動したプロセスにも引き継がれ、引数と終了コードは変わらないこと' -Skip:$IsWindows {
 		$dir = Join-Path $TestDrive '番組 "a" $b'
 		New-Item -ItemType Directory -Path $dir | Out-Null

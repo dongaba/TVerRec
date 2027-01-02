@@ -849,7 +849,7 @@ function Get-LowPriorityCommand {
 			yt-dlpやffmpegが動いている間も、ほかのアプリが先にCPUを使えるように、niceコマンドを通して起動します。
 			ほかに動いているものがなければ、処理の速さはほとんど変わりません。yt-dlpから起動されるffmpegにも引き継がれます。
 			niceは、指定したプログラムに置き換わるので、プロセスIDと終了コードは、直接起動したときと同じです。
-			Windowsと、niceコマンドがない環境では、指定したまま返します(Windowsでは、起動したあとにSet-LowPriorityを使います)。
+			設定(lowerToolPriority)が無効のときと、Windowsと、niceコマンドがない環境では、指定したまま返します(Windowsでは、起動したあとにSet-LowPriorityを使います)。
 
 		.PARAMETER FilePath
 			起動するプログラムのパスを指定します。
@@ -870,7 +870,7 @@ function Get-LowPriorityCommand {
 		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$ArgumentList
 	)
 	# * プログラムがないときは、niceのエラーではなく、これまでどおりの起動の失敗になるように、そのまま返す
-	if ($IsWindows -or !(Test-Path -LiteralPath '/usr/bin/nice' -PathType Leaf) -or !(Test-Path -LiteralPath $FilePath -PathType Leaf)) { return [PSCustomObject]@{ FilePath = $FilePath ; ArgumentList = $ArgumentList } }
+	if (!$script:lowerToolPriority -or $IsWindows -or !(Test-Path -LiteralPath '/usr/bin/nice' -PathType Leaf) -or !(Test-Path -LiteralPath $FilePath -PathType Leaf)) { return [PSCustomObject]@{ FilePath = $FilePath ; ArgumentList = $ArgumentList } }
 	return [PSCustomObject]@{ FilePath = '/usr/bin/nice' ; ArgumentList = ('-n 10 "{0}" {1}' -f ($FilePath -replace '(["\\])', '\$1'), $ArgumentList).Trim() }
 }
 
@@ -884,7 +884,7 @@ function Set-LowPriority {
 
 		.DESCRIPTION
 			このあとに、そのプロセスから起動されるプロセス(yt-dlpから起動されるffmpegなど)にも引き継がれます。
-			Mac・Linuxでは、起動するときに下げるので(Get-LowPriorityCommand)、何もしません。
+			設定(lowerToolPriority)が無効のときは、何もしません。Mac・Linuxでも、起動するときに下げるので(Get-LowPriorityCommand)、何もしません。
 
 		.PARAMETER Process
 			起動したプロセスを指定します。
@@ -895,7 +895,7 @@ function Set-LowPriority {
 	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'yt-dlpとffmpegの起動の処理からのみ呼び出す')]
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][AllowNull()][Object]$Process)
-	if (!$IsWindows -or ($null -eq $Process)) { return }
+	if (!$script:lowerToolPriority -or !$IsWindows -or ($null -eq $Process)) { return }
 	# * すぐに終了したプロセスには設定できない
 	try { $Process.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal }
 	catch { Write-Debug ('PriorityClass unavailable: {0}' -f $_.Exception.Message) }
