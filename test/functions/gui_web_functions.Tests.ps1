@@ -26,6 +26,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_assist_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_library_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_player_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_launcher_functions.ps1')
 	# ダウンロードリストの保存で使う、ファイルのロックと置き換えの関数(本番では、initialize.ps1が読み込む)
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	# リストの番組を履歴に移すときに使う関数
@@ -1057,6 +1058,24 @@ Describe 'コンテナの中で動かすとき' {
 		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeFalse
 		$script:webContainer = $false
 		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeTrue
+	}
+
+	It '起動用のアイコンは、コンテナでは作らず、作れなければ、理由を返すこと' {
+		Set-StrictMode -Version Latest
+		Mock Test-WebDesktopAvailable { $true }
+		Mock New-WebLauncher { 'できない理由' }
+		Mock Get-WebLauncherData { [Ordered]@{ path = '/x/TVerRec' ; exists = $true } }
+		foreach ($method in 'GET', 'POST') { (Invoke-TestWebApi -Method $method -Path '/api/launcher' -Body @{}).Status | Should -Be 403 }
+		Should -Invoke New-WebLauncher -Times 0 -Exactly
+		(Invoke-TestWebApi -Path '/api/init').Data.canLauncher | Should -BeFalse
+		$script:webContainer = $false
+		(Invoke-TestWebApi -Path '/api/init').Data.canLauncher | Should -BeTrue
+		(Invoke-TestWebApi -Path '/api/launcher').Data.exists | Should -BeTrue
+		$answer = Invoke-TestWebApi -Method 'POST' -Path '/api/launcher' -Body @{}
+		$answer.Status | Should -Be 500
+		$answer.Data.error | Should -Be 'できない理由'
+		Mock New-WebLauncher { '' }
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/launcher' -Body @{}).Data.path | Should -Be '/x/TVerRec'
 	}
 
 	It '合言葉を保存し、次の起動でも同じ合言葉を使うこと。壊れていれば、作り直すこと' -Skip:$IsWindows {

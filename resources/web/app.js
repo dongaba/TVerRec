@@ -1198,6 +1198,27 @@ function buildConnect() {
 	]);
 }
 
+// 起動用のアイコンを作る項目。ほかの項目と違って、「保存」を押さなくても、ボタンを押したときに作る
+function buildLauncher() {
+	const os = { windows: 'WebLauncherTextWindows', macos: 'WebLauncherTextMac' }[state.launcherOs] || 'WebLauncherTextLinux';
+	const help = el('div', { className: 'item-help', id: 'help-launcher', hidden: true }, [label(os), label('WebLauncherTextCommon')].map((text) => el('p', { className: 'desc', textContent: text })));
+	const head = el('button', { type: 'button', className: 'item-label', id: 'label-launcher', textContent: label('WebLauncherTitle') });
+	head.setAttribute('aria-expanded', 'false');
+	head.setAttribute('aria-controls', help.id);
+	head.addEventListener('click', () => setHelpOpen(head, help.hidden));
+	const create = el('button', { type: 'button', className: 'btn', id: 'launcherCreate' });
+	const status = el('p', { className: 'desc', id: 'launcherStatus', role: 'status' });
+	const show = (data, key) => { setLabel(create, data.exists ? 'WebLauncherAgain' : 'WebLauncherCreate'); status.textContent = data.exists ? label(key, data.path) : ''; };
+	setLabel(create, 'WebLauncherCreate');
+	create.addEventListener('click', async () => {
+		create.disabled = true;
+		try { show(await api('POST', '/api/launcher', {}), 'WebLauncherDone'); } catch (error) { status.textContent = error.message; }
+		create.disabled = false;
+	});
+	api('GET', '/api/launcher').then((data) => show(data, 'WebLauncherExists')).catch((error) => { status.textContent = error.message; });
+	return el('div', { className: 'item' }, [head, el('div', { className: 'item-value' }, [el('div', { className: 'field' }, create), status, help])]);
+}
+
 // receivedは、TVerのページから受け取った認証情報(あれば、マイページの項目に入れて表示する)
 // returnToは、番組を選ぶ画面から「TVerと連携」を開いたときの、閉じたあとに戻る画面
 async function openSetting(received, returnTo = '') {
@@ -1239,6 +1260,7 @@ async function openSetting(received, returnTo = '') {
 			section.append(el('div', { className: 'item' }, [head, value]));
 		}
 		if (tab.name === 'tabSchedule') section.append(buildSchedule(setting));
+		if (tab.name === '' && state.launcherOs) section.append(buildLauncher());
 		return section;
 	});
 	$('settingItems').replaceChildren(...sections);
@@ -3339,6 +3361,7 @@ async function loadInit() {
 	$('hostName').textContent = init.hostName;
 	$('btnExit').hidden = !init.canExit;
 	state.canPowerOff = init.canPowerOff;
+	state.launcherOs = init.canLauncher ? init.os : '';
 	$('videoRemote').hidden = !init.canRemote;
 	$('btnMcp').hidden = !init.canRemote;
 	// 合言葉で開いた端末からは、端末の許可を変えられない

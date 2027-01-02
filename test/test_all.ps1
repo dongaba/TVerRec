@@ -35,6 +35,7 @@ Invoke-Pester ./test/functions/gui_web_keyword_functions.Tests.ps1 -Output Detai
 Invoke-Pester ./test/functions/gui_web_assist_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_library_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_player_functions.Tests.ps1 -Output Detailed
+Invoke-Pester ./test/functions/gui_web_launcher_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_mcp_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_process_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/gui_web_stats_functions.Tests.ps1 -Output Detailed
