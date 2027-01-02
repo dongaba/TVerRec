@@ -1265,3 +1265,73 @@ Describe 'Invoke-EpisodeDownload' {
 		}
 	}
 }
+
+Describe 'Resolve-VideoFileNameConflict' {
+	BeforeEach {
+		$script:rnSaved = @{}
+		foreach ($item in 'downloadBaseDir', 'sortVideoBySeries', 'fileNameLengthMax', 'videoContainerFormat') { $script:rnSaved[$item] = (Get-Variable -Name $item -Scope Script).Value }
+		$script:downloadBaseDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+		$script:sortVideoBySeries = $true
+		$script:fileNameLengthMax = 255
+		$script:videoContainerFormat = 'mp4'
+		$script:rnHistory = @()
+		Mock Get-LatestHistoryCached { $script:rnHistory }
+		Mock Get-LatestHistoryRecord { $script:rnHistory.Where({ $_.videoPage -eq $VideoPage }, 'First') }
+		function script:New-RnInfo {
+			Param ([String]$Id, [String]$Title)
+			$info = [PSCustomObject]@{ mediaName = 'M' ; seriesName = '番組' ; seasonName = '' ; episodeName = $Title ; broadcastDate = '' ; episodeNum = '01' ; episodeID = $Id ; episodePageURL = "https://tver.jp/episodes/$Id" }
+			Format-VideoFileInfo -VideoInfo $info
+			return $info
+		}
+		function script:Add-RnHistory { Param ($Info) $script:rnHistory += [PSCustomObject]@{ videoPage = $Info.episodePageURL ; title = $Info.episodeName ; videoPath = $Info.fileRelPath } }
+		# 切り詰めると、どちらも同じ名前になる2つの題名
+		$script:rnTitleA = ('長い題名が' * 20) + '東京の巻'
+		$script:rnTitleB = ('長い題名が' * 20) + '大阪の巻'
+	}
+	AfterEach { foreach ($item in $script:rnSaved.Keys) { Set-Variable -Name $item -Scope Script -Value $script:rnSaved[$item] } }
+
+	It '履歴にある別の番組と同じ名前になるなら、エピソードIDを付けた名前にし、長さの上限も守ること' {
+		$first = New-RnInfo -Id 'epaaaaaaa1' -Title $script:rnTitleA
+		Add-RnHistory $first
+		$second = New-RnInfo -Id 'epbbbbbbb2' -Title $script:rnTitleB
+		$second.fileRelPath | Should -BeExactly $first.fileRelPath
+		Resolve-VideoFileNameConflict -VideoInfo $second
+		$second.fileName | Should -BeLike '*…… (epbbbbbbb2).mp4'
+		$second.fileRelPath | Should -BeExactly ('番組/{0}' -f $second.fileName)
+		$second.filePath | Should -BeExactly ('{0}/番組/{1}' -f $script:downloadBaseDir.Replace('\', '/'), $second.fileName)
+		Get-FileNameByteCount $second.fileName | Should -BeLessOrEqual 255
+		# 次の回は、相手が履歴から消えていても、同じ名前になる
+		$script:rnHistory = @()
+		Add-RnHistory $second
+		$again = New-RnInfo -Id 'epbbbbbbb2' -Title $script:rnTitleB
+		Resolve-VideoFileNameConflict -VideoInfo $again
+		$again.fileName | Should -BeExactly $second.fileName
+		# 先に保存した番組の名前は変わらない
+		$script:rnHistory = @() ; Add-RnHistory $first ; Add-RnHistory $second
+		$again = New-RnInfo -Id 'epaaaaaaa1' -Title $script:rnTitleA
+		Resolve-VideoFileNameConflict -VideoInfo $again
+		$again.fileName | Should -BeExactly $first.fileName
+	}
+	It '履歴から消えても、エピソードIDの付いたファイルがあれば、その名前にすること' {
+		Add-RnHistory (New-RnInfo -Id 'epaaaaaaa1' -Title $script:rnTitleA)
+		$saved = New-RnInfo -Id 'epbbbbbbb2' -Title $script:rnTitleB
+		Resolve-VideoFileNameConflict -VideoInfo $saved
+		New-Item -ItemType File -Path $saved.filePath -Force | Out-Null
+		$script:rnHistory = @()
+		$again = New-RnInfo -Id 'epbbbbbbb2' -Title $script:rnTitleB
+		Resolve-VideoFileNameConflict -VideoInfo $again
+		$again.fileName | Should -BeExactly $saved.fileName
+	}
+	It '<Name>は、名前を変えないこと' -ForEach @(
+		@{ Name = '題名が同じで、エピソードIDだけが違う番組' ; Old = 'A' ; New = 'A' }
+		@{ Name = '履歴に同じ名前がない番組' ; Old = '' ; New = 'A' }
+		@{ Name = '切り詰めていない短い名前の番組' ; Old = '短い' ; New = '短い' }
+	) {
+		$titles = @{ 'A' = $script:rnTitleA ; '短い' = '短い題名' }
+		if ($Old) { Add-RnHistory (New-RnInfo -Id 'epaaaaaaa1' -Title $titles[$Old]) ; if ($Old -eq '短い') { $script:rnHistory[0].title = '別の題名' } }
+		$info = New-RnInfo -Id 'epbbbbbbb2' -Title $titles[$New]
+		$before = $info.fileName
+		Resolve-VideoFileNameConflict -VideoInfo $info
+		$info.fileName | Should -BeExactly $before
+	}
+}
