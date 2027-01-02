@@ -631,7 +631,7 @@ function Format-VideoFileInfo {
 	$fileNameLimit = $script:fileNameLengthMax - 30
 	if ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) {
 		# * 「(前編)」「#3」のような最後の部分だけが違う番組が、同じファイル名にならないように、最後の部分は残す
-		$videoNameTail = if ($videoName -match '(?:[\((【\[][^\((【\[\))】\]]{1,20}[\))】\]]|[前中後][編篇]|(?:#|第|Part|Vol\.?)\s*\d{1,5}[話回]?)$') { $Matches[0] } else { '' }
+		$videoNameTail = if ($videoName -match '(?:[\(\uFF08【\[][^\(\uFF08【\[\)\uFF09】\]]{1,20}[\)\uFF09】\]]|[前中後][編篇]|(?:#|第|Part|Vol\.?)\s*\d{1,5}[話回]?)$') { $Matches[0] } else { '' }
 		if ((Get-FileNameByteCount $videoNameTail) -ge $fileNameLimit) { $videoNameTail = '' }
 		$videoNameHead = $videoName.Substring(0, $videoName.Length - $videoNameTail.Length)
 		$videoName = ('{0}……{1}' -f (Limit-FileNameByteCount -Name $videoNameHead -Limit ($fileNameLimit - (Get-FileNameByteCount $videoNameTail))), $videoNameTail)

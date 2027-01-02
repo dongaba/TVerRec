@@ -1,5 +1,11 @@
 # Change Log
 
+## [4.0.3](https://github.com/dongaba/TVerRec/releases/tag/v4.0.3)
+
+### 4.0.3 Fixed
+
+- 長い番組名で、最後の全角のかっこ(「（前編）」「（後編）」など)の中だけが違うと、同じファイル名になる問題を修正。v4.0.2の修正では、半角のかっこだけに対応していた
+
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 
 ### 4.0.2 Added

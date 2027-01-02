@@ -607,7 +607,7 @@ Describe 'Format-VideoFileInfo(ファイル名の組み立てと長さ制限)' {
 		$videoInfo.fileName | Should -BeExactly ('{0} 2026年04月02日放送 Ep01.mp4' -f $name)
 	}
 	It '最後の部分だけが違う長い題名(<First>と<Second>)が、切り詰めても、別のファイル名になること' -ForEach @(
-		@{ First = '(前編)' ; Second = '(後編)' }, @{ First = '【前編】' ; Second = '【後編】' }, @{ First = '前編' ; Second = '後編' }, @{ First = '#1' ; Second = '#2' }, @{ First = '第1話' ; Second = '第2話' }
+		@{ First = '(前編)' ; Second = '(後編)' }, @{ First = "`u{FF08}前編`u{FF09}" ; Second = "`u{FF08}後編`u{FF09}" }, @{ First = "`u{FF08}1`u{FF09}" ; Second = "`u{FF08}2`u{FF09}" }, @{ First = '【前編】' ; Second = '【後編】' }, @{ First = '前編' ; Second = '後編' }, @{ First = '#1' ; Second = '#2' }, @{ First = '第1話' ; Second = '第2話' }
 	) {
 		$names = foreach ($part in $First, $Second) {
 			$videoInfo = [PSCustomObject]@{ mediaName = 'Media' ; seriesName = 'S' ; seasonName = '' ; episodeName = (('長い題名' * 20) + $part) ; broadcastDate = '' ; episodeNum = '01' }
