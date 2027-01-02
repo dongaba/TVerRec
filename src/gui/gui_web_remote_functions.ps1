@@ -300,7 +300,7 @@ function Start-WebRemote {
 	Param (
 		[Parameter(Mandatory = $true)][Int]$Port,
 		[Parameter(Mandatory = $true)][Int]$TargetPort,
-		[Parameter(Mandatory = $false)][String]$TokenPath = ((Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'remote-$1.txt')
+		[Parameter(Mandatory = $false)][String]$TokenPath = $(if ($script:webContainer) { Join-Path $script:containerDir 'remote_token.txt' } else { (Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'remote-$1.txt' })
 	)
 	$script:webRemotePort = $Port
 	$script:webRemoteTargetPort = $TargetPort

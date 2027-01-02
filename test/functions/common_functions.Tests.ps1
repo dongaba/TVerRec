@@ -1494,6 +1494,15 @@ Describe '直し方つきのエラー' {
 			foreach ($lang in $langs.PSObject.Properties) { $lang.Value.$key | Should -Not -BeNullOrEmpty -Because ('{0} {1}' -f $lang.Name, $key) }
 		}
 	}
+	It 'キーワードがないときの直し方に、画面のボタンと同じ名前が書かれていること' {
+		$langs = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../resources/lang/messages.json') -Raw | ConvertFrom-Json
+		foreach ($lang in $langs.PSObject.Properties) {
+			$label = $lang.Value.btnKeywordOpen -replace '^\S+\s+', ''
+			$lang.Value.FixKeywordListEmpty | Should -Match ([Regex]::Escape($label)) -Because $lang.Name
+			# 自動で始めたループ実行は、終わらずにやり直すので、終わるとは書かない
+			$lang.Value.KeywordListEmpty | Should -Not -Match '終了|Stopping' -Because $lang.Name
+		}
+	}
 }
 
 Describe 'Move-TempFileOver' {
@@ -1678,4 +1687,44 @@ Describe 'Initialize-MinimizedLauncher' -Skip:(-not $IsWindows) {
 		Initialize-MinimizedLauncher | Should -BeTrue
 		Should -Invoke Add-Type -Times 0 -Exactly
 	}
+}
+
+Describe 'Get-LowPriorityCommand・Set-LowPriority' {
+	BeforeEach { $script:lowerToolPriority = $true }
+	It '設定で「しない」を選ぶと、優先度を下げないこと' {
+		$script:lowerToolPriority = $false
+		$tool = (Get-Process -Id $PID).Path
+		$command = Get-LowPriorityCommand -FilePath $tool -ArgumentList '-i a'
+		$command.FilePath | Should -BeExactly $tool
+		$command.ArgumentList | Should -BeExactly '-i a'
+		$process = [PSCustomObject]@{ PriorityClass = 'Normal' }
+		Set-LowPriority -Process $process
+		$process.PriorityClass | Should -BeExactly 'Normal'
+	}
+	It '優先度を下げて起動し、そこから起動したプロセスにも引き継がれ、引数と終了コードは変わらないこと' -Skip:$IsWindows {
+		$dir = Join-Path $TestDrive '番組 "a" $b'
+		New-Item -ItemType Directory -Path $dir | Out-Null
+		$file = Join-Path $dir 'tool.sh'
+		[IO.File]::WriteAllText($file, "#!/bin/sh`necho `"`$1`"`nsh -c 'echo `$(ps -o nice= -p `$`$)'`nexit 7`n")
+		& chmod +x $file
+		$command = Get-LowPriorityCommand -FilePath $file -ArgumentList '"x y"'
+		$out = Join-Path $TestDrive 'out.txt'
+		$process = Start-Process -FilePath $command.FilePath -ArgumentList $command.ArgumentList -RedirectStandardOutput $out -Wait -PassThru
+		$process.Handle | Out-Null
+		$process.ExitCode | Should -Be 7
+		# * Macの「nice」は、引数なしでは今の値を返さないので、psで調べる
+		$base = [Int]([String](& ps -o nice= -p $PID)).Trim()
+		Get-Content -LiteralPath $out | Should -Be @('x y', [String][Math]::Min($base + 10, 19))
+	}
+	It 'プログラムがないときは、指定したまま返すこと' {
+		$command = Get-LowPriorityCommand -FilePath 'no-such-tool' -ArgumentList '-i a'
+		$command.FilePath | Should -BeExactly 'no-such-tool'
+		$command.ArgumentList | Should -BeExactly '-i a'
+	}
+	It 'Windowsでは、起動したあとに、優先度を下げること' -Skip:(-not $IsWindows) {
+		$process = Start-Process -FilePath 'ping.exe' -ArgumentList '-n 30 127.0.0.1' -PassThru -WindowStyle Hidden
+		try { Set-LowPriority -Process $process ; $process.Refresh() ; $process.PriorityClass | Should -Be 'BelowNormal' }
+		finally { $process.Kill() }
+	}
+	It 'プロセスがなくても、例外にならないこと' { { Set-LowPriority -Process $null } | Should -Not -Throw }
 }

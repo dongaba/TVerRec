@@ -259,9 +259,11 @@ function Start-YtdlProcess {
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][String]$ArgumentString)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# ほかのアプリの動作が遅くならないように、優先度を下げて起動する
+	$command = Get-LowPriorityCommand -FilePath $script:ytdlPath -ArgumentList $ArgumentString
 	$startProcessParams = @{
-		FilePath     = $script:ytdlPath
-		ArgumentList = $ArgumentString
+		FilePath     = $command.FilePath
+		ArgumentList = $command.ArgumentList
 		PassThru     = $true
 	}
 	$startCommand = 'Start-Process'
@@ -288,6 +290,7 @@ function Start-YtdlProcess {
 		try {
 			# youtube-dl プロセスを起動
 			$ytdlProcess = & $startCommand @startProcessParams
+			Set-LowPriority -Process $ytdlProcess
 			$processId = $ytdlProcess.Id
 			$ytdlProcess.Handle | Out-Null
 			Write-Debug ('youtube-dl Process ID: {0}' -f $processId)
@@ -333,6 +336,7 @@ function Start-YtdlProcess {
 	} else {
 		try {
 			$ytdlProcess = & $startCommand @startProcessParams
+			Set-LowPriority -Process $ytdlProcess
 			$processId = $ytdlProcess.Id
 			$ytdlProcess.Handle | Out-Null
 			Write-Debug ('youtube-dl Process ID: {0}' -f $processId)
@@ -480,6 +484,90 @@ function Invoke-NonTverYtdl {
 }
 
 #----------------------------------------------------------------------
+# 起動元のプロセスが終了しているかの判定
+#----------------------------------------------------------------------
+function Test-OrphanParent {
+	<#
+		.SYNOPSIS
+			プロセスの起動元が、すでに終了しているときに、$trueを返します。
+
+		.DESCRIPTION
+			macOS・Linuxでは、起動元が終了すると、親がinit(番号は1。Linuxでは、利用者ごとのsystemdのこともある)に替わります。
+			Windowsでは、親の番号は替わらないので、その番号のプロセスがないか、あとから始まった別のプロセスになっているかを調べます。
+
+		.PARAMETER Id
+			調べるプロセスのIDを指定します。
+
+		.PARAMETER ParentId
+			調べるプロセスの、親のIDを指定します。
+
+		.OUTPUTS
+			[Bool]
+			起動元が終了していれば$true。
+
+		.EXAMPLE
+			Test-OrphanParent -Id 1234 -ParentId 1
+	#>
+	[OutputType([Bool])]
+	Param (
+		[Parameter(Mandatory = $true)][Int]$Id,
+		[Parameter(Mandatory = $true)][Int]$ParentId
+	)
+	# * コンテナの中では、TVerRecの番号が1になることがある
+	if ($ParentId -eq $PID) { return $false }
+	$parentProcess = Get-Process -Id $ParentId -ErrorAction Ignore
+	if ($IsWindows) {
+		if (!$parentProcess) { return $true }
+		try { return ($parentProcess.StartTime -gt (Get-Process -Id $Id -ErrorAction Stop).StartTime) }
+		catch { return $false }	# 始まった時刻を調べられなければ、これまでどおり数える
+	}
+	if (!$parentProcess) { return $true }
+	if ($parentProcess.ProcessName -eq 'pwsh') { return $false }
+	return ($ParentId -eq 1) -or ($IsLinux -and ($parentProcess.ProcessName -in 'systemd', 'init'))
+}
+
+#----------------------------------------------------------------------
+# 取り残されたプロセスを除く
+#----------------------------------------------------------------------
+function Select-NonOrphanProcess {
+	<#
+		.SYNOPSIS
+			プロセスの一覧から、起動元が終了して取り残されたものと、その子を除いて返します。
+
+		.DESCRIPTION
+			ダウンロード中にTVerRecが終了すると、yt-dlpだけが残り、いつまでも終わらないことがあります。
+			それを待ち続けないように、ダウンロード中のプロセスから除きます。
+			見つけたことは、プロセスIDを添えて、1つにつき1回だけ知らせます。
+
+		.PARAMETER Entry
+			プロセスの一覧(Id、ParentId)を指定します。
+
+		.PARAMETER ToolName
+			知らせるときに使う、ツールの名前を指定します。
+
+		.OUTPUTS
+			[PSCustomObject[]]
+			取り残されたものを除いた一覧。
+	#>
+	[OutputType([PSCustomObject[]])]
+	Param (
+		[Parameter(Mandatory = $true)][AllowEmptyCollection()][PSCustomObject[]]$Entry,
+		[Parameter(Mandatory = $true)][String]$ToolName
+	)
+	$ids = @($Entry.ForEach({ $_.Id }))
+	# Pythonを内蔵したyt-dlpは、親子の2プロセスになる。子は、親と同じ扱いにする
+	$orphanRootIds = @($Entry.Where({ ($_.ParentId -notin $ids) -and (Test-OrphanParent -Id $_.Id -ParentId $_.ParentId) }).ForEach({ $_.Id }))
+	if ($orphanRootIds.Count -eq 0) { return $Entry }
+	if (!(Test-Path -Path 'Variable:Script:reportedOrphanIds')) { $script:reportedOrphanIds = @() }
+	$newIds = @($orphanRootIds.Where({ $_ -notin $script:reportedOrphanIds }))
+	if ($newIds.Count -gt 0) {
+		$script:reportedOrphanIds += $newIds
+		Write-Warning ($script:msg.OrphanProcessFound -f $ToolName, $newIds.Count, ($newIds -join ', '))
+	}
+	return $Entry.Where({ ($_.Id -notin $orphanRootIds) -and ($_.ParentId -notin $orphanRootIds) })
+}
+
+#----------------------------------------------------------------------
 # 実行ファイルのパスごとのプロセス数を取得
 #----------------------------------------------------------------------
 function Get-ProcessCountByPath {
@@ -492,7 +580,7 @@ function Get-ProcessCountByPath {
 			TVerRec以外が起動している同名のプロセス(別途起動したyt-dlpやffmpegなど)を数えないために使用します。
 			Windows: Get-Processの結果のPathが一致するものを数えます。
 			Linux: /proc/<PID>/cmdlineのコマンドラインを参照します。(psコマンドが無い環境でも動作)
-			macOS: ps -axo args= のコマンドラインを参照します。
+			macOS: psコマンドで、コマンドラインを参照します。
 			コマンドラインの先頭が実行ファイルのパスであるものだけを数え、
 			他のプロセスの引数にパスが含まれているだけのものは数えません。
 
@@ -503,6 +591,9 @@ function Get-ProcessCountByPath {
 			指定すると、`python3 <Path>`のようにインタープリタ経由で起動されたプロセスも数えます。
 			yt-dlpのようにPythonスクリプトとして実行される場合に使用します。
 
+		.PARAMETER ExcludeOrphan
+			指定すると、起動元が終了して取り残されたプロセスは数えず、見つけたことを知らせます。
+
 		.OUTPUTS
 			[Int]
 			該当するプロセスの数。取得できない場合は0。
@@ -510,36 +601,47 @@ function Get-ProcessCountByPath {
 	[OutputType([Int])]
 	Param (
 		[Parameter(Mandatory = $true)][String]$Path,
-		[Switch]$AllowInterpreter
+		[Switch]$AllowInterpreter,
+		[Switch]$ExcludeOrphan
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	try {
 		$fullPath = [IO.Path]::GetFullPath($Path)
 		$processName = [IO.Path]::GetFileNameWithoutExtension($fullPath)
 		if ($IsWindows) {
-			return @(Get-Process -ErrorAction Ignore -Name $processName).Where({ $_.Path -and [String]::Equals($_.Path, $fullPath, [StringComparison]::OrdinalIgnoreCase) }).Count	# * @()で囲まないとプロセスが0/1個のときStrictModeで例外になる
+			$processes = @(Get-Process -ErrorAction Ignore -Name $processName).Where({ $_.Path -and [String]::Equals($_.Path, $fullPath, [StringComparison]::OrdinalIgnoreCase) })	# * @()で囲まないとプロセスが0/1個のときStrictModeで例外になる
+			if (!$ExcludeOrphan) { return $processes.Count }
+			# * 起動元が終了していると、Parentは$nullになる。0は実際にある番号(Idle)なので、ない番号にしておく
+			$entries = @(foreach ($process in $processes) { $parentProcess = $process.Parent ; [PSCustomObject]@{ Id = $process.Id ; ParentId = $(if ($parentProcess) { $parentProcess.Id } else { -1 }) } })
+			return @(Select-NonOrphanProcess -Entry $entries -ToolName $processName).Count
 		}
 		if ($IsLinux) {
-			$cmdLines = foreach ($procDir in [IO.Directory]::GetDirectories('/proc')) {
+			$processLines = foreach ($procDir in [IO.Directory]::GetDirectories('/proc')) {
 				if ([IO.Path]::GetFileName($procDir) -notmatch '^\d+$') { continue }
-				try { [IO.File]::ReadAllText((Join-Path $procDir 'cmdline')).Replace([Char]0, ' ').TrimEnd() } catch { continue }	# * 取得中に終了したプロセスは無視する
+				# statは「ID (名前) 状態 親のID …」。名前には空白やかっこが入ることがあるので、最後の「)」より後ろを読む
+				try {
+					$stat = [IO.File]::ReadAllText((Join-Path $procDir 'stat'))
+					'{0} {1} {2}' -f [IO.Path]::GetFileName($procDir), ($stat.Substring($stat.LastIndexOf(')') + 1).Trim() -split '\s+')[1], [IO.File]::ReadAllText((Join-Path $procDir 'cmdline')).Replace([Char]0, ' ').TrimEnd()
+				} catch { continue }	# * 取得中に終了したプロセスは無視する
 			}
 		} elseif ($IsMacOS) {
-			$cmdLines = & ps -axo 'args=' 2>$null
+			$processLines = & ps -ax -o 'pid=' -o 'ppid=' -o 'args=' 2>$null
 		} else {
 			Write-Debug ($script:msg.GetDownloadProcNumFailed)
 			return 0
 		}
 		$candidates = @($Path, $fullPath | Select-Object -Unique)
-		$count = 0
-		foreach ($cmdLine in @($cmdLines)) {
-			if (!$cmdLine) { continue }
-			foreach ($candidate in $candidates) {
-				if ($cmdLine -ceq $candidate -or $cmdLine.StartsWith($candidate + ' ', [StringComparison]::Ordinal)) { $count++ ; break }
-				if ($AllowInterpreter -and $cmdLine -match ('^\S*python\S*\s+{0}(\s|$)' -f [RegEx]::Escape($candidate))) { $count++ ; break }
-			}
-		}
-		return $count
+		$entries = @(foreach ($processLine in @($processLines)) {
+				if ([String]$processLine -notmatch '^\s*(\d+)\s+(\d+)\s(.+)$') { continue }
+				$entry = [PSCustomObject]@{ Id = [Int]$Matches[1] ; ParentId = [Int]$Matches[2] }
+				$cmdLine = $Matches[3]
+				foreach ($candidate in $candidates) {
+					if ($cmdLine -ceq $candidate -or $cmdLine.StartsWith($candidate + ' ', [StringComparison]::Ordinal)) { $entry ; break }
+					if ($AllowInterpreter -and $cmdLine -match ('^\S*python\S*\s+{0}(\s|$)' -f [RegEx]::Escape($candidate))) { $entry ; break }
+				}
+			})
+		if ($ExcludeOrphan) { $entries = @(Select-NonOrphanProcess -Entry $entries -ToolName $processName) }
+		return $entries.Count
 	} catch { Write-Debug ($script:msg.GetDownloadProcNumFailed) ; return 0 }
 }
 
@@ -554,6 +656,7 @@ function Get-YtdlProcessCount {
 		.DESCRIPTION
 			現在実行中のyoutube-dlプロセスの数を取得します。
 			TVerRecが使用する実行ファイル(`$script:ytdlPath`)から起動されたプロセスだけを数えます。
+			起動元が終了して取り残されたプロセスは、いつまでも終わらないことがあるため、数えません。
 
 		.OUTPUTS
 			[Int]
@@ -568,7 +671,7 @@ function Get-YtdlProcessCount {
 	Param ()
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	try {
-		$count = Get-ProcessCountByPath -Path $script:ytdlPath -AllowInterpreter
+		$count = Get-ProcessCountByPath -Path $script:ytdlPath -AllowInterpreter -ExcludeOrphan
 		# * Pythonを内蔵したyt-dlp(Windowsでは常に)は、1回の実行で2プロセス(親子)になる
 		if ($IsWindows -or ($count -gt 0 -and (Test-YtdlStandalone -Path $script:ytdlPath))) { return [Int][Math]::Round($count / 2, [MidpointRounding]::AwayFromZero) }
 		return $count

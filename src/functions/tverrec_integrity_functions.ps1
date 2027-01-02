@@ -60,27 +60,35 @@ function Invoke-FFmpegProcess {
 		[String]$ExecName
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# ほかのアプリの動作が遅くならないように、優先度を下げて起動する
+	$command = Get-LowPriorityCommand -FilePath $FilePath -ArgumentList $FfmpegArgs
 	$commonParams = @{
-		FilePath              = $FilePath
-		ArgumentList          = $FfmpegArgs
+		FilePath              = $command.FilePath
+		ArgumentList          = $command.ArgumentList
 		PassThru              = $true
 		RedirectStandardError = $script:ffmpegErrorLogPath
-		Wait                  = $true
 	}
 	Invoke-StatisticsCheck -Operation 'validate'
 	if ($IsWindows) { $commonParams.WindowStyle = $script:windowShowStyle }
-	else { $commonParams.RedirectStandardOutput = '/dev/null' }
+	else {
+		$commonParams.RedirectStandardOutput = '/dev/null'
+		$commonParams.Wait = $true
+	}
 	try {
 		# プロセスの開始
 		if ($IsWindows -and ($script:windowShowStyle -eq 'Minimized')) {
 			# * Start-Processで最小化すると、入力中のウィンドウからフォーカスが移るため、アクティブにしないで起動する
 			$process = Start-MinimizedProcess -FilePath $FilePath -ArgumentList $FfmpegArgs -RedirectStandardError $script:ffmpegErrorLogPath
+			Set-LowPriority -Process $process
 			# * 引数なしのWaitForExit()は、終了するまで中断(Ctrl+Cや、GUIの強制停止)を受け付けないため、区切りながら待つ
 			do { $exited = $process.WaitForExit(500) } until ($exited)
 		} else {
 			$process = Start-Process @commonParams
 			$process.Handle | Out-Null  # プロセスハンドルをキャッシュ。PS7.4.0の終了コードを捕捉しないバグのために必要
-			$process.WaitForExit()
+			# * 優先度は起動したあとに下げるので、Windowsでは、Start-ProcessのWaitを使わずに、ここで待つ
+			Set-LowPriority -Process $process
+			if ($IsWindows) { do { $exited = $process.WaitForExit(500) } until ($exited) }
+			$process.WaitForExit() | Out-Null
 		}
 	} catch { Write-Warning ($script:msg.ExecFailed -f $ExecName) ; return }
 	return $process.ExitCode

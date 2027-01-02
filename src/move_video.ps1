@@ -9,6 +9,7 @@
 
 	.DESCRIPTION
 		ダウンロードした番組を指定の保存先ディレクトリに移動し、空のディレクトリを削除します。
+		保存先($script:namedSaveDir)を選んだキーワードの番組は、先に、その保存先に移動します。
 		以下の処理を順番に実行します：
 		1. 移動先ディレクトリの一覧取得
 		2. ダウンロードディレクトリの一覧取得
@@ -83,20 +84,33 @@ Suspend-Process
 
 #======================================================================
 # 1/3移動先ディレクトリを起点として、配下のディレクトリを取得
-Write-Output ('')
-Write-Output ($script:msg.MediumBoldBorder)
-if ($script:saveBaseDir) { Write-Output ($script:msg.ListUpDestinationDirs) }
-else { Write-Output ($script:msg.MoveVideosSkipped) }
-
+$namedSaveDirs = @(@(Get-NamedSaveDir).ForEach({ $_.Path }))
 $toastShowParams = @{
 	Text1      = $script:msg.MoveVideos
-	Text2      = if ($script:saveBaseDir) { $script:msg.MoveVideosStep1 } else { $script:msg.MoveVideosSkipped }
+	Text2      = if ($script:saveBaseDir -or $namedSaveDirs) { $script:msg.MoveVideosStep1 } else { $script:msg.MoveVideosSkipped }
 	WorkDetail = ''
 	Tag        = $script:appName
 	Silent     = $false
 	Group      = 'Move'
 }
 Show-ProgressToast @toastShowParams
+
+# 保存先を選んだキーワードの番組を、その保存先に移動
+# * 保存先に接続できないなどで残した番組は、いつもの移動先に移動しないように覚えておく
+$heldPaths = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::OrdinalIgnoreCase)
+if ($namedSaveDirs) {
+	Write-Output ('')
+	Write-Output ($script:msg.MediumBoldBorder)
+	Write-Output ($script:msg.MovingVideosToNamedDir)
+	Move-VideoToNamedDir -HeldPath $heldPaths
+}
+
+if ($script:saveBaseDir -or !$namedSaveDirs) {
+	Write-Output ('')
+	Write-Output ($script:msg.MediumBoldBorder)
+	if ($script:saveBaseDir) { Write-Output ($script:msg.ListUpDestinationDirs) }
+	else { Write-Output ($script:msg.MoveVideosSkipped) }
+}
 
 #----------------------------------------------------------------------
 # プラットフォームに応じたディレクトリ一覧を取得
@@ -156,6 +170,8 @@ if ($script:saveBaseDir) {
 	Write-Output ($script:msg.MediumBoldBorder)
 	Write-Output ($script:msg.ListUpSourceDirs)
 	$moveFromFiles = @(Get-ChildItem -LiteralPath $script:downloadBaseDir -Include @('*.mp4', '*.ts') -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { !(Test-TrashPath -Path $_.FullName) })
+	# * 保存先がダウンロード先の中にあるときに、移動済みの番組を、いつもの移動先に移動しない
+	if ($namedSaveDirs) { $moveFromFiles = @($moveFromFiles.Where({ !(Test-PathInDirectory -Path $_.FullName -Directory $namedSaveDirs) })) }
 	$moveFromPathsHash = Group-DirectoryPathByLeaf -Path @($moveFromFiles.ForEach({ $_.Directory.FullName }))
 }
 
@@ -219,12 +235,10 @@ if ($moveDirs) {
 			if ((Test-Path -LiteralPath $moveFromPath) -and (Test-Path -LiteralPath $moveToPath)) {
 				Write-Output ('　{0}\* -> {1}' -f $moveFromPath, $moveToPath)
 				foreach ($moveFile in $moveGroup.Files) {
+					if ($heldPaths.Contains($moveFile.FullName)) { continue }
 					try {
 						$moveResult = Move-VideoFileToDestination -Path $moveFile.FullName -DestinationDir $moveToPath -ConflictAction $script:moveConflictAction -DeleteSubtitleLess:([Boolean]$script:deleteSubtitleLessOnMove)
-						if ($moveResult.Result -eq 'Skipped') { Write-Warning ($script:msg.MoveFileSkipped -f $moveFile.Name) }
-						elseif ($moveResult.Result -eq 'SubtitleKept') { Write-Warning ($script:msg.MoveFileSubtitleKept -f $moveFile.Name) }
-						elseif ($moveResult.Result -eq 'SubtitleDiscarded') { Write-Output ($script:msg.MoveFileSubtitleDiscarded -f $moveFile.Name) }
-						elseif ($moveResult.Result -eq 'Renamed') { Write-Output ($script:msg.MoveFileRenamed -f $moveFile.Name, (Split-Path -Leaf $moveResult.Destination)) }
+						Show-MoveResult -Result $moveResult -Name $moveFile.Name
 					} catch { Write-Warning ($script:msg.MoveFileFailed -f $moveFile.FullName) }
 				}
 			} else { Write-Warning ($script:msg.MoveFileNotAccessible -f $moveFromPath) }
@@ -254,7 +268,7 @@ $toastUpdateParams = @{
 }
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, moveToPathsHash, moveFromPathsHash, moveDirs, moveDir, dirName, totalStartTime, dirNum, dirTotal, dir, minRemaining, progressRate, toastUpdateParams, targetFolderName, moveFromPath, moveToPath, moveFromPaths, moveToPaths, moveFromFiles, saveBaseDirs, moveGenreRules, moveGroups, moveGroup, moveFile, moveResult -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, moveToPathsHash, moveFromPathsHash, moveDirs, moveDir, dirName, totalStartTime, dirNum, dirTotal, dir, minRemaining, progressRate, toastUpdateParams, targetFolderName, moveFromPath, moveToPath, moveFromPaths, moveToPaths, moveFromFiles, saveBaseDirs, moveGenreRules, moveGroups, moveGroup, moveFile, moveResult, namedSaveDirs, heldPaths -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 

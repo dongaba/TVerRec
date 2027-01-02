@@ -94,8 +94,8 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebTabMain: 'download', WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', WebVodOpen: 'history', WebNetflixLink: 'external', WebPrimeLink: 'external', WebVodFile: 'folder', WebVodSave: 'check', WebVodUndo: 'undo', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
-	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
+	WebTabMain: 'download', WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', McpLmStudioAdd: 'external', WebVodOpen: 'history', WebNetflixLink: 'external', WebPrimeLink: 'external', WebVodFile: 'folder', WebVodSave: 'check', WebVodUndo: 'undo', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
+	btnWiki: 'book', WebWizardOpen: 'guide', WebContainerOpen: 'info', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save', WebSettingExpandAll: 'expand-all', WebSettingCollapseAll: 'collapse-all',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
@@ -526,7 +526,7 @@ async function openFolder(target) {
 	try {
 		const data = await api('POST', '/api/open', { target });
 		// このPCの画面で開けなかったときは、フォルダの場所を表示する
-		if (!data.opened) showMessage(`${label(data.error ? 'WebFolderOpenFailed' : 'WebFolderLocation')}\n${data.paths.join('\n')}`);
+		if (!data.opened) showMessage([label(data.error ? 'WebFolderOpenFailed' : 'WebFolderLocation'), ...data.paths, ...(state.isContainer ? ['', label('WebContainerFolder')] : [])].join('\n'));
 	} catch (error) { showMessage(error.message); }
 }
 
@@ -592,7 +592,7 @@ async function openFile(name) {
 // ---------------------------------------------------------------- 表で開くファイル(ダウンロードリスト、ダウンロード履歴)
 // 先に表示する列(ここに無い列は、ファイルの順で後ろに続ける)。列の名前は、ファイルの見出しのまま表示する
 const TABLE_COLUMNS = {
-	btnListOpen: ['seriesName', 'seasonName', 'episodeNo', 'episodeName', 'media', 'broadcastDate', 'endTime', 'keyword', 'ignoreWord', 'descriptionText', 'provider', 'episodeID'],
+	btnListOpen: ['seriesName', 'seasonName', 'episodeNo', 'episodeName', 'media', 'broadcastDate', 'endTime', 'keyword', 'destination', 'ignoreWord', 'descriptionText', 'provider', 'episodeID'],
 	btnHistoryOpen: ['downloadDate', 'series', 'season', 'title', 'media', 'broadcastDate', 'videoValidated', 'subtitle', 'genre', 'videoDir', 'videoName', 'videoPath'],
 };
 // 行は、スクロールに合わせて、この数ずつ表に足す(履歴は数万行になることがある)
@@ -1013,6 +1013,8 @@ function buildField(item) {
 		markExpression();
 	}
 	input.dataset.setting = item.name;
+	// Dockerでは使えない項目。値は変えられないが、保存しても、いまの値のまま残る
+	if (item.locked) for (const control of [input, ...field.querySelectorAll('input')]) control.disabled = true;
 	field.append(input);
 	// 認証情報は、画面を見られても読めないように伏せる。passwordの欄にすると、ブラウザーがパスワードとして保存しようとするので、見た目だけを変える
 	if (item.secret) {
@@ -1198,6 +1200,27 @@ function buildConnect() {
 	]);
 }
 
+// 起動用のアイコンを作る項目。ほかの項目と違って、「保存」を押さなくても、ボタンを押したときに作る
+function buildLauncher() {
+	const os = { windows: 'WebLauncherTextWindows', macos: 'WebLauncherTextMac' }[state.launcherOs] || 'WebLauncherTextLinux';
+	const help = el('div', { className: 'item-help', id: 'help-launcher', hidden: true }, [label(os), label('WebLauncherTextCommon')].map((text) => el('p', { className: 'desc', textContent: text })));
+	const head = el('button', { type: 'button', className: 'item-label', id: 'label-launcher', textContent: label('WebLauncherTitle') });
+	head.setAttribute('aria-expanded', 'false');
+	head.setAttribute('aria-controls', help.id);
+	head.addEventListener('click', () => setHelpOpen(head, help.hidden));
+	const create = el('button', { type: 'button', className: 'btn', id: 'launcherCreate' });
+	const status = el('p', { className: 'desc', id: 'launcherStatus', role: 'status' });
+	const show = (data, key) => { setLabel(create, data.exists ? 'WebLauncherAgain' : 'WebLauncherCreate'); status.textContent = data.exists ? label(key, data.path) : ''; };
+	setLabel(create, 'WebLauncherCreate');
+	create.addEventListener('click', async () => {
+		create.disabled = true;
+		try { show(await api('POST', '/api/launcher', {}), 'WebLauncherDone'); } catch (error) { status.textContent = error.message; }
+		create.disabled = false;
+	});
+	api('GET', '/api/launcher').then((data) => show(data, 'WebLauncherExists')).catch((error) => { status.textContent = error.message; });
+	return el('div', { className: 'item' }, [head, el('div', { className: 'item-value' }, [el('div', { className: 'field' }, create), status, help])]);
+}
+
 // receivedは、TVerのページから受け取った認証情報(あれば、マイページの項目に入れて表示する)
 // returnToは、番組を選ぶ画面から「TVerと連携」を開いたときの、閉じたあとに戻る画面
 async function openSetting(received, returnTo = '') {
@@ -1230,6 +1253,8 @@ async function openSetting(received, returnTo = '') {
 			input.setAttribute('aria-labelledby', head.id);
 			input.setAttribute('aria-describedby', help.id);
 			const value = el('div', { className: 'item-value' }, field);
+			// Dockerで動いているときの説明
+			if (item.note) value.append(el('p', { className: 'desc setting-note', textContent: item.note }));
 			// ほかの端末で開いたときは、認証情報が印になっている。そのまま保存してよいことと、変えるときのやり方を、入力欄の下に出す
 			if (item.secret && /\*hidden-[0-9a-f]{12}\*/.test(item.value)) value.append(el('p', { className: 'desc secret-note', textContent: label('WebSecretMasked') }));
 			if (item.presets.length) {
@@ -1239,6 +1264,7 @@ async function openSetting(received, returnTo = '') {
 			section.append(el('div', { className: 'item' }, [head, value]));
 		}
 		if (tab.name === 'tabSchedule') section.append(buildSchedule(setting));
+		if (tab.name === '' && state.launcherOs) section.append(buildLauncher());
 		return section;
 	});
 	$('settingItems').replaceChildren(...sections);
@@ -1482,7 +1508,7 @@ function nextWizardStep() {
 }
 
 // ---------------------------------------------------------------- キーワードを選ぶ画面(初期設定の案内の最後と、メイン画面の両方から使う)
-const picker = { data: null, items: [], counting: false };
+const picker = { data: null, items: [], dirs: [], counting: false };
 
 // アドレスなら追加、それ以外は番組名として検索する(判定は、サーバーの側と同じ)
 const isAddress = (text) => /^(?:https?:|(?:www\.)?tver\.jp\/)/i.test(text.trim());
@@ -1493,13 +1519,108 @@ function showKeywordError(text) { $('kwError').textContent = text; $('kwError').
 
 function buildKeywordItem(item) {
 	const box = el('input', { type: 'checkbox', checked: item.on });
-	box.addEventListener('change', () => { item.on = box.checked; updateKeywordCount(); });
+	box.addEventListener('change', () => { item.on = box.checked; updateKeywordCount(); updateDestination(item); });
 	item.box = box;
 	const text = el('span', { textContent: item.name || item.keyword });
 	if (item.name) text.append(' ', el('small', { textContent: item.keyword }));
 	item.num = el('span', { className: 'kw-num' });
 	showEpisodeCount(item);
-	return el('li', {}, el('label', {}, [box, text, item.num]));
+	item.dest = el('div', { className: 'kw-to' });
+	updateDestination(item);
+	return el('li', {}, [el('label', {}, [box, text, item.num]), item.dest]);
+}
+
+// ---- キーワードごとの保存先
+// item.dir は、選んでいる保存先(picker.dirsの要素)。名前ではなく保存先そのものを持つので、名前を変えても選び直さなくてよい
+// 登録されていない名前がキーワードファイルに書かれているときは、選び直すまで、そのまま残す
+const destinationName = (item) => (item.dir ? item.dir.name.trim() : item.unknownDir);
+
+function setDestination(item) {
+	item.savedTo = item.to || '';
+	item.dir = picker.dirs.find((dir) => dir.name.toLowerCase() === item.savedTo.toLowerCase()) || null;
+	item.unknownDir = item.dir ? '' : item.savedTo;
+}
+
+// 選んでいるキーワードの下に、保存先を選ぶ欄を出す。保存先を登録するまでは出さない
+function updateDestination(item) {
+	const dirs = picker.dirs.filter((dir) => dir.name.trim());
+	item.dest.hidden = !item.on || !(dirs.length || item.unknownDir);
+	item.dest.replaceChildren();
+	if (item.dest.hidden) return;
+	const select = el('select', { title: item.dir ? item.dir.path : '' }, [
+		el('option', { value: '', textContent: label('WebSaveDirUsual') }),
+		...dirs.map((dir) => el('option', { value: String(picker.dirs.indexOf(dir)), textContent: dir.name, selected: dir === item.dir })),
+	]);
+	if (item.unknownDir) select.append(el('option', { value: 'unknown', textContent: label('WebSaveDirUnknown', item.unknownDir), selected: true }));
+	select.addEventListener('change', () => {
+		if (select.value === 'unknown') return;
+		item.dir = select.value === '' ? null : picker.dirs[Number(select.value)];
+		item.unknownDir = '';
+		updateDestination(item);
+		updateSaveDirCount();
+		item.dest.querySelector('select').focus();
+	});
+	item.dest.classList.toggle('is-set', !!item.dir);
+	item.dest.append(el('label', {}, [el('span', { textContent: label('WebSaveDirLabel') }), select]));
+}
+
+const updateDestinations = () => { for (const item of picker.items) updateDestination(item); };
+
+function updateSaveDirCount() { $('kwSaveDirTitle').textContent = label('WebSaveDirTitle') + (picker.dirs.length ? ` (${picker.dirs.length})` : ''); }
+
+function buildSaveDirRow(dir) {
+	const locked = picker.data.saveDirsLocked;
+	const name = el('input', { type: 'text', value: dir.name, placeholder: label('WebSaveDirName'), maxLength: 40, readOnly: locked, spellcheck: false, autocomplete: 'off', className: 'save-dir-name' });
+	const path = el('input', { type: 'text', value: dir.path, placeholder: label('WebSaveDirPath'), readOnly: locked, spellcheck: false, autocomplete: 'off', className: 'save-dir-path' });
+	name.setAttribute('aria-label', label('WebSaveDirName'));
+	path.setAttribute('aria-label', label('WebSaveDirPath'));
+	name.addEventListener('input', () => { dir.name = name.value; updateDestinations(); });
+	path.addEventListener('input', () => {
+		dir.path = path.value;
+		if (!dir.name.trim() && dir.isChoosing) { name.value = dir.path.split(/[\\/]/).filter(Boolean).pop()?.replace(/[\s#;=＝:]/g, '') || ''; dir.name = name.value; }
+		updateDestinations();
+	});
+	const row = el('div', { className: 'save-dir' }, [name, path]);
+	if (locked) return row;
+	const choose = el('button', { type: 'button', className: 'btn' });
+	setLabel(choose, 'WebSaveDirChoose');
+	// フォルダを選んだときに名前がまだなければ、フォルダの名前を入れておく
+	choose.addEventListener('click', async () => { dir.isChoosing = true; await chooseFolder(path, label('WebSaveDirPath')); });
+	const remove = el('button', { type: 'button', className: 'btn' });
+	setLabel(remove, 'WebSaveDirRemove');
+	// 使っているキーワードがあるときは、1回目は確かめるだけにして、もう1回押したら消す
+	remove.addEventListener('click', () => {
+		const used = picker.items.filter((item) => item.dir === dir);
+		const shown = used.filter((item) => item.on).length;
+		if (shown && !dir.confirmRemove) { dir.confirmRemove = true; row.append(el('p', { className: 'save-dir-confirm', role: 'status', textContent: label('WebSaveDirRemoveConfirm', shown) })); return; }
+		for (const item of used) item.dir = null;
+		picker.dirs.splice(picker.dirs.indexOf(dir), 1);
+		row.remove();
+		updateDestinations();
+		updateSaveDirCount();
+		$('kwSaveDirAdd').focus();
+	});
+	row.append(choose, remove);
+	return row;
+}
+
+function addSaveDir() {
+	const dir = { name: '', path: '' };
+	picker.dirs.push(dir);
+	const row = buildSaveDirRow(dir);
+	$('kwSaveDirs').append(row);
+	updateSaveDirCount();
+	row.querySelector('input').focus();
+}
+
+function loadSaveDirs() {
+	picker.dirs = picker.data.saveDirs.map(({ name, path }) => ({ name, path }));
+	$('kwSaveDirs').replaceChildren(...picker.dirs.map(buildSaveDirRow));
+	$('kwSaveDirAdd').hidden = picker.data.saveDirsLocked;
+	$('kwSaveDirLocked').hidden = !picker.data.saveDirsLocked;
+	$('kwSaveDirBox').open = picker.dirs.length > 0;
+	$('kwSaveDirBox').hidden = false;
+	updateSaveDirCount();
 }
 
 // 配信中の番組の数。分かったものから、順に出す
@@ -1569,7 +1690,7 @@ function buildMissingItem(missing) {
 	const text = el('span', {}, [item.name || missing.name || item.keyword, ' ', el('small', { textContent: `${item.keyword} ${label('WebKeywordMissingSince', longDate(missing.since))}` })]);
 	const button = el('button', { type: 'button', className: 'btn' });
 	const show = () => { setLabel(button, item.on ? 'WebKeywordMissingRemove' : 'WebKeywordMissingUndo'); text.classList.toggle('is-off', !item.on); };
-	button.addEventListener('click', () => { item.on = !item.on; item.box.checked = item.on; updateKeywordCount(); show(); });
+	button.addEventListener('click', () => { item.on = !item.on; item.box.checked = item.on; updateKeywordCount(); updateDestination(item); show(); });
 	item.box.addEventListener('change', show);
 	show();
 	return el('li', {}, [text, button]);
@@ -1598,7 +1719,7 @@ async function loadKeyword(host) {
 	$('kwUrl').value = '';
 	updateKeywordButton();
 	picker.data = null;
-	for (const id of ['kwFoundBox', 'kwConnect', 'kwMissingBox', 'kwEpisodeBox']) $(id).hidden = true;
+	for (const id of ['kwSaveDirBox', 'kwFoundBox', 'kwConnect', 'kwMissingBox', 'kwEpisodeBox']) $(id).hidden = true;
 	for (const id of ['kwCount', 'kwMissing', 'kwFound', 'kwFavorite', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = true;
 	let data;
@@ -1606,7 +1727,8 @@ async function loadKeyword(host) {
 	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; } finally { setBusy(false, 'kwGroups'); }
 	picker.data = data;
 	picker.items = [data.favorite].concat(data.others, ...data.groups.map((group) => group.items));
-	for (const item of picker.items) item.saved = item.on;
+	loadSaveDirs();
+	for (const item of picker.items) { item.saved = item.on; setDestination(item); }
 	$('kwFavorite').append(buildKeywordItem(data.favorite));
 	$('kwConnect').hidden = data.connected;
 	$('kwOthers').append(...data.others.map(buildKeywordItem));
@@ -1632,12 +1754,14 @@ function pickKeyword(found) {
 	let item = picker.items.find((other) => other.keyword === found.keyword);
 	if (!item) {
 		item = { keyword: found.keyword, name: found.name, on: false, saved: false };
+		setDestination(item);
 		picker.items.push(item);
 		$('kwOthers').append(buildKeywordItem(item));
 	}
 	item.on = true;
 	item.box.checked = true;
 	updateKeywordCount();
+	updateDestination(item);
 	countEpisodes();
 }
 
@@ -1727,10 +1851,14 @@ async function updateConnected() {
 async function saveKeyword() {
 	// 読み込めなかったときは、保存するものが無い
 	if (!picker.data) { showView('viewMain'); return; }
-	const changes = picker.items.filter((item) => item.on !== item.saved).map(({ keyword, name, on }) => ({ keyword, name, on }));
-	if (!changes.length) { showView('viewMain'); return; }
+	const isMoved = (item) => destinationName(item) !== item.savedTo;
+	const changes = picker.items.filter((item) => item.on !== item.saved || isMoved(item)).map((item) => ({ keyword: item.keyword, name: item.name, on: item.on, ...(isMoved(item) && { to: destinationName(item) }) }));
+	// 何も書いていない行は、なかったことにする
+	const saveDirs = picker.dirs.map(({ name, path }) => ({ name: name.trim(), path: path.trim() })).filter(({ name, path }) => name || path);
+	const isSaveDirChanged = JSON.stringify(saveDirs) !== JSON.stringify(picker.data.saveDirs.map(({ name, path }) => ({ name, path })));
+	if (!changes.length && !isSaveDirChanged) { showView('viewMain'); return; }
 	for (const id of ['kwSave', 'wizNext']) $(id).disabled = true;
-	try { await api('POST', '/api/keyword', { changes, stamp: picker.data.stamp }); showView('viewMain'); }
+	try { await api('POST', '/api/keyword', { changes, stamp: picker.data.stamp, ...(isSaveDirChanged && { saveDirs }) }); showView('viewMain'); }
 	catch (error) { showKeywordError(error.message); $('kwError').scrollIntoView({ block: 'center' }); }
 	for (const id of ['kwSave', 'wizNext']) $(id).disabled = false;
 }
@@ -3004,24 +3132,33 @@ function showRemoteDevices({ pending, devices }) {
 		...(devices.length ? [el('p', { className: 'remote-hint', textContent: label('WebRemoteRightHint') })] : []));
 }
 
+// コンテナの中のTailscaleが、ログインなどを待っているかどうか
+const isRemoteWaiting = (data) => ['starting', 'login', 'consent', 'approval', 'failed'].includes(data.status);
+
 function showRemote(data) {
 	remote.state = data;
 	remote.key = '';
 	const isOn = data.status === 'on';
 	$('remoteTitle').textContent = label('WebRemoteOpen');
-	$('remoteText').textContent = label({ on: 'WebRemoteText', off: 'WebRemoteOff', stopped: 'WebRemoteStopped', missing: 'WebRemoteMissing' }[data.status]);
-	$('remoteLink').hidden = data.status !== 'missing';
-	$('remoteLink').href = 'https://tailscale.com/download';
-	$('remoteLink').textContent = label('WebRemoteDownload');
+	$('remoteText').textContent = label({
+		on: 'WebRemoteText', off: state.isContainer ? 'WebTailnetOff' : 'WebRemoteOff', stopped: 'WebRemoteStopped', missing: 'WebRemoteMissing',
+		renamed: 'WebRemoteRenamed', starting: 'WebTailnetStarting', login: 'WebTailnetLogin', consent: 'WebTailnetConsent', approval: 'WebTailnetApproval', failed: 'WebTailnetFailed',
+	}[data.status], data.oldUrl);
+	const isMissing = data.status === 'missing';
+	$('remoteLink').hidden = !isMissing && !data.link;
+	$('remoteLink').href = isMissing ? 'https://tailscale.com/download' : data.link || '';
+	$('remoteLink').textContent = label(isMissing ? 'WebRemoteDownload' : data.status === 'login' ? 'WebTailnetLoginOpen' : 'WebRemoteConsentOpen');
 	$('remoteNote').textContent = '';
 	const rows = isOn ? [remoteUrlRow(data.url)] : [];
 	if (data.urls.length) rows.push(el('p', { textContent: label('WebRemoteTokenText') }), ...data.urls.map(remoteUrlRow));
 	$('remoteUrls').replaceChildren(...rows);
 	if (isOn) showRemoteDevices(data); else $('remoteDevices').replaceChildren();
-	$('remoteOn').hidden = data.status !== 'off';
-	$('remoteOff').hidden = !isOn || !data.canChange;
+	const canTurnOn = ['off', 'renamed'].includes(data.status);
+	$('remoteOn').hidden = !canTurnOn;
+	// コンテナでは、ログインなどを待っている間も、やめられる
+	$('remoteOff').hidden = (!isOn && !isRemoteWaiting(data)) || !data.canChange;
 	// 目立たせるボタンは、1つだけにする
-	$('remoteClose').classList.toggle('btn-primary', data.status !== 'off');
+	$('remoteClose').classList.toggle('btn-primary', !canTurnOn);
 }
 
 // Tailscaleの設定を変える。設定が終わるまで、ボタンを押せないようにする
@@ -3051,8 +3188,13 @@ async function openRemote() {
 		clearInterval(remote.timer);
 		remote.timer = setInterval(async () => {
 			if (!$('dlgRemote').open) { clearInterval(remote.timer); return; }
-			if (remote.state.status !== 'on') return;
-			try { showRemoteDevices(await api('GET', '/api/remote?devices=1')); } catch (error) { /* 次の回に調べ直す */ }
+			try {
+				if (isRemoteWaiting(remote.state)) {
+					const data = await api('GET', '/api/remote');
+					// 同じ内容なら、リンクを作り直さない
+					if (isRemoteWaiting(remote.state) && (data.status !== remote.state.status || data.link !== remote.state.link)) showRemote(data);
+				} else if (remote.state.status === 'on') showRemoteDevices(await api('GET', '/api/remote?devices=1'));
+			} catch (error) { /* 次の回に調べ直す */ }
 		}, 3000);
 	} catch (error) { showMessage(error.message); }
 }
@@ -3177,31 +3319,70 @@ async function loadActivity(isMore = false) {
 }
 
 // ---------------------------------------------------------------- AIとつなぐ
+// Claudeのデスクトップアプリに渡す、開くだけで設定できるファイル
+const mcpBundle = (query) => el('p', { className: 'mcp-bundle' }, [setLabel(el('a', { className: 'btn', href: `/api/mcp/bundle${query}`, download: 'TVerRec.mcpb' }), 'McpBundleGet')]);
+
+// 押すとLM Studioが開き、設定を加えるボタン。設定ファイルに書くものと同じ内容を、リンクに入れて渡す
+function lmStudioLink(text) {
+	// 日本語を含むフォルダの場所が、受け取る側で文字化けしないように、英数字だけの書き方(\uXXXX)にする
+	const json = JSON.stringify(JSON.parse(text).mcpServers.tverrec).replace(/[^ -~]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+	const config = encodeURIComponent(btoa(json));
+	return el('p', { className: 'mcp-bundle' }, [setLabel(el('a', { className: 'btn', href: `lmstudio://add_mcp?name=tverrec&config=${config}` }), 'McpLmStudioAdd')]);
+}
+
+// このPCのAIに設定する内容
+function showMcpLocal(data, isBasic) {
+	const set = isBasic ? data.basic : data;
+	const config = () => copyRow(set.config, label('McpLocalTitle'), 'McpCopy');
+	const text = (key) => el('p', { textContent: label(key) });
+	$('mcpLocalSetup').replaceChildren(...{
+		Claude: () => [text('McpBundleLocal'), mcpBundle(`?for=local${isBasic ? '&tools=basic' : ''}`)],
+		LmStudio: () => [text('McpHintLmStudio'), lmStudioLink(set.config), config()],
+		Other: () => [text('McpLocalText'), config(), text(data.container ? 'McpContainerCommand' : 'McpCommandText'), copyRow(set.command, label('McpLocalTitle'), 'McpCopy')],
+	}[$('mcpLocalPick').value]());
+}
+
 // 選んだAIに設定する内容
-function showMcpSetup(remotes) {
-	const item = remotes.find((remote) => remote.id === $('mcpPick').value);
+function showMcpSetup(data, isBasic) {
+	const item = (isBasic ? data.basic : data).remotes.find((remote) => remote.id === $('mcpPick').value);
 	$('mcpHint').textContent = label(`McpHint${item.id}`);
-	// Claudeのデスクトップアプリには、コピーする内容の代わりに、開くだけで設定できるファイルを渡す
-	$('mcpSetup').replaceChildren(item.id === 'Claude'
-		? el('p', { className: 'mcp-bundle' }, [setLabel(el('a', { className: 'btn', href: '/api/mcp/bundle', download: 'TVerRec.mcpb' }), 'McpBundleGet')])
-		: copyRow(item.text, label(`McpAi${item.id}`), 'McpCopy'));
+	// Claudeのデスクトップアプリには、コピーする内容の代わりに、ファイルを渡す
+	$('mcpSetup').replaceChildren(...(item.id === 'Claude' ? [mcpBundle(isBasic ? '?tools=basic' : '')]
+		: [...(item.id === 'LmStudio' ? [lmStudioLink(item.text)] : []), copyRow(item.text, label(`McpAi${item.id}`), 'McpCopy')]));
+}
+
+// Wikiのページを開くリンク
+function wikiLink(title) {
+	return el('a', { href: `https://github.com/dongaba/TVerRec/wiki/${encodeURIComponent(title)}`, target: '_blank', rel: 'noopener noreferrer', textContent: label('WebSettingWiki', title) });
+}
+
+// つなぐAIと、そのAIにできる操作を選ぶところ
+function setMcpPick(pick, tools, ids, data, show) {
+	const chosen = pick.value;
+	const update = () => {
+		const isBasic = tools.value === 'basic';
+		$(`${tools.id}Text`).replaceChildren(label(isBasic ? 'McpToolsBasicText' : 'McpToolsAllText'), ' ', wikiLink('AIに任せる操作の範囲'));
+		show(data, isBasic);
+	};
+	pick.replaceChildren(...ids.map((id) => el('option', { value: id, textContent: label(`McpAi${id}`) })));
+	tools.replaceChildren(el('option', { value: 'all', textContent: label('McpToolsAll', data.toolCount.all) }), el('option', { value: 'basic', textContent: label('McpToolsBasic', data.toolCount.basic) }));
+	// 自分のPCで動くAIは、一度に読める量が少ないことが多いので、はじめは「基本だけ」にする
+	const reset = () => { tools.value = pick.value === 'LmStudio' ? 'basic' : 'all'; update(); };
+	if (chosen) pick.value = chosen;
+	pick.onchange = reset;
+	tools.onchange = update;
+	reset();
 }
 
 async function openMcp() {
 	try {
 		const data = await api('GET', '/api/mcp');
 		$('mcpLocal').hidden = !data.config;
-		$('mcpConfig').replaceChildren(...(data.config ? [copyRow(data.config, label('McpLocalTitle'), 'McpCopy')] : []));
-		$('mcpCommand').replaceChildren(...(data.command ? [copyRow(data.command, label('McpLocalTitle'), 'McpCopy')] : []));
+		$('mcpContainerNote').hidden = !data.container;
+		if (data.config) setMcpPick($('mcpLocalPick'), $('mcpLocalTools'), ['Claude', 'LmStudio', 'Other'], data, showMcpLocal);
 		$('mcpRemoteText').textContent = label(data.url ? 'McpRemoteText' : 'McpRemoteOff');
 		$('mcpRemoteSetup').hidden = !data.url;
-		if (data.url) {
-			const chosen = $('mcpPick').value;
-			$('mcpPick').replaceChildren(...data.remotes.map(({ id }) => el('option', { value: id, textContent: label(`McpAi${id}`) })));
-			if (chosen) $('mcpPick').value = chosen;
-			$('mcpPick').onchange = () => showMcpSetup(data.remotes);
-			showMcpSetup(data.remotes);
-		}
+		if (data.url) setMcpPick($('mcpPick'), $('mcpTools'), data.remotes.map(({ id }) => id), data, showMcpSetup);
 		$('dlgMcp').showModal();
 	} catch (error) { showMessage(error.message); }
 }
@@ -3329,6 +3510,17 @@ async function answerProposal(accept) {
 	} catch (error) { $('dlgProposal').close(); showMessage(error.message); } finally { for (const button of buttons) button.disabled = false; }
 }
 
+// ---------------------------------------------------------------- Dockerでの違い
+function openContainer() {
+	const items = [
+		['WebRemoteOpen', 'WebContainerRemote'], ['btnExit', 'WebContainerExit'], ['WebPowerOff', 'WebContainerPowerOff'], ['WebContainerToastTitle', 'WebContainerToast'],
+		['WebContainerUpdateTitle', 'WebContainerUpdate'], ['WebContainerFolderTitle', 'WebContainerFolder'], ['WebContainerLogTitle', 'WebContainerLog']
+	];
+	$('containerItems').replaceChildren(...items.flatMap(([title, text]) => [el('dt', { textContent: label(title) }), el('dd', { textContent: label(text) })]));
+	$('containerItems').querySelector('dd').append(' ', wikiLink('Dockerの画面を別のPCで開く'));
+	$('dlgContainer').showModal();
+}
+
 // ---------------------------------------------------------------- 起動
 async function loadInit() {
 	const init = await api('GET', '/api/init');
@@ -3339,8 +3531,11 @@ async function loadInit() {
 	$('hostName').textContent = init.hostName;
 	$('btnExit').hidden = !init.canExit;
 	state.canPowerOff = init.canPowerOff;
+	state.launcherOs = init.canLauncher ? init.os : '';
 	$('videoRemote').hidden = !init.canRemote;
-	$('btnMcp').hidden = !init.canRemote;
+	$('btnMcp').hidden = !init.canMcp;
+	state.isContainer = init.container;
+	$('btnContainer').hidden = $('wizContainer').hidden = $('saveDirContainer').hidden = !init.container;
 	// 合言葉で開いた端末からは、端末の許可を変えられない
 	$('connectionRemote').hidden = $('connectionAllow').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
@@ -3363,6 +3558,7 @@ function bindMain() {
 	$('powerOffCheck').addEventListener('change', () => setPowerOff($('powerOffCheck').checked));
 	$('powerOffCancel').addEventListener('click', () => setPowerOff(false));
 	$('btnMcp').addEventListener('click', openMcp);
+	$('btnContainer').addEventListener('click', openContainer);
 	$('btnConnection').addEventListener('click', openConnections);
 	for (const button of $('connectionTabs').children) button.addEventListener('click', () => showConnectionView(button.dataset.view));
 	for (const button of $('activityFilter').children) {
@@ -3412,6 +3608,7 @@ function bindKeyword() {
 	});
 	$('kwAddForm').addEventListener('submit', (event) => { event.preventDefault(); if (!$('kwAdd').disabled) addKeyword(); });
 	$('kwUrl').addEventListener('input', updateKeywordButton);
+	$('kwSaveDirAdd').addEventListener('click', addSaveDir);
 	$('kwConnectOpen').addEventListener('click', () => openSetting(null, $('viewWizard').hidden ? 'viewKeyword' : 'viewWizard'));
 	window.addEventListener('focus', updateConnected);
 	$('kwEdit').addEventListener('click', () => { showView('viewMain'); openFile('btnKeywordOpen'); });

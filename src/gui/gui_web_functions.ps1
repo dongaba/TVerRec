@@ -152,6 +152,9 @@ function Initialize-WebGuiState {
 	$script:webRemoteSaved = @{ Secret = '' ; Host = '' ; Devices = @() }
 	$script:webRemotePeers = @{}
 	$script:webRemotePending = @{}
+	# コンテナの中のTailscale。使っていなければ$null。Socketは、Tailscaleのコマンドがつなぐ先
+	$script:webTailnet = $null
+	$script:webTailnetSocket = '/tmp/tverrec-tailscaled.sock'
 	# つないでいる端末とAIの控え(gui_web_connection_functions.ps1)
 	$script:webConnections = @{}
 	# ほかの端末とAIの操作の記録(gui_web_activity_functions.ps1)。Noteは、処理している要求のうち記録する内容、Blockedは、断った端末を最後に記録した時刻、Existsは、記録があるかどうか(まだ調べていなければ$null)
@@ -380,7 +383,7 @@ function Get-WebInitData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			version、lang、labels、jobs、os、canOpen、canExit、canRemote、videoOnly、isRemote、hostName、logLimit、needSetting。
+			version、lang、labels、jobs、os、canOpen、canLauncher、canExit、canRemote、canMcp、container、videoOnly、isRemote、hostName、logLimit、needSetting。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -399,11 +402,17 @@ function Get-WebInitData {
 		jobs        = @((Get-WebJobDefinition).Keys)
 		os          = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
 		canOpen     = !$Remote -and (Test-WebDesktopAvailable)
+		# 起動用のアイコンは、TVerRecが動いているPCに作るので、ほかの端末とコンテナでは出さない
+		canLauncher = !$script:webContainer -and !$Remote -and (Test-WebDesktopAvailable)
 		# コンテナは、docker stop で止める(画面から終了しても、再起動の設定ですぐに起動し直すため、終了ボタンを出さない)
 		# ほかの端末からは、終了すると起動し直せないので、出さない
 		canExit     = !$script:webContainer -and !$Remote
 		# 「ほかの端末で開く」の画面を使えるかどうか(合言葉で開いた端末からは、使えない)
-		canRemote   = !$script:webContainer -and !$VideoOnly -and (!$Remote -or $Device)
+		canRemote   = !$VideoOnly -and (!$Remote -or $Device) -and (!$script:webContainer -or (Get-WebTailscalePath))
+		# 「AIとつなぐ」の画面を使えるかどうか。コンテナでは、Dockerを動かしているPCのAIだけをつなげる
+		canMcp      = !$VideoOnly -and (!$Remote -or $Device)
+		# コンテナで動いているかどうか。「Dockerでの違い」のボタンを出す
+		container   = [Boolean]$script:webContainer
 		videoOnly   = [Boolean]$VideoOnly
 		canPowerOff = !$script:webContainer -and !$VideoOnly
 		isRemote    = [Boolean]$Remote

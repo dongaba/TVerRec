@@ -120,6 +120,8 @@ https://github.com/user-attachments/assets/26c997af-3a25-4556-a469-4a6308abb964
 - 保存した番組の字幕から、「あの話が出てきた場面」を探す。あらすじ、番組の目次、字幕の翻訳も頼める。
 - 見終わった番組の片付けや、設定の見直しを相談する。AIの提案は、画面で確認するまで反映されません。
 
+番組名や字幕をAIの会社に送りたくないときは、[LM Studio](https://lmstudio.ai/)など、**自分のPCの中で動くAI**ともつなげます。頼めることは少なくなりますが、番組探し、保存、ダウンロードの開始と停止などができます。AIとつながない限り、TVerRecからAIに情報が送られることはありません。
+
 AIやほかの端末がしたことは、画面の「操作の記録」に90日残ります。できることとできないことは、Wikiの[安全に使うために](https://github.com/dongaba/TVerRec/wiki/%E5%AE%89%E5%85%A8%E3%81%AB%E4%BD%BF%E3%81%86%E3%81%9F%E3%82%81%E3%81%AB)にまとめています。
 
 くわしくは、Wikiの[AIから使う](https://github.com/dongaba/TVerRec/wiki/AI%E3%81%8B%E3%82%89%E4%BD%BF%E3%81%86)へ。
@@ -339,6 +341,8 @@ Connect an **AI** such as Claude or ChatGPT and ask in everyday words.
 - Have it find and save programs: "Save tonight's drama." "What expires soon?"
 - Search the subtitles of saved programs for the scene where something was said. It can also write a recap, make chapters, or translate subtitles.
 - Get advice on cleaning up watched programs or on your settings. Nothing changes until you confirm the AI's proposal on the screen.
+
+If you'd rather not send program names or subtitles to an AI company, you can connect an **AI that runs on your own PC**, such as [LM Studio](https://lmstudio.ai/). It can do less, but it can still find and save programs and start or stop downloads. TVerRec sends nothing to any AI unless you connect one.
 
 What an AI or another device did is kept for 90 days in the activity log on the screen. See [安全に使うために](https://github.com/dongaba/TVerRec/wiki/%E5%AE%89%E5%85%A8%E3%81%AB%E4%BD%BF%E3%81%86%E3%81%9F%E3%82%81%E3%81%AB) in the Wiki (in Japanese) for what they can and cannot do.
 

@@ -81,6 +81,7 @@
 			<button type="button" class="btn btn-primary" id="btnMoving" hidden></button>
 			<button type="button" class="btn" id="btnConnection" hidden></button>
 			<button type="button" class="btn" id="btnMcp" data-label="McpOpen" hidden></button>
+			<button type="button" class="btn" id="btnContainer" data-label="WebContainerOpen" hidden></button>
 			<button type="button" class="btn" id="btnWizard" data-label="WebWizardOpen"></button>
 			<button type="button" class="btn" id="btnSetting" data-label="btnSetting"></button>
 			<button type="button" class="btn" id="btnExit" data-label="btnExit"></button>
@@ -299,6 +300,7 @@
 		<section data-page="1">
 			<h2 data-label="WebWizardFolderTitle"></h2>
 			<p class="lead" data-label="WebWizardFolderIntro"></p>
+			<p class="notice" id="wizContainer" data-label="WebContainerFolder" hidden></p>
 			<div class="wizard-field">
 				<label for="wizBaseDir" data-label="WebWizardDownloadDir"></label>
 				<p data-label="WebWizardDownloadDirText"></p>
@@ -352,6 +354,14 @@
 				<p data-label="WebKeywordIntro"></p>
 				<p data-label="WebKeywordEpisodesText"></p>
 				<p class="notice" id="kwCount" role="status"></p>
+				<details class="notice kw-save-dir" id="kwSaveDirBox" hidden>
+					<summary id="kwSaveDirTitle"></summary>
+					<p data-label="WebSaveDirText"></p>
+					<p id="saveDirContainer" data-label="WebContainerSaveDir" hidden></p>
+					<p id="kwSaveDirLocked" data-label="WebSaveDirLocked" hidden></p>
+					<div id="kwSaveDirs"></div>
+					<button type="button" class="btn" id="kwSaveDirAdd" data-label="WebSaveDirAdd"></button>
+				</details>
 				<details class="notice kw-missing" id="kwMissingBox" hidden>
 					<summary><span data-label="WebKeywordMissingTitle"></span> <span id="kwMissingCount"></span></summary>
 					<p data-label="WebKeywordMissingText"></p>
@@ -528,22 +538,35 @@
 		<p data-label="McpText"></p>
 		<section id="mcpLocal">
 			<h4 data-label="McpLocalTitle"></h4>
-			<p data-label="McpBundleLocal"></p>
-			<p class="mcp-bundle"><a class="btn" href="/api/mcp/bundle?for=local" download="TVerRec.mcpb" data-label="McpBundleGet"></a></p>
-			<p data-label="McpLocalText"></p>
-			<div id="mcpConfig"></div>
-			<p data-label="McpCommandText"></p>
-			<div id="mcpCommand"></div>
+			<label class="mcp-pick"><span data-label="McpRemotePick"></span><select id="mcpLocalPick"></select></label>
+			<label class="mcp-pick"><span data-label="McpTools"></span><select id="mcpLocalTools"></select></label>
+			<p id="mcpLocalToolsText" class="file-note" aria-live="polite"></p>
+			<div id="mcpLocalSetup"></div>
+			<p id="mcpContainerNote" class="file-note" data-label="McpContainerNote"></p>
 		</section>
-		<h4 data-label="McpRemoteTitle"></h4>
+		<h4 id="mcpRemoteTitle" data-label="McpRemoteTitle"></h4>
 		<p id="mcpRemoteText"></p>
 		<div id="mcpRemoteSetup">
 			<label class="mcp-pick"><span data-label="McpRemotePick"></span><select id="mcpPick"></select></label>
+			<label class="mcp-pick"><span data-label="McpTools"></span><select id="mcpTools"></select></label>
+			<p id="mcpToolsText" class="file-note" aria-live="polite"></p>
 			<p id="mcpHint"></p>
 			<div id="mcpSetup"></div>
 		</div>
 		<div class="dialog-buttons">
 			<button type="button" class="btn" id="mcpRemote" data-label="WebRemoteOpen"></button>
+			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>
+		</div>
+	</form>
+</dialog>
+
+<dialog id="dlgContainer" class="dialog dialog-wide">
+	<form method="dialog">
+		<h3 data-label="WebContainerOpen"></h3>
+		<p data-label="WebContainerText"></p>
+		<dl id="containerItems" class="container-items"></dl>
+		<p><a href="https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A#docker-%E3%81%A7%E3%81%AE%E5%88%B6%E7%B4%84%E3%81%A8%E4%BB%A3%E3%82%8F%E3%82%8A%E3%81%AE%E6%96%B9%E6%B3%95" target="_blank" rel="noopener noreferrer" data-label="WebContainerWiki"></a></p>
+		<div class="dialog-buttons">
 			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>
 		</div>
 	</form>

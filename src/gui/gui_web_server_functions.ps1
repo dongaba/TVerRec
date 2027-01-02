@@ -119,7 +119,7 @@ function Test-WebRequestAllowed {
 		if ([String]$Request.Host -notin $script:webAllowedHosts) { return $false }
 		if ($Request.Origin -and ([String]$Request.Origin -notin $script:webAllowedOrigins)) { return $false }
 	}
-	if ((([String]$Request.Path).StartsWith('/api/') -or ([String]$Request.Path -ceq '/mcp')) -and $Request.FetchSite -and ([String]$Request.FetchSite -ne 'same-origin')) { return $false }
+	if ((([String]$Request.Path).StartsWith('/api/') -or ([String]$Request.Path -cin '/mcp', '/mcp/basic')) -and $Request.FetchSite -and ([String]$Request.FetchSite -ne 'same-origin')) { return $false }
 	return $true
 }
 
@@ -325,13 +325,15 @@ function Invoke-WebRequestHandler {
 	if (!(Test-WebRequestAllowed -Request $Request)) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
 	$isRemote = [Boolean]$Request.RemoteHost
 	# AI専用の窓口。画面とは別の方法で、相手を確かめる
-	if ($path -ceq '/mcp') { return (Invoke-WebMcpRequest -Request $Request) }
+	if ($path -cin '/mcp', '/mcp/basic') { return (Invoke-WebMcpRequest -Request $Request) }
 	# AIに設定したURLの、最後の「/mcp」が抜けているとき。画面からの要求には、独自のヘッダーが付く。401や404を返すと、AIのアプリがログインなどの別の方法を試して、原因が分かりにくくなる
-	if (($method -eq 'POST') -and ($path -cin '/', '/mcp/') -and !$Request.ClientHeader) { return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$script:msg.McpPathMissing)) }
+	if (($method -eq 'POST') -and ($path -cin '/', '/mcp/', '/mcp/basic/') -and !$Request.ClientHeader) { return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$script:msg.McpPathMissing)) }
 
 	# 起動時に開くURL(合言葉付き)。合言葉をCookieに移して、合言葉のないURLに移動させる(合言葉を、アドレスバーや履歴に残さない)
 	if (($method -eq 'GET') -and ($path -eq '/') -and $Request.Query.ContainsKey('token')) {
 		# 端末で見分けるときは、合言葉を使わない(前に使っていたURLで開かれたら、合言葉のないURLに移動させるだけ)
+		# コンテナのログに出したURLで開かれたときだけは、その端末を許可する(許可する画面を開けない機器があるため)
+		if ($Request.Peer -and $script:webContainer -and ([String]$Request.Query['token'] -ceq $script:webToken) -and (Approve-WebRemoteDevice -Address $Request.Peer)) { Add-WebActivity -Kind screen -Address $Request.Peer -Action 'device' -Target ([String]$script:msg.WebRemoteRightAll) -Change }
 		if ($Request.Peer) { return (New-WebResponse -Status 302 -ContentType 'text/plain; charset=utf-8' -Headers @{ 'Location' = '/' }) }
 		if ([String]$Request.Query['token'] -cne $(if ($isRemote) { $script:webRemoteToken } else { $script:webToken })) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
 		# ほかの端末では、ブラウザーを閉じても、次からそのまま開けるように、Cookieを残す(Max-Ageは、ブラウザーが認める上限の400日)
@@ -354,7 +356,7 @@ function Invoke-WebRequestHandler {
 		$name = Add-WebRemotePending -Address $Request.Peer
 		if ($name) { Add-WebActivity -Kind screen -Address $Request.Peer -Action 'connect' -Result blocked }
 		$html = [System.IO.File]::ReadAllText((Join-Path $script:webDir 'wait.html'))
-		$text = if (!$name) { $script:msg.WebRemoteUnknown } elseif (Test-WebRemoteDevice -Address $Request.Peer -Right 'ai') { $script:msg.WebRemoteAiOnly } else { $script:msg.WebRemoteWait }
+		$text = if (!$name) { $script:msg.WebRemoteUnknown } elseif (Test-WebRemoteDevice -Address $Request.Peer -Right 'ai') { $script:msg.WebRemoteAiOnly } elseif ($script:webContainer) { $script:msg.WebRemoteWaitContainer } else { $script:msg.WebRemoteWait }
 		$html = $html.Replace('{text}', [System.Net.WebUtility]::HtmlEncode([String]$text))
 		$html = $html.Replace('{name}', [System.Net.WebUtility]::HtmlEncode($name))
 		return (New-WebResponse -Status 401 -ContentType 'text/html; charset=utf-8' -Bytes ([System.Text.Encoding]::UTF8.GetBytes($html)))
@@ -496,12 +498,15 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
-		'GET /api/keyword' { return (New-WebJsonResponse -Data (Get-WebKeyword)) }
+		'GET /api/keyword' {
+			$data = Get-WebKeyword
+			# 設定ファイルに式で書かれた保存先などは、画面では変えられないようにする
+			$data.saveDirsLocked = !(Test-WebNamedSaveDirEditable)
+			return (New-WebJsonResponse -Data $data)
+		}
 		'POST /api/keyword' {
-			switch (Set-WebKeyword -Changes @($body['changes']) -Stamp ([String]$body['stamp'])) {
-				'invalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebKeywordInvalid }) }
-				'changed' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged }) }
-			}
+			$result = Save-WebKeyword -Body $body
+			if ($result.error) { return (New-WebJsonResponse -Status $result.status -Data @{ error = $result.error }) }
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'POST /api/keyword/count' {
@@ -575,16 +580,23 @@ function Invoke-WebRequestHandler {
 		}
 		'GET /api/mcp' {
 			# このPCのフォルダの場所を含むので、設定に書いた名前(合言葉)で開いた端末には返さない
-			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
-			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote))
+			if ($isRemote -and !$Request.Peer) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote -ContainerHost $(if ($script:webContainer -and !$isRemote) { [String]$Request.Host } else { '' })))
 		}
 		'GET /api/mcp/bundle' {
 			# Claudeのデスクトップアプリ用の配布ファイル。このPCで使うものには、フォルダの場所が入るので、ほかの端末には渡さない
 			$isLocal = [String]$Request.Query['for'] -ceq 'local'
-			if ($script:webContainer -or ($isRemote -and (!$Request.Peer -or $isLocal))) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
-			$url = if ($isLocal) { '' } else { [String](Get-WebMcpState -Remote:$isRemote).url }
-			if (!$isLocal -and !$url) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.McpRemoteOff }) }
-			return (New-WebResponse -ContentType 'application/octet-stream' -Headers @{ 'Content-Disposition' = 'attachment; filename="TVerRec.mcpb"' } -Bytes (New-WebMcpBundle -Url $url))
+			if ($isRemote -and (!$Request.Peer -or $isLocal)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			$isBasic = [String]$Request.Query['tools'] -ceq 'basic'
+			# コンテナの中のコマンドは、PCのClaudeからは動かせないので、画面を開いているアドレスと、合言葉を入れる
+			if ($script:webContainer -and $isLocal) { $bundle = New-WebMcpBundle -Url ('http://{0}/mcp{1}' -f $Request.Host, $(if ($isBasic) { '/basic' } else { '' })) -Token $script:webToken -Basic:$isBasic }
+			else {
+				$state = if ($isLocal) { $null } else { Get-WebMcpState -Remote:$isRemote }
+				$url = if ($isLocal) { '' } elseif ($isBasic) { [String]$state.basic.url } else { [String]$state.url }
+				if (!$isLocal -and !$url) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.McpRemoteOff }) }
+				$bundle = New-WebMcpBundle -Url $url -Basic:$isBasic
+			}
+			return (New-WebResponse -ContentType 'application/octet-stream' -Headers @{ 'Content-Disposition' = 'attachment; filename="TVerRec.mcpb"' } -Bytes $bundle)
 		}
 		'GET /api/proposals' { return (New-WebJsonResponse -Data @{ items = $script:webProposals.ToArray() ; trashDays = (Get-WebTrashDay) }) }
 		'POST /api/proposals' {
@@ -602,20 +614,23 @@ function Invoke-WebRequestHandler {
 			return (New-WebJsonResponse -Status $(if ($result.ok) { 200 } else { 409 }) -Data $(if ($result.ok) { $result } else { @{ error = $result.message } }))
 		}
 		'GET /api/remote' {
-			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			if ($isRemote -and !$Request.Peer) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			# 画面を開いている間に、許可を待つ端末を調べ直すときは、Tailscaleの状態を調べない
 			if ([String]$Request.Query['devices'] -eq '1') { return (New-WebJsonResponse -Data (Get-WebRemoteDeviceList)) }
 			return (New-WebJsonResponse -Data (Get-WebRemoteState -Remote:$isRemote))
 		}
 		'POST /api/remote' {
 			# Tailscaleの設定を変えられるのは、このPCだけ(ほかの端末でやめると、その端末では元に戻せない)
-			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
-			$result = if ($body['enable'] -eq $true) { Enable-WebRemote } else { Disable-WebRemote }
+			if ($isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			# コンテナでは、ログインなどを待つ間も画面を使えるように、始めるだけにして、続きは画面が状態を調べ直す
+			if ($script:webContainer -and ($body['enable'] -eq $true)) { Start-WebTailnet ; $result = @{} }
+			else { $result = if ($body['enable'] -eq $true) { Enable-WebRemote } else { Disable-WebRemote } }
+			if ($script:webContainer -and ($body['enable'] -ne $true) -and !$result['error']) { Stop-WebTailnet }
 			if ($result['error']) { return (New-WebJsonResponse -Status 400 -Data $result) }
 			return (New-WebJsonResponse -Data (Get-WebRemoteState))
 		}
 		'POST /api/remote/device' {
-			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			if ($isRemote -and !$Request.Peer) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			$right = @(@('video', 'ai', 'all').Where({ $body[$_] -eq $true }))
 			if (!(Set-WebRemoteDevice -Id ([String]$body['id']) -Right $right)) { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebRemoteDeviceFailed }) }
 			return (New-WebJsonResponse -Data (Get-WebRemoteDeviceList))
@@ -665,6 +680,16 @@ function Invoke-WebRequestHandler {
 				'busy' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebTrialBusy }) }
 			}
 			return (New-WebJsonResponse -Data @{ ok = $true })
+		}
+		'GET /api/launcher' {
+			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }
+			return (New-WebJsonResponse -Data (Get-WebLauncherData))
+		}
+		'POST /api/launcher' {
+			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }
+			$reason = New-WebLauncher
+			if ($reason) { return (New-WebJsonResponse -Status 500 -Data @{ error = $reason }) }
+			return (New-WebJsonResponse -Data (Get-WebLauncherData))
 		}
 		'POST /api/exit' {
 			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }

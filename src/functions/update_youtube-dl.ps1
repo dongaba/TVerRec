@@ -132,7 +132,7 @@ function Update-Ytdl {
 
 	# youtube-dlの最新バージョン取得
 	try { $latestVersion = (Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec)[0].Tag_Name }
-	catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f $script:preferredYoutubedl) ; return }
+	catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f $script:preferredYoutubedl) ; Write-Warning $_.Exception.Message ; return }
 	# * 応答にタグ名がなかった場合も取得失敗として中断する(未導入だと現在のバージョンも空のため「最新です」と誤表示し、導入されないため)
 	if ([String]::IsNullOrWhiteSpace($latestVersion)) { Write-Warning ($script:msg.ToolLatestNotIdentified -f $script:preferredYoutubedl) ; return }
 
@@ -160,7 +160,7 @@ function Update-Ytdl {
 		$ytdlFileLocation = Join-Path $ytdlBinDir $fileAfterRename
 		# * ダウンロードと確認は、共有フォルダではなく、OSの一時ディレクトリの作業ディレクトリで行う(途中で失敗しても、配置先のyt-dlpは変わらない)
 		try { $ytdlWorkDir = New-ToolWorkDir -Prefix 'tverrec-ytdl' }
-		catch { Write-Warning ($script:msg.ToolDownloadFailed -f $script:preferredYoutubedl) ; return }
+		catch { Write-Warning ($script:msg.ToolDownloadFailed -f $script:preferredYoutubedl) ; Write-Warning $_.Exception.Message ; return }
 		try {
 			$ytdlTempFile = Join-Path $ytdlWorkDir $fileAfterRename
 			try {
@@ -170,7 +170,7 @@ function Update-Ytdl {
 				Invoke-WebRequest -Uri $downloadURL -Out $ytdlTempFile -TimeoutSec $script:timeoutSec
 				# 空のファイルや、ファイルができていない場合は失敗とする
 				if (!(Test-Path -LiteralPath $ytdlTempFile -PathType Leaf) -or ((Get-Item -LiteralPath $ytdlTempFile).Length -eq 0)) { throw 'empty download' }
-			} catch { Write-Warning ($script:msg.ToolDownloadFailed -f $script:preferredYoutubedl) ; return }
+			} catch { Write-Warning ($script:msg.ToolDownloadFailed -f $script:preferredYoutubedl) ; Write-Warning $_.Exception.Message ; return }
 			# ダウンロードしたyt-dlpが起動できる(--versionが成功し、空でない出力が取れる)ことを、配置先と入れ替える前に確認する
 			if (!$IsWindows) { (& chmod a+x $ytdlTempFile) }
 			$newVersion = ''
@@ -181,7 +181,7 @@ function Update-Ytdl {
 			if (!$newVersion) { Write-Warning $script:msg.ToolVersionCheckFailed ; return }
 			# 配置先と同じディレクトリに一時ファイルとしてコピーしてから、名前の変更で入れ替える
 			try { Install-ToolFile -Source $ytdlTempFile -Destination $ytdlFileLocation }
-			catch { Write-Warning ($script:msg.ToolDeployFailed -f $script:preferredYoutubedl) ; return }
+			catch { Write-Warning ($script:msg.ToolDeployFailed -f $script:preferredYoutubedl) ; Write-Warning $_.Exception.Message ; return }
 		} finally {
 			# 作業ディレクトリは、成功・失敗にかかわらず削除する
 			Remove-Item -LiteralPath $ytdlWorkDir -Recurse -Force -ErrorAction SilentlyContinue | Out-Null

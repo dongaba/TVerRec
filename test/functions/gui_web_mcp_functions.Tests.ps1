@@ -12,6 +12,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_stats_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_destination_functions.ps1')
 	foreach ($name in 'instance', 'server', 'video', 'remote', 'process', 'tailscale', 'keyword', 'stats', 'mcp', 'assist', 'library', 'player') {
 		$path = Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)
 		if (Test-Path -LiteralPath $path) { . $path }
@@ -181,6 +182,34 @@ Describe 'AI専用の窓口' {
 			$tools.Where({ !$_.annotations.readOnlyHint }).name | Should -Be @('set_chapters', 'set_highlights', 'save_translation', 'set_watch_list', 'save_video', 'enable_keyword', 'disable_keyword', 'start_download', 'stop_download', 'propose_cleanup', 'propose_ignore', 'propose_settings')
 			$tools.Where({ $_.annotations.destructiveHint }).name | Should -Be 'stop_download'
 		}
+
+		It '「基本だけ」では、決めた13個だけを見せ、それ以外は、頼まれても断ること' {
+			$basic = @{ Path = '/mcp/basic' }
+			$names = @('get_status', 'search_saved_videos', 'search_subtitles', 'suggest_videos', 'get_problems', 'search_tver', 'list_episodes', 'find_expiring', 'save_video', 'list_keywords', 'enable_keyword', 'start_download', 'stop_download')
+			$script:webMcpBasicTools.Count | Should -Be $names.Count
+			(Invoke-TestMcp -Method 'tools/list' -Change $basic).Data.result.tools.name | Should -Be $names
+			(Invoke-TestMcp -Method 'tools/list' -Change $basic -Modern).Data.result.tools.name | Should -Be $names
+			(Invoke-TestMcp -Method 'tools/call' -Params @{ name = 'list_keywords' } -Change $basic).Data.result.isError | Should -BeFalse
+			(Invoke-TestMcp -Method 'tools/call' -Params @{ name = 'disable_keyword' ; arguments = @{ keyword = 'series/sr1' } } -Change $basic).Data.error.code | Should -Be -32602
+		}
+
+		It '「基本だけ」の案内と説明は、見せていない操作に触れないこと(<Language>)' -ForEach @(@{ Language = 'ja-JP' } ; @{ Language = 'en-US' }) {
+			$all = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json
+			$hidden = @((Get-WebMcpTool).ForEach({ $_.name })).Where({ $_ -cnotin $script:webMcpBasicTools })
+			$script:msg = $all.$Language
+			try {
+				$text = (Invoke-TestMcp -Method 'tools/list' -Change @{ Path = '/mcp/basic' }).Text
+				$answer = (Invoke-TestMcp -Method 'initialize' -Params @{ protocolVersion = '2025-06-18' } -Change @{ Path = '/mcp/basic' }).Data.result
+				$answer.instructions | Should -Be $script:msg.McpInstructionsBasic
+				(Invoke-TestMcp -Method 'server/discover' -Modern -Change @{ Path = '/mcp/basic' }).Data.result.instructions | Should -Be $script:msg.McpInstructionsBasic
+				foreach ($name in $hidden) { ($text + $answer.instructions) | Should -Not -CMatch ('(?<![a-z_]){0}(?![a-z_])' -f $name) }
+			} finally { $script:msg = $all.'ja-JP' }
+		}
+
+		It '「基本だけ」でも、合言葉がなければ断り、ブラウザーの別のページからの要求も断ること' {
+			(Invoke-TestMcp -Method 'ping' -Change @{ Path = '/mcp/basic' ; Authorization = '' }).Status | Should -Be 403
+			(Invoke-TestMcp -Method 'ping' -Change @{ Path = '/mcp/basic' ; FetchSite = 'cross-site' }).Status | Should -Be 403
+		}
 	}
 
 	Context '状況と記録' {
@@ -195,7 +224,19 @@ Describe 'AI専用の窓口' {
 				$answer.Data.log[-1] | Should -Be ('uid=*** token=*** *** …{0}番組A{0}a.mp4' -f [System.IO.Path]::DirectorySeparatorChar)
 				$answer.Text | Should -Not -Match ([Regex]::Escape($script:mcpRoot))
 				(Invoke-TestTool -Name 'get_status' -Arguments @{ log_lines = 0 }).Data.log | Should -BeNullOrEmpty
+				# 「基本だけ」では、指定がなければ、ログを5行だけ返す
+				foreach ($number in 1..8) { Add-WebLog -Type 'Information' -Text ('line {0}' -f $number) }
+				((Invoke-TestMcp -Method 'tools/call' -Params @{ name = 'get_status' } -Change @{ Path = '/mcp/basic' }).Data.result.content[0].text | ConvertFrom-Json).log.Count | Should -Be 5
 			} finally { Remove-Variable -Scope Script -Name 'myPlatformUID', 'myPlatformToken' }
+		}
+
+		It '進み具合に、終わる予定までの残りの分を付けること。過ぎていれば0にすること' {
+			$progress = @{ text = 'a' ; count = '1/2' ; rate = 0.5 ; waiting = $true ; endAt = [DateTimeOffset]::UtcNow.AddSeconds(570).ToUnixTimeMilliseconds() }
+			(Get-WebMcpProgress -Progress $progress).minutes_left | Should -Be 10
+			$progress.endAt = [DateTimeOffset]::UtcNow.AddMinutes(-3).ToUnixTimeMilliseconds()
+			(Get-WebMcpProgress -Progress $progress).minutes_left | Should -Be 0
+			$progress.endAt = $null
+			(Get-WebMcpProgress -Progress $progress).Contains('minutes_left') | Should -BeFalse
 		}
 
 		It 'ダウンロードの記録を、日付・結果・言葉で絞り込んで、新しい順に返すこと' {
@@ -366,6 +407,26 @@ Describe 'AI専用の窓口' {
 			$data.enabled.keyword | Should -Contain 'series/srabc'
 			$data.enabled.keyword | Should -Not -Contain 'tag/anime'
 			$data.disabled.keyword | Should -Contain 'tag/anime'
+			$data.enabled_count | Should -Be @($data.enabled).Count
+			$data.disabled_count | Should -Be @($data.disabled).Count
+			# 全角と半角、大文字と小文字は区別しない。件数は、絞り込む前のもの
+			$found = (Invoke-TestTool -Name 'list_keywords' -Arguments @{ query = '番組Ａ' }).Data
+			$found.enabled.keyword | Should -Be 'series/srabc'
+			@($found.disabled).Count | Should -Be 0
+			$found.disabled_count | Should -Be $data.disabled_count
+		}
+
+		It '「基本だけ」では、無効なものは件数だけを返し、言葉を指定したときだけ、合うものを返すこと' {
+			$read = { Param ($Arguments) (Invoke-TestMcp -Method 'tools/call' -Params @{ name = 'list_keywords' ; arguments = $Arguments } -Change @{ Path = '/mcp/basic' }).Data.result.content[0].text | ConvertFrom-Json -AsHashtable }
+			$data = & $read @{}
+			$data.enabled.keyword | Should -Contain 'series/srabc'
+			$data.disabled_count | Should -BeGreaterThan 0
+			$data.Contains('disabled') | Should -BeFalse
+			$data.note | Should -Match 'query'
+			$found = & $read @{ query = 'アニメ' }
+			$found.disabled.keyword | Should -Contain 'tag/anime'
+			$found.disabled.Count | Should -BeLessOrEqual 20
+			$found.Contains('note') | Should -BeFalse
 		}
 
 		It '無効にしても行は残り、有効に戻せて、実行ログに残ること' {
@@ -455,6 +516,32 @@ Describe 'AI専用の窓口' {
 			$state.command | Should -BeLike '/opt/homebrew/bin/pwsh -NoProfile *'
 			Mock Get-Command { [PSCustomObject]@{ Source = Join-Path $PSHOME 'pwsh' } } -ParameterFilter { $Name -eq 'pwsh' }
 			((Get-WebMcpState).config | ConvertFrom-Json).mcpServers.tverrec.command | Should -Be ([Environment]::ProcessPath)
+			# 「基本だけ」は、引数を1つ足すだけで、ほかは同じ
+			$allArgs = @(($state.config | ConvertFrom-Json).mcpServers.tverrec.args)
+			@(($state.basic.config | ConvertFrom-Json).mcpServers.tverrec.args) | Should -Be ($allArgs + '-Basic')
+			$state.basic.command | Should -Be ('{0} -Basic' -f $state.command)
+			$state.toolCount.all | Should -Be @(Get-WebMcpTool).Count
+			$state.toolCount.basic | Should -Be $script:webMcpBasicTools.Count
+		}
+
+		It 'コンテナでは、画面を開いているアドレスと、合言葉の入った設定を返すこと' {
+			Set-StrictMode -Version Latest
+			$data = Get-WebMcpState -ContainerHost '127.0.0.1:9000'
+			$data.container | Should -BeTrue
+			$data.url | Should -BeNullOrEmpty
+			foreach ($item in @($data, '/mcp'), @($data.basic, '/mcp/basic')) {
+				$server = ($item[0].config | ConvertFrom-Json).mcpServers.tverrec
+				$server.url | Should -BeExactly ('http://127.0.0.1:9000{0}' -f $item[1])
+				$server.headers.Authorization | Should -BeExactly ('Bearer {0}' -f $script:webToken)
+				$item[0].command | Should -BeExactly ('claude mcp add --transport http --scope user tverrec {0} --header "Authorization: {1}"' -f $server.url, $server.headers.Authorization)
+			}
+			# Claudeのデスクトップアプリ用のファイルにも、同じURLと合言葉が入る
+			$bytes = New-WebMcpBundle -Url 'http://127.0.0.1:9000/mcp/basic' -Token $script:webToken -Basic
+			$zip = [System.IO.Compression.ZipArchive]::new([System.IO.MemoryStream]::new([Byte[]]$bytes))
+			try { $config = [System.IO.StreamReader]::new($zip.GetEntry('config.json').Open()).ReadToEnd() | ConvertFrom-Json }
+			finally { $zip.Dispose() }
+			$config.url | Should -BeExactly 'http://127.0.0.1:9000/mcp/basic'
+			$config.token | Should -BeExactly $script:webToken
 		}
 
 		It 'ほかの端末から開けるようにしていなければ、ほかの端末のClaude用の配布ファイルは作らず、理由を返すこと' {
@@ -463,6 +550,16 @@ Describe 'AI専用の窓口' {
 			$answer = Invoke-TestMcp -Method 'ping' -Change @{ Method = 'GET' ; Path = '/api/mcp/bundle' ; Body = '' }
 			$answer.Status | Should -Be 409
 			$answer.Data.error | Should -Be $script:msg.McpRemoteOff
+		}
+
+		It '「基本だけ」の配布ファイルでは、つながらないときの一覧も絞ること' {
+			$zip = [System.IO.Compression.ZipArchive]::new([System.IO.MemoryStream]::new((New-WebMcpBundle -Basic)))
+			$files = @{}
+			try { foreach ($entry in $zip.Entries) { $files[$entry.FullName] = [System.IO.StreamReader]::new($entry.Open()).ReadToEnd() } } finally { $zip.Dispose() }
+			($files['config.json'] | ConvertFrom-Json).args[-1] | Should -Be '-Basic'
+			($files['manifest.json'] | ConvertFrom-Json).tools.Count | Should -Be $script:webMcpBasicTools.Count
+			$offline = $files['offline.json'] | ConvertFrom-Json -AsHashtable
+			foreach ($kind in 'old', 'modern') { $offline[$kind]['tools/list'].tools.Count | Should -Be $script:webMcpBasicTools.Count }
 		}
 
 		It 'Claude用の配布ファイルに、中継と、つながらないときの応答を入れ、合言葉は入れないこと' {
@@ -485,7 +582,7 @@ Describe 'AI専用の窓口' {
 			$offline.modern['server/discover'].supportedVersions | Should -Contain '2026-07-28'
 		}
 
-		It 'GUIが起動していなくても、一覧を返し、操作には起動していないことを知らせること' {
+		It 'GUIが起動していなくても、一覧(<Count>個)を返し、操作には起動していないことを知らせること' -ForEach @(@{ Count = 34 ; Option = @() } ; @{ Count = 13 ; Option = @('-Basic') }) {
 			# 起動中の、本当のGUIにつながないように、写しで試す(GUIの情報のファイル名は、TVerRecの場所から決まる)
 			$copy = Join-Path $script:mcpRoot 'TVerRec'
 			foreach ($dir in 'src/gui', 'resources/lang') { New-Item -ItemType Directory -Path (Join-Path $copy $dir) -Force | Out-Null }
@@ -493,7 +590,7 @@ Describe 'AI専用の窓口' {
 				[System.IO.File]::Copy((Join-Path $script:repoRoot $file), (Join-Path $copy $file))
 			}
 			$start = [System.Diagnostics.ProcessStartInfo]::new([Environment]::ProcessPath)
-			foreach ($argument in '-NoProfile', '-File', (Join-Path $copy 'src/gui/mcp_bridge.ps1')) { $start.ArgumentList.Add($argument) }
+			foreach ($argument in '-NoProfile', '-File', (Join-Path $copy 'src/gui/mcp_bridge.ps1') + $Option) { $start.ArgumentList.Add($argument) }
 			$start.RedirectStandardInput = $true
 			$start.RedirectStandardOutput = $true
 			$process = [System.Diagnostics.Process]::Start($start)
@@ -507,7 +604,7 @@ Describe 'AI専用の窓口' {
 				$lines.Count | Should -Be 3
 				$lines[0].result.serverInfo.version | Should -Not -BeNullOrEmpty
 				$lines[1].id | Should -Be 'b'
-				$lines[1].result.tools.Count | Should -Be 34
+				$lines[1].result.tools.Count | Should -Be $Count
 				$lines[2].result.isError | Should -BeTrue
 			} finally { if (!$process.HasExited) { $process.Kill() } ; $process.Dispose() }
 		}

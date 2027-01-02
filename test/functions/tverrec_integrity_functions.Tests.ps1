@@ -62,7 +62,7 @@ Describe 'Invoke-FFmpegProcess' {
 		Mock Write-Warning {}
 		Mock Start-Process {
 			$p = [PSCustomObject]@{ Handle = 1 ; ExitCode = $script:ffExit }
-			$p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {} -PassThru
+			$p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value { return $true } -PassThru
 		}
 	}
 	It 'プロセスの終了コードを返すこと' {
@@ -74,7 +74,7 @@ Describe 'Invoke-FFmpegProcess' {
 	It '指定したパス・引数で、エラー出力をログに書き出し、終了を待って起動すること' {
 		Invoke-FFmpegProcess -filePath 'ffmpeg-x' -ffmpegArgs '-i a' -execName 'ffmpeg' | Out-Null
 		Should -Invoke Start-Process -Times 1 -Exactly -ParameterFilter {
-			($FilePath -eq 'ffmpeg-x') -and ($ArgumentList -eq '-i a') -and ($RedirectStandardError -eq $script:ffmpegErrorLogPath) -and $PassThru -and $Wait
+			($FilePath -eq 'ffmpeg-x') -and ($ArgumentList -eq '-i a') -and ($RedirectStandardError -eq $script:ffmpegErrorLogPath) -and $PassThru -and ($Wait -or $IsWindows)
 		}
 	}
 	It '統計情報の送信(validate)を呼ぶこと' {

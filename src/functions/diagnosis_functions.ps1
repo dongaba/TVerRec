@@ -494,6 +494,7 @@ function Get-DiagnosisReplacement {
 			if ($part.Length -gt 1) { $replacement[$part] = ('<{0}>' -f $name) }
 		}
 	}
+	foreach ($saveDir in @(Get-NamedSaveDir)) { if ($saveDir.Path.Length -gt 1) { $replacement[$saveDir.Path.TrimEnd('\', '/')] = '<namedSaveDir>' } }
 	return $replacement
 }
 

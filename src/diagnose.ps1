@@ -59,7 +59,7 @@ function Get-DiagnosisMessage {
 	return $langFile.'en-US'
 }
 $script:msg = Get-DiagnosisMessage ([Globalization.CultureInfo]::CurrentUICulture.Name)
-foreach ($file in @('common_error_functions.ps1', 'common_system_functions.ps1', 'tver_access_functions.ps1', 'tverrec_startup_functions.ps1', 'diagnosis_functions.ps1')) { . (Join-Path $script:scriptRoot ('functions/{0}' -f $file)) }
+foreach ($file in @('common_error_functions.ps1', 'common_system_functions.ps1', 'tver_access_functions.ps1', 'tverrec_startup_functions.ps1', 'tverrec_destination_functions.ps1', 'diagnosis_functions.ps1')) { . (Join-Path $script:scriptRoot ('functions/{0}' -f $file)) }
 
 $results = [Collections.Generic.List[PSCustomObject]]::new()
 function Add-DiagnosisResult {
@@ -134,6 +134,9 @@ if ($systemSettingError) {
 			# 複数あるときは、どのフォルダの結果かが分かるように、設定に書いた順の番号を付ける
 			$number = if ($saveDirs.Count -gt 1) { ' {0}' -f ($i + 1) } else { '' }
 			Test-DiagnosisDirectory -Id ('SaveDir{0}' -f $number) -Name ('{0}{1}' -f $script:msg.SaveDir, $number) -Path $saveDir -SettingName '$script:saveBaseDir' -SettingFile $userSettingPath -Optional | Add-DiagnosisResult
+		}
+		foreach ($saveDir in @(Get-NamedSaveDir)) {
+			Test-DiagnosisDirectory -Id ('SaveDir {0}' -f $saveDir.Name) -Name ('{0} {1}' -f $script:msg.SaveDir, $saveDir.Name) -Path $saveDir.Path -SettingName '$script:namedSaveDir' -SettingFile $userSettingPath -Optional | Add-DiagnosisResult
 		}
 	} else {
 		New-DiagnosisResult -Id 'DownloadDir' -Name $script:msg.DownloadDir -Status 'Skipped' -Detail $script:msg.DiagSkipped | Add-DiagnosisResult
