@@ -337,7 +337,7 @@ function Start-VideoDownloadProcess {
 
 		.DESCRIPTION
 			番組ごとのディレクトリが必要な設定で、ディレクトリがなければ作成します(作成に失敗したら警告を出して中止します)。
-			番組のジャンルを記録し(番組の移動先を選ぶために使います)、youtube-dlを起動して、1秒待機します。
+			番組のジャンルと保存先を記録し(番組の移動先を選ぶために使います)、youtube-dlを起動して、1秒待機します。
 
 		.PARAMETER VideoInfo
 			ダウンロードする番組の情報を指定します。
@@ -355,6 +355,7 @@ function Start-VideoDownloadProcess {
 		catch { Write-Warning ($script:msg.CreateEpisodeDirFailed) ; return }
 	}
 	Save-SeriesGenre -VideoInfo $VideoInfo
+	Save-VideoDestination -VideoInfo $VideoInfo
 	# youtube-dl起動
 	if ($script:ytdlRandomIp -and $script:proxyUrl) {
 		Write-Output ($script:msg.MediumBoldBorder)
@@ -386,6 +387,9 @@ function Invoke-VideoDownload {
 
 		.PARAMETER videoLink
 			ダウンロードするTVer番組のURLを参照で指定します。
+
+		.PARAMETER Destination
+			保存先の名前($script:namedSaveDirで付けた名前)を指定します。省略すると、いつもの場所に保存します。
 
 		.PARAMETER Force
 			強制的にダウンロードを実行するかどうかを指定します。
@@ -433,6 +437,7 @@ function Invoke-VideoDownload {
 	Param (
 		[Parameter(Mandatory = $false)][String]$Keyword,
 		[Parameter(Mandatory = $true)][String]$EpisodeID,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Destination = '',
 		[Parameter(Mandatory = $false)][Boolean]$Force = $false,
 		[Switch]$SkipIfRegistered,
 		[Switch]$MainEpisodeOnly,
@@ -447,10 +452,13 @@ function Invoke-VideoDownload {
 	$videoInfo = Get-VideoInfo $EpisodeID
 	if ($null -eq $videoInfo) { Write-Warning ($script:msg.EpisodeInfoRetrievalFailed) ; return }
 	$videoInfo | Add-Member -MemberType NoteProperty -Name 'keyword' -Value $Keyword
+	$videoInfo | Add-Member -MemberType NoteProperty -Name 'destination' -Value $Destination
 	# ダウンロードファイル名を生成
 	Format-VideoFileInfo $videoInfo
 	# 番組タイトルが取得できなかった場合はスキップ次の番組へ
 	if (($videoInfo.fileName -eq '.mp4') -or ($videoInfo.fileName -eq '.ts')) { Write-Warning ($script:msg.EpisodeTitleRetrievalFailed) ; return }
+	# 長い名前を切り詰めた結果、別の番組と同じファイル名になるなら、エピソードIDを付けて分ける
+	Resolve-VideoFileNameConflict -VideoInfo $videoInfo
 	# 番組情報のコンソール出力
 	Show-VideoInfo $videoInfo
 	if ($DebugPreference -ne 'SilentlyContinue') { Show-VideoDebugInfo $videoInfo }
@@ -510,7 +518,7 @@ function Invoke-VideoDownload {
 	if ($skipDownload) { return }
 	Add-DownloadStats -Hist @($newVideo) -EventName 'download'
 	Add-SavedEpisode -VideoInfo $videoInfo
-	# 一括ダウンロードとリストダウンロードでは、終わったあとに保存できたかを確かめるため、始めた番組を覚えておく
+	# 終わったあとに保存できたかを確かめるため、始めた番組を覚えておく
 	if (Get-Variable -Name startedDownloads -Scope Script -ErrorAction Ignore) { $script:startedDownloads[[String]$newVideo.videoPage] = [PSCustomObject]@{ Hist = $newVideo ; FilePath = $videoInfo.filePath ; Saved = $false } }
 	# 番組ディレクトリの作成とyoutube-dlの起動
 	Start-VideoDownloadProcess -VideoInfo $videoInfo
@@ -631,7 +639,7 @@ function Format-VideoFileInfo {
 	$fileNameLimit = $script:fileNameLengthMax - 30
 	if ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) {
 		# * 「(前編)」「#3」のような最後の部分だけが違う番組が、同じファイル名にならないように、最後の部分は残す
-		$videoNameTail = if ($videoName -match '(?:[\((【\[][^\((【\[\))】\]]{1,20}[\))】\]]|[前中後][編篇]|(?:#|第|Part|Vol\.?)\s*\d{1,5}[話回]?)$') { $Matches[0] } else { '' }
+		$videoNameTail = if ($videoName -match '(?:[\(\uFF08【\[][^\(\uFF08【\[\)\uFF09】\]]{1,20}[\)\uFF09】\]]|[前中後][編篇]|(?:#|第|Part|Vol\.?)\s*\d{1,5}[話回]?)$') { $Matches[0] } else { '' }
 		if ((Get-FileNameByteCount $videoNameTail) -ge $fileNameLimit) { $videoNameTail = '' }
 		$videoNameHead = $videoName.Substring(0, $videoName.Length - $videoNameTail.Length)
 		$videoName = ('{0}……{1}' -f (Limit-FileNameByteCount -Name $videoNameHead -Limit ($fileNameLimit - (Get-FileNameByteCount $videoNameTail))), $videoNameTail)
@@ -664,6 +672,56 @@ function Format-VideoFileInfo {
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileRelPath' -Value $videoFileRelPath.Replace('\', '/').TrimStart('/')
 
 	Remove-Variable -Name videoName, videoNameHead, videoNameTail, fileNameLimit, seriesDirName, dirNameLimit, videoFileDir, videoFilePath, videoFileRelPath -ErrorAction SilentlyContinue
+}
+
+#----------------------------------------------------------------------
+# 切り詰めたファイル名が、別の番組と同じになるときに、エピソードIDを付ける
+#----------------------------------------------------------------------
+function Resolve-VideoFileNameConflict {
+	<#
+		.SYNOPSIS
+			長い名前を切り詰めたために、履歴にある別の番組と同じファイル名になるときに、ファイル名の最後にエピソードIDを付けます。
+
+		.DESCRIPTION
+			別の番組のファイルを上書きしないためのものです。Format-VideoFileInfoで決めた、fileName、filePath、fileRelPathを書き換えます。
+			エピソードIDと題名の両方が違うときだけ、別の番組とみなします(題名が同じなら、エピソードIDの変更とみなして、名前を変えません)。
+			この番組を、前にエピソードIDの付いた名前で保存していれば、相手の番組が履歴から消えたあとも、同じ名前を使います。
+			履歴から消えた番組とは、比べられません。
+
+		.PARAMETER VideoInfo
+			Format-VideoFileInfoで、ファイル名を決めた番組の情報を指定します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][PSCustomObject]$VideoInfo)
+	if (!$VideoInfo.fileRelPath) { return }
+	# 切り詰めていない名前は、対象にしない
+	$extension = '.{0}' -f $script:videoContainerFormat
+	$baseName = $VideoInfo.fileName.Substring(0, $VideoInfo.fileName.Length - $extension.Length)
+	if (($baseName -ceq $VideoInfo.fileTitle) -or !$VideoInfo.episodeID) { return }
+	$cutIndex = $baseName.LastIndexOf('……')
+	if ($cutIndex -lt 0) { return }
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$tail = '{0} ({1})' -f $baseName.Substring($cutIndex + 2), $VideoInfo.episodeID
+	$head = Limit-FileNameByteCount -Name $baseName.Substring(0, $cutIndex) -Limit ($script:fileNameLengthMax - 30 - (Get-FileNameByteCount $tail))
+	$newName = '{0}……{1}{2}' -f $head, $tail, $extension
+	$oldRelPath = [String]$VideoInfo.fileRelPath
+	$parentLength = $oldRelPath.Length - $VideoInfo.fileName.Length
+	$newRelPath = $oldRelPath.Substring(0, $parentLength) + $newName
+	$newPath = $VideoInfo.filePath.Substring(0, $VideoInfo.filePath.Length - $VideoInfo.fileName.Length) + $newName
+	$useNewName = $false
+	$ownRecord = Get-LatestHistoryRecord -VideoPage $VideoInfo.episodePageURL
+	if ($ownRecord -and ($ownRecord.videoPath -in $oldRelPath, $newRelPath)) { $useNewName = ($ownRecord.videoPath -eq $newRelPath) }
+	elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $newPath) -PathType Leaf) { $useNewName = $true }
+	else {
+		$useNewName = @(Get-LatestHistoryCached).Where({ $_ -and ($_.videoPath -eq $oldRelPath) -and ($_.videoPage -ne $VideoInfo.episodePageURL) -and ($_.title -cne $VideoInfo.episodeName) }, 'First').Count -ne 0
+	}
+	if (!$useNewName) { return }
+	$VideoInfo.fileName = $newName
+	$VideoInfo.filePath = $newPath
+	$VideoInfo.fileRelPath = $newRelPath
 }
 #endregion ダウンロード関連
 
@@ -796,14 +854,15 @@ function Complete-StartedDownload {
 	Update-StartedDownload
 	$failed = @(@($script:startedDownloads.Values).Where({ !$_.Saved }))
 	$canRemove = $true
-	if (($failed.Count -ne 0) -and $script:saveBaseDir) {
+	$saveDirs = @(Get-SaveDirPath)
+	if (($failed.Count -ne 0) -and $saveDirs) {
 		# 別の処理が、移動先に移した番組を除く
 		$enumOptions = [IO.EnumerationOptions]::new()
 		$enumOptions.RecurseSubdirectories = $true
 		$enumOptions.IgnoreInaccessible = $true
 		$failedNames = [System.Collections.Generic.HashSet[String]]::new([String[]]@($failed.ForEach({ [IO.Path]::GetFileName($_.FilePath).Normalize() })), [StringComparer]::OrdinalIgnoreCase)
 		$movedNames = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::OrdinalIgnoreCase)
-		foreach ($dir in $script:saveBaseDir.Split(';').Trim().Where({ $_ })) {
+		foreach ($dir in $saveDirs) {
 			try {
 				foreach ($file in [IO.Directory]::EnumerateFiles($dir, ('*.{0}' -f $script:videoContainerFormat), $enumOptions)) {
 					$name = [IO.Path]::GetFileName($file).Normalize()
@@ -862,6 +921,9 @@ function Invoke-EpisodeDownload {
 		.PARAMETER KeywordMap
 			エピソードIDと、番組を見つけたキーワードの対応を指定します。
 
+		.PARAMETER DestinationMap
+			エピソードIDと、保存先の名前の対応を指定します。ない番組は、いつもの場所に保存します。
+
 		.PARAMETER StartTime
 			残り時間の推計に使う、処理を始めた日時を指定します。
 
@@ -889,6 +951,7 @@ function Invoke-EpisodeDownload {
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][AllowEmptyString()][String[]]$EpisodeID,
 		[String]$Keyword = '',
 		[Hashtable]$KeywordMap = @{},
+		[Hashtable]$DestinationMap = @{},
 		[Parameter(Mandatory = $true)][DateTime]$StartTime,
 		[String]$ToastTitle = '',
 		[Parameter(Mandatory = $true)][String]$ToastGroup,
@@ -972,7 +1035,7 @@ function Invoke-EpisodeDownload {
 
 		# ビデオのダウンロード
 		$videoKeyword = if ($KeywordMap.ContainsKey($id)) { $KeywordMap[$id] } else { $Keyword }
-		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
+		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Destination ([String]$DestinationMap[$id]) -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
 	}
 
 	Invoke-SaveRequest

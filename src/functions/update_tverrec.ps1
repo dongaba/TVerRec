@@ -275,7 +275,7 @@ function New-SettingBackup {
 
 		.DESCRIPTION
 			TVerRecのフォルダの中のbackupフォルダに、日時とバージョンを付けた名前で保存します。新しいほうから指定した数だけを残し、古いものは削除します。
-			Dockerで使うcontainer-dataフォルダがあれば、それも保存します。処理中だけ使うファイル(*.lock、*.tmp)と、名前が「.」で始まるファイルは含めません。
+			Dockerで使うcontainer-dataフォルダがあれば、それも保存します。処理中だけ使うファイル(*.lock、*.tmp)、名前が「.」で始まるファイル、コンテナの中のTailscaleのログインの情報は含めません。
 			使用中のファイルも読めるように、ほかの処理の書き込みを許したまま読みます。
 			設定ファイルにはTVerのログイン情報が入っていることがあるため、macOS・Linuxでは、自分だけが読めるようにします。
 
@@ -303,8 +303,10 @@ function New-SettingBackup {
 		[Parameter(Mandatory = $false)][Int]$KeepCount = 5
 	)
 	$RootDir = Convert-Path -LiteralPath $RootDir
+	# コンテナの中のTailscaleのログインの情報(鍵)は、ほかの場所に写さない
+	$tailscaleDir = (Join-Path $RootDir 'container-data' 'tailscale') + [IO.Path]::DirectorySeparatorChar
 	$files = @(
-		foreach ($name in 'conf', 'db', 'container-data') { Get-ChildItem -LiteralPath (Join-Path $RootDir $name) -File -Recurse -ErrorAction SilentlyContinue | Where-Object { ($_.Extension -notin '.lock', '.tmp') -and !$_.Name.StartsWith('.') } }
+		foreach ($name in 'conf', 'db', 'container-data') { Get-ChildItem -LiteralPath (Join-Path $RootDir $name) -File -Recurse -ErrorAction SilentlyContinue | Where-Object { ($_.Extension -notin '.lock', '.tmp') -and !$_.Name.StartsWith('.') -and !$_.FullName.StartsWith($tailscaleDir) } }
 	)
 	if ($files.Count -eq 0) { return '' }
 	$backupDir = Join-Path $RootDir 'backup'

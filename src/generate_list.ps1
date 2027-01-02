@@ -116,9 +116,10 @@ try {
 	#======================================================================
 	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[String]]::new()
 	$videoKeywordMap = @{}
+	$videoDestinationMap = @{}
 
 	$matchFunction = if ($script:listGenHistoryCheck) { 'Invoke-HistoryAndListMatchCheck' } else { 'Invoke-ListMatchCheck' }
-	Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $uniqueEpisodeIDs -KeywordMap $videoKeywordMap -MatchFunction $matchFunction -ToastGroup 'ListGen'
+	Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $uniqueEpisodeIDs -KeywordMap $videoKeywordMap -DestinationMap $videoDestinationMap -MatchFunction $matchFunction -ToastGroup 'ListGen'
 
 	#======================================================================
 	# 個々の番組の情報の取得
@@ -154,7 +155,7 @@ try {
 		Write-Output ('　{0}/{1} - {2}' -f $videoNum, $videoTotal, $episodeID)
 		# TVer番組ダウンロードのメイン処理
 		$keyword = $videoKeywordMap[$episodeID]
-		Update-VideoList -Keyword $keyword -EpisodeID $episodeID
+		Update-VideoList -Keyword $keyword -EpisodeID $episodeID -Destination ([String]$videoDestinationMap[$episodeID])
 	}
 	#----------------------------------------------------------------------
 
@@ -192,7 +193,7 @@ try {
 	Clear-VideoInfoPrefetch
 
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, keywords, toastShowParams, uniqueEpisodeIDs, videoKeywordMap, matchFunction, listGenStartTime, minRemaining, keyword, videoTotal, toastUpdateParams, episodeIDList, prefetchSize, videoNum -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, keywords, toastShowParams, uniqueEpisodeIDs, videoKeywordMap, videoDestinationMap, matchFunction, listGenStartTime, minRemaining, keyword, videoTotal, toastUpdateParams, episodeIDList, prefetchSize, videoNum -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

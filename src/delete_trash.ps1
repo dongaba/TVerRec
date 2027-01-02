@@ -134,7 +134,7 @@ Get-ChildItem @getChildItemParams -ErrorAction SilentlyContinue | Remove-File -D
 Remove-OldExecLog
 
 # 前に退避したもののうち、残す日数を過ぎたものを削除
-$cleanupDirs = @($script:downloadWorkDir, $script:downloadBaseDir) + @(if ($script:saveBaseDir) { $script:saveBaseDirArray })
+$cleanupDirs = @($script:downloadWorkDir, $script:downloadBaseDir) + @(@(Get-SaveDirPath).Where({ Test-Path -LiteralPath $_ -PathType Container }))
 if ([Int]$script:trashRetentionDays -gt 0) { Write-Output ($script:msg.TrashRetention -f $script:trashRetentionDays, $script:trashDirName) }
 Remove-ExpiredTrash -BaseDir $cleanupDirs
 
@@ -176,12 +176,11 @@ if ($script:cleanupDownloadBaseDir) {
 }
 
 # 移動先
-$toastUpdateParams.Title = $script:saveBaseDir
+$toastUpdateParams.Title = @(Get-SaveDirPath) -join ';'
 $toastUpdateParams.Rate = 1
 Update-ProgressToast @toastUpdateParams
-if ($script:cleanupSaveBaseDir -and $script:saveBaseDir) {
-	# * 移動先が1つのときは$script:saveBaseDirArrayが配列ではなく文字列になるため、@()で包んで列挙する
-	foreach ($saveDir in @($script:saveBaseDirArray)) {
+if ($script:cleanupSaveBaseDir) {
+	foreach ($saveDir in @(Get-SaveDirPath)) {
 		$saveDirParams = @{
 			LiteralPath = $saveDir
 			Include     = $trashFileNames

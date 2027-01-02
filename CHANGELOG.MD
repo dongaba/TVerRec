@@ -1,5 +1,39 @@
 # Change Log
 
+## [4.0.3](https://github.com/dongaba/TVerRec/releases/tag/v4.0.3)
+
+### 4.0.3 Added
+
+- 自分のPCで動くAI(ローカルLLM)から使いやすくする機能を、ブラウザーで操作するGUIの「AIとつなぐ」に追加 ([#383](https://github.com/dongaba/TVerRec/issues/383))
+  - つなぐAIごとに、AIにできる操作を「全部」と「基本だけ」(番組を探す、保存する、様子を見る、ダウンロードの開始と停止など)から選択。「基本だけ」では、AIに渡す説明が短くなり、一度に読める量の少ないモデルでも使いやすくなる
+  - 押すだけでLM Studioに設定を加える「LM Studioに追加」ボタンを追加
+  - 2つの違いを説明するWikiのページを、選ぶところから開くリンクを追加
+- AIがキーワードを調べるときに、言葉で絞り込む機能と、有効・無効の件数を追加。ダウンロードの状況には、次の開始や終わる予定までの残り時間を追加 ([#383](https://github.com/dongaba/TVerRec/issues/383))
+- Dockerで動かしているTVerRecにも、画面を開いているPCのAIアプリ(Claude、LM Studioなど)をつなげる機能を追加。画面の「AIとつなぐ」で設定 ([#382](https://github.com/dongaba/TVerRec/issues/382))
+- Dockerで動かしているTVerRecを、iPadやスマートフォン、別のPCから開ける機能を追加。イメージに[Tailscale](https://tailscale.com/)を入れたので、画面の「ほかの端末で開く」からTailscaleに1回ログインすると使える。使うことにするまでは動かない ([#384](https://github.com/dongaba/TVerRec/issues/384))
+- Dockerで動かしているときに、使えない機能と代わりの方法を見せる「Dockerでの違い」を、画面の上に追加。設定画面では、Dockerで使えない設定を変えられないようにし、理由を表示 ([#382](https://github.com/dongaba/TVerRec/issues/382))
+- キーワードごとに番組の保存先を選ぶ機能を追加。番組を選ぶ画面の「保存先を分ける」で、フォルダに「アニメ」「家族用」などの名前を付けて登録し、選んだキーワードの下で名前を選ぶ。番組は、整合性検証のあと、番組の移動で保存先に移動。番組のフォルダは自動で作成。選ばないものは、これまでどおりの場所に保存 ([#372](https://github.com/dongaba/TVerRec/issues/372))
+  - ファイルに直接書く場合は、`user_setting.ps1`の`$script:namedSaveDir`に「名前=フォルダ」、キーワードの行に`to:名前`を記入
+  - 複数のキーワードに当てはまる番組は、番組を指定したキーワード、タレント、そのほか(ジャンルなど)の順に優先
+  - ダウンロードリストに、保存先の列(`destination`)を追加
+- ロゴの付いたアイコンからTVerRecを起動する機能を追加。ブラウザーで操作するGUIの設定画面の「起動用のアイコン」で、Windowsはデスクトップのショートカット、Macはホームフォルダの「アプリケーション」の小さなアプリ、Linuxはアプリの一覧の項目を作成。起動ファイルは、これまでどおり使える。TVerRecのフォルダを動かしたときは、作り直しが必要 ([#373](https://github.com/dongaba/TVerRec/issues/373))
+
+### 4.0.3 Changed
+
+- Dockerの見本の`docker-compose.yaml`に、`log`のボリュームを追加。コンテナを更新しても、実行ログのファイルと「操作の記録」が残る。前から使っている場合は、自分で追加が必要 ([#382](https://github.com/dongaba/TVerRec/issues/382))
+- キーワードが1つも設定されていないときの文を変更。ループ実行を自動で始めるとき(Dockerなど)は、終わらずに1分ごとにやり直すので、「終了します」を削除。直し方は、画面の「キーワードファイル」ボタンで番組を選ぶ方法を先に案内 ([#378](https://github.com/dongaba/TVerRec/issues/378))
+- 「再配信された同じ話をダウンロードしない」で、「No.5」「Vol.5」「5話」の書き方の話数も読み取るように変更。「No.1決定戦」や「全10話」のように、話数ではないものは対象外 ([#379](https://github.com/dongaba/TVerRec/issues/379)、[元の投稿](https://github.com/dongaba/TVerRec/issues/190#issuecomment-8299273611))
+- ダウンロードと番組の整合性検証の間も、ほかのアプリが先にCPUを使えるように、yt-dlpとffmpegの優先度を下げて起動するように変更。設定画面の「処理中もほかのアプリを優先」(`$script:lowerToolPriority`)で、元の動きに戻せる ([#376](https://github.com/dongaba/TVerRec/issues/376))
+
+### 4.0.3 Fixed
+
+- 長い番組名で、最後の全角のかっこ(「（前編）」「（後編）」など)の中だけが違うと、同じファイル名になる問題を修正。v4.0.2の修正では、半角のかっこだけに対応していた ([#380](https://github.com/dongaba/TVerRec/issues/380))
+- 長い番組名を切り詰めた結果、履歴にある別の番組と同じファイル名になるときに、ファイル名の最後にエピソードIDを付けて、上書きを防ぐように変更。ほかの番組のファイル名は変わらない ([#381](https://github.com/dongaba/TVerRec/issues/381))
+- Tailscaleでの自分のPCの名前が変わると、「ほかの端末で開く」に、開けない前のURLが出たままになる問題を修正。名前が変わったことを知らせ、ボタンを押すと、新しい名前で開けるように変更 ([#385](https://github.com/dongaba/TVerRec/issues/385))
+- 個別ダウンロードで番組を保存できなかったときに、失敗したことが画面に出ない問題を修正。一括ダウンロードと同じように、終わったあとに保存と失敗の本数を表示し、保存できなかった番組は、番組名を表示して履歴から外すように変更 ([#386](https://github.com/dongaba/TVerRec/issues/386))
+- yt-dlpとffmpegの自動更新に失敗したときに、失敗した理由も表示するように変更 ([#386](https://github.com/dongaba/TVerRec/issues/386))
+- 起動元が終了して取り残されたyt-dlpがあると、ダウンロードの終了を待ち続けて、整合性検証に進まない問題を修正。取り残されたものは、ダウンロード中には数えず、見つけたことをプロセスIDと一緒に表示するように変更 ([#387](https://github.com/dongaba/TVerRec/issues/387)、[元の投稿](https://github.com/dongaba/TVerRec/discussions/349#discussioncomment-21014318))
+
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 
 ### 4.0.2 Added

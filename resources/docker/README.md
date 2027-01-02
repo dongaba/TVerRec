@@ -3,7 +3,7 @@
 テレビ番組の配信サイトTVerの番組を、自動でダウンロードして保存するツール「TVerRec」の、公式のDockerイメージです。
 番組名、出演タレント、ジャンルなどを登録して動かしておくと、新しい番組が配信されるたびに保存します。NASや、常時起動しているPCに向いています。
 
-- 操作は、ブラウザーの画面でできます。Dockerを動かしているPCからだけ開けます。
+- 操作は、ブラウザーの画面でできます。はじめは、Dockerを動かしているPCからだけ開けます。Tailscaleを使うと、スマートフォンや別のPCからも開けます(4.0.3以降)。
 - ダウンロード、不要なファイルの削除、検証、保存先への整理を行い、1時間待ってから、また繰り返します。
 - PowerShellはイメージに入っています。ffmpegとyt-dlpは、最初に動かしたときに自動で入ります。
 - TVerを使えるのは日本国内だけなので、日本国内で動かしてください。
@@ -69,12 +69,14 @@ services:
       - work:/mnt/Work
       - save:/mnt/Save
       - container-data:/app/TVerRec/container-data
+      - log:/app/TVerRec/log
 
 volumes:
   temp:
   work:
   save:
   container-data:
+  log:
 ```
 
 ### 2. 起動する
@@ -96,11 +98,13 @@ docker compose logs
 - `ports:`の`127.0.0.1:`を消さないでください。消すと、ほかの機器からも接続できるようになります。通信は暗号化されません。
 - 8765番をほかのソフトが使っているときは、`ports:`を`"127.0.0.1:9000:8765"`のように変え、URLの`8765`も`9000`に変えて開きます。
 
-NASやサーバーなど、ブラウザーのない機器で動かしているときは、手元のPCで次のコマンドを実行し、つないだまま、手元のPCで上のURLを開きます(SSHが使える機器だけ)。
+NASやサーバーなど、ブラウザーのない機器で動かしているときは、下の「スマートフォンや別のPCから開く」を使うか、手元のPCで次のコマンドを実行し、つないだまま、手元のPCで上のURLを開きます(SSHが使える機器だけ)。
 
 ```shell
 ssh -L 8765:127.0.0.1:8765 ユーザー名@NASのアドレス
 ```
+
+くわしい手順は、[Dockerの画面を別のPCで開く](https://github.com/dongaba/TVerRec/wiki/Docker%E3%81%AE%E7%94%BB%E9%9D%A2%E3%82%92%E5%88%A5%E3%81%AEPC%E3%81%A7%E9%96%8B%E3%81%8F)を参照してください。
 
 ### 4. ダウンロードする番組を選ぶ
 
@@ -115,6 +119,27 @@ ssh -L 8765:127.0.0.1:8765 ユーザー名@NASのアドレス
 - 設定は「設定」ボタンで変えられます。`/mnt/`で始まる3つのフォルダは変えずに、`docker-compose.yaml`の`volumes:`で変えてください。
 - 設定や番組の変更は、次の回から使われます。
 - 「終了」ボタンはありません。止めるときは`docker compose stop`を使います。
+- 「AIとつなぐ」で、画面を開いているPCのClaudeなどから、番組を探したり、状況を調べたりできます(4.0.3以降)。
+- Dockerで使えない機能と代わりの方法は、画面の上の「Dockerでの違い」で見られます(4.0.3以降)。
+
+## スマートフォンや別のPCから開く
+
+イメージに、自分の端末どうしを安全につなぐ[Tailscale](https://tailscale.com/)が入っています(4.0.3以降)。別の会社のサービスで、個人の非商用の利用なら無料です。使うことにするまでは動きません。家のLANやインターネットにも公開しません。
+
+先に、使いたい端末に[Tailscale](https://tailscale.com/download)を入れて、ログインしておきます。
+
+**画面を開けるとき**: 「番組を見る」→「ほかの端末で開く」で「ほかの端末から開けるようにする」を押し、出てきたリンクからTailscaleにログインします。表示されたURLをほかの端末で開き、画面に出た端末の名前を確かめて許可します。
+
+**ブラウザーのない機器のとき**:
+
+1. `docker-compose.yaml`の`environment:`に`TVERREC_TAILSCALE: 1`を足して、`docker compose up -d`を実行します。
+2. `docker compose logs`に出るURLを手元のPCで開いて、Tailscaleにログインします。
+3. もう一度`docker compose logs`を見ると、最後に`?token=`の付いた`https://`のURLが出ます。使いたい端末で開くと、その端末に「操作と設定」が許可されます。はじめに出る`http://127.0.0.1`のURLは、Dockerを動かしているPCで開くためのものです。
+
+- `?token=`の付いたURLは、ほかの人に見せないでください。
+- HTTPSを使う許可を求められたら、出てきたURLを開いて許可します。
+- ログインした状態は`container-data`に保存するので、更新しても、ログインし直さずに使えます。
+- Tailscaleのログインには期限があり、はじめは180日です。切れると、ログインのURLがまた出ます。Tailscaleの管理画面で、この端末の期限をなくすこともできます。
 
 ## 番組をいつものフォルダに保存する
 
@@ -136,6 +161,7 @@ sudo chown 1000:1000 /volume1/video/TVer
 | `/mnt/Work` | 検証と整理を待っている番組 |
 | `/mnt/Save` | 完成した番組 |
 | `/app/TVerRec/container-data` | 設定、キーワード、ダウンロード履歴。フォルダには置き換えず、ボリュームのまま使ってください |
+| `/app/TVerRec/log` | 実行ログのファイルと、ほかの端末やAIの操作の記録 |
 
 ## 環境変数
 
@@ -143,6 +169,7 @@ sudo chown 1000:1000 /volume1/video/TVer
 | --- | --- |
 | `TZ` | タイムゾーン。ダウンロードを止める時間帯などに使うので、`Asia/Tokyo`にします |
 | `LANG` | 画面とログの言語。日本語は`ja_JP.UTF-8`、英語は`en_US.UTF-8` |
+| `TVERREC_TAILSCALE` | `1`にすると、起動したときに、ほかの端末から開くためのTailscaleを動かします。画面の「ほかの端末で開く」から使うときは、いりません |
 | `POWERSHELL_TELEMETRY_OPTOUT` | `1`にすると、PowerShellがMicrosoftに利用状況を送りません |
 
 保存先や同時にダウンロードする本数などは、環境変数ではなく、画面の「設定」で変えます。
@@ -157,7 +184,7 @@ sudo chown 1000:1000 /volume1/video/TVer
 | 新しい版にする | `docker compose pull`の後に`docker compose up -d` |
 
 - 止めると、ダウンロード中の番組は途中で終わります。次に動かしたときに、もう一度ダウンロードします。
-- 更新しても、番組、設定、ダウンロード履歴は残ります。
+- 更新しても、番組、設定、ダウンロード履歴は残ります。実行ログのファイルも残すには、前に作った`docker-compose.yaml`に、`log`の2行(`- log:/app/TVerRec/log`と、いちばん下の`log:`)を足してください。
 - `docker compose down -v`は、設定と履歴、ボリュームに保存した番組をすべて消すので、使わないでください。
 
 以前から使っている`docker-compose.yaml`は、そのままでもダウンロードを続けます。画面を使うには、上の例の`ports:`の2行を足してください。
@@ -214,5 +241,6 @@ docker exec TVerRec-loop bash diagnose.sh
 ## 利用状況の統計と注意事項
 
 - 改善の参考にするため、利用状況の統計(処理の種類、バージョン、IPアドレスと推定した地域、主な設定の値など)を送信します。送信を止める設定はありません。TVerのIDやトークン、番組の名前は送信しません。くわしくは、GitHubの[利用状況の統計](https://github.com/dongaba/TVerRec/blob/master/README.md#%E5%88%A9%E7%94%A8%E7%8A%B6%E6%B3%81%E3%81%AE%E7%B5%B1%E8%A8%88)を参照してください。
+- イメージには、[Tailscale](https://github.com/tailscale/tailscale)のプログラムをそのまま入れています([BSD 3-Clauseライセンス](https://github.com/tailscale/tailscale/blob/main/LICENSE))。
 - このソフトウェアを使用して発生したいかなる損害にも、作者は責任を負いません。
 - [MITライセンス](https://opensource.org/licenses/MIT)で配布しています。

@@ -254,6 +254,9 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Set-UtText (Join-Path $script:utRoot 'conf/番組表.xlsx') 'mine'
 		Set-UtText (Join-Path $script:utRoot 'conf/old/keyword.conf.bak') 'mine'
 		foreach ($name in 'conf/.smbdeleteAAA', 'db/.gitkeep', 'db/history.lock', 'db/saved_episode.csv.123.tmp') { Set-UtText (Join-Path $script:utRoot $name) 'temp' }
+		Set-UtText (Join-Path $script:utRoot 'container-data/remote.json') '{}'
+		# コンテナの中のTailscaleのログインの情報は、写さない
+		Set-UtText (Join-Path $script:utRoot 'container-data/tailscale/tailscaled.state') 'secret'
 		foreach ($i in 1..6) { Set-UtText (Join-Path $script:utRoot ('backup/tverrec-backup_2026010{0}-000000_v3.4.8.zip' -f $i)) 'old' }
 		Set-UtText (Join-Path $script:utRoot 'backup/memo.txt') 'mine'
 		# ほかの処理が書き込み中のファイルも保存できること
@@ -268,7 +271,7 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		if (!$IsWindows) { [String]$zips[-1].UnixMode | Should -Be '-rw-------' }
 		$restored = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		[IO.Compression.ZipFile]::ExtractToDirectory($zips[-1].FullName, $restored)
-		[IO.Directory]::GetFiles($restored, '*', 'AllDirectories').ForEach({ [IO.Path]::GetRelativePath($restored, $_).Replace('\', '/') }) | Sort-Object | Should -Be (@('conf/ignore.conf', 'conf/keyword.conf', 'conf/old/keyword.conf.bak', 'conf/system_setting.ps1', 'conf/user_setting.ps1', 'conf/番組表.xlsx', 'db/history.csv', 'db/video_detail.tsv') | Sort-Object)
+		[IO.Directory]::GetFiles($restored, '*', 'AllDirectories').ForEach({ [IO.Path]::GetRelativePath($restored, $_).Replace('\', '/') }) | Sort-Object | Should -Be (@('conf/ignore.conf', 'conf/keyword.conf', 'conf/old/keyword.conf.bak', 'conf/system_setting.ps1', 'conf/user_setting.ps1', 'conf/番組表.xlsx', 'container-data/remote.json', 'db/history.csv', 'db/video_detail.tsv') | Sort-Object)
 		Get-Content -LiteralPath (Join-Path $restored 'db/history.csv') -Raw | Should -Be 'my-history'
 		(Get-Content -LiteralPath (Join-Path $restored 'conf/system_setting.ps1') -Raw).Trim() | Should -Be '$script:timeoutSec = 5'
 	}

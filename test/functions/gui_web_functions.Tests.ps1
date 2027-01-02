@@ -26,6 +26,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_assist_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_library_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_player_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_launcher_functions.ps1')
 	# ダウンロードリストの保存で使う、ファイルのロックと置き換えの関数(本番では、initialize.ps1が読み込む)
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	# リストの番組を履歴に移すときに使う関数
@@ -38,6 +39,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/common_power_functions.ps1')
 	# 運営からのお知らせの関数(版の比較も使う)
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_startup_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_destination_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_notice_functions.ps1')
 	# 設定画面が、本編ではない番組の種類(選択肢)を読むために使う
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
@@ -1054,9 +1056,54 @@ Describe 'コンテナの中で動かすとき' {
 		Set-StrictMode -Version Latest
 		(Invoke-TestWebApi -Method 'POST' -Path '/api/exit' -Body @{}).Status | Should -Be 403
 		$script:webExitRequested | Should -BeFalse
-		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeFalse
+		# Tailscaleが入っているPCでも、同じ結果にする
+		Mock Get-WebTailscalePath { '' }
+		$init = (Invoke-TestWebApi -Path '/api/init').Data
+		$init.canExit | Should -BeFalse
+		# 「ほかの端末で開く」は、イメージにTailscaleが入っているときだけ使える(4.0.2までのイメージには入っていない)
+		$init.canRemote | Should -BeFalse
+		Mock Get-WebTailscalePath { '/usr/local/bin/tailscale' }
+		(Invoke-TestWebApi -Path '/api/init').Data.canRemote | Should -BeTrue
+		$init.canMcp | Should -BeTrue
+		$init.container | Should -BeTrue
 		$script:webContainer = $false
-		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeTrue
+		$init = (Invoke-TestWebApi -Path '/api/init').Data
+		$init.canExit | Should -BeTrue
+		$init.container | Should -BeFalse
+	}
+
+	It '設定画面で、コンテナでは使えない項目を変えられなくし、フォルダには説明だけを出すこと。コンテナでなければ、どちらもしないこと' {
+		Set-StrictMode -Version Latest
+		$definition = Get-WebSettingDefinition
+		# 説明を出す項目は、設定画面にある項目で、説明の文章があること。変えられなくする項目には、必ず理由を出すこと
+		foreach ($name in $definition.ContainerNotes.Keys) {
+			$name | Should -BeIn $definition.Attributes
+			$script:msg.($definition.ContainerNotes[$name]) | Should -Not -BeNullOrEmpty
+		}
+		foreach ($name in $definition.ContainerLocked) { $definition.ContainerNotes.ContainsKey($name) | Should -BeTrue -Because $name }
+		$items = (Get-WebSettingSchema).items
+		@($items.Where({ $_.locked }).ForEach({ $_.name }) | Sort-Object) | Should -Be @($definition.ContainerLocked | Sort-Object)
+		$items.Where({ $_.name -eq 'saveBaseDir' })[0].note | Should -Be $script:msg.WebContainerFolder
+		$script:webContainer = $false
+		@((Get-WebSettingSchema).items.Where({ $_.locked -or $_.note })).Count | Should -Be 0
+	}
+
+	It '起動用のアイコンは、コンテナでは作らず、作れなければ、理由を返すこと' {
+		Set-StrictMode -Version Latest
+		Mock Test-WebDesktopAvailable { $true }
+		Mock New-WebLauncher { 'できない理由' }
+		Mock Get-WebLauncherData { [Ordered]@{ path = '/x/TVerRec' ; exists = $true } }
+		foreach ($method in 'GET', 'POST') { (Invoke-TestWebApi -Method $method -Path '/api/launcher' -Body @{}).Status | Should -Be 403 }
+		Should -Invoke New-WebLauncher -Times 0 -Exactly
+		(Invoke-TestWebApi -Path '/api/init').Data.canLauncher | Should -BeFalse
+		$script:webContainer = $false
+		(Invoke-TestWebApi -Path '/api/init').Data.canLauncher | Should -BeTrue
+		(Invoke-TestWebApi -Path '/api/launcher').Data.exists | Should -BeTrue
+		$answer = Invoke-TestWebApi -Method 'POST' -Path '/api/launcher' -Body @{}
+		$answer.Status | Should -Be 500
+		$answer.Data.error | Should -Be 'できない理由'
+		Mock New-WebLauncher { '' }
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/launcher' -Body @{}).Data.path | Should -Be '/x/TVerRec'
 	}
 
 	It '合言葉を保存し、次の起動でも同じ合言葉を使うこと。壊れていれば、作り直すこと' -Skip:$IsWindows {
@@ -2324,7 +2371,7 @@ Describe '画面のファイルと、メッセージの対応' {
 		$script:pgHtml | Should -Not -Match '\sstyle='
 		$script:pgHtml | Should -Not -Match '\son\w+='
 		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
-		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://www.amazon.co.jp/hz/privacy-central/data-requests/preview.html', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、NetflixとAmazonの視聴履歴だけ'
+		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A#docker-%E3%81%A7%E3%81%AE%E5%88%B6%E7%B4%84%E3%81%A8%E4%BB%A3%E3%82%8F%E3%82%8A%E3%81%AE%E6%96%B9%E6%B3%95', 'https://www.amazon.co.jp/hz/privacy-central/data-requests/preview.html', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、NetflixとAmazonの視聴履歴だけ'
 		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
 		# TVerのページから移ってくる、受け取り用のページ
 		$connectHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.html') -Raw -Encoding UTF8
@@ -2669,10 +2716,15 @@ Describe 'Read-WebGuiUrlInput' {
 		$funcAst = (Get-TestScriptAst 'src/download_single.ps1').Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Read-WebGuiUrlInput' }, $true)
 		if (-not $funcAst) { throw 'Read-WebGuiUrlInput の定義が見つかりません' }
 		. ([ScriptBlock]::Create($funcAst.Extent.Text))
+		$funcAst = (Get-TestScriptAst 'src/download_single.ps1').Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Show-SingleDownloadResult' }, $true)
+		. ([ScriptBlock]::Create($funcAst.Extent.Text))
+		function Complete-StartedDownload { $script:resultCounts += @($script:startedDownloads.Count) ; if ($script:startedDownloads.Count) { 'RESULT' } }
 	}
 	BeforeEach {
 		Reset-TestWebGui
 		$script:isDownloadStarted = $false
+		$script:startedDownloads = [Ordered]@{}
+		$script:resultCounts = @()
 	}
 
 	It '入力された文字列を、空白と改行で区切ったURLの配列にして返すこと' {
@@ -2751,6 +2803,21 @@ Describe 'Read-WebGuiUrlInput' {
 		$script:sleepCount = 199
 		Read-WebGuiUrlInput -Bridge $script:webBridge | Out-Null
 		$script:webBridge.Finished | Should -BeTrue
+	}
+
+	It '待っている間に、始めたダウンロードがすべて終わったら、結果を1回だけ表示し、入力されたURLには混ぜず、次の分は数え直すこと' {
+		Set-StrictMode -Version Latest
+		function Show-SingleDownloadToast { $script:isDownloadStarted = $false }
+		function Get-YtdlProcessCount { return 0 }
+		Mock Write-Host {}
+		$script:sleepCount = 0
+		$script:isDownloadStarted = $true
+		$script:startedDownloads['a'] = 1
+		Mock Start-Sleep { $script:sleepCount++ ; if ($script:sleepCount -eq 100) { $script:webBridge.Queue.Enqueue('https://tver.jp/episodes/b') } }
+		Read-WebGuiUrlInput -Bridge $script:webBridge | Should -Be @('https://tver.jp/episodes/b')
+		$script:resultCounts | Should -Be @(1)
+		Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'RESULT' }
+		$script:startedDownloads.Count | Should -Be 0
 	}
 
 	It 'ダウンロードを始めていなければ、終わったことを知らせないこと' {

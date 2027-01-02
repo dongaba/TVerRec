@@ -96,6 +96,7 @@ Describe 'Update-Ytdl' {
 			Mock Invoke-WebRequest { throw 'download failed' }
 			Update-Ytdl | Out-Null
 			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ToolDownloadFailed -f 'yt-dlp') }
+			Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq 'download failed' }
 		}
 		It '最新リリースの一覧は、種類ごとのGitHubリポジトリに問い合わせること' -ForEach @(
 			@{ Kind = 'yt-dlp' ; Repo = 'yt-dlp/yt-dlp' }

@@ -5,7 +5,14 @@ BeforeAll {
 	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_keyword_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/gui_web_setting_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_startup_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_destination_functions.ps1')
 	$script:msg = (Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw -Encoding UTF8 | ConvertFrom-Json).'ja-JP'
+	# GUI本体(gui_web.ps1)が起動時に設定する値
+	$script:webContainer = $false
 	Write-Host ('　テスト対象の関数を読み込みました')
 
 	function script:Set-TestKeywordFile {
@@ -25,6 +32,7 @@ Describe 'ブラウザー版GUIのキーワード' {
 		New-Item -ItemType Directory -Path $root | Out-Null
 		$script:keywordFilePath = Join-Path $root 'keyword.conf'
 		$script:keywordFileSamplePath = Join-Path $script:repoRoot 'resources/sample/keyword.sample.conf'
+		$script:namedSaveDir = ''
 	}
 
 	Context 'ConvertFrom-WebKeywordLine' {
@@ -43,6 +51,18 @@ Describe 'ブラウザー版GUIのキーワード' {
 			$entry.Keyword | Should -BeExactly $Keyword
 			$entry.Name | Should -BeExactly $Name
 			$entry.Enabled | Should -Be $Enabled
+			$entry.Destination | Should -BeExactly ''
+		}
+
+		It '保存先は、名前とは別に返すこと(<Line>)' -ForEach @(
+			@{ Line = "tag/anime to:アニメ`t#好き to:x" ; Keyword = 'tag/anime' ; Name = '好き to:x' ; Destination = 'アニメ' }
+			@{ Line = '#series/sr1 TO：家族用 genre:ドラマ #番組' ; Keyword = 'series/sr1' ; Name = 'genre:ドラマ 番組' ; Destination = '家族用' }
+			@{ Line = '刑事 警部 to:ドラマ' ; Keyword = '刑事' ; Name = '' ; Destination = 'ドラマ' }
+		) {
+			$entry = ConvertFrom-WebKeywordLine -Line $Line
+			$entry.Keyword | Should -BeExactly $Keyword
+			$entry.Name | Should -BeExactly $Name
+			$entry.Destination | Should -BeExactly $Destination
 		}
 
 		It '「<Line>」は、キーワードとして扱わないこと' -ForEach @(
@@ -165,6 +185,101 @@ Describe 'ブラウザー版GUIのキーワード' {
 			(Get-Item -LiteralPath $script:keywordFilePath).LastWriteTimeUtc = [DateTime]::UtcNow.AddSeconds(5)
 			Set-WebKeyword -Changes @(@{ keyword = 'tag/anime' ; on = $false }) -Stamp $stamp | Should -Be 'changed'
 			Get-TestKeywordFile | Should -BeExactly "tag/anime`n"
+		}
+	}
+
+	Context '保存先' {
+		It '登録した保存先と、キーワードごとに選んだ保存先を返すこと' {
+			$root = if ($IsWindows) { 'C:/' } else { '/' }
+			$script:namedSaveDir = 'アニメ={0}save/anime;家族用={0}save/家族 用;壊れた行' -f $root
+			Set-TestKeywordFile "tag/anime to:アニメ`t#アニメ`n#series/sr1 to:家族用`t#番組1`nmypage/favorite to:家族用`n"
+			$data = Get-WebKeyword
+			@($data.saveDirs.ForEach({ '{0}={1}' -f $_.name, $_.path })) | Should -Be @("アニメ=${root}save/anime", "家族用=${root}save/家族 用")
+			@($data.groups.items | ForEach-Object { $_ }).Where({ $_.keyword -eq 'tag/anime' }).to | Should -BeExactly 'アニメ'
+			$data.others[0].to | Should -BeExactly '家族用'
+			$data.favorite.to | Should -BeExactly '家族用'
+		}
+
+		It '保存先だけを書き換え、ジャンルの条件、コメント、無効の印は残すこと' {
+			Set-TestKeywordFile "tag/anime`t`t#アニメ`n刑事 genre:ドラマ to:古い #好き`n#series/sr1 to:古い`t#番組1`ntag/news to:古い`n"
+			Set-TestKeyword @(
+				@{ keyword = 'tag/anime' ; on = $true ; to = 'アニメ' }, @{ keyword = '刑事' ; on = $true ; to = '新しい' }
+				@{ keyword = 'series/sr1' ; on = $false ; to = '新しい' }, @{ keyword = 'tag/news' ; on = $true ; to = '' }
+				@{ keyword = 'series/sr2' ; on = $true ; to = 'アニメ' ; name = '番組2' }
+			) | Should -Be 'saved'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime to:アニメ`t`t#アニメ`n刑事 genre:ドラマ to:新しい #好き`n#series/sr1 to:新しい`t#番組1`ntag/news`nseries/sr2 to:アニメ`t#番組2`n"
+		}
+
+		It '保存先を送らなければ、書かれている保存先を変えないこと' {
+			Set-TestKeywordFile "#tag/anime to:アニメ`t#アニメ`n"
+			Set-TestKeyword @(@{ keyword = 'tag/anime' ; on = $true }) | Should -Be 'saved'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime to:アニメ`t#アニメ`n"
+		}
+
+		It '別の行や条件を書き込めてしまう保存先の名前は、断ること(<Name>)' -ForEach @(@{ Name = "a`nb" }, @{ Name = 'a b' }, @{ Name = 'a#b' }, @{ Name = 'a;b' }, @{ Name = 'a=b' }) {
+			Set-TestKeywordFile "tag/anime`n"
+			Set-TestKeyword @(@{ keyword = 'tag/anime' ; on = $true ; to = $Name }) | Should -Be 'invalid'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime`n"
+		}
+	}
+
+	Context '保存先の登録' {
+		BeforeEach {
+			$script:confDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+			foreach ($folder in '', 'down', 'down/中', 'work', 'save $x', "it's") { New-Item -ItemType Directory -Path (Join-Path $script:confDir $folder) -Force | Out-Null }
+			$script:webUserSettingFile = Join-Path $script:confDir 'user_setting.ps1'
+			$script:downloadBaseDir = Join-Path $script:confDir 'down'
+			$script:downloadWorkDir = Join-Path $script:confDir 'work'
+			Set-Content -LiteralPath $script:webUserSettingFile -Value ('$script:downloadBaseDir = ''{0}''' -f $script:downloadBaseDir), '# メモ'
+			Mock Update-WebSetting { . $script:webUserSettingFile }
+			Mock Test-WebNamedSaveDirEditable { $true }
+			Set-TestKeywordFile "tag/anime`n"
+			$script:testBody = { Param ($SaveDirs, $Changes = @()) @{ stamp = (Get-WebKeyword).stamp ; changes = @($Changes) ; saveDirs = @($SaveDirs) } }
+		}
+		It '「$」や「''」を含むフォルダも、そのままの値で保存し、キーワードと一緒に書き込むこと' {
+			$dirs = @(@{ name = ' アニメ ' ; path = Join-Path $script:confDir 'save $x' }, @{ name = '家族用' ; path = Join-Path $script:confDir "it's" }, @{ name = '中' ; path = Join-Path $script:confDir 'down/中' })
+			$result = Save-WebKeyword -Body (& $script:testBody $dirs @(@{ keyword = 'tag/anime' ; on = $true ; to = 'アニメ' }))
+			$result.error | Should -BeExactly ''
+			@((Get-NamedSaveDir).ForEach({ '{0}={1}' -f $_.Name, $_.Path })) | Should -Be @("アニメ=$($dirs[0].path)", "家族用=$($dirs[1].path)", "中=$($dirs[2].path)")
+			Get-Content -LiteralPath $script:webUserSettingFile | Should -Contain '# メモ'
+			Get-TestKeywordFile | Should -BeExactly "tag/anime to:アニメ`n"
+			# すべて消すと、設定の行もなくなること
+			(Save-WebKeyword -Body (& $script:testBody @())).error | Should -BeExactly ''
+			(Get-Content -LiteralPath $script:webUserSettingFile -Raw) | Should -Not -Match 'namedSaveDir'
+		}
+		It '使えない保存先(<Case>)があれば、キーワードも保存先も保存しないこと' -ForEach @(
+			@{ Case = '名前なし' ; Name = '' ; Path = 'down/中' } ; @{ Case = '名前に空白' ; Name = 'a b' ; Path = 'down/中' } ; @{ Case = 'ダウンロード先' ; Name = 'a' ; Path = 'down' }
+			@{ Case = '作業フォルダの中' ; Name = 'a' ; Path = 'work/x' } ; @{ Case = 'ないフォルダ' ; Name = 'a' ; Path = 'none' } ; @{ Case = '相対パス' ; Name = 'a' ; Path = '' } ; @{ Case = '区切り文字' ; Name = 'a' ; Path = 'x;y' }
+		) {
+			$before = Get-Content -LiteralPath $script:webUserSettingFile -Raw
+			$result = Save-WebKeyword -Body (& $script:testBody @(@{ name = $Name ; path = if ($Path) { Join-Path $script:confDir $Path } else { 'x' } }) @(@{ keyword = 'tag/anime' ; on = $false }))
+			$result.status | Should -Be 400
+			$result.error | Should -Not -BeNullOrEmpty
+			Get-Content -LiteralPath $script:webUserSettingFile -Raw | Should -BeExactly $before
+			Get-TestKeywordFile | Should -BeExactly "tag/anime`n"
+		}
+		It '同じ名前が2つあれば、保存しないこと。接続していない登録済みのフォルダは、そのまま保存できること' {
+			$path = Join-Path $script:confDir 'down/中'
+			(Save-WebKeyword -Body (& $script:testBody @(@{ name = 'a' ; path = $path }, @{ name = 'A' ; path = $path }))).status | Should -Be 400
+			$script:namedSaveDir = 'a={0}/なくなった' -f $script:confDir
+			(Save-WebKeyword -Body (& $script:testBody @(@{ name = 'b' ; path = ('{0}/なくなった' -f $script:confDir) }))).error | Should -BeExactly ''
+			(Get-NamedSaveDir).Name | Should -Be 'b'
+		}
+		It '画面から変えられないときは、保存しないこと' {
+			Mock Test-WebNamedSaveDirEditable { $false }
+			(Save-WebKeyword -Body (& $script:testBody @())).status | Should -Be 409
+		}
+	}
+
+	Context '保存先を画面で変えられるか' {
+		It '設定の書き方が<Case>なら、<Expected>' -ForEach @(
+			@{ Case = '文字列' ; Value = 'a=/x' ; Line = 'a=/x' ; Override = $false ; Expected = $true } ; @{ Case = '未設定' ; Value = '' ; Line = '' ; Override = $false ; Expected = $true }
+			@{ Case = '「$」を含む文字列' ; Value = 'a=/$x' ; Line = 'a=/$x' ; Override = $false ; Expected = $true } ; @{ Case = '式' ; Value = 'a=/x' ; Line = 'if ($IsWindows) { ''b=/y'' } else { ''a=/x'' }' ; Override = $false ; Expected = $false }
+			@{ Case = '後ろの行にもある' ; Value = 'a=/x' ; Line = 'a=/x' ; Override = $true ; Expected = $false }
+		) {
+			$script:namedSaveDir = $Value
+			$schema = @{ items = @(@{ name = 'namedSaveDir' ; value = $Line }) ; overrides = @(if ($Override) { @{ name = 'namedSaveDir' } }) }
+			Test-WebNamedSaveDirEditable -Schema $schema | Should -Be $Expected
 		}
 	}
 

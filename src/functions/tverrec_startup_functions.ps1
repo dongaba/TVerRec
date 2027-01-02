@@ -637,6 +637,11 @@ function Invoke-RequiredFileCheck {
 		$script:saveBaseDirArray = @($script:saveBaseDir.Split(';').Trim().TrimEnd('\/').Where({ $_ }))
 		foreach ($saveDir in $script:saveBaseDirArray) { Invoke-TverrecPathCheck -Path $saveDir -ErrorMessage $script:msg.SaveDir -Continue $true }
 	}
+	# キーワードごとの保存先。接続していないだけのこともあるので、フォルダがなくても、ほかの処理は続ける
+	foreach ($saveDir in @(ConvertFrom-NamedSaveDirSetting -Setting ([String]$script:namedSaveDir))) {
+		if (Test-NamedSaveDirUsable -Path $saveDir.Path) { Invoke-TverrecPathCheck -Path $saveDir.Path -ErrorMessage ('{0} {1}' -f $script:msg.SaveDir, $saveDir.Name) -Continue $true }
+		else { Write-Warning ($script:msg.NamedSaveDirOverlap -f $saveDir.Name, $saveDir.Path) }
+	}
 	Invoke-TverrecPathCheck -Path $script:ytdlPath -ErrorMessage 'youtube-dl' -IsFile -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ytdlPath)) -WikiPage 'CUI版の使い方'
 	Invoke-TverrecPathCheck -Path $script:ffmpegPath -ErrorMessage 'ffmpeg' -IsFile -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffmpegPath)) -WikiPage 'CUI版の使い方'
 	Invoke-TverrecPathCheck -Path $script:ffprobePath -ErrorMessage 'ffprobe' -IsFile -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffprobePath)) -WikiPage 'CUI版の使い方'

@@ -118,7 +118,7 @@ try {
 
 	# 配信終了が近いものから順にダウンロード(終了日時はまとめて並列取得し、ダウンロード時にも再利用する)
 	$episodeIDs = @(Get-EpisodeIDSortedByEndAt -EpisodeIDs @($episodeIDs) -FetchUnknown)
-	Invoke-EpisodeDownload -EpisodeID $episodeIDs -Keyword $script:msg.KeywordForListDownload -StartTime $totalStartTime -ToastTitle $script:msg.ListDownloading -ToastGroup 'List'
+	Invoke-EpisodeDownload -EpisodeID $episodeIDs -Keyword $script:msg.KeywordForListDownload -DestinationMap (Get-ListDestination) -StartTime $totalStartTime -ToastTitle $script:msg.ListDownloading -ToastGroup 'List'
 
 	$toastUpdateParams = @{
 		Title     = $script:msg.ListDownloading
