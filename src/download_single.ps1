@@ -192,7 +192,7 @@ try {
 		$script:videoPageList = @()
 
 		# ディレクトリの存在確認
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
+		if (!(Test-Path -LiteralPath $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
 
 		# youtube-dlプロセスの制御
 		Wait-YtdlProcess $script:parallelDownloadFileNum

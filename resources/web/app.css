@@ -83,6 +83,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .news-update .news-level { background: var(--log-Debug); }
 .news-body { margin: 4px 0 0; white-space: pre-line; }
 .news-link { display: inline-block; margin-top: 4px; }
+.news-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.news-actions .btn { background: var(--btn); color: var(--ink); }
 .brand img { display: block; flex: none; height: 40px; width: auto; }
 :root:not([data-theme="dark"]) .logo-dark, :root[data-theme="dark"] .logo-light { display: none; }
 .brand-meta { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: baseline; overflow: hidden; color: var(--muted); font-size: 13px; white-space: nowrap; }
@@ -136,6 +138,15 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .links .btn { justify-content: flex-start; min-height: 34px; padding: 4px 9px; overflow: hidden; background: transparent; box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; font-weight: 400; white-space: nowrap; }
 .links .btn:hover { background: var(--btn); }
 
+/* 新しく入れた人には、基本の操作だけを見せ、ほかの処理とクイックリンクは、見出しのボタンで広げる(is-guidedとis-basicは、app.jsが付ける。前から使っている人には、どちらも付かない) */
+#moreFold, #linkFold { display: none; }
+.is-guided #moreFold, .is-guided:not(.is-compact) #linkFold { display: flex; justify-content: flex-start; gap: 10px; width: 100%; padding: 8px; border: 0; background: transparent; font-weight: 600; }
+#moreFold::before, #linkFold::before { content: "›"; transition: transform 0.12s; }
+#moreFold[aria-expanded="true"]::before, #linkFold[aria-expanded="true"]::before { transform: rotate(90deg); }
+#moreFold .icon, .is-guided .group-links .group-title { display: none; }
+.is-basic .btn.job:not([data-basic], .is-running), .is-basic .group-tidy:not(:has(.is-running)), .is-basic .group-tidy .group-title { display: none; }
+.is-guided:not(.is-compact) .group-links:not(.is-open) .links .btn:not([data-basic]), .is-compact.is-basic .links .btn:not([data-basic]) { display: none; }
+
 /* 左のメニューをたたむボタン。広げているときは、最初の見出しの右に置く */
 #menuFold { align-self: flex-end; margin-bottom: -44px; padding: 2px 6px; font-size: 15px; z-index: 1; }
 
@@ -148,6 +159,10 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 .is-compact .btn.job { position: relative; grid-template-columns: 36px; justify-content: center; min-height: 40px; padding: 2px; }
 .is-compact .links { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0; }
 .is-compact .links .btn { position: relative; justify-content: center; min-height: 32px; padding: 4px; box-shadow: none; font-size: 15px; }
+.is-compact.is-guided #moreFold { justify-content: center; min-height: 32px; padding: 4px; font-size: 15px; }
+.is-compact #moreFold::before { content: none; }
+.is-compact #moreFold .icon { display: block; }
+.is-compact #moreFold span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .menu-tip { position: fixed; left: 68px; z-index: 5; max-width: 440px; padding: 6px 12px; border-radius: var(--radius-s); background: var(--ink); color: var(--panel); font-size: 13px; pointer-events: none; transform: translateY(-50%); }
 .menu-tip strong, .menu-tip span { display: block; }
 
@@ -181,8 +196,8 @@ h2, h3 { color: var(--ink); font-size: var(--title); font-weight: 700; line-heig
 #btnKillAll:hover:not(:disabled) { background: var(--brand-deep); }
 #btnKillAll:disabled { display: none; }
 
-/* 状態とクイックリンクをたたむボタンと、たたんだときに出す件数。スマートフォンの幅だけで使う */
-#statusFold, .status-count, #linkFold { display: none; }
+/* 状態をたたむボタンと、たたんだときに出す件数。スマートフォンの幅だけで使う */
+#statusFold, .status-count { display: none; }
 
 @keyframes pulse { 50% { opacity: 0.25; } }
 
@@ -553,6 +568,24 @@ button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #ff
 .connection-list p { grid-column: 2 / -1; overflow-wrap: anywhere; }
 .connection-list .is-active p { color: var(--ink); }
 .connection-list p:empty { display: none; }
+.connection-tabs { align-self: flex-start; margin-bottom: 12px; }
+.activity-list { margin: -4px 0 0; padding: 0; list-style: none; }
+.activity-list li { display: grid; grid-template-columns: 7.5em auto minmax(0, 1fr); gap: 2px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
+.activity-list time { font-size: 12.5px; font-variant-numeric: tabular-nums; line-height: 1.7; }
+.activity-list .icon { margin-top: 3px; }
+.activity-list .is-change .icon { color: var(--brand-ink); }
+.activity-list p { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.activity-list .is-change p { font-weight: 600; }
+.activity-list p small { margin-left: 8px; color: var(--muted); font-weight: 400; }
+.activity-list b { margin-left: 8px; padding: 1px 7px; border-radius: 99px; background: var(--btn); color: var(--log-Error); font-size: 12px; font-weight: 600; white-space: nowrap; }
+#activityMore { margin-top: 12px; }
+#activityFilter { width: fit-content; max-width: 100%; }
+
+/* 狭い画面では、時刻の幅を詰める(「22:28–22:29」は2行に折り返す) */
+@media (max-width: 600px) {
+	.activity-list li { grid-template-columns: 3.2em auto minmax(0, 1fr); }
+}
+
 .connection-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .connection-pending p { flex: 1 1 260px; }
 #remoteDevices .remote-hint { margin-top: 8px; color: var(--muted); font-size: 12.5px; }
@@ -759,8 +792,8 @@ button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #ff
 	.main.is-compact .controls { padding-bottom: 0; }
 	#menuFold, .is-compact #menuFold { grid-column: 1 / -1; justify-content: flex-start; gap: 10px; margin: 0; padding: 10px 8px; background: transparent; color: var(--ink); font-size: var(--title); font-weight: 700; }
 	#menuFold .icon { display: none; }
-	#menuFold::before, #linkFold::before { content: "›"; transition: transform 0.12s; }
-	#menuFold[aria-expanded="true"]::before, #linkFold[aria-expanded="true"]::before { transform: rotate(90deg); }
+	#menuFold::before { content: "›"; transition: transform 0.12s; }
+	#menuFold[aria-expanded="true"]::before { transform: rotate(90deg); }
 	.group, .tools { display: contents; }
 	.main.is-compact .group, .group-title, .job-desc { display: none; }
 	.btn.job, .btn.job-loop { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; min-width: 0; min-height: 58px; margin: 0; padding: 5px 2px; text-align: center; }
@@ -770,7 +803,8 @@ button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #ff
 	/* クイックリンクは、さらに別にたたむ。初めは、たたんでおく */
 	#linkFold { display: flex; grid-column: 1 / -1; justify-content: flex-start; gap: 10px; padding: 8px; border: 0; background: transparent; }
 	.links { display: none; grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 0 0 6px; }
-	.is-open .links { display: grid; }
+	.is-open .links, .is-guided .links { display: grid; }
+	.is-guided #moreFold { grid-column: 1 / -1; }
 	.links .btn { gap: 4px; padding: 4px 6px; font-size: 12px; }
 }
 

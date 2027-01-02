@@ -19,38 +19,6 @@ Set-StrictMode -Version Latest
 
 #region 整合性チェック関連処理
 #----------------------------------------------------------------------
-# ダウンロードプロセスの待機
-#----------------------------------------------------------------------
-function Wait-DownloadProcess {
-	<#
-		.SYNOPSIS
-			ダウンロードプロセスが完了するまで待機します。
-
-		.DESCRIPTION
-			現在実行中のダウンロードプロセス（yt-dlpとffmpeg）が
-			すべて完了するまで待機します。
-
-		.NOTES
-			この関数は以下の処理を行います：
-			1. 現在のダウンロードプロセス数を取得
-			2. プロセス数が0になるまで60秒ごとにチェック
-			3. プロセス数が0になったら待機を終了
-	#>
-	Param ()
-	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
-	$ytdlCount = [Int](Get-YtdlProcessCount)
-	# ffmpegでのダウンロード機能を有効化時に必要
-	$ffmpegCount = [Int](Get-FfmpegProcessCount)
-	while (($ytdlCount + $ffmpegCount) -ne 0) {
-		Write-Output ($script:msg.WaitingDownloadProcess -f ($ytdlCount + $ffmpegCount))
-		Start-Sleep -Seconds 60
-		$ytdlCount = [Int](Get-YtdlProcessCount)
-		# ffmpegでのダウンロード機能を有効化時に必要
-		$ffmpegCount = [Int](Get-FfmpegProcessCount)
-	}
-}
-
-#----------------------------------------------------------------------
 # ffmpeg/ffprobeプロセスの起動
 #----------------------------------------------------------------------
 function Invoke-FFmpegProcess {
@@ -357,6 +325,7 @@ function Invoke-IntegrityCheck {
 			2. チェックステータスを確認
 			3. ffmpegまたはffprobeを使用してエラーを検出
 			4. 終了コードに基づいてチェック結果を記録(出力行数は判定に使わず、多い場合は警告のみ)
+			5. 音声が入っていない番組は、警告のみ(ファイルは削除しない)
 	#>
 	[OutputType([Void])]
 	Param (
@@ -366,7 +335,7 @@ function Invoke-IntegrityCheck {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$ffmpegProcessExitCode = 0
 	$errorCount = 0
-	$videoFilePath = Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $VideoHist.videoPath)
+	$videoFilePath = Resolve-ExistingPath -Path (Join-Path (Convert-Path -LiteralPath $script:downloadBaseDir) $VideoHist.videoPath)
 	try { New-Item -Path $script:ffmpegErrorLogPath -ItemType File -Force -ErrorAction Stop | Out-Null }
 	catch { Write-Warning ($script:msg.FfmpegErrFileInitializeFailed) ; return }
 
@@ -455,6 +424,8 @@ function Invoke-IntegrityCheck {
 			# * 出力が多い場合は、原因調査のために警告と先頭の数行を残す(ファイルは削除しない)
 			if ($errorCount -gt 30) { Write-Warning ($script:msg.ValidationManyOutputLines -f $errorCount, ($stderrHead -join ' | ')) }
 			Write-Output ($script:msg.ValidationOK)
+			# 音声が入っていない番組は、警告だけを出す(ファイルは壊れていないため、削除しない)
+			if ((Test-VideoFileHasStream -VideoPath $videoFilePath -StreamType 'a') -eq $false) { Write-Warning ($script:msg.ValidationNoAudio -f $VideoHist.videoPage) }
 			$targetHist.videoValidated = '1'
 			Add-HistoryRecord -Record $targetHist | Out-Null
 			Add-DownloadStats -Hist @($targetHist) -EventName 'ok' -VideoPath $videoFilePath
@@ -528,8 +499,8 @@ function Update-MissingVideoHistory {
 	Param ([Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$VideoHists)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if ($VideoHists.Count -eq 0) { return @() }
-	if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw ($script:msg.DownloadDirNotAccessible) }
-	$baseDir = Convert-Path $script:downloadBaseDir
+	if (!(Test-Path -LiteralPath $script:downloadBaseDir -PathType Container)) { throw ($script:msg.DownloadDirNotAccessible) }
+	$baseDir = Convert-Path -LiteralPath $script:downloadBaseDir
 	$existingHists = [System.Collections.Generic.List[Object]]::new()
 	$missingHists = [System.Collections.Generic.List[Object]]::new()
 	foreach ($hist in $VideoHists) {
@@ -539,7 +510,7 @@ function Update-MissingVideoHistory {
 	}
 	if ($missingHists.Count -ne 0) {
 		# 途中で保存先が切断された場合に、全件を失敗扱いにしないよう再確認
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw ($script:msg.DownloadDirNotAccessible) }
+		if (!(Test-Path -LiteralPath $script:downloadBaseDir -PathType Container)) { throw ($script:msg.DownloadDirNotAccessible) }
 		foreach ($hist in $missingHists) {
 			Write-Warning ('{0} - {1}' -f $script:msg.ValidationFileNotFound, $hist.videoPath)
 			$hist.videoValidated = '3'

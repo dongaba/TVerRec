@@ -557,7 +557,7 @@ Describe 'ダウンロード履歴ファイルの整理' {
 			$rows.Count | Should -Be 2
 			$rows.videoPage | Should -Be @('https://tver.jp/episodes/epAAAAAAAA', 'https://tver.jp/episodes/epBBBBBBBB')
 		}
-		It 'videoValidatedが整数でない行と、downloadDateが日付でない行を取り除く' {
+		It 'videoValidatedが整数でない行は、件数を警告し、元の履歴を残して取り除く。downloadDateが日付でない行は、現在の日時にして残す' {
 			$date = $script:now.ToString($script:dateFormat)
 			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @(
 				$script:histTestHeader
@@ -567,10 +567,56 @@ Describe 'ダウンロード履歴ファイルの整理' {
 				(Get-TestHistRow -Id 'epBadDate1' -Date 'invalid')
 				(Get-TestHistRow -Id 'epBadDate2' -Date '2026-13-45 00:00:00')
 			)
+			$warning = @(Optimize-HistoryFile 3>&1)
+			$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+			$rows.videoPage | Should -Be @('epOK000001', 'epBadDate1', 'epBadDate2').ForEach({ 'https://tver.jp/episodes/{0}' -f $_ })
+			foreach ($row in $rows) { $row.downloadDate | Should -BeGreaterOrEqual $date }
+			$backup = @(Get-ChildItem -LiteralPath $script:histTestDir -Filter 'history.csv.*_*.bak')
+			$backup.Count | Should -Be 1
+			@(Import-Csv -LiteralPath $backup[0].FullName -Encoding UTF8).videoPage | Should -Contain 'https://tver.jp/episodes/epBadVal01'
+			$warning.Count | Should -Be 1
+			[String]$warning[0] | Should -BeLike ('*2*{0}' -f $backup[0].Name)
+		}
+		It '読み取れない行がなければ、警告せず、別の控えも作らないこと' {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:histTestHeader, (Get-TestHistRow -Id 'epAAAAAAAA' -Date $script:now.ToString($script:dateFormat)))
+			@(Optimize-HistoryFile 3>&1).Count | Should -Be 0
+			@(Get-ChildItem -LiteralPath $script:histTestDir -Filter 'history.csv.*_*.bak').Count | Should -Be 0
+		}
+		It 'Excelで、シフトJISのCSVとして保存し直し、その後にUTF-8の行が追記されていても、番組名を元どおりに読み取ること' {
+			$getRow = { Param ($Id, $Title) (Get-TestHistRow -Id $Id -Date '2026/12/5 9:03') -replace '^("[^"]+",""),""', ('$1,"{0}"' -f $Title) }
+			$shiftJis = [Text.Encoding]::GetEncoding(932)
+			$bytes = $shiftJis.GetBytes(('{0}{1}{2}{1}' -f $script:histTestHeader.Replace('"', ''), "`r`n", (& $getRow 'epAAAAAAAA' 'ドラマ／表示①～').Replace('"', '')))
+			$bytes += [Text.Encoding]::UTF8.GetBytes(('{0}{1}' -f (& $getRow 'epBBBBBBBB' 'アニメ／表示'), "`n"))
+			[IO.File]::WriteAllBytes($script:histFilePath, $bytes)
+			Optimize-HistoryFile 3>$null
+			$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
+			$rows.videoPage | Should -Be @('https://tver.jp/episodes/epAAAAAAAA', 'https://tver.jp/episodes/epBBBBBBBB')
+			$rows.genre | Should -Be @('ドラマ／表示①～', 'アニメ／表示')
+			$rows[0].downloadDate | Should -BeExactly '2026-12-05 09:03:00'
+		}
+		It 'Excelなどで保存し直して、日時が「<Text>」の形に変わった行は、削除せずに元の形に戻すこと' -ForEach @(
+			@{ Text = '2026/12/5 9:03' ; Expected = '2026-12-05 09:03:00' }
+			@{ Text = '2026/12/05 09:03:07' ; Expected = '2026-12-05 09:03:07' }
+			@{ Text = '2026-12-5 9:03' ; Expected = '2026-12-05 09:03:00' }
+			@{ Text = '2026/12/5' ; Expected = '2026-12-05 00:00:00' }
+		) {
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:histTestHeader, (Get-TestHistRow -Id 'epAAAAAAAA' -Date $Text))
 			Optimize-HistoryFile 3>$null
 			$rows = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8)
 			$rows.Count | Should -Be 1
-			$rows[0].videoPage | Should -Be 'https://tver.jp/episodes/epOK000001'
+			$rows[0].downloadDate | Should -BeExactly $Expected
+			$rows[0].videoValidated | Should -BeExactly '1'
+		}
+		It '日時を、このPCの地域の設定(<Culture>)の形で保存し直しても、読み取ること。時刻だけの行は、読み取らないこと' -ForEach @(
+			@{ Culture = 'en-US' ; Text = '12/5/2026 9:03' }
+			@{ Culture = 'en-GB' ; Text = '05/12/2026 09:03' }
+		) {
+			$saved = [Globalization.CultureInfo]::CurrentCulture
+			try {
+				[Globalization.CultureInfo]::CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo($Culture)
+				ConvertTo-HistoryDateText -Text $Text | Should -BeExactly '2026-12-05 09:03:00'
+				ConvertTo-HistoryDateText -Text '9:03' | Should -BeExactly ''
+			} finally { [Globalization.CultureInfo]::CurrentCulture = $saved }
 		}
 		It '問題のない履歴は内容を変えない' {
 			$date = $script:now.ToString($script:dateFormat)
@@ -581,6 +627,20 @@ Describe 'ダウンロード履歴ファイルの整理' {
 			$rows[0].videoValidated | Should -Be '0'
 			$rows[1].videoValidated | Should -Be '3'
 			$rows[0].downloadDate | Should -Be $date
+		}
+		It 'BOMとCRLFで保存し直した履歴も、列と番組を正しく読み、番組を消さないこと' {
+			$date = $script:now.ToString($script:dateFormat)
+			$text = (@($script:histTestHeader, (Get-TestHistRow -Id 'epAAAAAAAA' -Date $date), (Get-TestHistRow -Id 'epBBBBBBBB' -Date $date)) -join "`r`n") + "`r`n"
+			[IO.File]::WriteAllText($script:histFilePath, $text, [Text.UTF8Encoding]::new($true))
+			Test-HistorySubtitleColumn | Should -BeTrue
+			Optimize-HistoryFile 3>$null
+			@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).videoPage | Should -Be @('https://tver.jp/episodes/epAAAAAAAA', 'https://tver.jp/episodes/epBBBBBBBB')
+		}
+		It '表計算ソフトで保存し直して日付の形が変わった番組を、消さないこと(<_>)' -ForEach @('2026/12/5 9:03', '2026/12/05 09:03:10') {
+			# * 消すと、履歴が0件になり、.bakも次の整理で上書きされて、元に戻せなくなる
+			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:histTestHeader, (Get-TestHistRow -Id 'epAAAAAAAA' -Date $_), (Get-TestHistRow -Id 'epBBBBBBBB' -Date $_))
+			Optimize-HistoryFile 3>$null
+			@(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Count | Should -Be 2
 		}
 		It '処理の前後でロックを取得・解除する' {
 			Set-Content -LiteralPath $script:histFilePath -Encoding UTF8 -Value @($script:histTestHeader, (Get-TestHistRow -Id 'epAAAAAAAA' -Date $script:now.ToString($script:dateFormat)))
@@ -817,6 +877,13 @@ Describe 'Test-VideoFileHasSubtitle' {
 		Test-VideoFileHasSubtitle -VideoPath $script:tvsVideo | Out-Null
 		$script:tvsArgs | Should -Match '-select_streams s'
 		$script:tvsArgs | Should -Match ([regex]::Escape(('"{0}"' -f $script:tvsVideo)))
+	}
+	It 'Test-VideoFileHasStreamで音声(a)を指定すると、音声ストリームだけを調べ、あれば$true、なければ$falseを返すこと' {
+		$script:tvsOut = "1`n"
+		Test-VideoFileHasStream -VideoPath $script:tvsVideo -StreamType 'a' | Should -BeTrue
+		$script:tvsArgs | Should -Match '-select_streams a '
+		$script:tvsOut = ''
+		Test-VideoFileHasStream -VideoPath $script:tvsVideo -StreamType 'a' | Should -BeFalse
 	}
 	It '一時出力ファイルは、結果にかかわらず削除されること' {
 		$script:tvsOut = "2`n"

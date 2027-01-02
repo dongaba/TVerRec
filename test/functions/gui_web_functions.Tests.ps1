@@ -1357,8 +1357,8 @@ Describe 'Get-WebSettingSchema' {
 		$option.title | Should -Be '解像度を指定して保存する'
 		[Uri]::UnescapeDataString($option.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/解像度を指定して保存する'
 		$decode = $items.Where({ $_.name -eq 'ffmpegDecodeOption' })[0].wiki
-		$decode.title | Should -Be '高度な設定'
-		[Uri]::UnescapeDataString($decode.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/高度な設定#ffmpegのデコードオプション'
+		$decode.title | Should -Be 'youtube-dlとffmpegの設定'
+		[Uri]::UnescapeDataString($decode.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/youtube-dlとffmpegの設定#ffmpegのデコードオプション'
 	}
 
 	It 'いくつでも選べる項目は、設定ファイルの値から、選ばれている選択肢を返すこと: <line>' -ForEach @(
@@ -2324,7 +2324,7 @@ Describe '画面のファイルと、メッセージの対応' {
 		$script:pgHtml | Should -Not -Match '\sstyle='
 		$script:pgHtml | Should -Not -Match '\son\w+='
 		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
-		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、Netflixの視聴履歴だけ'
+		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://www.amazon.co.jp/hz/privacy-central/data-requests/preview.html', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、NetflixとAmazonの視聴履歴だけ'
 		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
 		# TVerのページから移ってくる、受け取り用のページ
 		$connectHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.html') -Raw -Encoding UTF8
@@ -2908,6 +2908,115 @@ Describe '運営からのお知らせ' {
 		Write-TVerRecNoticeCache -Path $script:noticeFilePath -Cache $cache
 		@((Invoke-TestWebApi -Path '/api/state').Data.notices).Count | Should -Be 0
 		Should -Invoke Start-ThreadJob -Times 0 -Exactly
+	}
+}
+
+Describe 'ダウンロードの失敗が続いたときの案内' {
+	BeforeEach {
+		Reset-TestWebGui
+		$script:noticeFilePath = ''
+		$script:disableCheckNotice = $true
+		$script:downloadFailureFilePath = Join-Path $TestDrive ('failure-{0}.json' -f [Guid]::NewGuid().ToString('N'))
+		$script:preferredYoutubedl = 'yt-dlp'
+		$script:disableUpdateYoutubedl = $false
+		$script:webNotice.At = [DateTime]::MinValue
+		Mock Start-WebJob { 'started' }
+		Mock Set-WebProposedSetting { '' }
+		Mock Get-WebSettingSchema { [Ordered]@{ items = @([Ordered]@{ name = 'preferredYoutubedl' ; label = '取得元' ; value = [String]$script:preferredYoutubedl }) ; overrides = @() ; schedule = @{} } }
+	}
+	AfterEach { $script:downloadFailureFilePath = '' ; $script:webNotice.At = [DateTime]::MinValue ; $script:webRunning = '' }
+
+	It '4本までは何も出さず、5本続いたら案内を出すこと(お知らせの確認が無効でも)' {
+		Save-DownloadFailureCount -Count 4
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).Count | Should -Be 0
+		Save-DownloadFailureCount -Count 5
+		$script:webNotice.At = [DateTime]::MinValue
+		$notice = @((Invoke-TestWebApi -Path '/api/state').Data.notices)
+		$notice.Count | Should -Be 1
+		$notice[0].id | Should -Be 'download-failure'
+		$notice[0].title | Should -Match '5'
+	}
+	It '自動アップデートが<auto>、取得元が<kind>なら、ボタンは「<names>」にすること' -ForEach @(
+		@{ auto = '有効' ; disabled = $false ; kind = 'yt-dlp' ; names = 'nightly' }
+		@{ auto = '有効' ; disabled = $false ; kind = 'yt-dlp-nightly' ; names = '' }
+		@{ auto = '無効' ; disabled = $true ; kind = 'yt-dlp' ; names = 'update nightly' }
+		@{ auto = '無効' ; disabled = $true ; kind = 'yt-dlp-nightly' ; names = 'update' }
+	) {
+		$script:disableUpdateYoutubedl = $disabled
+		$script:preferredYoutubedl = $kind
+		Save-DownloadFailureCount -Count 5
+		$notice = @((Invoke-TestWebApi -Path '/api/state').Data.notices)[0]
+		(@($notice.actions).ForEach({ $_.name }) -join ' ') | Should -Be $names
+		$notice.body | Should -Not -BeNullOrEmpty
+	}
+	It '閉じると0本に戻り、また5本続くまで出さないこと' {
+		Save-DownloadFailureCount -Count 6
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/notice' -Body @{ id = 'download-failure' }).Status | Should -Be 200
+		Read-DownloadFailureCount | Should -Be 0
+		@((Invoke-TestWebApi -Path '/api/state').Data.notices).Count | Should -Be 0
+	}
+	It '開発版に切り替えると、取得元の設定だけを変え、自動アップデートが有効なら、処理は始めないこと' {
+		Save-DownloadFailureCount -Count 5
+		$script:webRunning = 'btnLoop'
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/ytdl' -Body @{ name = 'nightly' }
+		$response.Status | Should -Be 200
+		$response.Data.message | Should -Not -BeNullOrEmpty
+		Should -Invoke Set-WebProposedSetting -Times 1 -Exactly -ParameterFilter { ($Change.Count -eq 1) -and ($Change[0].name -eq 'preferredYoutubedl') -and ($Change[0].from -eq 'yt-dlp') -and ($Change[0].to -eq 'yt-dlp-nightly') }
+		Should -Invoke Start-WebJob -Times 0 -Exactly
+		Read-DownloadFailureCount | Should -Be 0
+	}
+	It '自動アップデートが無効なら、yt-dlpの更新を始めること(<name>)' -ForEach @(@{ name = 'update' ; change = 0 }, @{ name = 'nightly' ; change = 1 }) {
+		$script:disableUpdateYoutubedl = $true
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/ytdl' -Body @{ name = $name }).Status | Should -Be 200
+		Should -Invoke Start-WebJob -Times 1 -Exactly -ParameterFilter { $Name -eq 'ytdlUpdate' }
+		Should -Invoke Set-WebProposedSetting -Times $change -Exactly
+	}
+	It 'yt-dlpの更新を始めただけでは、案内を消さないこと(<name>)' -ForEach @(@{ name = 'update' }, @{ name = 'nightly' }) {
+		$script:disableUpdateYoutubedl = $true
+		Save-DownloadFailureCount -Count 5
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/ytdl' -Body @{ name = $name }).Status | Should -Be 200
+		Read-DownloadFailureCount | Should -Be 5
+	}
+	It '<name>が<result>で終わったら、続けて失敗した本数は<expected>本になること' -ForEach @(
+		@{ name = 'ytdlUpdate' ; result = '成功' ; fail = $false ; force = $false ; expected = 0 }
+		@{ name = 'ytdlUpdate' ; result = '失敗' ; fail = $true ; force = $false ; expected = 5 }
+		@{ name = 'ytdlUpdate' ; result = '強制停止' ; fail = $false ; force = $true ; expected = 5 }
+		@{ name = 'btnValidate' ; result = '成功' ; fail = $false ; force = $false ; expected = 5 }
+	) {
+		Mock Stop-SleepPrevention {}
+		Save-DownloadFailureCount -Count 5
+		$script:webRunning = $name
+		$script:webForceStopRequested = $force
+		$script:webJob = Start-ThreadJob -ArgumentList $fail -ScriptBlock { if ($args[0]) { throw 'x' } }
+		Wait-Job -Job $script:webJob | Out-Null
+		Update-WebJobState
+		$script:webRunning | Should -Be ''
+		Read-DownloadFailureCount | Should -Be $expected
+	}
+	It '自動アップデートが無効で、ほかの処理の実行中なら、設定も変えずに断ること' {
+		$script:disableUpdateYoutubedl = $true
+		$script:webRunning = 'btnBulk'
+		Save-DownloadFailureCount -Count 5
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/ytdl' -Body @{ name = 'nightly' }
+		$response.Status | Should -Be 409
+		$response.Data.error | Should -Be $script:msg.WebYtdlBusy
+		Should -Invoke Set-WebProposedSetting -Times 0 -Exactly
+		Read-DownloadFailureCount | Should -Be 5
+	}
+	It '設定を保存できなければ、理由を返し、案内を残すこと' {
+		Mock Set-WebProposedSetting { '保存できません' }
+		Save-DownloadFailureCount -Count 5
+		$response = Invoke-TestWebApi -Method 'POST' -Path '/api/ytdl' -Body @{ name = 'nightly' }
+		$response.Status | Should -Be 409
+		$response.Data.error | Should -Be '保存できません'
+		Read-DownloadFailureCount | Should -Be 5
+	}
+	It '知らない操作は、断ること' {
+		(Invoke-TestWebApi -Method 'POST' -Path '/api/ytdl' -Body @{ name = 'x' }).Status | Should -Be 400
+	}
+	It '控えが<name>なら、0本とすること' -ForEach @(@{ name = '壊れている' ; text = 'broken' }, @{ name = '数でない' ; text = '{"count":"x"}' }, @{ name = '負の数' ; text = '{"count":-3}' }) {
+		Set-Content -LiteralPath $script:downloadFailureFilePath -Value $text
+		Read-DownloadFailureCount | Should -Be 0
 	}
 }
 

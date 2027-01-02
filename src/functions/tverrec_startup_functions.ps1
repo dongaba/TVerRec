@@ -543,8 +543,8 @@ function Invoke-TverrecPathCheck {
 	)
 	Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $Path)
 	$pathType = if ($IsFile) { 'Leaf' } else { 'Container' }
-	if (!(Test-Path $Path -PathType $pathType)) {
-		if (!($SampleFilePath -and (Test-Path $SampleFilePath -PathType 'Leaf'))) {
+	if (!(Test-Path -LiteralPath $Path -PathType $pathType)) {
+		if (!($SampleFilePath -and (Test-Path -LiteralPath $SampleFilePath -PathType 'Leaf'))) {
 			if ($Continue) { Write-Warning ($script:msg.NotExistContinue -f $ErrorMessage) ; return }
 			elseif ($Fix) { throw (New-GuidedError -Message ($script:msg.NotExist -f $ErrorMessage) -Location $Path -Fix $Fix -WikiPage $WikiPage) }
 			else { throw ($script:msg.NotExist -f $ErrorMessage) }
@@ -633,8 +633,9 @@ function Invoke-RequiredFileCheck {
 	$script:downloadWorkDir = $script:downloadWorkDir.TrimEnd('\/')
 	if (Test-WorkDirOverlap -BaseDir $script:downloadBaseDir -WorkDir $script:downloadWorkDir) { throw ($script:msg.WorkDirOverlap -f $script:downloadWorkDir, $script:downloadBaseDir) }
 	if ($script:saveBaseDir) {
-		$script:saveBaseDirArray = $script:saveBaseDir.split(';').Trim().TrimEnd('\/')
-		foreach ($saveDir in $script:saveBaseDirArray) { Invoke-TverrecPathCheck -Path $saveDir.Trim() -ErrorMessage $script:msg.SaveDir -Continue $true }
+		# * 「;」が余っていると空の項目ができるため、除く
+		$script:saveBaseDirArray = @($script:saveBaseDir.Split(';').Trim().TrimEnd('\/').Where({ $_ }))
+		foreach ($saveDir in $script:saveBaseDirArray) { Invoke-TverrecPathCheck -Path $saveDir -ErrorMessage $script:msg.SaveDir -Continue $true }
 	}
 	Invoke-TverrecPathCheck -Path $script:ytdlPath -ErrorMessage 'youtube-dl' -IsFile -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ytdlPath)) -WikiPage 'CUI版の使い方'
 	Invoke-TverrecPathCheck -Path $script:ffmpegPath -ErrorMessage 'ffmpeg' -IsFile -Fix ($script:msg.FixToolNotExist -f (Split-Path -Leaf $script:ffmpegPath)) -WikiPage 'CUI版の使い方'

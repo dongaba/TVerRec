@@ -175,6 +175,10 @@ function Resolve-DownloadDecision {
 		.PARAMETER SkipRebroadcast
 			再配信された保存済みの話を、ダウンロード対象外にします。
 
+		.PARAMETER KeepExistingFile
+			履歴になく、実ファイルだけがある番組を、ダウンロードし直さずに、履歴に登録して検証だけします。
+			(履歴は保持日数を過ぎると消えるため、履歴にないだけでは、エピソードIDが変わったとは言えない)
+
 		.PARAMETER Result
 			判定結果を受け取る変数を参照で指定します。Stop、NewVideo、SkipDownloadを持つオブジェクトが入ります。
 			画面への出力と戻り値が混ざらないよう、結果は参照で返します。
@@ -190,7 +194,8 @@ function Resolve-DownloadDecision {
 		[Parameter(Mandatory = $true)][Ref]$Result,
 		[Switch]$MainEpisodeOnly,
 		[Parameter(Mandatory = $false)][AllowNull()][AllowEmptyCollection()][String[]]$NonMainKind,
-		[Switch]$SkipRebroadcast
+		[Switch]$SkipRebroadcast,
+		[Switch]$KeepExistingFile
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$newVideo = $null
@@ -216,22 +221,23 @@ function Resolve-DownloadDecision {
 
 	$checkIgnoreAndDownload = $false
 	$downloadMessage = $null
-	if ($script:downloadWhenEpisodeIdChanged) {
+	$isFileOnly = ($histMatch.Count -eq 0) -and (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath))
+	if ($script:downloadWhenEpisodeIdChanged -and !($isFileOnly -and $KeepExistingFile)) {
 		# 履歴ファイルに同じエピソードIDで存在する	→ダウンロード済みの番組を、もう一度ダウンロードする(個別ダウンロードなど)
 		# 履歴ファイルに別のエピソードIDで存在する	→エピソードIDが変更になったのでダウンロードする
-		# 履歴ファイルに存在しないが、実ファイルが存在する	→エピソードIDが変わったかどうかは分からないが、ダウンロードする
+		# 履歴ファイルに存在しないが、実ファイルが存在する	→個別ダウンロードで指定された番組なので、もう一度ダウンロードする
 		# 履歴ファイルにも実ファイルにも存在しない	→新規の番組なのでダウンロードする
 		$checkIgnoreAndDownload = $true
 		if ($isSameId) { $downloadMessage = $script:msg.DownloadAgainSameId }
 		elseif ($histMatch.Count -ne 0) { $downloadMessage = $script:msg.DownloadEpisodeIdChanged }
-		elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath)) { $downloadMessage = $script:msg.DownloadAgainNotInHistory }
+		elseif ($isFileOnly) { $downloadMessage = $script:msg.DownloadAgainNotInHistory }
 		else { $downloadMessage = $script:msg.DownloadEpisodeAdded }
 	} elseif ($histMatch.Count -ne 0) {
 		# 履歴ファイルに存在する	→スキップして次のファイルに
 		Write-Warning $(if ($isSameId) { $script:msg.DownloadAlreadyInHistory } else { $script:msg.DownloadHistExists })
 		$VideoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '1' ; $VideoInfo.fileName = '-- SKIPPED --'
 		$newVideo = Format-HistoryRecord $VideoInfo ; $skipDownload = $true
-	} elseif (Test-Path -LiteralPath (Resolve-ExistingPath -Path $VideoInfo.filePath)) {
+	} elseif ($isFileOnly) {
 		# 履歴ファイルに存在しないが、実ファイルが存在する	→検証だけする
 		Write-Warning ($script:msg.DownloadFileExists)
 		$VideoInfo | Add-Member -MemberType NoteProperty -Name 'validated' -Value '0' ; $VideoInfo.fileName = '-- SKIPPED --'
@@ -388,6 +394,7 @@ function Invoke-VideoDownload {
 		.PARAMETER SkipIfRegistered
 			別の処理(別のPCなど)が、先に同じ番組のダウンロードを始めていれば、ダウンロードしません。
 			履歴にない番組だけを集めてから順にダウンロードする、一括ダウンロードとリストダウンロードで指定します。
+			履歴になく、ファイルだけがある番組も、ダウンロードし直さずに、履歴に登録して検証だけします。
 
 		.PARAMETER MainEpisodeOnly
 			本編ではない番組(予告、解説放送版など)をダウンロードしません。一括ダウンロードで、skipNonMainEpisodeを有効にしたときに指定します。
@@ -480,7 +487,7 @@ function Invoke-VideoDownload {
 		#ダウンロード履歴ファイルのデータを読み込み(字幕の判定で読み込み済みの場合は再利用)
 		if (($null -eq $histFileData) -and !(Test-LatestHistoryCacheActive)) { $histFileData = @(Get-LatestHistoryCached) }
 		$decision = $null
-		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision) -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
+		Resolve-DownloadDecision -VideoInfo $videoInfo -HistFileData $histFileData -Result ([Ref]$decision) -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast -KeepExistingFile:$SkipIfRegistered
 		if ($decision.Stop) { return }
 		$newVideo = $decision.NewVideo ; $skipDownload = $decision.SkipDownload
 	}
@@ -503,6 +510,8 @@ function Invoke-VideoDownload {
 	if ($skipDownload) { return }
 	Add-DownloadStats -Hist @($newVideo) -EventName 'download'
 	Add-SavedEpisode -VideoInfo $videoInfo
+	# 一括ダウンロードとリストダウンロードでは、終わったあとに保存できたかを確かめるため、始めた番組を覚えておく
+	if (Get-Variable -Name startedDownloads -Scope Script -ErrorAction Ignore) { $script:startedDownloads[[String]$newVideo.videoPage] = [PSCustomObject]@{ Hist = $newVideo ; FilePath = $videoInfo.filePath ; Saved = $false } }
 	# 番組ディレクトリの作成とyoutube-dlの起動
 	Start-VideoDownloadProcess -VideoInfo $videoInfo
 	Remove-Variable -Name newVideo, skipDownload, histFileData, subtitleTracking, subtitleCheck, subtitleStatus, decision, historySaved -ErrorAction SilentlyContinue
@@ -614,12 +623,18 @@ function Format-VideoFileInfo {
 	}
 	# ファイル名にできない文字列を除去
 	$videoName = ((Get-FileNameWoInvalidChar (Remove-SpecialCharacter $videoName)) -replace '\s+', ' ').Trim()
+	# * 番組名もエピソード名もないと、ファイル名が「.mp4」だけになるため、エピソードIDを使う
+	if (!$videoName) { $videoName = [String]$VideoInfo.episodeID }
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileTitle' -Value $videoName
 	# SMBで255バイトまでしかファイル名を持てないらしいので、超えないようにファイル名をトリミング。安全目の上限値としており、限界値は攻めていない
 	# * macOSでは濁点などが分解(NFD)されて増えるため、NFDでのバイト数で数える
 	$fileNameLimit = $script:fileNameLengthMax - 30
 	if ((Get-FileNameByteCount $videoName) -gt $fileNameLimit) {
-		$videoName = ('{0}……' -f (Limit-FileNameByteCount -Name $videoName -Limit $fileNameLimit))
+		# * 「(前編)」「#3」のような最後の部分だけが違う番組が、同じファイル名にならないように、最後の部分は残す
+		$videoNameTail = if ($videoName -match '(?:[\((【\[][^\((【\[\))】\]]{1,20}[\))】\]]|[前中後][編篇]|(?:#|第|Part|Vol\.?)\s*\d{1,5}[話回]?)$') { $Matches[0] } else { '' }
+		if ((Get-FileNameByteCount $videoNameTail) -ge $fileNameLimit) { $videoNameTail = '' }
+		$videoNameHead = $videoName.Substring(0, $videoName.Length - $videoNameTail.Length)
+		$videoName = ('{0}……{1}' -f (Limit-FileNameByteCount -Name $videoNameHead -Limit ($fileNameLimit - (Get-FileNameByteCount $videoNameTail))), $videoNameTail)
 	}
 	$videoName = ('{0}.{1}' -f $videoName, $script:videoContainerFormat)
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileName' -Value $videoName
@@ -648,7 +663,7 @@ function Format-VideoFileInfo {
 	$videoFileRelPath = $videoFilePath.Replace($script:downloadBaseDir, '')
 	$VideoInfo | Add-Member -MemberType NoteProperty -Name 'fileRelPath' -Value $videoFileRelPath.Replace('\', '/').TrimStart('/')
 
-	Remove-Variable -Name videoName, fileNameLimit, seriesDirName, dirNameLimit, videoFileDir, videoFilePath, videoFileRelPath -ErrorAction SilentlyContinue
+	Remove-Variable -Name videoName, videoNameHead, videoNameTail, fileNameLimit, seriesDirName, dirNameLimit, videoFileDir, videoFilePath, videoFileRelPath -ErrorAction SilentlyContinue
 }
 #endregion ダウンロード関連
 
@@ -729,6 +744,99 @@ function Wait-SaveRequest {
 }
 
 #----------------------------------------------------------------------
+# 始めたダウンロードのうち、ファイルを保存できたものに印を付ける
+#----------------------------------------------------------------------
+function Update-StartedDownload {
+	<#
+		.SYNOPSIS
+			この実行で始めたダウンロードのうち、番組ファイルができたものに、保存済みの印を付けます。
+
+		.DESCRIPTION
+			次の番組に進むたびに確かめます。長い実行の途中で、保存した番組を移動したり消したりしても、失敗と数えないためです。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '変数に印を付けるだけで、システムの状態は変更しない')]
+	[OutputType([Void])]
+	Param ()
+	foreach ($download in @($script:startedDownloads.Values)) {
+		# macOSのSMB共有で、ファイル名が分解形式(NFD)で保存されている場合も、存在するものとして扱う
+		if (!$download.Saved -and (Test-Path -LiteralPath (Resolve-ExistingPath -Path $download.FilePath) -PathType Leaf)) { $download.Saved = $true }
+	}
+}
+
+#----------------------------------------------------------------------
+# ダウンロードの結果の表示と、保存できなかった番組の履歴からの除外
+#----------------------------------------------------------------------
+function Complete-StartedDownload {
+	<#
+		.SYNOPSIS
+			この実行で始めたダウンロードの結果(開始、保存、失敗の本数)を表示し、保存できなかった番組を履歴から外します。
+
+		.DESCRIPTION
+			すべてのダウンロードが終わったあとに呼び出します。
+			履歴は、ダウンロードを始めるときに書くため、外さないと、失敗した番組が次の実行で飛ばされます。
+			整合性検証を無効にしていても外します。
+			次の番組は、失敗とは言えないため、履歴から外しません。
+			- この実行で始めていない番組
+			- 別の処理(別のPCなど)が、移動先に移した番組
+			- 別の処理が、検証を始めた番組
+			ダウンロード先や移動先のフォルダにアクセスできないときは、確かめられないため、履歴を変更しません。
+
+		.OUTPUTS
+			[String]
+			画面に表示する、ダウンロードの結果。
+	#>
+	[OutputType([String])]
+	Param ()
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	if ($script:startedDownloads.Count -eq 0) { return }
+	if (!(Test-Path -LiteralPath $script:downloadBaseDir -PathType Container)) { Write-Warning ($script:msg.DownloadDirNotAccessible) ; return }
+	Update-StartedDownload
+	$failed = @(@($script:startedDownloads.Values).Where({ !$_.Saved }))
+	$canRemove = $true
+	if (($failed.Count -ne 0) -and $script:saveBaseDir) {
+		# 別の処理が、移動先に移した番組を除く
+		$enumOptions = [IO.EnumerationOptions]::new()
+		$enumOptions.RecurseSubdirectories = $true
+		$enumOptions.IgnoreInaccessible = $true
+		$failedNames = [System.Collections.Generic.HashSet[String]]::new([String[]]@($failed.ForEach({ [IO.Path]::GetFileName($_.FilePath).Normalize() })), [StringComparer]::OrdinalIgnoreCase)
+		$movedNames = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::OrdinalIgnoreCase)
+		foreach ($dir in $script:saveBaseDir.Split(';').Trim().Where({ $_ })) {
+			try {
+				foreach ($file in [IO.Directory]::EnumerateFiles($dir, ('*.{0}' -f $script:videoContainerFormat), $enumOptions)) {
+					$name = [IO.Path]::GetFileName($file).Normalize()
+					if ($failedNames.Contains($name) -and !(Test-TrashPath -Path $file)) { $movedNames.Add($name) | Out-Null }
+				}
+			} catch { $canRemove = $false ; Write-Warning ('{0} : {1}' -f $dir, $_.Exception.Message) }
+		}
+		$failed = @($failed.Where({ !$movedNames.Contains([IO.Path]::GetFileName($_.FilePath).Normalize()) }))
+	}
+	if ($failed.Count -ne 0) {
+		# この実行で書いた履歴のままの番組だけを外す(別の処理が検証を始めた番組などは、その処理に任せる)
+		$targetHists = @()
+		if ($canRemove) {
+			$failedDates = @{}
+			foreach ($download in $failed) { $failedDates[[String]$download.Hist.videoPage] = [String]$download.Hist.downloadDate }
+			$targetHists = @(@(Get-LatestHistory).Where({ $_ -and ($_.videoValidated -eq '0') -and $failedDates.ContainsKey([String]$_.videoPage) -and ($failedDates[[String]$_.videoPage] -eq $_.downloadDate) }))
+		}
+		if ($targetHists.Count -ne 0) {
+			# 「3:チェック失敗」と記録してから、履歴を整理して消す(ファイルがない番組の名前は、この中で警告として表示する)
+			Update-MissingVideoHistory -VideoHists $targetHists | Out-Null
+			Optimize-HistoryFile
+			Repair-HistoryFile
+		}
+		$targetPages = @($targetHists.ForEach({ $_.videoPage }))
+		foreach ($download in $failed.Where({ $_.Hist.videoPage -notin $targetPages })) { Write-Warning ('{0} - {1}' -f $script:msg.ValidationFileNotFound, $download.Hist.videoPath) }
+		if ($targetHists.Count -ne 0) { Write-Warning ($script:msg.DownloadFailedRemoved) }
+	}
+	$failedPages = @($failed.ForEach({ $_.Hist.videoPage }))
+	Update-DownloadFailureCount -Failed @($script:startedDownloads.Keys).ForEach({ $_ -in $failedPages })
+	Write-Output ($script:msg.DownloadResult -f $script:startedDownloads.Count, ($script:startedDownloads.Count - $failed.Count), $failed.Count)
+}
+
+#----------------------------------------------------------------------
 # 複数の番組を順にダウンロード
 #----------------------------------------------------------------------
 function Invoke-EpisodeDownload {
@@ -743,6 +851,7 @@ function Invoke-EpisodeDownload {
 			対象が20件以下のときと、一覧を取得できないときは、すべての番組の番組情報で確認します。
 			番組情報は20件ずつまとめて読み、字幕が追加されていない番組は、ダウンロードの空きを待たずに次へ進みます。
 			空き容量が設定より少なくなったときは、警告を表示して、残りの番組をダウンロードしません。
+			終わったあとに、保存できた本数を表示し、保存できなかった番組を履歴から外します。
 
 		.PARAMETER EpisodeID
 			ダウンロードする番組のエピソードIDを、ダウンロードする順に指定します。
@@ -788,6 +897,7 @@ function Invoke-EpisodeDownload {
 		[Switch]$SkipRebroadcast
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$script:startedDownloads = [Ordered]@{}
 	$recheckIDs = Get-SubtitleRecheckIDSet
 	$newVideoIDs = @($EpisodeID.Where({ !$recheckIDs.Contains($_) }))
 	$recheckVideoIDs = @($EpisodeID.Where({ $recheckIDs.Contains($_) }))
@@ -800,6 +910,7 @@ function Invoke-EpisodeDownload {
 	$subtitledIDs = $null
 	Set-WorkProgress -Text $script:msg.WebProgressDownload
 	foreach ($id in @($newVideoIDs) + $recheckVideoIDs) {
+		Update-StartedDownload
 		Invoke-SaveRequest
 		if (!$isRechecking -and ($videoNum -eq $newVideoIDs.Count)) {
 			# ここから先は、字幕の確認。件数と残り時間は、ダウンロードと分けて数え直す
@@ -824,7 +935,7 @@ function Invoke-EpisodeDownload {
 		if ($isRechecking -and ($null -ne $subtitledIDs) -and !$subtitledIDs.Contains($id)) { continue }
 		$videoNum++
 		# ディレクトリの存在確認
-		if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
+		if (!(Test-Path -LiteralPath $script:downloadBaseDir -PathType Container)) { throw $script:msg.DownloadDirNotAccessible }
 
 		# 空き容量少ないときは中断
 		if ((Get-RemainingCapacity $script:downloadWorkDir) -lt $script:minDownloadWorkDirCapacity ) { Write-Warning ($script:msg.NoEnoughCapacity -f $script:downloadWorkDir ) ; break }
@@ -876,4 +987,9 @@ function Invoke-EpisodeDownload {
 	# リネームに失敗したファイルを削除
 	Write-Output ('')
 	Remove-UnRenamedTempFile
+
+	# 結果を表示し、保存できなかった番組を履歴から外す
+	try { Complete-StartedDownload }
+	catch { Write-Warning $_.Exception.Message }
+	Remove-Variable -Name startedDownloads -Scope Script -ErrorAction SilentlyContinue
 }

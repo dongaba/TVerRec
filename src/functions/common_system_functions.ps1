@@ -432,13 +432,13 @@ function Get-YtdlPluginArgument {
 
 		.DESCRIPTION
 			yt-dlpはOS・アーキテクチャごとの配置先に置くため、bin直下の共通のプラグインは自動では読み込まれません。
-			そのため「--plugin-dirs default」と「--plugin-dirs <bin>/yt-dlp-plugins」の2つを渡します。
-			(--plugin-dirsを指定すると既定の探索先が使われなくなるため、defaultも一緒に渡します)
+			そのため「--plugin-dirs <bin>/yt-dlp-plugins」を渡します。
+			--plugin-dirsだけでは、既定の探索先(ホームフォルダなど、TVerRecのフォルダの外)のプラグインも読み込まれるため、先に--no-plugin-dirsを渡して外します。
 			--plugin-dirsに対応しているのはyt-dlpとyt-dlp-nightlyだけのため、それ以外では何も返しません。
 
 		.PARAMETER AsCommandLine
-			指定すると、Start-Processに渡すコマンドラインの形式(「--plugin-dirs default」「--plugin-dirs "<パス>"」の2要素)で返します。
-			省略時は、&演算子に渡す形式(「--plugin-dirs」「default」「--plugin-dirs」「<パス>」の4要素)で返します。
+			指定すると、Start-Processに渡すコマンドラインの形式(「--no-plugin-dirs」「--plugin-dirs "<パス>"」の2要素)で返します。
+			省略時は、&演算子に渡す形式(「--no-plugin-dirs」「--plugin-dirs」「<パス>」の3要素)で返します。
 
 		.OUTPUTS
 			[String[]]
@@ -451,8 +451,53 @@ function Get-YtdlPluginArgument {
 	Param ([Switch]$AsCommandLine)
 	if ($script:preferredYoutubedl -notin @('yt-dlp', 'yt-dlp-nightly')) { return @() }
 	$pluginDir = Get-YtdlPluginDir
-	if ($AsCommandLine) { return @('--plugin-dirs default', ('--plugin-dirs "{0}"' -f $pluginDir)) }
-	return @('--plugin-dirs', 'default', '--plugin-dirs', $pluginDir)
+	if ($AsCommandLine) { return @('--no-plugin-dirs', ('--plugin-dirs "{0}"' -f $pluginDir)) }
+	return @('--no-plugin-dirs', '--plugin-dirs', $pluginDir)
+}
+
+#----------------------------------------------------------------------
+# TVerRecに同梱していた、古いyt-dlpのプラグインの削除
+#----------------------------------------------------------------------
+function Remove-ObsoleteYtdlPlugin {
+	<#
+		.SYNOPSIS
+			以前のTVerRecに同梱していた、TVer用のyt-dlpのプラグイン(tver.py)が残っていれば、削除します。
+
+		.DESCRIPTION
+			v3.3.9に同梱し、yt-dlpがTVerの仕様変更に対応したため、v3.4.0でなくしたものです。
+			残っていると、yt-dlpに入っている新しい処理の代わりに使われ、ダウンロードできなくなります。
+			中身が、TVerRecで配布したものと同じときだけ削除します(改行コードの違いは無視します)。利用者が自分で置いたり、書き換えたりしたものは、削除しません。
+			削除に失敗した場合は、警告せずに残して、次回の起動でやり直します。
+
+		.PARAMETER BaseDir
+			binディレクトリのパスを指定します。省略時は$script:binDirを使います。
+
+		.OUTPUTS
+			[String]
+			削除したときだけ、そのことを知らせるメッセージ。
+
+		.EXAMPLE
+			Remove-ObsoleteYtdlPlugin
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $false)][String]$BaseDir = $script:binDir)
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$pluginPath = Join-Path (Get-YtdlPluginDir -BaseDir $BaseDir) 'tver/yt_dlp_plugins/extractor/tver.py'
+	if (!(Test-Path -LiteralPath $pluginPath -PathType Leaf)) { return }
+	# 配布したtver.pyのSHA256(改行コードをLFにそろえたもの)。v3.3.9に入っていたものと、その前にmasterブランチに入っていたもの
+	$distributedHashes = @(
+		'd2a48f9d85a42b8d823785f62e18fdebd0d8bec37d72dffdaa268d7d10c0f596'
+		'cfe1a35a997d247c221ff203d02c5b4f804eaa04e25a447904046179f3b3850c'
+	)
+	try {
+		$text = [IO.File]::ReadAllText($pluginPath).Replace("`r`n", "`n")
+		$sha256 = [System.Security.Cryptography.SHA256]::Create()
+		try { $hash = [BitConverter]::ToString($sha256.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($text))).Replace('-', '').ToLowerInvariant() }
+		finally { $sha256.Dispose() }
+		if ($hash -notin $distributedHashes) { return }
+		Remove-Item -LiteralPath $pluginPath -Force -ErrorAction Stop
+		Write-Output ($script:msg.YtdlPluginRemoved -f $pluginPath)
+	} catch { Write-Debug ('Failed to remove {0}: {1}' -f $pluginPath, $_.Exception.Message) }
 }
 
 #----------------------------------------------------------------------

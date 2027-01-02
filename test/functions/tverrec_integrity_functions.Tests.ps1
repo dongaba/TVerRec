@@ -37,35 +37,6 @@ Describe 'Merge-ZeroDurationSubtitle' {
 	}
 }
 
-Describe 'Wait-DownloadProcess' {
-	BeforeEach {
-		Mock Start-Sleep {}
-		Mock Get-YtdlProcessCount { $script:wdpYtdl.Dequeue() }
-		Mock Get-FfmpegProcessCount { $script:wdpFfmpeg.Dequeue() }
-	}
-	It 'yt-dlpもffmpegもなければ、待機も表示もしない' {
-		$script:wdpYtdl = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(0))
-		$script:wdpFfmpeg = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(0))
-		$out = @(Wait-DownloadProcess)
-		$out.Count | Should -Be 0
-		Should -Invoke Start-Sleep -Times 0 -Exactly
-	}
-	It 'yt-dlpとffmpegの合計数を表示し、60秒ごとに確認して、両方0になったら終了すること' {
-		$script:wdpYtdl = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(2, 0))
-		$script:wdpFfmpeg = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(1, 0))
-		$out = @(Wait-DownloadProcess)
-		$out.Count | Should -Be 1
-		$out[0] | Should -Be ($script:msg.WaitingDownloadProcess -f 3)
-		Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 60 }
-	}
-	It 'yt-dlpが先に終わっても、ffmpegが残っている間は待機を続けること' {
-		$script:wdpYtdl = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(1, 0, 0))
-		$script:wdpFfmpeg = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(0, 1, 0))
-		Wait-DownloadProcess | Out-Null
-		Should -Invoke Start-Sleep -Times 2 -Exactly
-	}
-}
-
 #----------------------------------------------------------------------
 # ffmpeg/ffprobeプロセスの起動
 #----------------------------------------------------------------------
@@ -408,6 +379,27 @@ Describe 'Invoke-IntegrityCheck' {
 		(& $script:icGetExported) | Should -Be @('2', '1')
 		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
 		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It '音声が入っていない番組は、ファイルを削除せずチェック済み(1)を記録し、番組のURLを含む警告を出すこと(簡易検査: <simplified>)' -ForEach @(@{ simplified = $false }, @{ simplified = $true }) {
+		$script:simplifiedValidation = $simplified
+		Mock Test-VideoFileHasStream { $false }
+		Invoke-IntegrityCheck -VideoHist $script:icVideoHist | Out-Null
+		(& $script:icGetExported) | Should -Be @('2', '1')
+		Test-Path -LiteralPath $script:icVideo | Should -BeTrue
+		Should -Invoke Test-VideoFileHasStream -Times 1 -Exactly -ParameterFilter { ($VideoPath -eq $script:icVideo) -and ($StreamType -eq 'a') }
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq ($script:msg.ValidationNoAudio -f 'https://tver.jp/episodes/epIC000001') }
+	}
+	It '<name>は、音声がないという警告を出さないこと' -ForEach @(@{ name = '音声がある番組' ; result = $true }, @{ name = '音声の有無を確認できない番組' ; result = $null }) {
+		Mock Test-VideoFileHasStream { $result }
+		Invoke-IntegrityCheck -VideoHist $script:icVideoHist | Out-Null
+		(& $script:icGetExported) | Should -Be @('2', '1')
+		Should -Invoke Write-Warning -Times 0 -Exactly
+	}
+	It 'チェック失敗(3)の番組は、音声の有無を調べないこと' {
+		$script:icExit = 1
+		Mock Test-VideoFileHasStream { $false }
+		Invoke-IntegrityCheck -VideoHist $script:icVideoHist | Out-Null
+		Should -Invoke Test-VideoFileHasStream -Times 0 -Exactly
 	}
 	It '終了コードが0以外なら、出力が0行でもチェック失敗(3)とすること' {
 		$script:icExit = 183 ; $script:icErrLines = 0

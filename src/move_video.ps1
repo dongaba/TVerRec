@@ -144,7 +144,7 @@ function Get-DirectoriesWithPlatformCheck {
 # * 同名のフォルダが複数ある場合もすべて保持する(キー: フォルダ名、値: パスの配列)
 $moveToPathsHash = @{}
 if ($script:saveBaseDir) {
-	$script:saveBaseDirArray = $script:saveBaseDir.Split(';').Trim()
+	$script:saveBaseDirArray = @($script:saveBaseDir.Split(';').Trim().Where({ $_ }))
 	$saveBaseDirs = @(@(Get-DirectoriesWithPlatformCheck -Paths $script:saveBaseDirArray).Where({ !(Test-TrashPath -Path $_) }))
 	$moveToPathsHash = Group-DirectoryPathByLeaf -Path @($saveBaseDirs)
 }
@@ -167,9 +167,8 @@ if ($script:saveBaseDir) {
 }
 if ($moveToPathsHash.Count -gt 0) {
 	$moveDirs = New-Object System.Collections.Generic.List[Object]
-	foreach ($item in Compare-Object -ReferenceObject @($moveToPathsHash.Keys) -DifferenceObject @($moveFromPathsHash.Keys) -IncludeEqual -ExcludeDifferent) {
-		$moveDirs.Add($item.InputObject)
-	}
+	# * Compare-Objectは、「Ⅱ」と「II」のような見た目の似た別の文字を同じとみなすため、使わない
+	foreach ($dirName in $moveToPathsHash.Keys) { if ($moveFromPathsHash.ContainsKey($dirName)) { $moveDirs.Add($dirName) } }
 } else { $moveDirs = $null }
 
 #======================================================================
@@ -255,7 +254,7 @@ $toastUpdateParams = @{
 }
 Update-ProgressToast @toastUpdateParams
 
-Remove-Variable -Name args, toastShowParams, moveToPathsHash, moveFromPathsHash, moveDirs, moveDir, totalStartTime, dirNum, dirTotal, dir, minRemaining, progressRate, toastUpdateParams, targetFolderName, moveFromPath, moveToPath, moveFromPaths, moveToPaths, moveFromFiles, saveBaseDirs, moveGenreRules, moveGroups, moveGroup, moveFile, moveResult -ErrorAction SilentlyContinue
+Remove-Variable -Name args, toastShowParams, moveToPathsHash, moveFromPathsHash, moveDirs, moveDir, dirName, totalStartTime, dirNum, dirTotal, dir, minRemaining, progressRate, toastUpdateParams, targetFolderName, moveFromPath, moveToPath, moveFromPaths, moveToPaths, moveFromFiles, saveBaseDirs, moveGenreRules, moveGroups, moveGroup, moveFile, moveResult -ErrorAction SilentlyContinue
 
 Invoke-GarbageCollection
 

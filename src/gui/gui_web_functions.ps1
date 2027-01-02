@@ -38,6 +38,7 @@ Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'gui_web_file_functions.ps1')
 . (Join-Path $PSScriptRoot 'gui_web_server_functions.ps1')
 . (Join-Path $PSScriptRoot 'gui_web_connection_functions.ps1')
+. (Join-Path $PSScriptRoot 'gui_web_activity_functions.ps1')
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #region 定義
@@ -153,6 +154,11 @@ function Initialize-WebGuiState {
 	$script:webRemotePending = @{}
 	# つないでいる端末とAIの控え(gui_web_connection_functions.ps1)
 	$script:webConnections = @{}
+	# ほかの端末とAIの操作の記録(gui_web_activity_functions.ps1)。Noteは、処理している要求のうち記録する内容、Blockedは、断った端末を最後に記録した時刻、Existsは、記録があるかどうか(まだ調べていなければ$null)
+	$script:webActivityNote = $null
+	$script:webActivityBlocked = @{}
+	$script:webActivityExists = $null
+	$script:webActivityFailed = $false
 	# AI専用の窓口(gui_web_mcp_functions.ps1)。Callsは、最近の操作の時刻、Diagnosingは、AIが診断の結果を待っているかどうか
 	$script:webMcpCalls = [System.Collections.Generic.Queue[DateTime]]::new()
 	$script:webMcpDiagnosing = $false
@@ -474,7 +480,7 @@ function Get-WebStateData {
 function Get-WebNotice {
 	<#
 		.SYNOPSIS
-			画面の上に出す、運営からのお知らせと、新しい版のお知らせを返します。
+			画面の上に出す、運営からのお知らせ、ダウンロードの失敗が続いたときの案内、新しい版のお知らせを返します。
 
 		.DESCRIPTION
 			画面は1秒ごとに状態を取りに来るので、控え(db/notice.json)を読むのは1分に1回にします。
@@ -483,7 +489,7 @@ function Get-WebNotice {
 
 		.OUTPUTS
 			[Object[]]
-			id、level、title、body、url
+			id、level、title、body、url。ダウンロードの失敗が続いたときの案内には、actions(ボタン)も付きます。
 	#>
 	[OutputType([Object[]])]
 	Param ()
@@ -500,7 +506,7 @@ function Get-WebNotice {
 	if (([Math]::Abs(($now - $script:webNotice.At).TotalSeconds) -ge 60) -or ($isEnabled -ne $script:webNotice.IsEnabled)) {
 		$script:webNotice.At = $now
 		$script:webNotice.IsEnabled = $isEnabled
-		$script:webNotice.Items = @(@(Get-TVerRecNotice -Now $now) + @(Get-TVerRecUpdateNotice))
+		$script:webNotice.Items = @(@(Get-TVerRecNotice -Now $now) + @(Get-DownloadFailureNotice) + @(Get-TVerRecUpdateNotice))
 		if ($isEnabled -and ($null -eq $script:webNotice.Job) -and ($now -ge (Read-TVerRecNoticeCache -Path $script:noticeFilePath).nextCheckAt)) {
 			$arguments = @(
 				(Join-Path $script:scriptRoot 'functions/tverrec_notice_functions.ps1'), [String]$script:noticeFilePath,
@@ -524,6 +530,7 @@ function Hide-WebNotice {
 
 		.DESCRIPTION
 			新しい版のお知らせを閉じたときは、その版のお知らせを、画面の上に出さなくなります(起動したときの案内は、これまでどおり出します)。
+			ダウンロードの失敗が続いたときの案内を閉じたときは、本数を0に戻します(また続けて失敗したら、出します)。
 
 		.PARAMETER Id
 			お知らせの番号。
@@ -536,8 +543,42 @@ function Hide-WebNotice {
 	if (!(Test-Path Function:Test-TVerRecNoticeEnabled)) { return }
 	$update = Get-TVerRecUpdateNotice
 	if ($update -and ($Id -ceq $update.id)) { Save-TVerRecUpdateCheck -Path $script:updateCheckFilePath -Dismissed (Read-TVerRecUpdateCheck -Path $script:updateCheckFilePath).tag }
+	elseif ($Id -ceq 'download-failure') { Save-DownloadFailureCount -Count 0 }
 	elseif (Test-TVerRecNoticeEnabled) { Set-TVerRecNoticeDismissed -Path $script:noticeFilePath -Id $Id }
 	$script:webNotice.At = [DateTime]::MinValue
+}
+
+function Invoke-WebYtdlAction {
+	<#
+		.SYNOPSIS
+			ダウンロードの失敗が続いたときの案内のボタンから、yt-dlpを更新するか、開発版に切り替えます。
+
+		.DESCRIPTION
+			自動アップデートが有効なら、設定を変えるだけにします(次に始める処理が、切り替えたyt-dlpを取得するため)。無限一括ダウンロードの実行中も切り替えられます。
+			自動アップデートが無効なら、yt-dlpの更新を、処理として始めます。ほかの処理の実行中は始められないので、設定も変えずに断ります。
+			案内は、更新できたときに消します。更新に失敗したときは、もう一度押せるように残します。
+
+		.PARAMETER Name
+			update(更新する)か、nightly(開発版に切り替える)。
+
+		.OUTPUTS
+			[System.Collections.Specialized.OrderedDictionary]
+			ok(できたかどうか)とmessage(画面に出す文)。
+	#>
+	[OutputType([System.Collections.Specialized.OrderedDictionary])]
+	Param ([Parameter(Mandatory = $true)][ValidateSet('update', 'nightly')][String]$Name)
+	$needUpdate = ($Name -eq 'update') -or $script:disableUpdateYoutubedl
+	if ($needUpdate -and $script:webRunning) { return [Ordered]@{ ok = $false ; message = [String]$script:msg.WebYtdlBusy } }
+	if ($Name -eq 'nightly') {
+		$item = @((Get-WebSettingSchema).items).Where({ $_.name -ceq 'preferredYoutubedl' }, 'First')[0]
+		$problem = Set-WebProposedSetting -Change @(@{ name = $item.name ; label = $item.label ; from = $item.value ; to = 'yt-dlp-nightly' })
+		if ($problem) { return [Ordered]@{ ok = $false ; message = $problem } }
+	}
+	# 更新を始めたときは、更新できたことを確かめてから案内を消す(Update-WebJobState)
+	if ($needUpdate) { Start-WebJob -Name 'ytdlUpdate' | Out-Null }
+	else { Save-DownloadFailureCount -Count 0 }
+	$script:webNotice.At = [DateTime]::MinValue
+	return [Ordered]@{ ok = $true ; message = [String]$(if ($needUpdate) { $script:msg.WebYtdlStarted } else { $script:msg.WebYtdlNightly }) }
 }
 
 #----------------------------------------------------------------------

@@ -84,7 +84,7 @@ Describe 'Remove-UnMovedTempFile' {
 		Mock Write-Information {}
 		$script:downloadWorkDir = Join-Path $TestDrive ('unm{0}' -f [Guid]::NewGuid().ToString('N'))
 		New-Item -ItemType Directory -Path (Join-Path $script:downloadWorkDir 'sub') -Force | Out-Null
-		$script:unmTargets = @('epa1b2c3d4.mp4', 'epa1b2c3d4.ts', 'epa1b2c3d4.f137.mp4', 'epz9y8x7w6.temp.ts', 'epa1b2c3d4e.mp4', 'epa1b2c3d4e.f137.mp4')	# IDは10文字と11文字がある
+		$script:unmTargets = @('epa1b2c3d4.mp4', 'epa1b2c3d4.ts', 'epa1b2c3d4.f137.mp4', 'epo5jstuji.fhls-3387-1.mp4', 'epz9y8x7w6.temp.ts', 'epa1b2c3d4e.mp4', 'epa1b2c3d4e.f137.mp4')	# IDは10文字と11文字がある
 		$script:unmKeeps = @('番組 第1話.mp4', 'episode.mp4', 'epshort.mp4', 'epa1b2c3d4.mp4.part', 'epa1b2c3d4.jpg', 'epa1b2c3d4.mkv', 'epa1b2c3d4e5.mp4', 'episode001.mp4', 'episode0001.mp4')
 		foreach ($f in ($script:unmTargets + $script:unmKeeps)) { Set-Content -LiteralPath (Join-Path $script:downloadWorkDir $f) -Value 'x' -NoNewline }
 		Set-Content -LiteralPath (Join-Path $script:downloadWorkDir 'sub/epa1b2c3d4.mp4') -Value 'x' -NoNewline	# サブフォルダは対象外
@@ -93,7 +93,7 @@ Describe 'Remove-UnMovedTempFile' {
 		Remove-UnMovedTempFile
 		foreach ($f in $script:unmTargets) { Test-Path -LiteralPath (Join-Path $script:downloadWorkDir $f) | Should -BeFalse -Because $f }
 		foreach ($f in $script:unmKeeps) { Test-Path -LiteralPath (Join-Path $script:downloadWorkDir $f) | Should -BeTrue -Because $f }
-		Should -Invoke Write-Information -Times 6 -Exactly
+		Should -Invoke Write-Information -Times $script:unmTargets.Count -Exactly
 	}
 	It 'サブフォルダの中のファイルは削除しないこと' {
 		Remove-UnMovedTempFile
@@ -177,6 +177,27 @@ Describe 'Remove-DirectoryWithProgress / Remove-EmptyDownloadDirectory' {
 		@($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Message | Should -Be @('NG {0}' -f $missing.FullName)
 		$output | Should -Contain '　2/2 - video'
 		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'video') | Should -BeFalse
+	}
+	It 'ダウンロード先の中に作業ディレクトリを置いていたら、空でも残すこと' {
+		$saved = $script:downloadWorkDir
+		$script:downloadWorkDir = Join-Path $script:downloadBaseDir 'tmp'
+		New-Item -ItemType Directory -Path $script:downloadWorkDir -Force | Out-Null
+		try { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Out-Null } finally { $script:downloadWorkDir = $saved }
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'tmp') | Should -BeTrue
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'empty1') | Should -BeFalse
+	}
+	It 'ダウンロード先の中にある番組移動先は、空でも残すこと' {
+		$script:saveBaseDir = ('{0};' -f (Join-Path $script:downloadBaseDir 'empty1/'))
+		try { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Out-Null } finally { $script:saveBaseDir = '' }
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'empty1') | Should -BeTrue
+		Test-Path -LiteralPath (Join-Path $script:downloadBaseDir 'empty2') | Should -BeFalse
+	}
+	It 'ダウンロード先の名前に角かっこがあっても、空のフォルダを削除すること' {
+		$saved = $script:downloadBaseDir
+		$script:downloadBaseDir = Join-Path $saved '[TV] 録画'
+		[IO.Directory]::CreateDirectory((Join-Path $script:downloadBaseDir 'empty')) | Out-Null
+		try { Remove-EmptyDownloadDirectory -ToastGroup 'Delete' | Out-Null } finally { $script:downloadBaseDir = $saved }
+		Test-Path -LiteralPath (Join-Path $saved '[TV] 録画/empty') | Should -BeFalse
 	}
 	It '削除するフォルダがないときは、何も表示しないこと' {
 		$script:downloadBaseDir = Join-Path $script:downloadBaseDir 'video'

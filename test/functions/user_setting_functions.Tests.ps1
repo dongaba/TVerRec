@@ -283,6 +283,19 @@ Describe 'ConvertTo-UserSettingLine' {
 			$actual | Should -BeOfType $expected.GetType() -Because $line
 		}
 	}
+	It 'Discussionsで案内した設定の行を、読み込んでそのまま書き出しても、同じ値になること' {
+		$testDir = Split-Path -Parent $PSScriptRoot
+		$system = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $testDir) 'conf/system_setting.ps1'))
+		# 廃止した設定は、設定画面にないため除く
+		$lines = @([IO.File]::ReadAllLines((Join-Path $testDir 'settings/discussions.txt')).Where({ $_.StartsWith('$script:') -and $system.Contains("`n{0} =" -f $_.Split(' ')[0]) }))
+		$lines.Count | Should -BeGreaterThan 20
+		foreach ($line in $lines) {
+			$attribute = $line.Split(' ')[0]
+			$display = ConvertTo-SettingDisplayText -Attribute $attribute -Content @($line)
+			$saved = ConvertTo-UserSettingLine -Attribute $attribute -Text $display -ExistingContent @($line)
+			$saved | Should -BeExactly $line.Split("`t")[0]
+		}
+	}
 	It '既存の行の値が、$・{・}を含まない式のときは、画面の文字列が読み込んだときのままなら、既存の代入文をそのまま書き出すこと' {
 		# * 文字列として書き出すと、式が実行されなくなり、値が変わる
 		$lines = @(

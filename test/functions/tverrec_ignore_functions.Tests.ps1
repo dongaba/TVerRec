@@ -139,6 +139,12 @@ Describe 'Test-IgnoreMatch' {
 		It 'Wildcard: *がワイルドカードとして働く' {
 			Test-IgnoreMatch -Pattern 'あい*えお' -Target @('あいかきくけこえお') -Mode Wildcard | Should -BeTrue
 		}
+		It '放送日を「*」にした行は、Wildcardでは、どの放送日の番組にも一致し、Literalでは一致しない' {
+			$target = '番組A 2023年03月01日(水)放送 Ep01 [字]第1話.mp4'
+			Test-IgnoreMatch -Pattern '番組A 2023年*放送' -Target $target -Mode Wildcard | Should -BeTrue
+			Test-IgnoreMatch -Pattern '番組A 2022年*放送' -Target $target -Mode Wildcard | Should -BeFalse
+			Test-IgnoreMatch -Pattern '番組A 2023年*放送' -Target $target -Mode Literal | Should -BeFalse
+		}
 		It 'Wildcard: 大文字小文字を区別しない' {
 			Test-IgnoreMatch -Pattern 'abc' -Target @('xxABCxx') -Mode Wildcard | Should -BeTrue
 		}
