@@ -259,9 +259,11 @@ function Start-YtdlProcess {
 	[OutputType([Void])]
 	Param ([Parameter(Mandatory = $true)][String]$ArgumentString)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	# ほかのアプリの動作が遅くならないように、優先度を下げて起動する
+	$command = Get-LowPriorityCommand -FilePath $script:ytdlPath -ArgumentList $ArgumentString
 	$startProcessParams = @{
-		FilePath     = $script:ytdlPath
-		ArgumentList = $ArgumentString
+		FilePath     = $command.FilePath
+		ArgumentList = $command.ArgumentList
 		PassThru     = $true
 	}
 	$startCommand = 'Start-Process'
@@ -288,6 +290,7 @@ function Start-YtdlProcess {
 		try {
 			# youtube-dl プロセスを起動
 			$ytdlProcess = & $startCommand @startProcessParams
+			Set-LowPriority -Process $ytdlProcess
 			$processId = $ytdlProcess.Id
 			$ytdlProcess.Handle | Out-Null
 			Write-Debug ('youtube-dl Process ID: {0}' -f $processId)
@@ -333,6 +336,7 @@ function Start-YtdlProcess {
 	} else {
 		try {
 			$ytdlProcess = & $startCommand @startProcessParams
+			Set-LowPriority -Process $ytdlProcess
 			$processId = $ytdlProcess.Id
 			$ytdlProcess.Handle | Out-Null
 			Write-Debug ('youtube-dl Process ID: {0}' -f $processId)

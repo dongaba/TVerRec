@@ -836,6 +836,70 @@ function Start-MinimizedProcess {
 	$currentDir = (Get-Location -PSProvider FileSystem).ProviderPath
 	return [TVerRec.MinimizedLauncher]::Start($FilePath, $ArgumentList, $currentDir, $RedirectStandardError)
 }
+
+#----------------------------------------------------------------------
+# 優先度を下げてプロセスを起動するための準備(Mac・Linux)
+#----------------------------------------------------------------------
+function Get-LowPriorityCommand {
+	<#
+		.SYNOPSIS
+			Mac・Linuxで、優先度を下げてプログラムを起動するためのコマンドと引数を返します。
+
+		.DESCRIPTION
+			yt-dlpやffmpegが動いている間も、ほかのアプリが先にCPUを使えるように、niceコマンドを通して起動します。
+			ほかに動いているものがなければ、処理の速さはほとんど変わりません。yt-dlpから起動されるffmpegにも引き継がれます。
+			niceは、指定したプログラムに置き換わるので、プロセスIDと終了コードは、直接起動したときと同じです。
+			Windowsと、niceコマンドがない環境では、指定したまま返します(Windowsでは、起動したあとにSet-LowPriorityを使います)。
+
+		.PARAMETER FilePath
+			起動するプログラムのパスを指定します。
+
+		.PARAMETER ArgumentList
+			プログラムに渡す引数の文字列を指定します。
+
+		.OUTPUTS
+			[PSCustomObject]
+			FilePath(起動するコマンド)、ArgumentList(引数の文字列)。
+
+		.EXAMPLE
+			$command = Get-LowPriorityCommand -FilePath $script:ytdlPath -ArgumentList '--version'
+	#>
+	[OutputType([PSCustomObject])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$FilePath,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$ArgumentList
+	)
+	# * プログラムがないときは、niceのエラーではなく、これまでどおりの起動の失敗になるように、そのまま返す
+	if ($IsWindows -or !(Test-Path -LiteralPath '/usr/bin/nice' -PathType Leaf) -or !(Test-Path -LiteralPath $FilePath -PathType Leaf)) { return [PSCustomObject]@{ FilePath = $FilePath ; ArgumentList = $ArgumentList } }
+	return [PSCustomObject]@{ FilePath = '/usr/bin/nice' ; ArgumentList = ('-n 10 "{0}" {1}' -f ($FilePath -replace '(["\\])', '\$1'), $ArgumentList).Trim() }
+}
+
+#----------------------------------------------------------------------
+# 起動したプロセスの優先度を下げる(Windows)
+#----------------------------------------------------------------------
+function Set-LowPriority {
+	<#
+		.SYNOPSIS
+			Windowsで、起動したプロセスの優先度を「通常以下」にします。下げられなくても、処理を続けます。
+
+		.DESCRIPTION
+			このあとに、そのプロセスから起動されるプロセス(yt-dlpから起動されるffmpegなど)にも引き継がれます。
+			Mac・Linuxでは、起動するときに下げるので(Get-LowPriorityCommand)、何もしません。
+
+		.PARAMETER Process
+			起動したプロセスを指定します。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'yt-dlpとffmpegの起動の処理からのみ呼び出す')]
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][Object]$Process)
+	if (!$IsWindows -or ($null -eq $Process)) { return }
+	# * すぐに終了したプロセスには設定できない
+	try { $Process.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal }
+	catch { Write-Debug ('PriorityClass unavailable: {0}' -f $_.Exception.Message) }
+}
 #endregion プロセスの起動
 
 #region プロセスの終了

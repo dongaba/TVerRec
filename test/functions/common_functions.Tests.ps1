@@ -1679,3 +1679,31 @@ Describe 'Initialize-MinimizedLauncher' -Skip:(-not $IsWindows) {
 		Should -Invoke Add-Type -Times 0 -Exactly
 	}
 }
+
+Describe 'Get-LowPriorityCommand・Set-LowPriority' {
+	It '優先度を下げて起動し、そこから起動したプロセスにも引き継がれ、引数と終了コードは変わらないこと' -Skip:$IsWindows {
+		$dir = Join-Path $TestDrive '番組 "a" $b'
+		New-Item -ItemType Directory -Path $dir | Out-Null
+		$file = Join-Path $dir 'tool.sh'
+		[IO.File]::WriteAllText($file, "#!/bin/sh`necho `"`$1`"`nsh -c nice`nexit 7`n")
+		& chmod +x $file
+		$command = Get-LowPriorityCommand -FilePath $file -ArgumentList '"x y"'
+		$out = Join-Path $TestDrive 'out.txt'
+		$process = Start-Process -FilePath $command.FilePath -ArgumentList $command.ArgumentList -RedirectStandardOutput $out -Wait -PassThru
+		$process.Handle | Out-Null
+		$process.ExitCode | Should -Be 7
+		$base = [Int](& nice)
+		Get-Content -LiteralPath $out | Should -Be @('x y', [String][Math]::Min($base + 10, 19))
+	}
+	It 'プログラムがないときは、指定したまま返すこと' {
+		$command = Get-LowPriorityCommand -FilePath 'no-such-tool' -ArgumentList '-i a'
+		$command.FilePath | Should -BeExactly 'no-such-tool'
+		$command.ArgumentList | Should -BeExactly '-i a'
+	}
+	It 'Windowsでは、起動したあとに、優先度を下げること' -Skip:(-not $IsWindows) {
+		$process = Start-Process -FilePath 'ping.exe' -ArgumentList '-n 30 127.0.0.1' -PassThru -WindowStyle Hidden
+		try { Set-LowPriority -Process $process ; $process.Refresh() ; $process.PriorityClass | Should -Be 'BelowNormal' }
+		finally { $process.Kill() }
+	}
+	It 'プロセスがなくても、例外にならないこと' { { Set-LowPriority -Process $null } | Should -Not -Throw }
+}
