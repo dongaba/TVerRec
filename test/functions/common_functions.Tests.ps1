@@ -1705,14 +1705,15 @@ Describe 'Get-LowPriorityCommand・Set-LowPriority' {
 		$dir = Join-Path $TestDrive '番組 "a" $b'
 		New-Item -ItemType Directory -Path $dir | Out-Null
 		$file = Join-Path $dir 'tool.sh'
-		[IO.File]::WriteAllText($file, "#!/bin/sh`necho `"`$1`"`nsh -c nice`nexit 7`n")
+		[IO.File]::WriteAllText($file, "#!/bin/sh`necho `"`$1`"`nsh -c 'echo `$(ps -o nice= -p `$`$)'`nexit 7`n")
 		& chmod +x $file
 		$command = Get-LowPriorityCommand -FilePath $file -ArgumentList '"x y"'
 		$out = Join-Path $TestDrive 'out.txt'
 		$process = Start-Process -FilePath $command.FilePath -ArgumentList $command.ArgumentList -RedirectStandardOutput $out -Wait -PassThru
 		$process.Handle | Out-Null
 		$process.ExitCode | Should -Be 7
-		$base = [Int](& nice)
+		# * Macの「nice」は、引数なしでは今の値を返さないので、psで調べる
+		$base = [Int]([String](& ps -o nice= -p $PID)).Trim()
 		Get-Content -LiteralPath $out | Should -Be @('x y', [String][Math]::Min($base + 10, 19))
 	}
 	It 'プログラムがないときは、指定したまま返すこと' {

@@ -123,11 +123,14 @@ function Save-WebLauncherShortcut {
 	$shell = New-Object -ComObject 'WScript.Shell'
 	try {
 		$shortcut = $shell.CreateShortcut($Path)
-		$shortcut.TargetPath = $target
-		# * 使えない文字は「?」に置き換わるため、開けないショートカットを作らないように確かめる
-		if (([String]$shortcut.TargetPath).Contains('?')) { throw $target }
-		$shortcut.WorkingDirectory = Split-Path -Parent $target
-		$shortcut.IconLocation = '{0},0' -f (Join-Path $AppDir 'resources\img\TVerRec-Icon.ico')
+		try {
+			$shortcut.TargetPath = $target
+			$shortcut.WorkingDirectory = Split-Path -Parent $target
+			$shortcut.IconLocation = '{0},0' -f (Join-Path $AppDir 'resources\img\TVerRec-Icon.ico')
+			$isUsable = !([String]$shortcut.TargetPath).Contains('?')
+		} catch { $isUsable = $false }
+		# * Windowsの言語の設定で使えない文字(英語の設定での日本語など)は、エラーになるか、「?」に置き換わるため、開けないショートカットを作らないように確かめる
+		if (!$isUsable) { throw ($script:msg.WebLauncherBadPath -f $AppDir) }
 		$shortcut.Description = 'TVerRec'
 		$shortcut.Save()
 	} finally { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shell) | Out-Null }
