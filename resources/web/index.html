@@ -528,17 +528,17 @@
 		<p data-label="McpText"></p>
 		<section id="mcpLocal">
 			<h4 data-label="McpLocalTitle"></h4>
-			<p data-label="McpBundleLocal"></p>
-			<p class="mcp-bundle"><a class="btn" href="/api/mcp/bundle?for=local" download="TVerRec.mcpb" data-label="McpBundleGet"></a></p>
-			<p data-label="McpLocalText"></p>
-			<div id="mcpConfig"></div>
-			<p data-label="McpCommandText"></p>
-			<div id="mcpCommand"></div>
+			<label class="mcp-pick"><span data-label="McpRemotePick"></span><select id="mcpLocalPick"></select></label>
+			<label class="mcp-pick"><span data-label="McpTools"></span><select id="mcpLocalTools"></select></label>
+			<p id="mcpLocalToolsText" class="file-note" aria-live="polite"></p>
+			<div id="mcpLocalSetup"></div>
 		</section>
 		<h4 data-label="McpRemoteTitle"></h4>
 		<p id="mcpRemoteText"></p>
 		<div id="mcpRemoteSetup">
 			<label class="mcp-pick"><span data-label="McpRemotePick"></span><select id="mcpPick"></select></label>
+			<label class="mcp-pick"><span data-label="McpTools"></span><select id="mcpTools"></select></label>
+			<p id="mcpToolsText" class="file-note" aria-live="polite"></p>
 			<p id="mcpHint"></p>
 			<div id="mcpSetup"></div>
 		</div>

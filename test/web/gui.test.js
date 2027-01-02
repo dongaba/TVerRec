@@ -860,7 +860,9 @@ test('「AIとつなぐ」で、ほかの端末のAIを選ぶと、そのAIに�
 	const page = await openPage();
 	// Tailscaleがないところでも確かめられるように、TVerRecの返事だけを差し替える
 	const url = 'https://mini.example.ts.net/mcp';
-	const answer = { config: '{}', command: 'pwsh', url, remotes: [{ id: 'Claude', text: '' }, { id: 'ClaudeMac', text: `{\n  "url": "${url}"\n}` }, { id: 'Muse', text: `URL: ${url}\n` }, { id: 'ChatGpt', text: url }] };
+	const config = (content) => JSON.stringify({ mcpServers: { tverrec: content } }, null, 2);
+	const build = (link, args) => ({ config: config({ command: 'pwsh', args }), command: ['pwsh', ...args].join(' '), url: link, remotes: [{ id: 'Claude', text: '' }, { id: 'ClaudeMac', text: `{\n  "url": "${link}"\n}` }, { id: 'Muse', text: `URL: ${link}\n` }, { id: 'ChatGpt', text: link }, { id: 'LmStudio', text: config({ url: link }) }] });
+	const answer = { ...build(url, ['番組/mcp_bridge.ps1']), basic: build(`${url}/basic`, ['番組/mcp_bridge.ps1', '-Basic']), toolCount: { all: 34, basic: 13 } };
 	await page.route('**/api/mcp', (route) => route.fulfill({ json: answer }));
 	await page.click('#btnMcp');
 	// Claudeのデスクトップアプリには、ファイルを渡す
@@ -871,6 +873,33 @@ test('「AIとつなぐ」で、ほかの端末のAIを選ぶと、そのAIに�
 	await page.selectOption('#mcpPick', { label: 'ChatGPT デスクトップアプリ' });
 	assert.equal(await page.inputValue('#mcpSetup input'), url);
 	assert.match(await page.textContent('#mcpHint'), /Streamable HTTP/);
+	// 「基本だけ」を選ぶと、設定する内容が変わる。自分のPCで動くLM Studioでは、はじめから選んでおく
+	assert.equal(await page.inputValue('#mcpTools'), 'all');
+	// 選ぶ前に違いが分かるように、どちらを選んでも説明を出す
+	assert.match(await page.textContent('#mcpToolsText'), /^保存した番組の字幕/);
+	assert.equal(decodeURIComponent(await page.getAttribute('#mcpToolsText a', 'href')), 'https://github.com/dongaba/TVerRec/wiki/AIに任せる操作の範囲');
+	await page.selectOption('#mcpTools', { label: '基本だけ(13個)' });
+	assert.equal(await page.inputValue('#mcpSetup input'), `${url}/basic`);
+	const readLink = async (selector) => {
+		const link = new URL(await page.getAttribute(`${selector} a[href^="lmstudio:"]`, 'href'));
+		assert.equal(link.searchParams.get('name'), 'tverrec');
+		const json = Buffer.from(link.searchParams.get('config'), 'base64').toString();
+		assert.match(json, /^[ -~]+$/);
+		return JSON.parse(json);
+	};
+	await page.selectOption('#mcpPick', 'Claude');
+	assert.equal(await page.inputValue('#mcpTools'), 'all');
+	await page.selectOption('#mcpPick', 'LmStudio');
+	assert.equal(await page.inputValue('#mcpTools'), 'basic');
+	assert.match(await page.textContent('#mcpToolsText'), /^番組を探す/);
+	assert.equal(decodeURIComponent(await page.getAttribute('#mcpToolsText a', 'href')), 'https://github.com/dongaba/TVerRec/wiki/AIに任せる操作の範囲');
+	assert.deepEqual(await readLink('#mcpSetup'), { url: `${url}/basic` });
+	await page.selectOption('#mcpLocalPick', 'LmStudio');
+	assert.deepEqual(await readLink('#mcpLocalSetup'), { command: 'pwsh', args: ['番組/mcp_bridge.ps1', '-Basic'] });
+	await page.selectOption('#mcpLocalTools', 'all');
+	assert.deepEqual(await readLink('#mcpLocalSetup'), { command: 'pwsh', args: ['番組/mcp_bridge.ps1'] });
+	await page.selectOption('#mcpLocalPick', 'Other');
+	assert.equal(await page.inputValue('#mcpLocalSetup input'), 'pwsh 番組/mcp_bridge.ps1');
 	// ほかの端末から開けるようにしていなければ、選ぶところも出さない
 	await page.click('#dlgMcp button[type=submit]');
 	answer.url = '';

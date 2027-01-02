@@ -94,7 +94,7 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebTabMain: 'download', WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', WebVodOpen: 'history', WebNetflixLink: 'external', WebPrimeLink: 'external', WebVodFile: 'folder', WebVodSave: 'check', WebVodUndo: 'undo', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
+	WebTabMain: 'download', WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', McpLmStudioAdd: 'external', WebVodOpen: 'history', WebNetflixLink: 'external', WebPrimeLink: 'external', WebVodFile: 'folder', WebVodSave: 'check', WebVodUndo: 'undo', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save', WebSettingExpandAll: 'expand-all', WebSettingCollapseAll: 'collapse-all',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
@@ -3177,31 +3177,69 @@ async function loadActivity(isMore = false) {
 }
 
 // ---------------------------------------------------------------- AIとつなぐ
+// Claudeのデスクトップアプリに渡す、開くだけで設定できるファイル
+const mcpBundle = (query) => el('p', { className: 'mcp-bundle' }, [setLabel(el('a', { className: 'btn', href: `/api/mcp/bundle${query}`, download: 'TVerRec.mcpb' }), 'McpBundleGet')]);
+
+// 押すとLM Studioが開き、設定を加えるボタン。設定ファイルに書くものと同じ内容を、リンクに入れて渡す
+function lmStudioLink(text) {
+	// 日本語を含むフォルダの場所が、受け取る側で文字化けしないように、英数字だけの書き方(\uXXXX)にする
+	const json = JSON.stringify(JSON.parse(text).mcpServers.tverrec).replace(/[^ -~]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+	const config = encodeURIComponent(btoa(json));
+	return el('p', { className: 'mcp-bundle' }, [setLabel(el('a', { className: 'btn', href: `lmstudio://add_mcp?name=tverrec&config=${config}` }), 'McpLmStudioAdd')]);
+}
+
+// このPCのAIに設定する内容
+function showMcpLocal(data, isBasic) {
+	const set = isBasic ? data.basic : data;
+	const config = () => copyRow(set.config, label('McpLocalTitle'), 'McpCopy');
+	const text = (key) => el('p', { textContent: label(key) });
+	$('mcpLocalSetup').replaceChildren(...{
+		Claude: () => [text('McpBundleLocal'), mcpBundle(`?for=local${isBasic ? '&tools=basic' : ''}`)],
+		LmStudio: () => [text('McpHintLmStudio'), lmStudioLink(set.config), config()],
+		Other: () => [text('McpLocalText'), config(), text('McpCommandText'), copyRow(set.command, label('McpLocalTitle'), 'McpCopy')],
+	}[$('mcpLocalPick').value]());
+}
+
 // 選んだAIに設定する内容
-function showMcpSetup(remotes) {
-	const item = remotes.find((remote) => remote.id === $('mcpPick').value);
+function showMcpSetup(data, isBasic) {
+	const item = (isBasic ? data.basic : data).remotes.find((remote) => remote.id === $('mcpPick').value);
 	$('mcpHint').textContent = label(`McpHint${item.id}`);
-	// Claudeのデスクトップアプリには、コピーする内容の代わりに、開くだけで設定できるファイルを渡す
-	$('mcpSetup').replaceChildren(item.id === 'Claude'
-		? el('p', { className: 'mcp-bundle' }, [setLabel(el('a', { className: 'btn', href: '/api/mcp/bundle', download: 'TVerRec.mcpb' }), 'McpBundleGet')])
-		: copyRow(item.text, label(`McpAi${item.id}`), 'McpCopy'));
+	// Claudeのデスクトップアプリには、コピーする内容の代わりに、ファイルを渡す
+	$('mcpSetup').replaceChildren(...(item.id === 'Claude' ? [mcpBundle(isBasic ? '?tools=basic' : '')]
+		: [...(item.id === 'LmStudio' ? [lmStudioLink(item.text)] : []), copyRow(item.text, label(`McpAi${item.id}`), 'McpCopy')]));
+}
+
+// Wikiのページを開くリンク
+function wikiLink(title) {
+	return el('a', { href: `https://github.com/dongaba/TVerRec/wiki/${encodeURIComponent(title)}`, target: '_blank', rel: 'noopener noreferrer', textContent: label('WebSettingWiki', title) });
+}
+
+// つなぐAIと、そのAIにできる操作を選ぶところ
+function setMcpPick(pick, tools, ids, data, show) {
+	const chosen = pick.value;
+	const update = () => {
+		const isBasic = tools.value === 'basic';
+		$(`${tools.id}Text`).replaceChildren(label(isBasic ? 'McpToolsBasicText' : 'McpToolsAllText'), ' ', wikiLink('AIに任せる操作の範囲'));
+		show(data, isBasic);
+	};
+	pick.replaceChildren(...ids.map((id) => el('option', { value: id, textContent: label(`McpAi${id}`) })));
+	tools.replaceChildren(el('option', { value: 'all', textContent: label('McpToolsAll', data.toolCount.all) }), el('option', { value: 'basic', textContent: label('McpToolsBasic', data.toolCount.basic) }));
+	// 自分のPCで動くAIは、一度に読める量が少ないことが多いので、はじめは「基本だけ」にする
+	const reset = () => { tools.value = pick.value === 'LmStudio' ? 'basic' : 'all'; update(); };
+	if (chosen) pick.value = chosen;
+	pick.onchange = reset;
+	tools.onchange = update;
+	reset();
 }
 
 async function openMcp() {
 	try {
 		const data = await api('GET', '/api/mcp');
 		$('mcpLocal').hidden = !data.config;
-		$('mcpConfig').replaceChildren(...(data.config ? [copyRow(data.config, label('McpLocalTitle'), 'McpCopy')] : []));
-		$('mcpCommand').replaceChildren(...(data.command ? [copyRow(data.command, label('McpLocalTitle'), 'McpCopy')] : []));
+		if (data.config) setMcpPick($('mcpLocalPick'), $('mcpLocalTools'), ['Claude', 'LmStudio', 'Other'], data, showMcpLocal);
 		$('mcpRemoteText').textContent = label(data.url ? 'McpRemoteText' : 'McpRemoteOff');
 		$('mcpRemoteSetup').hidden = !data.url;
-		if (data.url) {
-			const chosen = $('mcpPick').value;
-			$('mcpPick').replaceChildren(...data.remotes.map(({ id }) => el('option', { value: id, textContent: label(`McpAi${id}`) })));
-			if (chosen) $('mcpPick').value = chosen;
-			$('mcpPick').onchange = () => showMcpSetup(data.remotes);
-			showMcpSetup(data.remotes);
-		}
+		if (data.url) setMcpPick($('mcpPick'), $('mcpTools'), data.remotes.map(({ id }) => id), data, showMcpSetup);
 		$('dlgMcp').showModal();
 	} catch (error) { showMessage(error.message); }
 }

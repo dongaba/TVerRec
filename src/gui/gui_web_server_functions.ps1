@@ -119,7 +119,7 @@ function Test-WebRequestAllowed {
 		if ([String]$Request.Host -notin $script:webAllowedHosts) { return $false }
 		if ($Request.Origin -and ([String]$Request.Origin -notin $script:webAllowedOrigins)) { return $false }
 	}
-	if ((([String]$Request.Path).StartsWith('/api/') -or ([String]$Request.Path -ceq '/mcp')) -and $Request.FetchSite -and ([String]$Request.FetchSite -ne 'same-origin')) { return $false }
+	if ((([String]$Request.Path).StartsWith('/api/') -or ([String]$Request.Path -cin '/mcp', '/mcp/basic')) -and $Request.FetchSite -and ([String]$Request.FetchSite -ne 'same-origin')) { return $false }
 	return $true
 }
 
@@ -325,9 +325,9 @@ function Invoke-WebRequestHandler {
 	if (!(Test-WebRequestAllowed -Request $Request)) { return (New-WebTextResponse -Status 403 -Text 'Forbidden') }
 	$isRemote = [Boolean]$Request.RemoteHost
 	# AI専用の窓口。画面とは別の方法で、相手を確かめる
-	if ($path -ceq '/mcp') { return (Invoke-WebMcpRequest -Request $Request) }
+	if ($path -cin '/mcp', '/mcp/basic') { return (Invoke-WebMcpRequest -Request $Request) }
 	# AIに設定したURLの、最後の「/mcp」が抜けているとき。画面からの要求には、独自のヘッダーが付く。401や404を返すと、AIのアプリがログインなどの別の方法を試して、原因が分かりにくくなる
-	if (($method -eq 'POST') -and ($path -cin '/', '/mcp/') -and !$Request.ClientHeader) { return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$script:msg.McpPathMissing)) }
+	if (($method -eq 'POST') -and ($path -cin '/', '/mcp/', '/mcp/basic/') -and !$Request.ClientHeader) { return (New-WebMcpError -Status 403 -Code 403 -Message ([String]$script:msg.McpPathMissing)) }
 
 	# 起動時に開くURL(合言葉付き)。合言葉をCookieに移して、合言葉のないURLに移動させる(合言葉を、アドレスバーや履歴に残さない)
 	if (($method -eq 'GET') -and ($path -eq '/') -and $Request.Query.ContainsKey('token')) {
@@ -582,9 +582,11 @@ function Invoke-WebRequestHandler {
 			# Claudeのデスクトップアプリ用の配布ファイル。このPCで使うものには、フォルダの場所が入るので、ほかの端末には渡さない
 			$isLocal = [String]$Request.Query['for'] -ceq 'local'
 			if ($script:webContainer -or ($isRemote -and (!$Request.Peer -or $isLocal))) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
-			$url = if ($isLocal) { '' } else { [String](Get-WebMcpState -Remote:$isRemote).url }
+			$isBasic = [String]$Request.Query['tools'] -ceq 'basic'
+			$state = if ($isLocal) { $null } else { Get-WebMcpState -Remote:$isRemote }
+			$url = if ($isLocal) { '' } elseif ($isBasic) { [String]$state.basic.url } else { [String]$state.url }
 			if (!$isLocal -and !$url) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.McpRemoteOff }) }
-			return (New-WebResponse -ContentType 'application/octet-stream' -Headers @{ 'Content-Disposition' = 'attachment; filename="TVerRec.mcpb"' } -Bytes (New-WebMcpBundle -Url $url))
+			return (New-WebResponse -ContentType 'application/octet-stream' -Headers @{ 'Content-Disposition' = 'attachment; filename="TVerRec.mcpb"' } -Bytes (New-WebMcpBundle -Url $url -Basic:$isBasic))
 		}
 		'GET /api/proposals' { return (New-WebJsonResponse -Data @{ items = $script:webProposals.ToArray() ; trashDays = (Get-WebTrashDay) }) }
 		'POST /api/proposals' {
