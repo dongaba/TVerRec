@@ -1357,8 +1357,8 @@ Describe 'Get-WebSettingSchema' {
 		$option.title | Should -Be '解像度を指定して保存する'
 		[Uri]::UnescapeDataString($option.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/解像度を指定して保存する'
 		$decode = $items.Where({ $_.name -eq 'ffmpegDecodeOption' })[0].wiki
-		$decode.title | Should -Be '高度な設定'
-		[Uri]::UnescapeDataString($decode.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/高度な設定#ffmpegのデコードオプション'
+		$decode.title | Should -Be 'youtube-dlとffmpegの設定'
+		[Uri]::UnescapeDataString($decode.url) | Should -Be 'https://github.com/dongaba/TVerRec/wiki/youtube-dlとffmpegの設定#ffmpegのデコードオプション'
 	}
 
 	It 'いくつでも選べる項目は、設定ファイルの値から、選ばれている選択肢を返すこと: <line>' -ForEach @(
