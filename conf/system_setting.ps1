@@ -156,6 +156,12 @@ $script:guiMinimizeWindow = $true
 #　Linuxでは、systemdを使っている環境だけで有効です。
 $script:preventSleep = $false
 
+# ほかのアプリの優先
+#　ダウンロードや検証をしている間も、ほかのアプリが先にCPUを使えるように、youtube-dlとffmpegの優先度を下げるかを設定します。
+#　ほかに重い処理をしていなければ、かかる時間はほとんど変わりません。
+#　$falseに設定すると、ほかのアプリと同じ優先度で動かします。
+$script:lowerToolPriority = $true
+
 # 実行ログのファイルへの保存
 #　画面に表示する実行ログを、logフォルダのファイル(exec_PC名_日付.log)に保存するかを設定します。
 $script:saveExecLog = $false
