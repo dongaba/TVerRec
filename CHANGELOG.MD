@@ -12,6 +12,7 @@
 ### 4.0.2 Changed
 
 - yt-dlpの個人用の設定ファイル(`~/.config/yt-dlp/config`など)とプラグイン、PowerShellのプロファイルを読み込まないように変更。TVerRecとは別に使っているyt-dlpやPowerShellの設定で、保存先や動きが変わることを防止。yt-dlpの設定ファイルを使い続ける場合は、「youtube-dlオプション」に`--config-locations "設定ファイルの場所"`を指定し、プラグインは`bin/yt-dlp-plugins`に配置
+- 設定画面の説明から開くWikiのページを、分類ごとに分けた新しい設定のページ(「一般の設定」「ダウンロードの設定」「youtube-dlとffmpegの設定」)に変更
 - ダウンロード履歴の保持日数(`$script:histRetentionPeriod`)の既定を、`30`から`100`に変更。30日を超えて配信される番組を、もう一度ダウンロードすることを減らすため。`user_setting.ps1`に日数を書いている場合は、その日数のまま
 - 一括ダウンロードとリストダウンロードの終わりに、始めた本数、保存できた本数、失敗した本数と、保存できなかった番組名を表示するように変更 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/358))
 - ダウンロードの終了を確かめる間隔を60秒から10秒に、同時ダウンロードの空きを確かめる間隔を10秒から5秒に短縮 ([元の投稿](https://github.com/dongaba/TVerRec/discussions/358))
