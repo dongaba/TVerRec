@@ -386,7 +386,7 @@ test('表示している分類の説明を、まとめて開いたり、たた�
 	assert.deepEqual(await count(), { all, open: all, others: 0 });
 	// 選択肢の説明は箇条書きにし、くわしい説明のある項目には、Wikiへのリンクを付ける
 	assert.equal(await page.locator('#help-windowShowStyle li').count(), 4);
-	assert.match(await page.locator('#help-ffmpegDecodeOption a').getAttribute('href'), /^https:\/\/github\.com\/dongaba\/TVerRec\/wiki\/%[0-9A-F%]+#ffmpeg/);
+	assert.match(await page.locator('#help-ffmpegDecodeOption a').getAttribute('href'), /^https:\/\/github\.com\/dongaba\/TVerRec\/wiki\/youtube-dl%[0-9A-F%]+ffmpeg%[0-9A-F%]+#ffmpeg/);
 	// 1つだけたたんだあとでも、まとめてたためる
 	await page.click('#label-windowShowStyle');
 	assert.equal((await count()).open, all - 1);
