@@ -353,6 +353,22 @@ Describe 'download_single.ps1' {
 		$starts | Should -Be @('DOWNLOAD epone', 'OTHER https://example.com/a', 'DOWNLOAD eptwo')
 		foreach ($start in $starts) { $lines[$lines.IndexOf($start) - 1] | Should -Be 'WAIT 2' -Because $start }
 	}
+	It '保存できなかった番組があれば、番組名と本数を表示し、履歴から外すこと' {
+		$history = @(
+			'"videoPage","videoSeriesPage","genre","series","season","title","media","broadcastDate","downloadDate","videoDir","videoName","videoPath","videoValidated","subtitle"'
+			'"https://tver.jp/episodes/epone","","","番組","","1話","局","1/1","{0}","番組","a.mp4","番組/a.mp4","0",""'
+			'"https://tver.jp/episodes/eptwo","","","番組","","2話","局","1/2","{0}","番組","b.mp4","番組/b.mp4","0",""'
+		).ForEach({ $_ -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') })
+		New-TestVideo 'down/番組/a.mp4'
+		$output = Invoke-ScriptInSandbox -Name 'download_single' -DbFile @{ 'history.csv' = $history } -Argument 'https://tver.jp/episodes/epone', 'https://tver.jp/episodes/eptwo' -DevFunction ($script:singleFunction + @(
+				'function Invoke-VideoDownload { Param ($Keyword, $EpisodeID, $Force) ; $page = ''https://tver.jp/episodes/{0}'' -f $EpisodeID ; $hist = @(Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8).Where({ $_.videoPage -eq $page })[0] ; $script:startedDownloads[$page] = [PSCustomObject]@{ Hist = $hist ; FilePath = (Join-Path $script:downloadBaseDir $hist.videoPath) ; Saved = $false } }'
+			))
+		$messages = (Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json)
+		$text = $output -join "`n"
+		@($messages.'ja-JP', $messages.'en-US').Where({ $text.Contains(($_.DownloadResult -f 2, 1, 1)) -and $text.Contains($_.DownloadFailedRemoved) }).Count | Should -Be 1
+		$text | Should -Match '番組/b\.mp4'
+		@(Import-Csv -LiteralPath (Join-Path $script:appDir 'db/history.csv') -Encoding UTF8).videoPage | Should -Be @('https://tver.jp/episodes/epone')
+	}
 	It 'ダウンロードを始めなければ、通知しないこと' {
 		$output = Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'memo'
 		$output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST) ' }).Count | Should -Be 0

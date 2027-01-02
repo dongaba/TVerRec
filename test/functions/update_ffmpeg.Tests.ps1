@@ -203,6 +203,7 @@ Describe 'Update-Ffmpeg' {
 			Mock Invoke-WebRequest { throw 'download failed' }
 			Update-Ffmpeg | Out-Null
 			Should -Invoke Write-Warning -ParameterFilter { $Message -eq ($script:msg.ToolDownloadFailed -f 'ffmpeg') } -Times 1 -Exactly
+			Should -Invoke Write-Warning -ParameterFilter { $Message -eq 'download failed' } -Times 1 -Exactly
 			((& $script:ffLocal -version) -join "`n") | Should -Match 'N-100000'
 		}
 		It 'ローカルのffmpegを実行できなくても、例外にならずバージョン不明として更新すること' {
@@ -568,8 +569,8 @@ Describe 'update_ffmpeg.ps1をスクリプトとして実行したとき' {
 		Mock Invoke-WebRequest { throw 'network down' }
 		Set-Content -LiteralPath (Join-Path $script:sbRoot 'conf/system_setting.ps1') -Value ("`$script:preferredLanguage = '{0}'`n" -f $language) -NoNewline
 		& $script:sbScript | Out-Null
-		$message = $script:msgAll.$expected.ToolLatestNotIdentified -f 'ffmpeg'
-		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $message }
+		$expectedMessage = $script:msgAll.$expected.ToolLatestNotIdentified -f 'ffmpeg'
+		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -eq $expectedMessage }
 	}
 	It 'system_setting.ps1がなければ、例外にすること' {
 		Remove-Item -LiteralPath (Join-Path $script:sbRoot 'conf/system_setting.ps1') -Force

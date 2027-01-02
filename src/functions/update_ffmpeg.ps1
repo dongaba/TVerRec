@@ -185,7 +185,7 @@ function Install-FfmpegFromWorkDir {
 			if (!(Test-Path -LiteralPath $source -PathType Leaf)) { continue }
 			Install-ToolFile -Source $source -Destination (Join-Path $binDir ('{0}{1}' -f $name, $ext))
 		}
-	} catch { Write-Warning ($script:msg.ToolDeployFailed -f 'ffmpeg') ; return }
+	} catch { Write-Warning ($script:msg.ToolDeployFailed -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 	Write-Output ($script:msg.ToolUpdated -f 'ffmpeg', $newVersion)
 }
 
@@ -271,7 +271,7 @@ function Update-FfmpegFromGitHub {
 	try {
 		$latestRelease = Invoke-RestMethod -Uri $releases -Method 'GET' -TimeoutSec $script:timeoutSec
 		if ($latestRelease -cmatch "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/ffmpeg-(\w*)-(\d+\.*\d*\.*\d*)(.*)(-${VersionTarget}-gpl).${Extension}") { $latestVersion = $matches[7] }
-	} catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
+	} catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 	# * 取得はできても形式が変わって最新バージョンを読み取れなかった場合も、取得失敗として中断する(未導入だと現在のバージョンも空のため「最新です」と誤表示し、導入されないため)
 	if ([String]::IsNullOrWhiteSpace($latestVersion)) { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
 	Show-FfmpegVersion -CurrentVersion $currentVersion -LatestVersion $latestVersion
@@ -285,13 +285,13 @@ function Update-FfmpegFromGitHub {
 	if ($latestRelease -cmatch "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/autobuild-(.*)(-${Target}-gpl).${Extension}") {
 		$downloadURL = $matches[0]
 		try { $workDir = New-ToolWorkDir -Prefix 'tverrec-ffmpeg' }
-		catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
+		catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 		try {
 			# ダウンロード
 			Write-Output ($script:msg.ToolDownload -f 'ffmpeg', $Architecture)
 			$archivePath = Join-Path $workDir ('ffmpeg.{0}' -f $Extension)
 			try { Invoke-WebRequest -Uri $downloadURL -OutFile $archivePath -TimeoutSec $script:timeoutSec }
-			catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
+			catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 			# 展開(tarの失敗は例外にならないため、終了コードも確認する)
 			Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
 			$extractDir = Join-Path $workDir 'extract'
@@ -302,7 +302,7 @@ function Update-FfmpegFromGitHub {
 					& tar Jxf $archivePath -C $extractDir
 					if ($LASTEXITCODE -ne 0) { throw 'tar failed' }
 				}
-			} catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
+			} catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 			# 確認と配置
 			$sourceDir = @(Get-Item -Path ('{0}/ffmpeg-*-gpl/bin' -f $extractDir) -ErrorAction SilentlyContinue | Select-Object -First 1)
 			$sourceDir = if ($sourceDir.Count -gt 0) { $sourceDir[0].FullName } else { $extractDir }
@@ -428,14 +428,14 @@ function Update-FfmpegMac {
 	try {
 		$ffmpegReleaseInfo = (Invoke-WebRequest -Uri $ffmpegReleases -TimeoutSec $script:timeoutSec).links.href[0]
 		if ($ffmpegReleaseInfo -cmatch ('{0}/(\d+)_(.+)' -f $arch)) { $latestBuild = $matches[1] ; $latestVersion = $matches[2] }
-	} catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
+	} catch { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 	# * 取得はできても形式が変わって最新バージョンを読み取れなかった場合も、取得失敗として中断する(未導入だと現在のバージョンも空のため「最新です」と誤表示し、導入されないため)
 	# * ビルド番号が空だと、ダウンロードリンクの絞り込みが全件に一致して古いビルドを拾うおそれがあるため、ビルド番号も確認する
 	if ([String]::IsNullOrWhiteSpace($latestVersion) -or [String]::IsNullOrWhiteSpace($latestBuild)) { Write-Warning ($script:msg.ToolLatestNotIdentified -f 'ffmpeg') ; return }
 	Show-FfmpegVersion -CurrentVersion $currentVersion -LatestVersion $latestVersion
 	if ($currentVersion -eq $latestVersion) { return }
 	try { $workDir = New-ToolWorkDir -Prefix 'tverrec-ffmpeg' }
-	catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
+	catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 	try {
 		# ダウンロード
 		Write-Output ($script:msg.ToolDownload -f 'ffmpeg', 'Mac')
@@ -451,12 +451,12 @@ function Update-FfmpegMac {
 					}) | Select-Object -First 1
 				Invoke-WebRequest -Uri ('{0}{1}' -f $uriBase, $downloadLink.href) -OutFile (Join-Path $workDir $file) -TimeoutSec $script:timeoutSec
 			}
-		} catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; return }
+		} catch { Write-Warning ($script:msg.ToolDownloadFailed -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 		# 展開(配置先のffmpegは、確認が済むまで消さない)
 		Write-Output ($script:msg.ToolExtract -f 'ffmpeg')
 		$extractDir = Join-Path $workDir 'extract'
 		try { foreach ($file in $downloadFiles) { Expand-Zip -Path (Join-Path $workDir $file) -Destination $extractDir } }
-		catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; return }
+		catch { Write-Warning ($script:msg.ToolExtractFailed -f 'ffmpeg') ; Write-Warning $_.Exception.Message ; return }
 		# 確認と配置
 		Install-FfmpegFromWorkDir -SourceDir $extractDir -FfmpegPath $FfmpegPath -LatestVersion $latestVersion -Pattern $versionPattern -Group 1
 	} finally {

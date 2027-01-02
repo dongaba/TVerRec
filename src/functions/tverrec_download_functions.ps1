@@ -518,7 +518,7 @@ function Invoke-VideoDownload {
 	if ($skipDownload) { return }
 	Add-DownloadStats -Hist @($newVideo) -EventName 'download'
 	Add-SavedEpisode -VideoInfo $videoInfo
-	# 一括ダウンロードとリストダウンロードでは、終わったあとに保存できたかを確かめるため、始めた番組を覚えておく
+	# 終わったあとに保存できたかを確かめるため、始めた番組を覚えておく
 	if (Get-Variable -Name startedDownloads -Scope Script -ErrorAction Ignore) { $script:startedDownloads[[String]$newVideo.videoPage] = [PSCustomObject]@{ Hist = $newVideo ; FilePath = $videoInfo.filePath ; Saved = $false } }
 	# 番組ディレクトリの作成とyoutube-dlの起動
 	Start-VideoDownloadProcess -VideoInfo $videoInfo
