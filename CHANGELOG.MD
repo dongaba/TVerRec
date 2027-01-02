@@ -1,5 +1,11 @@
 # Change Log
 
+## [4.0.3](https://github.com/dongaba/TVerRec/releases/tag/v4.0.3)
+
+### 4.0.3 Added
+
+- ロゴの付いたアイコンからTVerRecを起動する機能を追加。ブラウザーで操作するGUIの設定画面の「起動用のアイコン」で、Windowsはデスクトップのショートカット、Macはホームフォルダの「アプリケーション」の小さなアプリ、Linuxはアプリの一覧の項目を作成。起動ファイルは、これまでどおり使える。TVerRecのフォルダを動かしたときは、作り直しが必要 ([#373](https://github.com/dongaba/TVerRec/issues/373))
+
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 
 ### 4.0.2 Added
