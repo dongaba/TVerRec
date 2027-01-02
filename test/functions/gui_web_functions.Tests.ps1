@@ -1058,8 +1058,10 @@ Describe 'コンテナの中で動かすとき' {
 		$script:webExitRequested | Should -BeFalse
 		$init = (Invoke-TestWebApi -Path '/api/init').Data
 		$init.canExit | Should -BeFalse
-		# 「ほかの端末で開く」は使えないが、「AIとつなぐ」は使える
+		# 「ほかの端末で開く」は、イメージにTailscaleが入っているときだけ使える(4.0.2までのイメージには入っていない)
 		$init.canRemote | Should -BeFalse
+		Mock Get-WebTailscalePath { '/usr/local/bin/tailscale' }
+		(Invoke-TestWebApi -Path '/api/init').Data.canRemote | Should -BeTrue
 		$init.canMcp | Should -BeTrue
 		$init.container | Should -BeTrue
 		$script:webContainer = $false

@@ -158,7 +158,12 @@ $isFailed = $false
 Write-Output ('')
 if ($null -ne $webGui) {
 	Write-Output ('TVerRec GUI: {0}' -f $webGui.Url)
-	if ($Container) { Write-Output ($script:msg.WebGuiOpenContainer) }
+	if ($Container) {
+		Write-Output ($script:msg.WebGuiOpenContainer)
+		# ほかの端末から開けるようにしてあれば、イメージに入れてあるTailscaleを動かす(URLは、つながってから表示する)
+		Start-WebRemote -Port $RemotePort -TargetPort $webGui.Port | Out-Null
+		if (Test-WebTailnetWanted) { Start-WebTailnet }
+	}
 	else {
 		Write-Output ($script:msg.WebGuiHowToExit)
 		if ($canReopen) { Write-Output ($script:msg.WebGuiHowToReopen) }
@@ -186,6 +191,8 @@ try {
 		Test-WebVideoMoving | Out-Null
 		# 「終わったらPCの電源を切る」が選ばれていて、時間になっていれば、電源を切る
 		Invoke-WebPowerOffIfDue
+		# コンテナの中のTailscaleの、起動やログインを進める
+		Update-WebTailnet
 		# 届いている要求を処理する(届いていなければ、少しだけ待つ)
 		if ($null -ne $webGui) { Invoke-WebPendingRequest -Listener $webGui.Listener | Out-Null }
 		else { Start-Sleep -Milliseconds 500 }
@@ -203,6 +210,7 @@ try {
 	# * 先に、待ち受けの情報を消す(終了の途中で、もう一度起動されたときに、終了するほうの画面を開こうとしないため)
 	Remove-WebInstanceInfo -Token $script:webToken
 	Stop-SleepPrevention
+	Stop-WebTailnet
 	Stop-WebGui -Listener $(if ($null -ne $webGui) { $webGui.Listener })
 	# エラーで止まったときは、内容を読めるように、ウィンドウを元に戻す
 	# macOSのターミナルは、終了してもウィンドウが残るので、Dockに溜まらないように、いつも元に戻す

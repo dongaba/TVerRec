@@ -17,6 +17,9 @@
 
 		許可した端末と、秘密のパスは、このPCの、ユーザー専用のフォルダに保存します。
 
+		コンテナでは、イメージに入れてあるTailscaleを、画面のボタンか、環境変数(TVERREC_TAILSCALE=1)で使うことにしたときだけ動かします。
+		コンテナに特別な権限を渡さなくてよいように、ユーザースペースで動かします。保存するものは、更新しても残るように、container-dataに置きます。
+
 	.NOTES
 		このファイルは、gui_web.ps1から読み込まれます。読み込んだだけでは、何も実行しません。
 		gui_web_instance_functions.ps1、gui_web_functions.ps1、gui_web_remote_functions.ps1を、先に読み込んでおく必要があります。
@@ -83,6 +86,8 @@ function Invoke-WebTailscale {
 	$path = Get-WebTailscalePath
 	if (!$path) { return [PSCustomObject]@{ Output = '' ; Text = '' ; ExitCode = -1 } }
 	$startInfo = [System.Diagnostics.ProcessStartInfo]::new($path)
+	# コンテナでは、TVerRecが動かしているTailscaleに、つなぐ先を指定する
+	if ($script:webContainer) { $startInfo.ArgumentList.Add(('--socket={0}' -f $script:webTailnetSocket)) }
 	foreach ($argument in $Arguments) { $startInfo.ArgumentList.Add($argument) }
 	$startInfo.UseShellExecute = $false
 	$startInfo.CreateNoWindow = $true
@@ -156,13 +161,14 @@ function Get-WebTailscaleData {
 function Get-WebRemoteSavedPath {
 	<#
 		.SYNOPSIS
-			秘密のパスと、許可した端末を保存するファイルのパスを返します(このPCの、ユーザー専用のフォルダ)。
+			秘密のパスと、許可した端末を保存するファイルのパスを返します(このPCの、ユーザー専用のフォルダ。コンテナでは、container-data)。
 
 		.OUTPUTS
 			[String]
 	#>
 	[OutputType([String])]
 	Param ()
+	if ($script:webContainer) { return (Join-Path $script:containerDir 'remote.json') }
 	return ((Get-WebInstanceFilePath) -replace 'gui-([0-9a-f]+)\.json\z', 'remote-$1.json')
 }
 
@@ -416,6 +422,34 @@ function Set-WebRemoteDevice {
 	return $true
 }
 
+#----------------------------------------------------------------------
+# 合言葉での許可(コンテナ)
+#----------------------------------------------------------------------
+function Approve-WebRemoteDevice {
+	<#
+		.SYNOPSIS
+			コンテナのログに出る、合言葉付きのURLを開いた端末に、「操作と設定」を許可します。
+
+		.DESCRIPTION
+			NASなどには、最初の1台を許可する画面がないためです。合言葉は、Dockerを動かしているPCで画面を開くときと同じもので、知っている人は、もともとすべての操作ができます。
+
+		.PARAMETER Address
+			端末のアドレス(要求のPeer)。
+
+		.OUTPUTS
+			[Boolean]
+			許可してあるか、許可できたら$true。
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $true)][String]$Address)
+	$device = Get-WebRemoteDevice -Address $Address
+	if ($null -eq $device) { return $false }
+	$saved = @($script:webRemoteSaved.Devices).Where({ $_.id -ceq $device.id })
+	if (($saved.Count -gt 0) -and $saved[0].all) { return $true }
+	Add-WebRemotePending -Address $Address | Out-Null
+	return (Set-WebRemoteDevice -Id $device.id -Right @('video', 'all' ; if (($saved.Count -gt 0) -and $saved[0].ai) { 'ai' }))
+}
+
 #endregion 端末の許可
 
 #━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -467,8 +501,9 @@ function Get-WebRemoteState {
 
 		.OUTPUTS
 			[Hashtable]
-			status(missing: Tailscaleが入っていない、stopped: Tailscaleが動いていない、off: まだ使えるようにしていない、on: 使える)、
-			url(ほかの端末で開くURL)、urls(設定に書いた名前で開く、合言葉付きのURL)、canChange、pending、devices。
+			status(missing: Tailscaleが入っていない、stopped: Tailscaleが動いていない、off: まだ使えるようにしていない、on: 使える。
+			コンテナでは、starting: 準備している、login: ログインが必要、consent: HTTPSの許可が必要、approval: 管理者の承認が必要、failed: 設定できない、もある)、
+			link(ログインか許可のために開くURL)、url(ほかの端末で開くURL)、urls(設定に書いた名前で開く、合言葉付きのURL)、canChange、pending、devices。
 	#>
 	[OutputType([Hashtable])]
 	Param ([Switch]$Remote)
@@ -484,7 +519,13 @@ function Get-WebRemoteState {
 	$savedHost = [String]$script:webRemoteSaved.Host
 	$state.status = 'off'
 	if (!(Get-WebTailscalePath)) { $state.status = 'missing' }
-	else {
+	elseif ($script:webContainer) {
+		if ($null -ne $script:webTailnet) {
+			$state.status = $script:webTailnet.Status
+			$state.link = $script:webTailnet.Link
+			if ($state.status -eq 'on') { $state.url = 'https://{0}/' -f $savedHost }
+		}
+	} else {
 		$tailscale = Get-WebTailscaleData -Arguments 'status', '--json', '--peers=false'
 		if (($null -eq $tailscale) -or ([String]$tailscale['BackendState'] -ne 'Running')) { $state.status = 'stopped' }
 		elseif ($savedHost -and ($null -ne $script:webRemoteRelay)) {
@@ -599,3 +640,249 @@ function Disable-WebRemote {
 }
 
 #endregion Tailscaleの設定
+
+#━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#region コンテナの中のTailscale
+
+#----------------------------------------------------------------------
+# プログラムを裏で動かす
+#----------------------------------------------------------------------
+function Start-WebTailnetProcess {
+	<#
+		.SYNOPSIS
+			Tailscaleのプログラムを、出力を捨てて、裏で動かします。
+
+		.PARAMETER Path
+			プログラムのパス。
+
+		.PARAMETER Arguments
+			渡す引数。
+
+		.OUTPUTS
+			[System.Diagnostics.Process]
+			動かしたプログラム。動かせなければ$null。
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'コンテナの中で、TVerRecだけが使うプログラムを動かす')]
+	[OutputType([System.Diagnostics.Process])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Path,
+		[Parameter(Mandatory = $true)][String[]]$Arguments
+	)
+	$startInfo = [System.Diagnostics.ProcessStartInfo]::new('/bin/sh')
+	foreach ($argument in @('-c', 'exec "$0" "$@" > /dev/null 2>&1 < /dev/null', $Path) + $Arguments) { $startInfo.ArgumentList.Add($argument) }
+	$startInfo.UseShellExecute = $false
+	try { return [System.Diagnostics.Process]::Start($startInfo) }
+	catch {
+		Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message)
+		return $null
+	}
+}
+
+#----------------------------------------------------------------------
+# プログラムを止める
+#----------------------------------------------------------------------
+function Stop-WebTailnetProcess {
+	<#
+		.SYNOPSIS
+			Start-WebTailnetProcessで動かしたプログラムを止めます。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'TVerRecが動かしたプログラムだけを止める')]
+	[OutputType([Void])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][System.Diagnostics.Process]$Process)
+	if ($null -eq $Process) { return }
+	try {
+		if (!$Process.HasExited) {
+			# ほかの端末に、つながらなくなったことが伝わるように、先に終了を頼む
+			& kill -TERM $Process.Id 2>$null
+			if (!$Process.WaitForExit(3000)) { $Process.Kill() }
+		}
+	} catch { Write-Debug ('{0} - {1}' -f $MyInvocation.MyCommand.Name, $_.Exception.Message) }
+	$Process.Dispose()
+}
+
+#----------------------------------------------------------------------
+# 使うかどうか
+#----------------------------------------------------------------------
+function Test-WebTailnetWanted {
+	<#
+		.SYNOPSIS
+			コンテナを起動したときに、Tailscaleも動かすかどうかを返します。
+
+		.DESCRIPTION
+			前に使えるようにしてあるか、環境変数(TVERREC_TAILSCALE)で頼まれていれば動かします。
+			環境変数は、ブラウザーのない機器で、画面を一度も開かずに始めるためのものです。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param ()
+	return ([Boolean]$script:webRemoteSaved.Host -or ([String]$env:TVERREC_TAILSCALE -in '1', 'true', 'yes', 'on'))
+}
+
+#----------------------------------------------------------------------
+# 名前
+#----------------------------------------------------------------------
+function Get-WebTailnetName {
+	<#
+		.SYNOPSIS
+			Tailscaleでの、このコンテナの名前を返します。
+
+		.DESCRIPTION
+			コンテナに名前(hostname)を付けていないと、作り直すたびに変わる文字列になり、ほかの端末で開くURLも変わってしまうので、代わりにtverrecを使います。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ()
+	$name = [System.Environment]::MachineName
+	return $(if ($name -match '\A[0-9a-f]{12}\z') { 'tverrec' } else { $name })
+}
+
+#----------------------------------------------------------------------
+# 開始
+#----------------------------------------------------------------------
+function Start-WebTailnet {
+	<#
+		.SYNOPSIS
+			コンテナの中のTailscaleを使い始めます。続きは、Update-WebTailnetが進めます。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面のボタンか、コンテナの起動時に呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	if (($null -ne $script:webTailnet) -or !(Get-WebTailscalePath)) { return }
+	$script:webTailnet = @{ Status = 'starting' ; Link = '' ; Shown = '' ; Service = $null ; Login = $null ; LinkAt = [DateTime]::MinValue ; NextAt = [DateTime]::MinValue }
+}
+
+#----------------------------------------------------------------------
+# 終了
+#----------------------------------------------------------------------
+function Stop-WebTailnet {
+	<#
+		.SYNOPSIS
+			コンテナの中のTailscaleを止めます。ログインした状態は残すので、次はログインせずに使えます。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '画面のボタンか、コンテナの終了時に呼び出す')]
+	[OutputType([Void])]
+	Param ()
+	if ($null -eq $script:webTailnet) { return }
+	foreach ($name in 'Login', 'Service') { Stop-WebTailnetProcess -Process $script:webTailnet[$name] }
+	$script:webTailnet = $null
+}
+
+#----------------------------------------------------------------------
+# 状態の変化
+#----------------------------------------------------------------------
+function Set-WebTailnetStatus {
+	<#
+		.SYNOPSIS
+			画面に出す状態を変え、利用者にしてもらうことがあれば、コンテナのログにも出します。
+
+		.PARAMETER Status
+			状態(Get-WebRemoteStateのstatus)。
+
+		.PARAMETER Link
+			ログインか許可のために開くURL。
+
+		.PARAMETER Detail
+			設定できなかったときの説明。
+
+		.PARAMETER Wait
+			次に確かめるまでの秒数。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'GUIの中だけで使う変数を変えるだけで、システムの状態は変更しない')]
+	[OutputType([Void])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Status,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Link = '',
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Detail = '',
+		[Parameter(Mandatory = $true)][Int]$Wait
+	)
+	$script:webTailnet.Status = $Status
+	$script:webTailnet.Link = $Link
+	$script:webTailnet.NextAt = [DateTime]::UtcNow.AddSeconds($Wait)
+	$message = switch ($Status) {
+		'login' { $script:msg.WebTailnetLogLogin -f $Link }
+		'consent' { $script:msg.WebTailnetLogConsent -f $Link }
+		'approval' { $script:msg.WebTailnetLogApproval }
+		'failed' { $Detail }
+		# ほかの端末を許可する画面を開けないこともあるので、開くだけで許可されるURLを出す
+		'on' { $script:msg.WebTailnetLogOn -f ('https://{0}/?token={1}' -f $script:webRemoteSaved.Host, $script:webToken) }
+		default { '' }
+	}
+	if (!$message -or ($message -ceq $script:webTailnet.Shown)) { return }
+	$script:webTailnet.Shown = $message
+	[Console]::WriteLine($message)
+}
+
+#----------------------------------------------------------------------
+# 続きを進める
+#----------------------------------------------------------------------
+function Update-WebTailnet {
+	<#
+		.SYNOPSIS
+			コンテナの中のTailscaleの状態を確かめ、起動、ログイン、ほかの端末への中継の設定を、順に進めます。
+
+		.DESCRIPTION
+			GUIの処理の繰り返し(gui_web.ps1)から呼び出します。画面を止めないように、確かめる時刻になっていなければ、何もしません。
+			使えるようになったあとも、ときどき確かめます(Tailscaleのログインには期限があり、切れると、もう一度ログインが必要なため)。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = 'コンテナの中で、TVerRecだけが使うTailscaleを設定する')]
+	[OutputType([Void])]
+	Param ()
+	$tailnet = $script:webTailnet
+	if (($null -eq $tailnet) -or ([DateTime]::UtcNow -lt $tailnet.NextAt)) { return }
+	$commandPath = Get-WebTailscalePath
+	if (($null -eq $tailnet.Service) -or $tailnet.Service.HasExited) {
+		# 起動してもすぐに終わるときは、間を空けてやり直す
+		$wait = if ($null -eq $tailnet.Service) { 1 } else { 30 }
+		$tailnet.Service = Start-WebTailnetProcess -Path ('{0}d' -f $commandPath) -Arguments '--tun=userspace-networking', ('--statedir={0}' -f (Join-Path $script:containerDir 'tailscale')), ('--socket={0}' -f $script:webTailnetSocket)
+		Set-WebTailnetStatus -Status 'starting' -Wait $wait
+		return
+	}
+	$data = Get-WebTailscaleData -Arguments 'status', '--json', '--peers=false'
+	$backend = if ($null -ne $data) { [String]$data['BackendState'] } else { '' }
+	switch ($backend) {
+		'Running' {
+			Stop-WebTailnetProcess -Process $tailnet.Login
+			$tailnet.Login = $null
+			$savedHost = [String]$script:webRemoteSaved.Host
+			$port = if ($savedHost -match ':(\d+)\z') { $Matches[1] } else { '443' }
+			$name = if ($data['Self'] -is [System.Collections.IDictionary]) { ([String]$data['Self']['DNSName']).TrimEnd('.').ToLowerInvariant() } else { '' }
+			$ports = Get-WebTailscaleServe
+			$isReady = $savedHost -and (($savedHost -replace ':\d+\z') -ceq $name) -and ($null -ne $script:webRemoteRelay) -and ($null -ne $ports) -and ([String]$ports[$port] -ceq (Get-WebRemoteTarget))
+			$result = if ($isReady) { @{} } else { Enable-WebRemote }
+			if (!$result['error']) { Set-WebTailnetStatus -Status 'on' -Wait 300 }
+			elseif ($result['link']) { Set-WebTailnetStatus -Status 'consent' -Link $result['link'] -Wait 15 }
+			else { Set-WebTailnetStatus -Status 'failed' -Detail $result['error'] -Wait 60 }
+		}
+		'NeedsMachineAuth' { Set-WebTailnetStatus -Status 'approval' -Wait 15 }
+		{ $_ -in 'NeedsLogin', 'Stopped' } {
+			$link = [String]$data['AuthURL']
+			if ($link) { $tailnet.LinkAt = [DateTime]::UtcNow }
+			# ログインが終わるまで待ち続けるコマンドなので、裏で動かして、URLは状態から読む
+			# * ログインした直後は、つながるまでの少しの間、URLだけが消える。そこで動かすと、ログインをやり直すことになるので、しばらく待つ
+			if (!$link -and (([DateTime]::UtcNow - $tailnet.LinkAt).TotalSeconds -gt 15) -and (($null -eq $tailnet.Login) -or $tailnet.Login.HasExited)) { $tailnet.Login = Start-WebTailnetProcess -Path $commandPath -Arguments ('--socket={0}' -f $script:webTailnetSocket), 'up', ('--hostname={0}' -f (Get-WebTailnetName)) }
+			if ($link -match '\Ahttps?://\S+\z') { Set-WebTailnetStatus -Status 'login' -Link $link -Wait 3 } else { Set-WebTailnetStatus -Status 'starting' -Wait 2 }
+		}
+		default { Set-WebTailnetStatus -Status 'starting' -Wait 2 }
+	}
+}
+
+#endregion コンテナの中のTailscale

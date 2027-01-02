@@ -32,8 +32,10 @@ BeforeAll {
 #!/bin/sh
 cd "$(dirname "$0")" || exit 1
 printf '%s|%s\n' "$TAILSCALE_BE_CLI" "$*" >> calls.txt
+case "$1" in --socket=*) shift ;; esac
 case "$1 $2" in
 	'status --json') cat status.json ;;
+	'up --hostname='*) echo '{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/abc"}' > status.json; exec sleep 30 ;;
 	'serve status') cat serve.json ;;
 	'serve --bg')
 		if [ -f consent ]; then echo 'To enable, visit:'; echo; echo '  https://login.tailscale.com/f/serve?node=abc'; exec sleep 30; fi
@@ -773,4 +775,139 @@ Describe '秘密のパスの取り除き方' -Skip:$IsWindows {
 		@{ Name = '2つある' ; Add = "X-Forwarded-For: 100.64.0.2`r`nX-Forwarded-For: 100.64.0.3`r`n" }
 		@{ Name = '正しくない' ; Add = "X-Forwarded-For: --help`r`n" }
 	) { ConvertTo-WebRemoteHead -Head ("GET /abc/ HTTP/1.1`r`nHost: a`r`n{0}`r`n" -f $Add) -TargetPort 1 -Gate 'g' -Secret 'abc' | Should -BeExactly '' }
+}
+
+#----------------------------------------------------------------------
+# コンテナの中のTailscale
+#----------------------------------------------------------------------
+Describe 'コンテナの中のTailscale' -Skip:$IsWindows {
+	BeforeEach {
+		$script:guiRemoteHost = ''
+		Initialize-WebGuiState
+		New-TestTailscale
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'tailscaled'), ("#!/bin/sh`necho `"`$*`" >> '{0}/service.txt'`nexec sleep 60`n" -f $script:tsDir))
+		& chmod 755 (Join-Path $script:tsDir 'tailscaled')
+		$script:webContainer = $true
+		$script:containerDir = Join-Path $script:tsDir 'container-data'
+		New-Item -ItemType Directory -Path $script:containerDir | Out-Null
+		Mock Get-WebTailscalePath { $script:tsPath }
+		$script:tsGui = Start-WebListener -Port 18900 -MaxTry 100
+		$probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0) ; $probe.Start()
+		$script:tsPort = $probe.LocalEndpoint.Port ; $probe.Stop()
+		Start-WebRemote -Port $script:tsPort -TargetPort $script:tsGui.Port | Should -BeFalse
+		$script:tsLocal = @{ Cookie = '{0}={1}' -f $script:webCookieName, $script:webToken }
+		$script:tsOut = [System.Console]::Out
+		$script:tsLog = [System.IO.StringWriter]::new()
+		[System.Console]::SetOut($script:tsLog)
+		# 待つ時刻を待たずに、続きを進める
+		function script:Step-TestTailnet { $script:webTailnet.NextAt = [DateTime]::MinValue ; Update-WebTailnet ; return $script:webTailnet.Status }
+	}
+	AfterEach {
+		[System.Console]::SetOut($script:tsOut)
+		Stop-WebTailnet
+		Stop-WebGui -Listener $script:tsGui.Listener
+		$env:TVERREC_TAILSCALE = $null
+	}
+
+	It '画面のボタンで始め、ログインのURLを出し、ログインすると使えるようになり、やめると止めること' {
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"NeedsLogin","AuthURL":""}')
+		(Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Headers $script:tsLocal).Data.status | Should -Be 'off'
+		(Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Method 'POST' -Body '{"enable":true}' -Headers $script:tsLocal).Data.status | Should -Be 'starting'
+		Step-TestTailnet | Should -Be 'starting'
+		$serviceId = $script:webTailnet.Service.Id
+		Step-TestTailnet | Should -Be 'starting'
+		$limit = [DateTime]::UtcNow.AddSeconds(10)
+		while (((Step-TestTailnet) -ne 'login') -and ([DateTime]::UtcNow -lt $limit)) { Start-Sleep -Milliseconds 100 }
+		$data = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Headers $script:tsLocal).Data
+		$data.status | Should -Be 'login'
+		$data.link | Should -Be 'https://login.tailscale.com/a/abc'
+		$login = $script:webTailnet.Login
+		$login.HasExited | Should -BeFalse
+		# 同じURLは、ログに1回だけ出す
+		Step-TestTailnet | Should -Be 'login'
+		([Regex]::Matches($script:tsLog.ToString(), 'login\.tailscale\.com')).Count | Should -Be 1
+
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"Running","Self":{"DNSName":"Mini.example.ts.net."}}')
+		Step-TestTailnet | Should -Be 'on'
+		$script:webTailnet.Login | Should -BeNullOrEmpty
+		(Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Headers $script:tsLocal).Data.url | Should -Be 'https://mini.example.ts.net/'
+		$script:tsLog.ToString() | Should -Match ([Regex]::Escape('https://mini.example.ts.net/?token={0}' -f $script:webToken))
+		Test-Path -LiteralPath (Join-Path $script:containerDir 'remote.json') | Should -BeTrue
+		[System.IO.File]::ReadAllText((Join-Path $script:tsDir 'service.txt')) | Should -Match ('--tun=userspace-networking --statedir={0}' -f [Regex]::Escape((Join-Path $script:containerDir 'tailscale')))
+		@(Get-TestCall).Where({ $_ -notmatch '^1?\|--socket=' }).Count | Should -Be 0
+		Test-WebTailnetWanted | Should -BeTrue
+
+		# 期限が切れたら、もう一度ログインのURLを出す
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/def"}')
+		Step-TestTailnet | Should -Be 'login'
+		# ログインした直後に、URLだけが先に消えても、ログインをやり直さない
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"NeedsLogin","AuthURL":""}')
+		Step-TestTailnet | Should -Be 'starting'
+		$script:webTailnet.Login | Should -BeNullOrEmpty
+		(Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Method 'POST' -Body '{"enable":false}' -Headers $script:tsLocal).Data.status | Should -Be 'off'
+		$script:webTailnet | Should -BeNullOrEmpty
+		{ [System.Diagnostics.Process]::GetProcessById($serviceId) } | Should -Throw
+		Test-WebTailnetWanted | Should -BeFalse
+	}
+
+	It '状態が<State>のときは、<Expected>を出すこと' -ForEach @(
+		@{ State = 'NeedsMachineAuth' ; File = '' ; Expected = 'approval' ; Link = '' }
+		@{ State = 'Running' ; File = 'consent' ; Expected = 'consent' ; Link = 'https://login.tailscale.com/f/serve?node=abc' }
+		@{ State = 'Running' ; File = 'denied' ; Expected = 'failed' ; Link = '' }
+		@{ State = 'Starting' ; File = '' ; Expected = 'starting' ; Link = '' }
+	) {
+		if ($File) { New-Item -ItemType File -Path (Join-Path $script:tsDir $File) | Out-Null }
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), ('{{"BackendState":"{0}","Self":{{"DNSName":"mini.example.ts.net."}}}}' -f $State))
+		Start-WebTailnet
+		Step-TestTailnet | Should -Be 'starting'
+		Step-TestTailnet | Should -Be $Expected
+		$state = Get-WebRemoteState
+		$state.link | Should -Be $Link
+		$state.url | Should -Be ''
+		$script:tsLog.ToString() | Should -Not -Match 'token='
+	}
+
+	It '環境変数が<Value>のときは、起動時に始めるかどうか: <Expected>' -ForEach @(
+		@{ Value = '1' ; Expected = $true }
+		@{ Value = 'true' ; Expected = $true }
+		@{ Value = '0' ; Expected = $false }
+		@{ Value = '' ; Expected = $false }
+	) {
+		$env:TVERREC_TAILSCALE = $Value
+		Test-WebTailnetWanted | Should -Be $Expected
+	}
+
+	It 'ログに出したURLを開いた端末だけを許可し、合言葉が違えば許可しないこと。コンテナでなければ、合言葉では許可しないこと' {
+		Start-WebTailnet
+		Step-TestTailnet | Out-Null
+		Step-TestTailnet | Should -Be 'on'
+		$answer = Invoke-TestPeer
+		$answer.Status | Should -Be 401
+		$answer.Text | Should -Match 'docker compose logs'
+		(Invoke-TestPeer -Path '/?token=wrong').Status | Should -Be 302
+		(Invoke-TestPeer -Path ('/?token={0}' -f $script:webRemoteToken)).Status | Should -Be 302
+		(Get-WebRemoteDeviceList).devices.Count | Should -Be 0
+		$script:webContainer = $false
+		(Invoke-TestPeer -Path ('/?token={0}' -f $script:webToken)).Status | Should -Be 302
+		(Get-WebRemoteDeviceList).devices.Count | Should -Be 0
+		$script:webContainer = $true
+		(Invoke-TestPeer -Path ('/?token={0}' -f $script:webToken)).Status | Should -Be 302
+		$devices = @((Get-WebRemoteDeviceList).devices)
+		$devices.Count | Should -Be 1
+		$devices[0].all | Should -BeTrue
+		$devices[0].ai | Should -BeFalse
+		(Invoke-TestPeer).Status | Should -Be 200
+		# ほかの端末からは、「AIとつなぐ」も開けるが、コンテナの合言葉は渡さない
+		$mcp = Invoke-TestPeer -Path '/api/mcp'
+		$mcp.Data.url | Should -Be 'https://mini.example.ts.net/mcp'
+		$mcp.Data.container | Should -BeFalse
+		$mcp.Text | Should -Not -Match $script:webToken
+		(Invoke-TestPeer -Path '/api/remote' -Method 'POST' -Body '{"enable":false}').Status | Should -Be 403
+		# 許可していない端末は、開けないまま
+		(Invoke-TestPeer -Address '100.64.0.3').Status | Should -Be 401
+	}
+
+	It '作り直すたびに変わる名前は、使わないこと' {
+		Get-WebTailnetName | Should -Not -Match '\A[0-9a-f]{12}\z'
+	}
 }
