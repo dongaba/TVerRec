@@ -833,7 +833,11 @@ Describe 'コンテナの中のTailscale' -Skip:$IsWindows {
 		(Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Headers $script:tsLocal).Data.url | Should -Be 'https://mini.example.ts.net/'
 		$script:tsLog.ToString() | Should -Match ([Regex]::Escape('https://mini.example.ts.net/?token={0}' -f $script:webToken))
 		Test-Path -LiteralPath (Join-Path $script:containerDir 'remote.json') | Should -BeTrue
-		[System.IO.File]::ReadAllText((Join-Path $script:tsDir 'service.txt')) | Should -Match ('--tun=userspace-networking --statedir={0}' -f [Regex]::Escape((Join-Path $script:containerDir 'tailscale')))
+		# 偽のtailscaledが、引数を書き終わるまで待つ
+		$servicePath = Join-Path $script:tsDir 'service.txt'
+		$limit = [DateTime]::UtcNow.AddSeconds(10)
+		while (!(Get-Content -LiteralPath $servicePath -Raw -ErrorAction SilentlyContinue) -and ([DateTime]::UtcNow -lt $limit)) { Start-Sleep -Milliseconds 50 }
+		[System.IO.File]::ReadAllText($servicePath) | Should -Match ('--tun=userspace-networking --statedir={0}' -f [Regex]::Escape((Join-Path $script:containerDir 'tailscale')))
 		@(Get-TestCall).Where({ $_ -notmatch '^1?\|--socket=' }).Count | Should -Be 0
 		Test-WebTailnetWanted | Should -BeTrue
 
