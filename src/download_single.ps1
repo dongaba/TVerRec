@@ -46,6 +46,7 @@
 		4. 後処理
 		4.1 ダウンロード完了の待機
 		4.2 一時ファイルの削除
+		4.3 結果の表示と、保存できなかった番組の履歴からの除外
 
 		対応URL:
 		- TVer: https://tver.jp/で始まるURL
@@ -97,6 +98,29 @@ function Show-SingleDownloadToast {
 }
 
 #----------------------------------------------------------------------
+# ダウンロードの結果の表示
+#----------------------------------------------------------------------
+function Show-SingleDownloadResult {
+	<#
+		.SYNOPSIS
+			始めたダウンロードの結果(開始、保存、失敗の本数)を表示し、保存できなかった番組を履歴から外します。
+
+		.DESCRIPTION
+			始めたダウンロードがすべて終わったあとに呼び出します。次に始めるダウンロードは、あらためて数えます。
+			TVer以外のサイトの番組は、ファイル名が分からないため、数えません。
+
+		.OUTPUTS
+			[Void]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'URLの入力を待つ関数の中からも呼び出すので、戻り値に混ざらないように表示する')]
+	[OutputType([Void])]
+	Param ()
+	try { Complete-StartedDownload | ForEach-Object { Write-Host $_ } }
+	catch { Write-Warning $_.Exception.Message }
+	$script:startedDownloads = [Ordered]@{}
+}
+
+#----------------------------------------------------------------------
 # ブラウザー版GUIでのURL入力
 #----------------------------------------------------------------------
 function Read-WebGuiUrlInput {
@@ -121,7 +145,7 @@ function Read-WebGuiUrlInput {
 
 		.NOTES
 			強制停止を受け付けられるよう、短い間隔で確認しながら待ちます。
-			待っている間に、先に始めたダウンロードがすべて終われば、トースト通知と、画面の入力欄の案内で知らせます(終わったかどうかは、5秒ごとに確かめます)。
+			待っている間に、先に始めたダウンロードがすべて終われば、結果を表示し、トースト通知と、画面の入力欄の案内で知らせます(終わったかどうかは、5秒ごとに確かめます)。
 	#>
 	[OutputType([String[]])]
 	Param ([Parameter(Mandatory = $true)]$Bridge)
@@ -135,7 +159,7 @@ function Read-WebGuiUrlInput {
 	while (!$Bridge.Queue.TryDequeue([Ref]$text)) {
 		Start-Sleep -Milliseconds 200
 		$waitCount++
-		if ((($waitCount % 25) -eq 0) -and $script:isDownloadStarted -and ((Get-YtdlProcessCount) -eq 0)) { $Bridge.Finished = $true ; Show-SingleDownloadToast }
+		if ((($waitCount % 25) -eq 0) -and $script:isDownloadStarted -and ((Get-YtdlProcessCount) -eq 0)) { $Bridge.Finished = $true ; Show-SingleDownloadResult ; Show-SingleDownloadToast }
 	}
 	$Bridge.Pending = $false
 	return @(([String]$text -split '\s+').Where({ $_ -ne '' }))
@@ -155,6 +179,8 @@ try {
 $script:webGuiBridge = if ($script:guiMode -and ($args.Count -ge 2)) { $args[1] } else { $null }
 # ダウンロードを始めて、終わったことをまだ知らせていないかどうか
 $script:isDownloadStarted = $false
+# 終わったあとに保存できたかを確かめるため、始めた番組を覚えておく
+$script:startedDownloads = [Ordered]@{}
 
 # ジョブ管理の初期化
 Register-JobCleanup
@@ -259,6 +285,9 @@ try {
 	Write-Output ('')
 	Remove-UnRenamedTempFile
 
+	# 結果を表示し、保存できなかった番組を履歴から外す
+	Show-SingleDownloadResult
+
 	# 終わったことを、トースト通知で知らせる
 	Show-SingleDownloadToast
 
@@ -271,7 +300,7 @@ try {
 	throw
 } finally {
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, keyword, videoPageURL, episodeID -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, keyword, videoPageURL, episodeID, startedDownloads -ErrorAction SilentlyContinue
 	Invoke-GarbageCollection
 
 	# 完了メッセージ

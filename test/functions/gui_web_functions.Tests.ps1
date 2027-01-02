@@ -2714,10 +2714,15 @@ Describe 'Read-WebGuiUrlInput' {
 		$funcAst = (Get-TestScriptAst 'src/download_single.ps1').Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Read-WebGuiUrlInput' }, $true)
 		if (-not $funcAst) { throw 'Read-WebGuiUrlInput の定義が見つかりません' }
 		. ([ScriptBlock]::Create($funcAst.Extent.Text))
+		$funcAst = (Get-TestScriptAst 'src/download_single.ps1').Find({ param ($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq 'Show-SingleDownloadResult' }, $true)
+		. ([ScriptBlock]::Create($funcAst.Extent.Text))
+		function Complete-StartedDownload { $script:resultCounts += @($script:startedDownloads.Count) ; if ($script:startedDownloads.Count) { 'RESULT' } }
 	}
 	BeforeEach {
 		Reset-TestWebGui
 		$script:isDownloadStarted = $false
+		$script:startedDownloads = [Ordered]@{}
+		$script:resultCounts = @()
 	}
 
 	It '入力された文字列を、空白と改行で区切ったURLの配列にして返すこと' {
@@ -2796,6 +2801,21 @@ Describe 'Read-WebGuiUrlInput' {
 		$script:sleepCount = 199
 		Read-WebGuiUrlInput -Bridge $script:webBridge | Out-Null
 		$script:webBridge.Finished | Should -BeTrue
+	}
+
+	It '待っている間に、始めたダウンロードがすべて終わったら、結果を1回だけ表示し、入力されたURLには混ぜず、次の分は数え直すこと' {
+		Set-StrictMode -Version Latest
+		function Show-SingleDownloadToast { $script:isDownloadStarted = $false }
+		function Get-YtdlProcessCount { return 0 }
+		Mock Write-Host {}
+		$script:sleepCount = 0
+		$script:isDownloadStarted = $true
+		$script:startedDownloads['a'] = 1
+		Mock Start-Sleep { $script:sleepCount++ ; if ($script:sleepCount -eq 100) { $script:webBridge.Queue.Enqueue('https://tver.jp/episodes/b') } }
+		Read-WebGuiUrlInput -Bridge $script:webBridge | Should -Be @('https://tver.jp/episodes/b')
+		$script:resultCounts | Should -Be @(1)
+		Should -Invoke Write-Host -Times 1 -Exactly -ParameterFilter { $Object -eq 'RESULT' }
+		$script:startedDownloads.Count | Should -Be 0
 	}
 
 	It 'ダウンロードを始めていなければ、終わったことを知らせないこと' {
