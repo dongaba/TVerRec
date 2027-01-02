@@ -536,6 +536,27 @@ function Get-WebRemoteServeKey {
 }
 
 #----------------------------------------------------------------------
+# 名前が変わったかどうか
+#----------------------------------------------------------------------
+function Test-WebRemoteRenamed {
+	<#
+		.SYNOPSIS
+			使えるようにしたあとで、TailscaleでのこのPCの名前が変わったかどうかを返します。
+
+		.PARAMETER Status
+			tailscale status --jsonの内容。省略すると、調べます。
+
+		.OUTPUTS
+			[Boolean]
+			変わっていれば$true。いまの名前を調べられなければ$false。
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $false)][AllowNull()]$Status = (Get-WebTailscaleData -Arguments 'status', '--json', '--peers=false'))
+	$name = Get-WebTailscaleName -Status $Status
+	return ($name -and ((([String]$script:webRemoteSaved.Host) -replace ':\d+\z') -cne $name))
+}
+
+#----------------------------------------------------------------------
 # 画面に出す状態
 #----------------------------------------------------------------------
 function Get-WebRemoteState {
@@ -578,10 +599,9 @@ function Get-WebRemoteState {
 		if (($null -eq $tailscale) -or ([String]$tailscale['BackendState'] -ne 'Running')) { $state.status = 'stopped' }
 		elseif ($savedHost -and ($null -ne $script:webRemoteRelay)) {
 			$ports = Get-WebTailscaleServe
-			$name = Get-WebTailscaleName -Status $tailscale
 			if (($null -ne $ports) -and ([String]$ports[(Get-WebRemoteServeKey -HostName $savedHost)] -ceq (Get-WebRemoteTarget))) {
 				# 名前が変わっても、Tailscaleの設定は前の名前のまま残る。前の名前では開けないので、使えるとは表示しない
-				if ($name -and (($savedHost -replace ':\d+\z') -cne $name)) {
+				if (Test-WebRemoteRenamed -Status $tailscale) {
 					$state.status = 'renamed'
 					$state.oldUrl = 'https://{0}/' -f $savedHost
 				} else {
@@ -671,6 +691,9 @@ function Disable-WebRemote {
 		.SYNOPSIS
 			画面から設定した、Tailscaleの中継をやめます。TVerRec以外の設定と、許可した端末の一覧は、変えません。
 
+		.DESCRIPTION
+			TailscaleでのこのPCの名前が変わっていると、前の名前の設定は「off」では消せません。前の名前では開けないので、残したまま、TVerRecの中継だけをやめます。
+
 		.OUTPUTS
 			[Hashtable]
 			成功したら空。失敗したら、error(画面に出す説明)。
@@ -684,7 +707,7 @@ function Disable-WebRemote {
 	if (($null -ne $ports) -and ([String]$ports[$key] -ceq $target)) {
 		$served = Invoke-WebTailscale -Arguments 'serve', ('--https={0}' -f $port), 'off' -TimeoutSec 10
 		$ports = Get-WebTailscaleServe
-		if (($null -eq $ports) -or ([String]$ports[$key] -ceq $target)) { return @{ error = ($script:msg.WebRemoteFailed -f $served.Text.Replace($script:webRemoteSaved.Secret, '…')) } }
+		if (($null -eq $ports) -or ([String]$ports[$key] -ceq $target -and !(Test-WebRemoteRenamed))) { return @{ error = ($script:msg.WebRemoteFailed -f $served.Text.Replace($script:webRemoteSaved.Secret, '…')) } }
 	}
 	$script:webRemoteSaved.Host = ''
 	Save-WebRemoteSaved | Out-Null
