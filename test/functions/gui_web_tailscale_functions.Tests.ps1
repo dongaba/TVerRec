@@ -44,7 +44,7 @@ case "$1 $2" in
 		name=$(sed -n 's/.*"DNSName":"\([^"]*\)\."}.*/\1/p' status.json | tr 'A-Z' 'a-z')
 		# 名前を変えても、前の名前の設定は残る(old.json)
 		printf '{"TCP":{"%s":{"HTTPS":true}},"Web":{%s"%s:%s":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$port" "$(cat old.json 2>/dev/null)" "$name" "$port" "$4" > serve.json ;;
-	'serve --https='*) if [ -f old.json ]; then printf '{"Web":{%s}}' "$(sed 's/,$//' old.json)" > serve.json; else echo '{}' > serve.json; fi ;;
+	'serve --https='*) if [ -f old.json ]; then grep -q '"new\.example' serve.json || echo 'error: failed to remove web serve: handler does not exist' >&2; printf '{"Web":{%s}}' "$(sed 's/,$//' old.json)" > serve.json; else echo '{}' > serve.json; fi ;;
 	'whois --json') if [ -f "whois-$3.json" ]; then cat "whois-$3.json"; else echo 'peer not found' >&2; exit 1; fi ;;
 esac
 '@)
@@ -172,6 +172,16 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			# 前の名前の設定が残っていても、やめられること
 			(Disable-WebRemote).Count | Should -Be 0
 			(Get-WebRemoteState).status | Should -Be 'off'
+		}
+
+		It '名前が変わったあとで、やめるを押しても、失敗にせず、そのあと新しい名前で使えること' {
+			(Enable-WebRemote).Count | Should -Be 0
+			Rename-TestTailscale
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Method 'POST' -Body '{"enable":false}' -Headers $script:tsLocal).Data
+			$state.status | Should -Be 'off'
+			$script:webRemoteRelay | Should -BeNullOrEmpty
+			(Enable-WebRemote).Count | Should -Be 0
+			(Get-WebRemoteState).url | Should -Be 'https://new.example.ts.net/'
 		}
 
 		It '名前が変わったあと、新しい名前で設定できなければ、前の名前の設定が残っていても失敗とすること' {
