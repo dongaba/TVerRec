@@ -12,6 +12,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_stats_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_destination_functions.ps1')
 	foreach ($name in 'instance', 'server', 'video', 'remote', 'process', 'tailscale', 'keyword', 'stats', 'mcp', 'assist', 'library', 'player') {
 		$path = Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)
 		if (Test-Path -LiteralPath $path) { . $path }

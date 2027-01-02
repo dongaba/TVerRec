@@ -496,12 +496,15 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
-		'GET /api/keyword' { return (New-WebJsonResponse -Data (Get-WebKeyword)) }
+		'GET /api/keyword' {
+			$data = Get-WebKeyword
+			# 設定ファイルに式で書かれた保存先などは、画面では変えられないようにする
+			$data.saveDirsLocked = !(Test-WebNamedSaveDirEditable)
+			return (New-WebJsonResponse -Data $data)
+		}
 		'POST /api/keyword' {
-			switch (Set-WebKeyword -Changes @($body['changes']) -Stamp ([String]$body['stamp'])) {
-				'invalid' { return (New-WebJsonResponse -Status 400 -Data @{ error = [String]$script:msg.WebKeywordInvalid }) }
-				'changed' { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebFileChanged }) }
-			}
+			$result = Save-WebKeyword -Body $body
+			if ($result.error) { return (New-WebJsonResponse -Status $result.status -Data @{ error = $result.error }) }
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
 		'POST /api/keyword/count' {

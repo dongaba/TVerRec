@@ -523,6 +523,77 @@ test('ダウンロードする番組を、一覧から選んで保存できる�
 	await page.context().close();
 });
 
+test('番組を選ぶ画面で、保存先に名前を付けて、キーワードごとに選べること', async () => {
+	const conf = path.join(root, 'conf', 'keyword.conf');
+	const setting = path.join(root, 'conf', 'user_setting.ps1');
+	const before = [conf, setting].map((file) => fs.readFileSync(file, 'utf8'));
+	const dirs = ['anime $x', 'family'].map((name) => path.join(root, 'save', name));
+	for (const dir of dirs) fs.mkdirSync(dir, { recursive: true });
+	fs.writeFileSync(conf, '#series/sra\t#番組A\nseries/srb to:なくした\t#番組B\nseries/src\t#番組C\n');
+	const page = await openPage();
+	const posted = [];
+	page.on('request', (request) => { if (request.method() === 'POST' && request.url().endsWith('/api/keyword')) posted.push(request.postDataJSON()); });
+	const open = async () => { await page.click('#btnKeywordOpen'); await page.waitForSelector('#kwSave:not([disabled])'); };
+	const save = async () => { await page.click('#kwSave'); await page.waitForSelector('#viewMain:not([hidden])'); };
+	const row = (name) => page.locator('#kwOthers li', { hasText: name });
+	const lines = () => fs.readFileSync(conf, 'utf8').split(/\r?\n/);
+
+	// 保存先を登録するまでは、選ぶ欄を出さない。登録のない名前が書かれている行にだけ出す
+	await open();
+	assert.equal(await page.isVisible('#kwSaveDirs'), false);
+	assert.equal(await row('番組C').locator('select').count(), 0);
+	assert.match(await row('番組B').locator('select option:checked').textContent(), /なくした/);
+
+	// 登録すると、選んでいるキーワードに欄が出る。名前を後から変えても、選んだ保存先は変わらない
+	await page.click('#kwSaveDirTitle');
+	for (const [index, name] of ['anime', '家族用'].entries()) {
+		await page.click('#kwSaveDirAdd');
+		await page.locator('.save-dir-name').nth(index).fill(name);
+		await page.locator('.save-dir-path').nth(index).fill(dirs[index]);
+	}
+	assert.equal(await row('番組A').locator('select').count(), 0);
+	await row('番組A').locator('input').check();
+	await row('番組A').locator('select').selectOption({ label: 'anime' });
+	await row('番組C').locator('select').selectOption({ label: '家族用' });
+	await page.locator('.save-dir-name').nth(0).fill('アニメ');
+	assert.equal(await row('番組A').locator('select option:checked').textContent(), 'アニメ');
+	await save();
+	assert.deepEqual(lines().slice(0, 3), ['series/sra to:アニメ\t#番組A', 'series/srb to:なくした\t#番組B', 'series/src to:家族用\t#番組C']);
+
+	// 何も変えずに保存しても、何も送らない
+	await open();
+	assert.deepEqual(await page.locator('.save-dir-path').evaluateAll((list) => list.map((node) => node.value)), dirs);
+	await save();
+	assert.equal(posted.length, 1);
+
+	// 使っている保存先は、確かめてから消す。選んでいたキーワードは、いつもの場所に戻る
+	await open();
+	const remove = page.locator('.save-dir').first().locator('button').last();
+	await remove.click();
+	assert.match(await page.textContent('.save-dir-confirm'), /1件/);
+	await remove.click();
+	assert.equal(await page.locator('.save-dir').count(), 1);
+	assert.equal(await row('番組A').locator('select option:checked').textContent(), 'いつもの場所');
+	// 使えないフォルダは、画面に理由を出して、保存しない
+	await page.locator('.save-dir-path').fill(path.join(root, 'none'));
+	await page.click('#kwSave');
+	await page.waitForSelector('#kwError:not([hidden])');
+	assert.match(await page.textContent('#kwError'), /家族用/);
+	assert.equal(lines()[0], 'series/sra to:アニメ\t#番組A');
+	await page.locator('.save-dir-path').fill(dirs[1]);
+	await save();
+	assert.equal(lines()[0], 'series/sra\t#番組A');
+
+	// 設定ファイルに式で書かれていれば、見せるだけにする
+	fs.appendFileSync(setting, `\n$script:namedSaveDir = '家族用=${dirs[1]}' + ''\n`);
+	await open();
+	assert.equal(await page.isVisible('#kwSaveDirAdd'), false);
+	assert.equal(await page.isVisible('#kwSaveDirLocked'), true);
+	await page.click('#kwCancel');
+	await page.context().close();
+	[conf, setting].forEach((file, index) => fs.writeFileSync(file, before[index]));
+});
+
 test('番組を選ぶ画面に、配信中の回の数を、分かったものから順に表示すること', async () => {
 	const file = path.join(root, 'conf', 'keyword.conf');
 	const before = fs.readFileSync(file, 'utf8');

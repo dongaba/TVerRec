@@ -17,6 +17,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/gui/user_setting_functions.ps1')
 	# 設定画面の項目の定義が、本編ではない番組の種類(選択肢)を読むために使う
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_destination_functions.ps1')
 	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_process_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_mcp_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }
 	Write-Host ('　テスト対象の関数を読み込みました')
 

@@ -79,12 +79,12 @@ function Get-WebVideoRoot {
 			[String[]]
 	#>
 	[OutputType([String[]])]
-	Param ([Parameter(Mandatory = $false)][String[]]$Setting = @('saveBaseDir', 'downloadBaseDir'))
+	Param ([Parameter(Mandatory = $false)][String[]]$Setting = @('saveBaseDir', 'namedSaveDir', 'downloadBaseDir'))
 	$roots = [System.Collections.Generic.List[String]]::new()
 	foreach ($name in $Setting) {
 		if (!(Test-Path ('Variable:Script:{0}' -f $name))) { continue }
 		# 移動先は、「;」で区切って複数指定できる
-		foreach ($path in ([String](Get-Variable -Name $name -Scope Script -ValueOnly)).Split(';').Trim()) {
+		foreach ($path in $(if ($name -eq 'namedSaveDir') { @(Get-NamedSaveDir).ForEach({ $_.Path }) } else { ([String](Get-Variable -Name $name -Scope Script -ValueOnly)).Split(';').Trim() })) {
 			if (($path -ne '') -and (Test-Path -LiteralPath $path -PathType Container)) {
 				$fullPath = (Get-Item -LiteralPath $path -Force).FullName
 				if (!$roots.Contains($fullPath)) { $roots.Add($fullPath) }
@@ -1024,7 +1024,7 @@ function Get-WebMovePlan {
 	$form = [System.Text.NormalizationForm]::FormC
 	$separator = [System.IO.Path]::DirectorySeparatorChar
 	$index = $script:webVideoIndex
-	$saveRoots = @(@(Get-WebVideoRoot -Setting 'saveBaseDir').ForEach({ [System.IO.Path]::TrimEndingDirectorySeparator($_) }))
+	$saveRoots = @(@(Get-WebVideoRoot -Setting 'saveBaseDir', 'namedSaveDir').ForEach({ [System.IO.Path]::TrimEndingDirectorySeparator($_) }))
 	$roots = @(@(Get-WebVideoRoot).ForEach({ [System.IO.Path]::TrimEndingDirectorySeparator($_) }) | Sort-Object -Property Length -Descending)
 	# 保存先が入れ子になっているときは、内側の保存先にあるとみなす
 	$findRoot = { Param ([String]$Path) foreach ($root in $roots) { if (($Path -ceq $root) -or $Path.StartsWith($root.TrimEnd($separator) + $separator, [StringComparison]::Ordinal)) { return $root } } }

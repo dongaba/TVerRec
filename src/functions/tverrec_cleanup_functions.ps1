@@ -368,7 +368,7 @@ function Remove-EmptyDownloadDirectory {
 	Param ([Parameter(Mandatory = $true)][String]$ToastGroup)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	# * 共有フォルダなどで、濁点の形式(NFC・NFD)が設定と実際の名前で違うことがあるため、そろえて比べる
-	$keepDirs = @(@(@($script:downloadWorkDir) + @(([String]$script:saveBaseDir).Split(';').Trim())).Where({ $_ }).ForEach({
+	$keepDirs = @(@(@($script:downloadWorkDir) + @(Get-SaveDirPath)).Where({ $_ }).ForEach({
 				$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($_).TrimEnd('\', '/').Normalize([Text.NormalizationForm]::FormC)
 			}))
 	$emptyDirs = [System.IO.DirectoryInfo[]]@(foreach ($dir in (Get-ChildItem -LiteralPath $script:downloadBaseDir -Directory -Recurse -ErrorAction SilentlyContinue)) {

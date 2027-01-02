@@ -10,7 +10,7 @@ BeforeAll {
 	$script:repoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 	$script:scriptRoot = Convert-Path (Join-Path $script:repoRoot 'src')
 	$script:msg = (Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json).'ja-JP'
-	foreach ($file in @('common_error_functions.ps1', 'common_system_functions.ps1', 'tver_access_functions.ps1', 'tverrec_startup_functions.ps1', 'diagnosis_functions.ps1')) { . (Join-Path $script:scriptRoot ('functions/{0}' -f $file)) }
+	foreach ($file in @('common_error_functions.ps1', 'common_system_functions.ps1', 'tver_access_functions.ps1', 'tverrec_startup_functions.ps1', 'tverrec_destination_functions.ps1', 'diagnosis_functions.ps1')) { . (Join-Path $script:scriptRoot ('functions/{0}' -f $file)) }
 	Write-Host ('　テスト対象の読み込みを行いました')
 
 	# 終了コードと出力を指定した、偽のコマンドを作る(macOS・Linux用)

@@ -284,7 +284,8 @@ function Get-WebActivityNote {
 		'POST /api/file' { return (& $note 'file' $(if ($null -ne (Get-WebFileDefinition -Name ([String]$Body['name']))) { Get-WebActivityLabel -Key ([String]$Body['name']) })) }
 		'POST /api/keyword' {
 			$changes = @(@($Body['changes']).Where({ $_ -is [System.Collections.IDictionary] }))
-			$names = @($changes.ForEach({ '{0}{1}' -f $(if ($_['on'] -eq $true) { '+' } else { '-' }), $(if ($_['name']) { $_['name'] } else { $_['keyword'] }) }))
+			$names = @($changes.ForEach({ '{0}{1}{2}' -f $(if ($_['on'] -eq $true) { '+' } else { '-' }), $(if ($_['name']) { $_['name'] } else { $_['keyword'] }), $(if ($_['to']) { ' to:{0}' -f $_['to'] }) }))
+			if ($Body.Contains('saveDirs')) { $names = @(Get-WebActivitySetting -Name 'namedSaveDir') + $names }
 			if ($names.Count -gt 5) { $names = @($names[0..4]) + @([String]$script:msg.WebActivityMore -f ($names.Count - 5)) }
 			return (& $note 'keyword' ($names -join ', '))
 		}

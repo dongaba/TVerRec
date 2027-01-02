@@ -113,11 +113,12 @@ try {
 	#======================================================================
 	$uniqueEpisodeIDs = [System.Collections.Generic.HashSet[String]]::new()
 	$videoKeywordMap = @{}
+	$videoDestinationMap = @{}
 
 	Write-Output ($script:msg.LongBoldBorder)
 	Write-Output ($script:msg.ExtractingVideoFromKeywords)
 
-	Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $uniqueEpisodeIDs -KeywordMap $videoKeywordMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk'
+	Add-EpisodeFromKeyword -Keyword $keywords -EpisodeID $uniqueEpisodeIDs -KeywordMap $videoKeywordMap -DestinationMap $videoDestinationMap -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk'
 
 	#======================================================================
 	# ビデオのダウンロード
@@ -131,7 +132,7 @@ try {
 	# 全キーワードを通して、配信終了が近いものから順にダウンロード(終了日時が不明なものは最後、同条件なら収集順)
 	$endAtMap = if (Get-Variable -Name videoEndAtMap -Scope Script -ErrorAction SilentlyContinue) { $script:videoEndAtMap } else { @{} }
 	$sortedEpisodeIDs = @(Get-EpisodeIDSortedByEndAt -EpisodeIDs @($uniqueEpisodeIDs) -EndAtMap $endAtMap -FetchUnknown)
-	Invoke-EpisodeDownload -EpisodeID $sortedEpisodeIDs -KeywordMap $videoKeywordMap -StartTime $downloadStartTime -ToastGroup 'Bulk' -MainEpisodeOnly:(@(Get-NonMainEpisodeKind).Count -gt 0) -NonMainKind @(Get-NonMainEpisodeKind) -SkipRebroadcast:([Boolean]$script:skipRebroadcastEpisode)
+	Invoke-EpisodeDownload -EpisodeID $sortedEpisodeIDs -KeywordMap $videoKeywordMap -DestinationMap $videoDestinationMap -StartTime $downloadStartTime -ToastGroup 'Bulk' -MainEpisodeOnly:(@(Get-NonMainEpisodeKind).Count -gt 0) -NonMainKind @(Get-NonMainEpisodeKind) -SkipRebroadcast:([Boolean]$script:skipRebroadcastEpisode)
 
 	# 最終進捗表示
 	$toastUpdateParams = @{
@@ -162,7 +163,7 @@ try {
 	Remove-Variable -Name histCache, histIndex, histCacheStamp, histIdSet, ignoreCache, searchCache -Scope Script -ErrorAction SilentlyContinue
 
 	# 変数のクリーンアップ
-	Remove-Variable -Name args, keywords, toastShowParams, toastUpdateParams, uniqueEpisodeIDs, videoKeywordMap, downloadStartTime, endAtMap, sortedEpisodeIDs -ErrorAction SilentlyContinue
+	Remove-Variable -Name args, keywords, toastShowParams, toastUpdateParams, uniqueEpisodeIDs, videoKeywordMap, videoDestinationMap, downloadStartTime, endAtMap, sortedEpisodeIDs -ErrorAction SilentlyContinue
 
 	# ガベージコレクション
 	Invoke-GarbageCollection

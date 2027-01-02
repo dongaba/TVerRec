@@ -409,6 +409,21 @@ button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #ff
 .kw-found .btn { flex: none; }
 .kw-missing summary { cursor: pointer; font-weight: 600; }
 .kw-missing .is-off { color: var(--muted); text-decoration: line-through; }
+.kw-save-dir summary { cursor: pointer; font-weight: 600; }
+.kw-save-dir p { margin: 6px 0 10px; }
+.save-dir { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto auto; gap: 8px; margin-bottom: 10px; }
+.save-dir input, .kw-to select { min-width: 0; min-height: 34px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; }
+@media (max-width: 600px) {
+	.save-dir { grid-template-columns: minmax(0, 1fr) auto auto; margin-bottom: 14px; }
+	.save-dir .save-dir-path { grid-column: 1 / -1; grid-row: 2; }
+}
+.save-dir .save-dir-confirm { grid-column: 1 / -1; margin: 0; }
+.kw-to { margin: 0 8px 6px 32px; color: var(--muted); font-size: 12px; }
+.kw-list .kw-to label { align-items: center; gap: 6px; padding: 0; }
+.kw-to label:hover { background: none; }
+.kw-to span { flex: none; }
+.kw-to select { max-width: 260px; min-height: 30px; padding: 2px 6px; font-size: 13px; }
+.kw-to.is-set select { border-color: var(--brand-strong); }
 .kw-bookmark { margin-top: 14px; }
 .kw-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .kw-group summary { cursor: pointer; font-weight: 600; }

@@ -203,6 +203,16 @@ Describe 'Split-KeywordGenre' {
 		$result.Include -join ',' | Should -BeExactly $Include
 		$result.Exclude -join ',' | Should -BeExactly $Exclude
 	}
+	It '保存先<Destination>を取り出し、キーワードから除くこと(<Line>)' -ForEach @(
+		@{ Line = 'tag/anime to:アニメ #コメント to:x' ; Keyword = 'tag/anime #コメント to:x' ; Destination = 'アニメ' }
+		@{ Line = '刑事 TO：家族用 genre:ドラマ' ; Keyword = '刑事' ; Destination = '家族用' }
+		@{ Line = '刑事 genre:ドラマ to:' ; Keyword = '刑事' ; Destination = '' }
+		@{ Line = 'goto:アニメ' ; Keyword = 'goto:アニメ' ; Destination = '' }
+	) {
+		$result = Split-KeywordGenre -Keyword $Line
+		$result.Keyword | Should -BeExactly $Keyword
+		$result.Destination | Should -BeExactly $Destination
+	}
 	It 'TVerにないジャンルの名前を書いた行では、使える名前を警告すること' {
 		Split-KeywordGenre -Keyword '刑事 genre:ドラマア -genre:その他' -WarningVariable warnings 3>$null | Out-Null
 		@($warnings).Count | Should -Be 1
@@ -319,6 +329,18 @@ Describe 'Add-EpisodeFromKeyword' {
 		Should -Invoke Update-MissingKeyword -Times 1 -Exactly -ParameterFilter { ($Found -join ',') -eq 'series/a,b' }
 		@($output | Where-Object { $_ -match '^\d+/\d+$' }) | Should -Be @('1/1', '2/0')
 		@($output | Where-Object { $_ -match 'ジャンル.*1本' }).Count | Should -Be 1
+	}
+	It '番組を指定したキーワードの保存先を、ジャンルなどの保存先より優先すること(<Case>)' -ForEach @(
+		@{ Case = '番組に保存先' ; Lines = @('b to:広い', 'series/a to:細かい') ; Expected = 'ep1=細かい,ep2=細かい,ep3=広い' }
+		@{ Case = '番組はいつもの場所' ; Lines = @('b to:広い', 'series/a') ; Expected = 'ep3=広い' }
+		@{ Case = '番組が先' ; Lines = @('series/a to:細かい', 'b to:広い') ; Expected = 'ep1=細かい,ep2=細かい,ep3=広い' }
+		@{ Case = '登録のない名前' ; Lines = @('series/a to:ない', 'b to:広い') ; Expected = 'ep3=広い' }
+	) {
+		$script:namedSaveDir = '広い=/save/wide;細かい=/save/narrow'
+		$destinations = @{}
+		try { Add-EpisodeFromKeyword -Keyword $Lines -EpisodeID $script:akIDs -KeywordMap $script:akMap -DestinationMap $destinations -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk' 3>$null | Out-Null }
+		finally { $script:namedSaveDir = '' }
+		(@($destinations.Keys | Sort-Object).ForEach({ '{0}={1}' -f $_, $destinations[$_] }) -join ',') | Should -BeExactly $Expected
 	}
 	It 'ジャンルを確認できなかった番組があれば、警告すること' {
 		Mock Select-EpisodeByGenre { return [PSCustomObject]@{ EpisodeID = @() ; Excluded = 0 ; Unknown = 2 } }

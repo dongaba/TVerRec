@@ -12,6 +12,42 @@ AfterAll {
 #----------------------------------------------------------------------
 # ダウンロードリストへの追加
 #----------------------------------------------------------------------
+Describe 'ダウンロードリストの保存先' {
+	BeforeEach {
+		Mock Wait-FileLock {}
+		Mock Unlock-File {}
+		$script:listFilePath = Join-Path $TestDrive ('{0}.csv' -f [Guid]::NewGuid().ToString('N'))
+		$script:listLockFilePath = Join-Path $TestDrive 'dest_list.lock'
+		$script:namedSaveDir = 'アニメ=/save/anime'
+	}
+	AfterAll { $script:namedSaveDir = '' }
+	It '保存先の列がないリストに、番組を残したまま列を足すこと' {
+		Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value 'episodeID,keyword', 'ep1,"a,b"'
+		Add-ListDestinationColumn
+		Add-ListDestinationColumn
+		$records = @(Import-Csv -LiteralPath $script:listFilePath)
+		$records.Count | Should -Be 1
+		$records[0].keyword | Should -BeExactly 'a,b'
+		$records[0].PSObject.Properties.Name | Should -Be @('episodeID', 'keyword', 'destination')
+	}
+	It '見出しだけのリストにも、列を足すこと' {
+		Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value 'episodeID,keyword'
+		Add-ListDestinationColumn
+		(Get-Content -LiteralPath $script:listFilePath -Raw).Trim() | Should -BeExactly 'episodeID,keyword,destination'
+	}
+	It '登録した保存先だけを返し、対象外の番組を除き、登録のない名前は警告すること' {
+		Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value 'episodeID,destination', 'ep1,アニメ', 'ep2,', '#ep3,アニメ', 'ep4,ない', 'ep5,ない'
+		$destinations = Get-ListDestination -WarningVariable warnings 3>$null
+		@($destinations.Keys) | Should -Be @('ep1')
+		$destinations['ep1'] | Should -BeExactly 'アニメ'
+		@($warnings).Count | Should -Be 1
+	}
+	It '列のない古いリストでは、空を返すこと' {
+		Set-Content -LiteralPath $script:listFilePath -Encoding UTF8 -Value 'episodeID,keyword', 'ep1,a'
+		(Get-ListDestination).Count | Should -Be 0
+	}
+}
+
 Describe 'Update-VideoList' {
 	BeforeAll {
 		$script:ulSaved = @{}
@@ -175,7 +211,7 @@ Describe 'ダウンロードリストとキーワードリスト' {
 		foreach ($n in 'listFilePath', 'listLockFilePath', 'keywordFilePath', 'extractDescTextToList') {
 			$script:listSaved[$n] = if (Test-Path "Variable:Script:$n") { (Get-Variable -Name $n -Scope Script).Value } else { '__unset__' }
 		}
-		$script:listHeader = '"seriesName","seriesID","seriesPageURL","seasonName","seasonID","episodeNo","episodeName","episodeID","episodePageURL","media","provider","broadcastDate","endTime","keyword","ignoreWord","descriptionText"'
+		$script:listHeader = '"seriesName","seriesID","seriesPageURL","seasonName","seasonID","episodeNo","episodeName","episodeID","episodePageURL","media","provider","broadcastDate","endTime","keyword","ignoreWord","descriptionText","destination"'
 		function script:Get-TestListRow { Param ([String]$Id) return '"s"' + (',""' * 6) + (',"{0}"' -f $Id) + (',""' * 8) }
 	}
 	AfterAll {

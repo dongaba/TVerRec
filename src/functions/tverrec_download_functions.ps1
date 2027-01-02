@@ -337,7 +337,7 @@ function Start-VideoDownloadProcess {
 
 		.DESCRIPTION
 			番組ごとのディレクトリが必要な設定で、ディレクトリがなければ作成します(作成に失敗したら警告を出して中止します)。
-			番組のジャンルを記録し(番組の移動先を選ぶために使います)、youtube-dlを起動して、1秒待機します。
+			番組のジャンルと保存先を記録し(番組の移動先を選ぶために使います)、youtube-dlを起動して、1秒待機します。
 
 		.PARAMETER VideoInfo
 			ダウンロードする番組の情報を指定します。
@@ -355,6 +355,7 @@ function Start-VideoDownloadProcess {
 		catch { Write-Warning ($script:msg.CreateEpisodeDirFailed) ; return }
 	}
 	Save-SeriesGenre -VideoInfo $VideoInfo
+	Save-VideoDestination -VideoInfo $VideoInfo
 	# youtube-dl起動
 	if ($script:ytdlRandomIp -and $script:proxyUrl) {
 		Write-Output ($script:msg.MediumBoldBorder)
@@ -386,6 +387,9 @@ function Invoke-VideoDownload {
 
 		.PARAMETER videoLink
 			ダウンロードするTVer番組のURLを参照で指定します。
+
+		.PARAMETER Destination
+			保存先の名前($script:namedSaveDirで付けた名前)を指定します。省略すると、いつもの場所に保存します。
 
 		.PARAMETER Force
 			強制的にダウンロードを実行するかどうかを指定します。
@@ -433,6 +437,7 @@ function Invoke-VideoDownload {
 	Param (
 		[Parameter(Mandatory = $false)][String]$Keyword,
 		[Parameter(Mandatory = $true)][String]$EpisodeID,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Destination = '',
 		[Parameter(Mandatory = $false)][Boolean]$Force = $false,
 		[Switch]$SkipIfRegistered,
 		[Switch]$MainEpisodeOnly,
@@ -447,6 +452,7 @@ function Invoke-VideoDownload {
 	$videoInfo = Get-VideoInfo $EpisodeID
 	if ($null -eq $videoInfo) { Write-Warning ($script:msg.EpisodeInfoRetrievalFailed) ; return }
 	$videoInfo | Add-Member -MemberType NoteProperty -Name 'keyword' -Value $Keyword
+	$videoInfo | Add-Member -MemberType NoteProperty -Name 'destination' -Value $Destination
 	# ダウンロードファイル名を生成
 	Format-VideoFileInfo $videoInfo
 	# 番組タイトルが取得できなかった場合はスキップ次の番組へ
@@ -796,14 +802,15 @@ function Complete-StartedDownload {
 	Update-StartedDownload
 	$failed = @(@($script:startedDownloads.Values).Where({ !$_.Saved }))
 	$canRemove = $true
-	if (($failed.Count -ne 0) -and $script:saveBaseDir) {
+	$saveDirs = @(Get-SaveDirPath)
+	if (($failed.Count -ne 0) -and $saveDirs) {
 		# 別の処理が、移動先に移した番組を除く
 		$enumOptions = [IO.EnumerationOptions]::new()
 		$enumOptions.RecurseSubdirectories = $true
 		$enumOptions.IgnoreInaccessible = $true
 		$failedNames = [System.Collections.Generic.HashSet[String]]::new([String[]]@($failed.ForEach({ [IO.Path]::GetFileName($_.FilePath).Normalize() })), [StringComparer]::OrdinalIgnoreCase)
 		$movedNames = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::OrdinalIgnoreCase)
-		foreach ($dir in $script:saveBaseDir.Split(';').Trim().Where({ $_ })) {
+		foreach ($dir in $saveDirs) {
 			try {
 				foreach ($file in [IO.Directory]::EnumerateFiles($dir, ('*.{0}' -f $script:videoContainerFormat), $enumOptions)) {
 					$name = [IO.Path]::GetFileName($file).Normalize()
@@ -862,6 +869,9 @@ function Invoke-EpisodeDownload {
 		.PARAMETER KeywordMap
 			エピソードIDと、番組を見つけたキーワードの対応を指定します。
 
+		.PARAMETER DestinationMap
+			エピソードIDと、保存先の名前の対応を指定します。ない番組は、いつもの場所に保存します。
+
 		.PARAMETER StartTime
 			残り時間の推計に使う、処理を始めた日時を指定します。
 
@@ -889,6 +899,7 @@ function Invoke-EpisodeDownload {
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][AllowEmptyString()][String[]]$EpisodeID,
 		[String]$Keyword = '',
 		[Hashtable]$KeywordMap = @{},
+		[Hashtable]$DestinationMap = @{},
 		[Parameter(Mandatory = $true)][DateTime]$StartTime,
 		[String]$ToastTitle = '',
 		[Parameter(Mandatory = $true)][String]$ToastGroup,
@@ -972,7 +983,7 @@ function Invoke-EpisodeDownload {
 
 		# ビデオのダウンロード
 		$videoKeyword = if ($KeywordMap.ContainsKey($id)) { $KeywordMap[$id] } else { $Keyword }
-		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
+		Invoke-VideoDownload -Keyword $videoKeyword -EpisodeID $id -Destination ([String]$DestinationMap[$id]) -Force $false -SkipIfRegistered -MainEpisodeOnly:$MainEpisodeOnly -NonMainKind $NonMainKind -SkipRebroadcast:$SkipRebroadcast
 	}
 
 	Invoke-SaveRequest

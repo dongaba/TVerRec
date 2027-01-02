@@ -220,6 +220,10 @@ $script:statsLockFilePath = Join-Path $script:lockDir 'stats.lock'
 $script:genreFilePath = Join-Path $script:dbDir 'series_genre.csv'
 $script:genreLockFilePath = Join-Path $script:lockDir 'genre.lock'
 
+# 番組ごとの保存先の記録のパス(キーワードごとの保存先に移すために使う)
+$script:destinationFilePath = Join-Path $script:dbDir 'save_destination.csv'
+$script:destinationLockFilePath = Join-Path $script:lockDir 'save_destination.lock'
+
 # 保存した番組の一覧のパス(再配信された同じ話を飛ばすために使う)
 $script:savedEpisodeFilePath = Join-Path $script:dbDir 'saved_episode.csv'
 $script:savedEpisodeLockFilePath = Join-Path $script:lockDir 'saved_episode.lock'

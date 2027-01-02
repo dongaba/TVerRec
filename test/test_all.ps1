@@ -17,6 +17,7 @@ Invoke-Pester ./test/functions/tverrec_environment_functions.Tests.ps1 -Output D
 Invoke-Pester ./test/functions/tverrec_history_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_list_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_match_functions.Tests.ps1 -Output Detailed
+Invoke-Pester ./test/functions/tverrec_destination_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_cleanup_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_notice_functions.Tests.ps1 -Output Detailed
 Invoke-Pester ./test/functions/tverrec_schedule_functions.Tests.ps1 -Output Detailed

@@ -60,6 +60,7 @@
 		- tverrec_integrity_functions.ps1 ...... ffmpeg・字幕修復・整合性チェック
 		- tverrec_environment_functions.ps1 .... 環境情報・設定・統計情報
 		- tverrec_move_functions.ps1 ........... 番組ファイルの移動
+		- tverrec_destination_functions.ps1 .... キーワードごとの保存先
 
 	.LINK
 		https://github.com/dongaba/TVerRec
@@ -89,3 +90,4 @@ Add-Type -AssemblyName 'System.Globalization' | Out-Null
 . (Join-Path $PSScriptRoot 'tverrec_integrity_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_environment_functions.ps1')
 . (Join-Path $PSScriptRoot 'tverrec_move_functions.ps1')
+. (Join-Path $PSScriptRoot 'tverrec_destination_functions.ps1')

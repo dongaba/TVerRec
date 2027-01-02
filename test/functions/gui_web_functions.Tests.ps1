@@ -38,6 +38,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/common_power_functions.ps1')
 	# 運営からのお知らせの関数(版の比較も使う)
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_startup_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_destination_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_notice_functions.ps1')
 	# 設定画面が、本編ではない番組の種類(選択肢)を読むために使う
 	. (Join-Path $script:repoRoot 'src/functions/tverrec_ignore_functions.ps1')

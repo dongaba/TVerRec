@@ -592,7 +592,7 @@ async function openFile(name) {
 // ---------------------------------------------------------------- 表で開くファイル(ダウンロードリスト、ダウンロード履歴)
 // 先に表示する列(ここに無い列は、ファイルの順で後ろに続ける)。列の名前は、ファイルの見出しのまま表示する
 const TABLE_COLUMNS = {
-	btnListOpen: ['seriesName', 'seasonName', 'episodeNo', 'episodeName', 'media', 'broadcastDate', 'endTime', 'keyword', 'ignoreWord', 'descriptionText', 'provider', 'episodeID'],
+	btnListOpen: ['seriesName', 'seasonName', 'episodeNo', 'episodeName', 'media', 'broadcastDate', 'endTime', 'keyword', 'destination', 'ignoreWord', 'descriptionText', 'provider', 'episodeID'],
 	btnHistoryOpen: ['downloadDate', 'series', 'season', 'title', 'media', 'broadcastDate', 'videoValidated', 'subtitle', 'genre', 'videoDir', 'videoName', 'videoPath'],
 };
 // 行は、スクロールに合わせて、この数ずつ表に足す(履歴は数万行になることがある)
@@ -1486,7 +1486,7 @@ function nextWizardStep() {
 }
 
 // ---------------------------------------------------------------- キーワードを選ぶ画面(初期設定の案内の最後と、メイン画面の両方から使う)
-const picker = { data: null, items: [], counting: false };
+const picker = { data: null, items: [], dirs: [], counting: false };
 
 // アドレスなら追加、それ以外は番組名として検索する(判定は、サーバーの側と同じ)
 const isAddress = (text) => /^(?:https?:|(?:www\.)?tver\.jp\/)/i.test(text.trim());
@@ -1497,13 +1497,108 @@ function showKeywordError(text) { $('kwError').textContent = text; $('kwError').
 
 function buildKeywordItem(item) {
 	const box = el('input', { type: 'checkbox', checked: item.on });
-	box.addEventListener('change', () => { item.on = box.checked; updateKeywordCount(); });
+	box.addEventListener('change', () => { item.on = box.checked; updateKeywordCount(); updateDestination(item); });
 	item.box = box;
 	const text = el('span', { textContent: item.name || item.keyword });
 	if (item.name) text.append(' ', el('small', { textContent: item.keyword }));
 	item.num = el('span', { className: 'kw-num' });
 	showEpisodeCount(item);
-	return el('li', {}, el('label', {}, [box, text, item.num]));
+	item.dest = el('div', { className: 'kw-to' });
+	updateDestination(item);
+	return el('li', {}, [el('label', {}, [box, text, item.num]), item.dest]);
+}
+
+// ---- キーワードごとの保存先
+// item.dir は、選んでいる保存先(picker.dirsの要素)。名前ではなく保存先そのものを持つので、名前を変えても選び直さなくてよい
+// 登録されていない名前がキーワードファイルに書かれているときは、選び直すまで、そのまま残す
+const destinationName = (item) => (item.dir ? item.dir.name.trim() : item.unknownDir);
+
+function setDestination(item) {
+	item.savedTo = item.to || '';
+	item.dir = picker.dirs.find((dir) => dir.name.toLowerCase() === item.savedTo.toLowerCase()) || null;
+	item.unknownDir = item.dir ? '' : item.savedTo;
+}
+
+// 選んでいるキーワードの下に、保存先を選ぶ欄を出す。保存先を登録するまでは出さない
+function updateDestination(item) {
+	const dirs = picker.dirs.filter((dir) => dir.name.trim());
+	item.dest.hidden = !item.on || !(dirs.length || item.unknownDir);
+	item.dest.replaceChildren();
+	if (item.dest.hidden) return;
+	const select = el('select', { title: item.dir ? item.dir.path : '' }, [
+		el('option', { value: '', textContent: label('WebSaveDirUsual') }),
+		...dirs.map((dir) => el('option', { value: String(picker.dirs.indexOf(dir)), textContent: dir.name, selected: dir === item.dir })),
+	]);
+	if (item.unknownDir) select.append(el('option', { value: 'unknown', textContent: label('WebSaveDirUnknown', item.unknownDir), selected: true }));
+	select.addEventListener('change', () => {
+		if (select.value === 'unknown') return;
+		item.dir = select.value === '' ? null : picker.dirs[Number(select.value)];
+		item.unknownDir = '';
+		updateDestination(item);
+		updateSaveDirCount();
+		item.dest.querySelector('select').focus();
+	});
+	item.dest.classList.toggle('is-set', !!item.dir);
+	item.dest.append(el('label', {}, [el('span', { textContent: label('WebSaveDirLabel') }), select]));
+}
+
+const updateDestinations = () => { for (const item of picker.items) updateDestination(item); };
+
+function updateSaveDirCount() { $('kwSaveDirTitle').textContent = label('WebSaveDirTitle') + (picker.dirs.length ? ` (${picker.dirs.length})` : ''); }
+
+function buildSaveDirRow(dir) {
+	const locked = picker.data.saveDirsLocked;
+	const name = el('input', { type: 'text', value: dir.name, placeholder: label('WebSaveDirName'), maxLength: 40, readOnly: locked, spellcheck: false, autocomplete: 'off', className: 'save-dir-name' });
+	const path = el('input', { type: 'text', value: dir.path, placeholder: label('WebSaveDirPath'), readOnly: locked, spellcheck: false, autocomplete: 'off', className: 'save-dir-path' });
+	name.setAttribute('aria-label', label('WebSaveDirName'));
+	path.setAttribute('aria-label', label('WebSaveDirPath'));
+	name.addEventListener('input', () => { dir.name = name.value; updateDestinations(); });
+	path.addEventListener('input', () => {
+		dir.path = path.value;
+		if (!dir.name.trim() && dir.isChoosing) { name.value = dir.path.split(/[\\/]/).filter(Boolean).pop()?.replace(/[\s#;=＝:]/g, '') || ''; dir.name = name.value; }
+		updateDestinations();
+	});
+	const row = el('div', { className: 'save-dir' }, [name, path]);
+	if (locked) return row;
+	const choose = el('button', { type: 'button', className: 'btn' });
+	setLabel(choose, 'WebSaveDirChoose');
+	// フォルダを選んだときに名前がまだなければ、フォルダの名前を入れておく
+	choose.addEventListener('click', async () => { dir.isChoosing = true; await chooseFolder(path, label('WebSaveDirPath')); });
+	const remove = el('button', { type: 'button', className: 'btn' });
+	setLabel(remove, 'WebSaveDirRemove');
+	// 使っているキーワードがあるときは、1回目は確かめるだけにして、もう1回押したら消す
+	remove.addEventListener('click', () => {
+		const used = picker.items.filter((item) => item.dir === dir);
+		const shown = used.filter((item) => item.on).length;
+		if (shown && !dir.confirmRemove) { dir.confirmRemove = true; row.append(el('p', { className: 'save-dir-confirm', role: 'status', textContent: label('WebSaveDirRemoveConfirm', shown) })); return; }
+		for (const item of used) item.dir = null;
+		picker.dirs.splice(picker.dirs.indexOf(dir), 1);
+		row.remove();
+		updateDestinations();
+		updateSaveDirCount();
+		$('kwSaveDirAdd').focus();
+	});
+	row.append(choose, remove);
+	return row;
+}
+
+function addSaveDir() {
+	const dir = { name: '', path: '' };
+	picker.dirs.push(dir);
+	const row = buildSaveDirRow(dir);
+	$('kwSaveDirs').append(row);
+	updateSaveDirCount();
+	row.querySelector('input').focus();
+}
+
+function loadSaveDirs() {
+	picker.dirs = picker.data.saveDirs.map(({ name, path }) => ({ name, path }));
+	$('kwSaveDirs').replaceChildren(...picker.dirs.map(buildSaveDirRow));
+	$('kwSaveDirAdd').hidden = picker.data.saveDirsLocked;
+	$('kwSaveDirLocked').hidden = !picker.data.saveDirsLocked;
+	$('kwSaveDirBox').open = picker.dirs.length > 0;
+	$('kwSaveDirBox').hidden = false;
+	updateSaveDirCount();
 }
 
 // 配信中の番組の数。分かったものから、順に出す
@@ -1573,7 +1668,7 @@ function buildMissingItem(missing) {
 	const text = el('span', {}, [item.name || missing.name || item.keyword, ' ', el('small', { textContent: `${item.keyword} ${label('WebKeywordMissingSince', longDate(missing.since))}` })]);
 	const button = el('button', { type: 'button', className: 'btn' });
 	const show = () => { setLabel(button, item.on ? 'WebKeywordMissingRemove' : 'WebKeywordMissingUndo'); text.classList.toggle('is-off', !item.on); };
-	button.addEventListener('click', () => { item.on = !item.on; item.box.checked = item.on; updateKeywordCount(); show(); });
+	button.addEventListener('click', () => { item.on = !item.on; item.box.checked = item.on; updateKeywordCount(); updateDestination(item); show(); });
 	item.box.addEventListener('change', show);
 	show();
 	return el('li', {}, [text, button]);
@@ -1602,7 +1697,7 @@ async function loadKeyword(host) {
 	$('kwUrl').value = '';
 	updateKeywordButton();
 	picker.data = null;
-	for (const id of ['kwFoundBox', 'kwConnect', 'kwMissingBox', 'kwEpisodeBox']) $(id).hidden = true;
+	for (const id of ['kwSaveDirBox', 'kwFoundBox', 'kwConnect', 'kwMissingBox', 'kwEpisodeBox']) $(id).hidden = true;
 	for (const id of ['kwCount', 'kwMissing', 'kwFound', 'kwFavorite', 'kwOthers', 'kwGroups']) $(id).replaceChildren();
 	for (const id of ['kwSave', 'kwAdd']) $(id).disabled = true;
 	let data;
@@ -1610,7 +1705,8 @@ async function loadKeyword(host) {
 	try { data = await api('GET', '/api/keyword'); } catch (error) { showKeywordError(error.message); return; } finally { setBusy(false, 'kwGroups'); }
 	picker.data = data;
 	picker.items = [data.favorite].concat(data.others, ...data.groups.map((group) => group.items));
-	for (const item of picker.items) item.saved = item.on;
+	loadSaveDirs();
+	for (const item of picker.items) { item.saved = item.on; setDestination(item); }
 	$('kwFavorite').append(buildKeywordItem(data.favorite));
 	$('kwConnect').hidden = data.connected;
 	$('kwOthers').append(...data.others.map(buildKeywordItem));
@@ -1636,12 +1732,14 @@ function pickKeyword(found) {
 	let item = picker.items.find((other) => other.keyword === found.keyword);
 	if (!item) {
 		item = { keyword: found.keyword, name: found.name, on: false, saved: false };
+		setDestination(item);
 		picker.items.push(item);
 		$('kwOthers').append(buildKeywordItem(item));
 	}
 	item.on = true;
 	item.box.checked = true;
 	updateKeywordCount();
+	updateDestination(item);
 	countEpisodes();
 }
 
@@ -1731,10 +1829,14 @@ async function updateConnected() {
 async function saveKeyword() {
 	// 読み込めなかったときは、保存するものが無い
 	if (!picker.data) { showView('viewMain'); return; }
-	const changes = picker.items.filter((item) => item.on !== item.saved).map(({ keyword, name, on }) => ({ keyword, name, on }));
-	if (!changes.length) { showView('viewMain'); return; }
+	const isMoved = (item) => destinationName(item) !== item.savedTo;
+	const changes = picker.items.filter((item) => item.on !== item.saved || isMoved(item)).map((item) => ({ keyword: item.keyword, name: item.name, on: item.on, ...(isMoved(item) && { to: destinationName(item) }) }));
+	// 何も書いていない行は、なかったことにする
+	const saveDirs = picker.dirs.map(({ name, path }) => ({ name: name.trim(), path: path.trim() })).filter(({ name, path }) => name || path);
+	const isSaveDirChanged = JSON.stringify(saveDirs) !== JSON.stringify(picker.data.saveDirs.map(({ name, path }) => ({ name, path })));
+	if (!changes.length && !isSaveDirChanged) { showView('viewMain'); return; }
 	for (const id of ['kwSave', 'wizNext']) $(id).disabled = true;
-	try { await api('POST', '/api/keyword', { changes, stamp: picker.data.stamp }); showView('viewMain'); }
+	try { await api('POST', '/api/keyword', { changes, stamp: picker.data.stamp, ...(isSaveDirChanged && { saveDirs }) }); showView('viewMain'); }
 	catch (error) { showKeywordError(error.message); $('kwError').scrollIntoView({ block: 'center' }); }
 	for (const id of ['kwSave', 'wizNext']) $(id).disabled = false;
 }
@@ -3471,6 +3573,7 @@ function bindKeyword() {
 	});
 	$('kwAddForm').addEventListener('submit', (event) => { event.preventDefault(); if (!$('kwAdd').disabled) addKeyword(); });
 	$('kwUrl').addEventListener('input', updateKeywordButton);
+	$('kwSaveDirAdd').addEventListener('click', addSaveDir);
 	$('kwConnectOpen').addEventListener('click', () => openSetting(null, $('viewWizard').hidden ? 'viewKeyword' : 'viewWizard'));
 	window.addEventListener('focus', updateConnected);
 	$('kwEdit').addEventListener('click', () => { showView('viewMain'); openFile('btnKeywordOpen'); });

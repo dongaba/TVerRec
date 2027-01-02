@@ -600,7 +600,7 @@ function Protect-WebMcpText {
 	$values = { Param ($Names) foreach ($name in $Names) { ('{0}' -f (Get-Variable -Name $name -Scope Script -ValueOnly -ErrorAction SilentlyContinue)).Split(';').Trim() } }
 	$Text = Hide-WebMcpSecret -Text $Text
 	# 長いものから順に置き換える(ホームフォルダの中に、保存先などがあるため)
-	$folders = @(& $values @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')) + @([System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot '..')), [Environment]::GetFolderPath('UserProfile'))
+	$folders = @(& $values @('downloadBaseDir', 'downloadWorkDir')) + @(Get-SaveDirPath) + @([System.IO.Path]::GetFullPath((Join-Path $script:scriptRoot '..')), [Environment]::GetFolderPath('UserProfile'))
 	foreach ($folder in ($folders | Sort-Object -Property Length -Descending)) {
 		$folder = $folder.TrimEnd('/', '\')
 		if ($folder.Length -gt 2) { $Text = $Text.Replace($folder, '…', [StringComparison]::OrdinalIgnoreCase) }
@@ -655,7 +655,7 @@ function Get-WebMcpDisk {
 	$targets.Add(@{ Name = 'work' ; Path = [String]$script:downloadWorkDir ; Limit = [Int64]$script:minDownloadWorkDirCapacity })
 	$targets.Add(@{ Name = 'download' ; Path = [String]$script:downloadBaseDir ; Limit = [Int64]$script:minDownloadBaseDirCapacity })
 	$number = 0
-	foreach ($path in @(([String]$script:saveBaseDir).Split(';').Trim().Where({ $_ }))) { $number++ ; $targets.Add(@{ Name = 'save{0}' -f $number ; Path = $path ; Limit = [Int64]0 }) }
+	foreach ($path in @(Get-SaveDirPath)) { $number++ ; $targets.Add(@{ Name = 'save{0}' -f $number ; Path = $path ; Limit = [Int64]0 }) }
 	# 止まる容量まで、この容量(MB)を切ったら、残りが少ないとみなす
 	$margin = 10240
 	$data = @(foreach ($target in $targets.Where({ $_.Path })) {
