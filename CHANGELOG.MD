@@ -1,5 +1,14 @@
 # Change Log
 
+## [4.0.3](https://github.com/dongaba/TVerRec/releases/tag/v4.0.3)
+
+### 4.0.3 Added
+
+- キーワードごとに番組の保存先を選ぶ機能を追加。番組を選ぶ画面の「保存先を分ける」で、フォルダに「アニメ」「家族用」などの名前を付けて登録し、選んだキーワードの下で名前を選ぶ。番組は、整合性検証のあと、番組の移動で保存先に移動。番組のフォルダは自動で作成。選ばないものは、これまでどおりの場所に保存 ([#372](https://github.com/dongaba/TVerRec/issues/372))
+  - ファイルに直接書く場合は、`user_setting.ps1`の`$script:namedSaveDir`に「名前=フォルダ」、キーワードの行に`to:名前`を記入
+  - 複数のキーワードに当てはまる番組は、番組を指定したキーワード、タレント、そのほか(ジャンルなど)の順に優先
+  - ダウンロードリストに、保存先の列(`destination`)を追加
+
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 
 ### 4.0.2 Added
