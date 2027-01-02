@@ -31,10 +31,12 @@ function runLocal() {
 	child.stderr.pipe(process.stderr);
 }
 
-// ---------------------------------------------------------------- ほかの端末のClaude
+// ---------------------------------------------------------------- ほかの端末のClaudeと、Dockerで動いているTVerRec
 // 2026-07-28版では、本文と同じ内容を、ヘッダーにも付ける
 function getHeaders(message) {
 	const headers = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+	// Dockerで動いているTVerRecは、合言葉で確かめる
+	if (config.token) headers.Authorization = `Bearer ${config.token}`;
 	const version = message.params?._meta?.[versionKey];
 	if (version) {
 		headers['MCP-Protocol-Version'] = String(version);

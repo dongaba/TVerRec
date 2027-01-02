@@ -16,12 +16,16 @@
 
 		標準出力には、応答のほかには何も書きません(AIのアプリが、応答として読むため)。
 
+	.PARAMETER Basic
+		操作を「基本だけ」に絞ります。一度に読める量の少ないAI(ローカルLLMなど)のために使います。
+
 	.EXAMPLE
 		pwsh -NoProfile -File ./mcp_bridge.ps1
 
 	.NOTES
 		設定に書く内容は、画面の「AIとつなぐ」で表示します。
 #>
+Param ([Switch]$Basic)
 
 Set-StrictMode -Version Latest
 
@@ -40,6 +44,9 @@ function Send-McpMessage {
 		.SYNOPSIS
 			1件の要求をGUIに渡し、応答の本文を返します。
 
+		.PARAMETER Path
+			AI専用の窓口のパス。「基本だけ」なら/mcp/basic。
+
 		.OUTPUTS
 			[String]
 			応答の本文(1行のJSON)。応答のいらない知らせなら、空文字列。GUIが起動していなければ、$null。
@@ -48,11 +55,12 @@ function Send-McpMessage {
 	Param (
 		[Parameter(Mandatory = $true)][System.Net.Http.HttpClient]$Client,
 		[Parameter(Mandatory = $true)][String]$Text,
-		[Parameter(Mandatory = $true)][Hashtable]$Header
+		[Parameter(Mandatory = $true)][Hashtable]$Header,
+		[Parameter(Mandatory = $true)][String]$Path
 	)
 	$info = Get-WebInstanceInfo
 	if ($null -eq $info) { return $null }
-	$request = [System.Net.Http.HttpRequestMessage]::new('POST', ('http://127.0.0.1:{0}/mcp' -f $info.Port))
+	$request = [System.Net.Http.HttpRequestMessage]::new('POST', ('http://127.0.0.1:{0}{1}' -f $info.Port, $Path))
 	$request.Content = [System.Net.Http.StringContent]::new($Text, [System.Text.Encoding]::UTF8, 'application/json')
 	$request.Headers.Add('Authorization', ('Bearer {0}' -f $info.Token))
 	$request.Headers.Add('Accept', 'application/json, text/event-stream')
@@ -95,10 +103,10 @@ try {
 				if ($message['params']['name']) { $header['Mcp-Name'] = '=?base64?{0}?=' -f [Convert]::ToBase64String($utf8.GetBytes([String]$message['params']['name'])) }
 			}
 		} catch { $header = @{} }	# 版が書かれていない要求(前の手順)か、正しくない要求。どちらも、そのまま渡す
-		$answer = Send-McpMessage -Client $client -Text $line -Header $header
+		$answer = Send-McpMessage -Client $client -Text $line -Header $header -Path $(if ($Basic) { '/mcp/basic' } else { '/mcp' })
 		if ($null -eq $answer) {
 			$script:msg = Get-WebInstanceMessage
-			$offline = @{ Text = $line ; Offline = $true }
+			$offline = @{ Text = $line ; Offline = $true ; Basic = [Boolean]$Basic }
 			if ($header.Count -gt 0) { $offline += @{ Version = $header['MCP-Protocol-Version'] ; Method = $header['Mcp-Method'] ; Name = [String]$header['Mcp-Name'] } }
 			$answer = $utf8.GetString((Invoke-WebMcpMessage @offline).Bytes)
 		}

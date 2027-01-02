@@ -423,6 +423,9 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$remote.url | Should -Be 'https://mini.example.ts.net/mcp'
 			$remote.config | Should -BeNullOrEmpty
 			$remote.command | Should -BeNullOrEmpty
+			$remote.basic.url | Should -Be 'https://mini.example.ts.net/mcp/basic'
+			$remote.basic.config | Should -BeNullOrEmpty
+			$remote.basic.command | Should -BeNullOrEmpty
 		}
 
 		It 'ほかの端末のAIごとに、URLを入れた設定を返すこと' {
@@ -442,6 +445,9 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$windows.args | Should -Be @('/c', 'npx', '-y', 'mcp-remote@0.1.38', $url)
 			$remotes.Where({ $_.id -eq 'GrokBuild' })[0].text | Should -Be ('grok mcp add --transport http tverrec {0}' -f $url)
 			($remotes.Where({ $_.id -eq 'LmStudio' })[0].text | ConvertFrom-Json).mcpServers.tverrec.url | Should -Be $url
+			$basic = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/mcp' -Headers $script:tsLocal).Data.basic.remotes
+			$basic.id | Should -Be $remotes.id
+			foreach ($item in $basic.Where({ $_.id -ne 'Claude' })) { $item.text | Should -Match ('{0}/basic("|\s|\z)' -f [Regex]::Escape($url)) -Because $item.id }
 		}
 
 		It 'Claude用の配布ファイルに、ほかの端末ではURLを、このPCではコマンドを入れること' {
@@ -457,6 +463,8 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			Mock Test-WebRequestAuthorized { $true }
 			Mock Test-WebRemoteDevice { $true }
 			(& $readConfig (Invoke-WebRequestHandler -Request ([PSCustomObject]$request))).url | Should -Be 'https://mini.example.ts.net/mcp'
+			$request.Query = @{ tools = 'basic' }
+			(& $readConfig (Invoke-WebRequestHandler -Request ([PSCustomObject]$request))).url | Should -Be 'https://mini.example.ts.net/mcp/basic'
 			# このPCで使うファイルには、フォルダの場所が入るので、ほかの端末には渡さない
 			$request.Query = @{ for = 'local' }
 			(Invoke-WebRequestHandler -Request ([PSCustomObject]$request)).Status | Should -Be 403

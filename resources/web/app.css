@@ -546,6 +546,17 @@ button.btn-primary.is-busy::after, button.btn-danger.is-busy::after { color: #ff
 .mcp-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 10px; }
 .mcp-pick select { max-width: 100%; min-height: 36px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: inherit; font-size: 14px; }
 #dlgMcp .mcp-bundle { margin: 10px 0; }
+#dlgMcp .file-note { margin: 6px 0 0; }
+#dlgMcp .file-note a { color: var(--brand-ink); }
+#mcpLocalSetup { margin-top: 10px; }
+
+/* 「Dockerでの違い」の一覧 */
+.container-items { margin: 12px 0; font-size: 14px; line-height: 1.6; }
+.container-items dt { margin-top: 10px; font-weight: 700; }
+.container-items dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+#dlgContainer a { color: var(--brand-ink); }
+#mcpLocalSetup p { margin: 0; }
+#mcpLocalSetup .mcp-bundle, #mcpLocalSetup .remote-url { margin: 10px 0; }
 .mcp-bundle .btn { text-decoration: none; }
 #mcpHint { margin-top: 8px; white-space: pre-line; }
 .remote-url input { flex: 1; min-width: 0; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-s); background: var(--field); color: var(--ink); font: 13px var(--mono); }

@@ -380,7 +380,7 @@ function Get-WebInitData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			version、lang、labels、jobs、os、canOpen、canExit、canRemote、videoOnly、isRemote、hostName、logLimit、needSetting。
+			version、lang、labels、jobs、os、canOpen、canExit、canRemote、canMcp、container、videoOnly、isRemote、hostName、logLimit、needSetting。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -404,6 +404,10 @@ function Get-WebInitData {
 		canExit     = !$script:webContainer -and !$Remote
 		# 「ほかの端末で開く」の画面を使えるかどうか(合言葉で開いた端末からは、使えない)
 		canRemote   = !$script:webContainer -and !$VideoOnly -and (!$Remote -or $Device)
+		# 「AIとつなぐ」の画面を使えるかどうか。コンテナでは、Dockerを動かしているPCのAIだけをつなげる
+		canMcp      = !$VideoOnly -and $(if ($script:webContainer) { !$Remote } else { !$Remote -or $Device })
+		# コンテナで動いているかどうか。「Dockerでの違い」のボタンを出す
+		container   = [Boolean]$script:webContainer
 		videoOnly   = [Boolean]$VideoOnly
 		canPowerOff = !$script:webContainer -and !$VideoOnly
 		isRemote    = [Boolean]$Remote
