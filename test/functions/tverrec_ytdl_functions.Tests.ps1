@@ -259,6 +259,35 @@ Describe 'Get-ProcessCountByPath / Get-YtdlProcessCount / Get-FfmpegProcessCount
 		Start-Sleep -Milliseconds 800
 		Get-YtdlProcessCount | Should -Be 1
 	}
+	Context '起動元が終了して取り残されたyt-dlp' -Skip:(-not (Get-Command python3 -ErrorAction Ignore)) {
+		BeforeEach {
+			$script:ytdlPath = $script:fakeYtdl
+			$script:reportedOrphanIds = @()
+			# shに起動させ、shだけを先に終わらせて、取り残された状態にする
+			$script:orphanId = [Int](& /bin/sh -c '"$1" > /dev/null 2>&1 & echo $!' sh $script:fakeYtdl)
+			$script:started += Get-Process -Id $script:orphanId
+			Start-Sleep -Milliseconds 800
+		}
+		It 'ダウンロード中には数えず、プロセスIDを添えて、1回だけ知らせること' {
+			Get-ProcessCountByPath -Path $script:fakeYtdl -AllowInterpreter | Should -Be 1
+			$first = @(Get-YtdlProcessCount 3>&1)
+			@($first.Where({ $_ -isnot [System.Management.Automation.WarningRecord] })) | Should -Be 0
+			$warnings = @($first.Where({ $_ -is [System.Management.Automation.WarningRecord] }))
+			$warnings.Count | Should -Be 1
+			$warnings[0].Message | Should -Be ($script:msg.OrphanProcessFound -f 'yt-dlp', 1, $script:orphanId)
+			@(Get-YtdlProcessCount 3>&1) | Should -Be 0
+		}
+		It 'TVerRecが起動したものは、そのまま数えること' {
+			$script:started += Start-Process -FilePath $script:fakeYtdl -PassThru
+			Start-Sleep -Milliseconds 800
+			Get-YtdlProcessCount 3>$null | Should -Be 1
+		}
+		It '取り残されたものだけなら、ダウンロードの終了を待たないこと' {
+			Mock Start-Sleep { if ($Seconds -eq 10) { throw '待っている' } }
+			Mock Receive-YtdlMonitorJob {}
+			{ Wait-DownloadCompletion 3>$null } | Should -Not -Throw
+		}
+	}
 }
 
 #----------------------------------------------------------------------
@@ -866,7 +895,7 @@ Describe 'Get-ProcessCountByPath / Get-YtdlProcessCount / Get-FfmpegProcessCount
 		$script:ytdlPath = Join-Path $TestDrive 'yt-dlp'
 		Mock Get-ProcessCountByPath { 2 }
 		Get-YtdlProcessCount | Should -BeGreaterThan 0
-		Should -Invoke Get-ProcessCountByPath -Times 1 -Exactly -ParameterFilter { ($Path -eq $script:ytdlPath) -and $AllowInterpreter }
+		Should -Invoke Get-ProcessCountByPath -Times 1 -Exactly -ParameterFilter { ($Path -eq $script:ytdlPath) -and $AllowInterpreter -and $ExcludeOrphan }
 	}
 	It 'Get-YtdlProcessCount: 数えるのに失敗したときは0を返すこと' {
 		$script:ytdlPath = Join-Path $TestDrive 'yt-dlp'
@@ -908,7 +937,56 @@ Describe 'Get-ProcessCountByPath / Get-YtdlProcessCount / Get-FfmpegProcessCount
 		Mock Get-ProcessCountByPath { $script:pcCount }
 		Get-YtdlProcessCount | Should -Be $Expected
 	}
+	Context 'Select-NonOrphanProcess' {
+		BeforeEach { $script:reportedOrphanIds = @() }
+		It '<Name>' -ForEach @(
+			@{ Name = '起動元が動いていれば、すべて残すこと(親子の2プロセスも)' ; Entries = @(@(10, 5), @(11, 10), @(20, 5)) ; Orphans = @() ; Expected = '10,11,20' }
+			@{ Name = '取り残されたものは、その子も一緒に外すこと' ; Entries = @(@(10, 1), @(11, 10), @(20, 5), @(21, 20)) ; Orphans = @(1) ; Expected = '20,21' }
+			@{ Name = '親が強制終了されて、子だけが残ったときも外すこと' ; Entries = @(@(11, 1), @(20, 5), @(21, 20)) ; Orphans = @(1) ; Expected = '20,21' }
+			@{ Name = 'すべて取り残されていれば、何も返さないこと' ; Entries = @(@(11, 1), @(12, 1)) ; Orphans = @(1) ; Expected = '' }
+		) {
+			$script:orphanParents = $Orphans
+			Mock Test-OrphanParent { $ParentId -in $script:orphanParents }
+			$list = @($Entries.ForEach({ [PSCustomObject]@{ Id = $_[0] ; ParentId = $_[1] } }))
+			@(Select-NonOrphanProcess -Entry $list -ToolName 'yt-dlp' 3>$null).ForEach({ $_.Id }) -join ',' | Should -Be $Expected
+		}
+		It '前に知らせたものは知らせず、新しく見つけたものだけを知らせること' {
+			Mock Test-OrphanParent { $true }
+			$one = [PSCustomObject]@{ Id = 11 ; ParentId = 1 }
+			$two = [PSCustomObject]@{ Id = 12 ; ParentId = 1 }
+			@(Select-NonOrphanProcess -Entry $one -ToolName 'yt-dlp' 3>&1).Message | Should -Be ($script:msg.OrphanProcessFound -f 'yt-dlp', 1, '11')
+			@(Select-NonOrphanProcess -Entry $one, $two -ToolName 'yt-dlp' 3>&1).Message | Should -Be ($script:msg.OrphanProcessFound -f 'yt-dlp', 1, '12')
+		}
+		It 'プロセスが1つもなければ、何も返さないこと' { @(Select-NonOrphanProcess -Entry @() -ToolName 'yt-dlp').Count | Should -Be 0 }
+	}
+	Context 'Test-OrphanParent' {
+		It '起動元がこのTVerRec自身なら、$falseを返すこと(コンテナの中で、番号が1のときも)' { Test-OrphanParent -Id $PID -ParentId $PID | Should -BeFalse }
+		It '起動元の番号のプロセスがないときは、$trueを返すこと' { Test-OrphanParent -Id $PID -ParentId 2147483000 | Should -BeTrue }
+		It '起動元が動いていれば、$falseを返すこと' {
+			$child = Start-Process -FilePath ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -ArgumentList '-NoProfile -Command "Start-Sleep -Seconds 30"' -PassThru
+			try { Test-OrphanParent -Id $PID -ParentId $child.Id | Should -Be ([Bool]$IsWindows) }	# Windowsでは、自分より後に始まったプロセスは、番号が使い回された別のもの
+			finally { Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue }
+		}
+		It 'initが引き取ったものは、$trueを返すこと' -Skip:$IsWindows { Test-OrphanParent -Id $PID -ParentId 1 | Should -BeTrue }
+	}
 	Context 'Get-ProcessCountByPath(Windows)' -Skip:(-not $IsWindows) {
+		It '-ExcludeOrphan: 起動元が動いているプロセスは、そのまま数えること' {
+			$exe = Join-Path $TestDrive 'orphanping.exe'
+			Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $exe
+			$proc = Start-Process -FilePath $exe -ArgumentList '-n 30 127.0.0.1' -PassThru -WindowStyle Hidden
+			try { Get-ProcessCountByPath -Path $exe -ExcludeOrphan | Should -Be 1 }
+			finally { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+		}
+		It '-ExcludeOrphan: 起動元が終了したプロセスは、数えないこと' {
+			$exe = Join-Path $TestDrive 'orphanping2.exe'
+			Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $exe
+			$command = '(Start-Process -FilePath ''{0}'' -ArgumentList ''-n 60 127.0.0.1'' -PassThru -WindowStyle Hidden).Id' -f $exe
+			$orphanId = [Int](& ([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) -NoProfile -Command $command)
+			try {
+				Get-ProcessCountByPath -Path $exe | Should -Be 1
+				Get-ProcessCountByPath -Path $exe -ExcludeOrphan 3>$null | Should -Be 0
+			} finally { Stop-Process -Id $orphanId -Force -ErrorAction SilentlyContinue }
+		}
 		It 'プロセス名(拡張子なし)でGet-Processを絞り、実行ファイルのパスが一致するものだけを数えること(大文字小文字は区別しない)' {
 			Mock Get-Process {
 				@(
