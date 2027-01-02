@@ -1000,14 +1000,14 @@ test('「AIとつなぐ」で、ほかの端末のAIを選ぶと、そのAIに�
 	assert.deepEqual(await readLink('#mcpLocalSetup'), { command: 'pwsh', args: ['番組/mcp_bridge.ps1'] });
 	await page.selectOption('#mcpLocalPick', 'Other');
 	assert.equal(await page.inputValue('#mcpLocalSetup input'), 'pwsh 番組/mcp_bridge.ps1');
-	// Dockerで動いているときは、ほかの端末からつなぐ欄を出さず、URLと合言葉の入った設定を出す
+	// Dockerで動いているときは、URLと合言葉の入った設定を出す。ほかの端末からつなぐ欄は、使えるようにするまで、その案内だけを出す
 	const docker = { config: config({ url: 'http://127.0.0.1:9000/mcp', headers: { Authorization: 'Bearer x' } }), command: 'claude mcp add', url: '', remotes: [] };
 	await page.click('#dlgMcp button[type="submit"]');
 	await page.route('**/api/mcp', (route) => route.fulfill({ json: { ...answer, ...docker, container: true, basic: docker } }));
 	await page.click('#btnMcp');
-	await page.waitForFunction(() => document.getElementById('mcpRemoteTitle').hidden);
-	for (const id of ['#mcpRemoteText', '#mcpRemoteSetup', '#mcpRemote']) assert.equal(await page.isVisible(id), false);
-	assert.equal(await page.isVisible('#mcpContainerNote'), true);
+	await page.waitForFunction(() => !document.getElementById('mcpContainerNote').hidden);
+	assert.equal(await page.isVisible('#mcpRemoteText'), true);
+	assert.equal(await page.isVisible('#mcpRemoteSetup'), false);
 	await page.selectOption('#mcpLocalPick', 'Other');
 	assert.match(await page.textContent('#mcpLocalSetup'), /Claude Code/);
 	assert.match(await page.inputValue('#mcpLocalSetup textarea'), /Bearer x/);
@@ -1071,6 +1071,45 @@ test('Dockerで動いているときは、使えない機能の説明を出し�
 	await page.click('#btnSave');
 	await page.waitForSelector('#viewMain:not([hidden])');
 	assert.equal(saved.values.preventSleep, value);
+	await page.context().close();
+});
+
+test('Dockerの「ほかの端末で開く」は、ログインが終わるまで状態を調べ直し、使えるようになったらURLを出すこと。途中でやめられること', async () => {
+	const page = await openPage();
+	await page.route('**/api/init', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, json: { ...await response.json(), container: true, canRemote: true } });
+	});
+	const base = { canChange: true, pending: [], devices: [], urls: [], url: '', link: '' };
+	let status = { ...base, status: 'off' };
+	const sent = [];
+	await page.route('**/api/remote', async (route) => {
+		if (route.request().method() === 'POST') {
+			sent.push(route.request().postDataJSON().enable);
+			status = { ...base, status: sent.at(-1) ? 'starting' : 'off' };
+		}
+		await route.fulfill({ json: status });
+	});
+	await page.reload();
+	await page.waitForSelector('#btnContainer:not([hidden])');
+	await page.evaluate(() => openRemote());
+	await page.waitForSelector('#dlgRemote[open]');
+	assert.match(await page.textContent('#remoteText'), /Dockerに入っています/);
+	assert.equal(await page.isVisible('#remoteLink'), false);
+	await page.click('#remoteOn');
+	await page.waitForFunction(() => /準備しています/.test(document.getElementById('remoteText').textContent));
+	assert.equal(await page.isVisible('#remoteOff'), true);
+	status = { ...base, status: 'login', link: 'https://login.tailscale.com/a/abc' };
+	await page.waitForSelector('#remoteLink:not([hidden])');
+	assert.equal(await page.getAttribute('#remoteLink', 'href'), status.link);
+	assert.equal(await page.textContent('#remoteLink'), 'Tailscaleにログインする');
+	status = { ...base, status: 'on', url: 'https://tverrec.example.ts.net/' };
+	await page.waitForSelector('#remoteUrls input');
+	assert.equal(await page.inputValue('#remoteUrls input'), status.url);
+	assert.equal(await page.isVisible('#remoteLink'), false);
+	await page.click('#remoteOff');
+	await page.waitForSelector('#remoteOn:not([hidden])');
+	assert.deepEqual(sent, [true, false]);
 	await page.context().close();
 });
 

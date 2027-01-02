@@ -10,6 +10,7 @@
   - 2つの違いを説明するWikiのページを、選ぶところから開くリンクを追加
 - AIがキーワードを調べるときに、言葉で絞り込む機能と、有効・無効の件数を追加。ダウンロードの状況には、次の開始や終わる予定までの残り時間を追加 ([#383](https://github.com/dongaba/TVerRec/issues/383))
 - Dockerで動かしているTVerRecにも、画面を開いているPCのAIアプリ(Claude、LM Studioなど)をつなげる機能を追加。画面の「AIとつなぐ」で設定 ([#382](https://github.com/dongaba/TVerRec/issues/382))
+- Dockerで動かしているTVerRecを、iPadやスマートフォン、別のPCから開ける機能を追加。イメージに[Tailscale](https://tailscale.com/)を入れたので、画面の「ほかの端末で開く」からTailscaleに1回ログインすると使える。使うことにするまでは動かない ([#384](https://github.com/dongaba/TVerRec/issues/384))
 - Dockerで動かしているときに、使えない機能と代わりの方法を見せる「Dockerでの違い」を、画面の上に追加。設定画面では、Dockerで使えない設定を変えられないようにし、理由を表示 ([#382](https://github.com/dongaba/TVerRec/issues/382))
 - キーワードごとに番組の保存先を選ぶ機能を追加。番組を選ぶ画面の「保存先を分ける」で、フォルダに「アニメ」「家族用」などの名前を付けて登録し、選んだキーワードの下で名前を選ぶ。番組は、整合性検証のあと、番組の移動で保存先に移動。番組のフォルダは自動で作成。選ばないものは、これまでどおりの場所に保存 ([#372](https://github.com/dongaba/TVerRec/issues/372))
   - ファイルに直接書く場合は、`user_setting.ps1`の`$script:namedSaveDir`に「名前=フォルダ」、キーワードの行に`to:名前`を記入

@@ -1317,8 +1317,7 @@ function Get-WebMcpState {
 		[Switch]$Remote,
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$ContainerHost = ''
 	)
-	# コンテナでは、「ほかの端末で開く」を使えない
-	$remoteState = if ($ContainerHost) { @{ url = '' } } elseif ($Remote) { Get-WebRemoteState -Remote } else { Get-WebRemoteState }
+	$remoteState = if ($Remote) { Get-WebRemoteState -Remote } else { Get-WebRemoteState }
 	# 「全部」と「基本だけ」の、それぞれの内容
 	$sets = foreach ($isBasic in $false, $true) {
 		$set = [Ordered]@{ config = '' ; command = '' ; url = '' ; remotes = @() }

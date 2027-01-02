@@ -49,6 +49,9 @@ RUN /bin/bash -c ' \
 	rm -f /tmp/powershell.tar.gz \
 	'
 
+#Tailscaleの配置(画面の「ほかの端末で開く」で使う。使うことにするまでは動かさない)
+COPY --from=tailscale/tailscale:stable /usr/local/bin/tailscale /usr/local/bin/tailscaled /usr/local/bin/
+
 #ディレクトリ準備
 RUN mkdir -m 777 \
 	/app \

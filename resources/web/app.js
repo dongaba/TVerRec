@@ -3132,22 +3132,30 @@ function showRemoteDevices({ pending, devices }) {
 		...(devices.length ? [el('p', { className: 'remote-hint', textContent: label('WebRemoteRightHint') })] : []));
 }
 
+// コンテナの中のTailscaleが、ログインなどを待っているかどうか
+const isRemoteWaiting = (data) => ['starting', 'login', 'consent', 'approval', 'failed'].includes(data.status);
+
 function showRemote(data) {
 	remote.state = data;
 	remote.key = '';
 	const isOn = data.status === 'on';
 	$('remoteTitle').textContent = label('WebRemoteOpen');
-	$('remoteText').textContent = label({ on: 'WebRemoteText', off: 'WebRemoteOff', stopped: 'WebRemoteStopped', missing: 'WebRemoteMissing' }[data.status]);
-	$('remoteLink').hidden = data.status !== 'missing';
-	$('remoteLink').href = 'https://tailscale.com/download';
-	$('remoteLink').textContent = label('WebRemoteDownload');
+	$('remoteText').textContent = label({
+		on: 'WebRemoteText', off: state.isContainer ? 'WebTailnetOff' : 'WebRemoteOff', stopped: 'WebRemoteStopped', missing: 'WebRemoteMissing',
+		starting: 'WebTailnetStarting', login: 'WebTailnetLogin', consent: 'WebTailnetConsent', approval: 'WebTailnetApproval', failed: 'WebTailnetFailed',
+	}[data.status]);
+	const isMissing = data.status === 'missing';
+	$('remoteLink').hidden = !isMissing && !data.link;
+	$('remoteLink').href = isMissing ? 'https://tailscale.com/download' : data.link || '';
+	$('remoteLink').textContent = label(isMissing ? 'WebRemoteDownload' : data.status === 'login' ? 'WebTailnetLoginOpen' : 'WebRemoteConsentOpen');
 	$('remoteNote').textContent = '';
 	const rows = isOn ? [remoteUrlRow(data.url)] : [];
 	if (data.urls.length) rows.push(el('p', { textContent: label('WebRemoteTokenText') }), ...data.urls.map(remoteUrlRow));
 	$('remoteUrls').replaceChildren(...rows);
 	if (isOn) showRemoteDevices(data); else $('remoteDevices').replaceChildren();
 	$('remoteOn').hidden = data.status !== 'off';
-	$('remoteOff').hidden = !isOn || !data.canChange;
+	// コンテナでは、ログインなどを待っている間も、やめられる
+	$('remoteOff').hidden = (!isOn && !isRemoteWaiting(data)) || !data.canChange;
 	// 目立たせるボタンは、1つだけにする
 	$('remoteClose').classList.toggle('btn-primary', data.status !== 'off');
 }
@@ -3179,8 +3187,13 @@ async function openRemote() {
 		clearInterval(remote.timer);
 		remote.timer = setInterval(async () => {
 			if (!$('dlgRemote').open) { clearInterval(remote.timer); return; }
-			if (remote.state.status !== 'on') return;
-			try { showRemoteDevices(await api('GET', '/api/remote?devices=1')); } catch (error) { /* 次の回に調べ直す */ }
+			try {
+				if (isRemoteWaiting(remote.state)) {
+					const data = await api('GET', '/api/remote');
+					// 同じ内容なら、リンクを作り直さない
+					if (isRemoteWaiting(remote.state) && (data.status !== remote.state.status || data.link !== remote.state.link)) showRemote(data);
+				} else if (remote.state.status === 'on') showRemoteDevices(await api('GET', '/api/remote?devices=1'));
+			} catch (error) { /* 次の回に調べ直す */ }
 		}, 3000);
 	} catch (error) { showMessage(error.message); }
 }
@@ -3364,8 +3377,6 @@ async function openMcp() {
 	try {
 		const data = await api('GET', '/api/mcp');
 		$('mcpLocal').hidden = !data.config;
-		// コンテナでは、ほかの端末からつなぐ機能がないので、その欄を出さない
-		for (const id of ['mcpRemoteTitle', 'mcpRemoteText', 'mcpRemote']) $(id).hidden = data.container;
 		$('mcpContainerNote').hidden = !data.container;
 		if (data.config) setMcpPick($('mcpLocalPick'), $('mcpLocalTools'), ['Claude', 'LmStudio', 'Other'], data, showMcpLocal);
 		$('mcpRemoteText').textContent = label(data.url ? 'McpRemoteText' : 'McpRemoteOff');
