@@ -37,6 +37,7 @@ function Get-WebSettingDefinition {
 			分類の名前が空のものは、分類の上に表示する基本的な設定)、LabelKeys(見出しのメッセージのキーが「項目の名前＋Header」ではない項目)、
 			TrueFalseItems(「する」「しない」から選ぶ項目)、Options(選択肢を持つ項目と、その選択肢)、CheckItems(いくつでも選べる項目と、その選択肢)、
 			Presets(入力例のボタンを持つ項目と、ボタンのラベルのキー・入力する値)、WikiPages(くわしい説明があるWikiのページ)、
+			ContainerNotes(コンテナで動いているときに、入力欄の下に出す説明のキー)、ContainerLocked(そのうち、コンテナでは使えないので、変えられなくする項目)、
 			FolderItems(フォルダを選ぶボタンを付ける項目)、SecretItems(値を伏せて表示する項目)、Days(動作停止スケジュールの曜日)。
 
 		.NOTES
@@ -145,6 +146,20 @@ function Get-WebSettingDefinition {
 			nonTVerYtdlBaseArgs         = 'youtube-dlとffmpegの設定#tverサイト以外youtube-dlの引数'
 			scheduleStop                = 'PCの起動時に始める・夜間に動かす'
 		}
+		# コンテナで動いているときに出す説明。フォルダは、自分でボリュームを足した人が変えられるように、説明だけにする
+		ContainerNotes = @{
+			downloadBaseDir          = 'WebContainerFolder'
+			downloadWorkDir          = 'WebContainerFolder'
+			saveBaseDir              = 'WebContainerFolder'
+			disableToastNotification = 'WebContainerLocked'
+			guiMinimizeWindow        = 'WebContainerLocked'
+			preventSleep             = 'WebContainerLocked'
+			windowShowStyle          = 'WebContainerLocked'
+			guiStartLoop             = 'WebContainerStartLoop'
+			updateChannel            = 'WebContainerChannel'
+			ffmpegDecodeOption       = 'WebContainerGpu'
+		}
+		ContainerLocked = @('disableToastNotification', 'guiMinimizeWindow', 'preventSleep', 'windowShowStyle', 'guiStartLoop', 'updateChannel')
 		FolderItems    = @('downloadBaseDir', 'downloadWorkDir', 'saveBaseDir')
 		SecretItems    = @('myPlatformUID', 'myPlatformToken', 'myMemberSID')
 		Days           = @('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
@@ -385,6 +400,9 @@ function Get-WebSettingSchema {
 					} else { $null }
 					options     = $options
 					presets     = @(if ($definition.Presets.ContainsKey($name)) { $definition.Presets[$name].ForEach({ @{ label = [String]$script:msg.($_.Label) ; value = $_.Value } }) })
+					# コンテナで動いているときの説明と、変えられなくするかどうか
+					note        = if ($script:webContainer -and $definition.ContainerNotes.ContainsKey($name)) { [String]$script:msg.($definition.ContainerNotes[$name]) } else { '' }
+					locked      = [Boolean]($script:webContainer -and ($name -in $definition.ContainerLocked))
 					folder      = [Boolean]($name -in $definition.FolderItems)
 					secret      = [Boolean]($name -in $definition.SecretItems)
 					placeholder = $placeholder

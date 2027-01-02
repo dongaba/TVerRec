@@ -1222,6 +1222,9 @@ function New-WebMcpBundle {
 		.PARAMETER Url
 			AI専用の窓口のURL。省略すると、このPCのClaude用のファイルを作ります。
 
+		.PARAMETER Token
+			コンテナで動いているときに、窓口の確認に使う合言葉。ほかの端末用のファイルには入れません。
+
 		.PARAMETER Basic
 			「基本だけ」でつなぐファイルにします。Urlには、/mcp/basicで終わるものを渡してください。
 
@@ -1232,6 +1235,7 @@ function New-WebMcpBundle {
 	[OutputType([Byte[]])]
 	Param (
 		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Url = '',
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Token = '',
 		[Switch]$Basic
 	)
 	# つながらないときの応答。前の版の手順と、2026-07-28版の手順では、形が違う
@@ -1269,7 +1273,7 @@ function New-WebMcpBundle {
 	$resourceDir = Join-Path $script:scriptRoot '../resources'
 	$files = [Ordered]@{
 		'manifest.json' = ConvertTo-Json -InputObject $manifest -Depth 6
-		'config.json'   = ConvertTo-Json -InputObject $(if ($Url) { @{ url = $Url } } else { Get-WebMcpLocalCommand -Basic:$Basic }) -Depth 3
+		'config.json'   = ConvertTo-Json -InputObject $(if ($Url -and $Token) { [Ordered]@{ url = $Url ; token = $Token } } elseif ($Url) { @{ url = $Url } } else { Get-WebMcpLocalCommand -Basic:$Basic }) -Depth 3
 		'offline.json'  = ConvertTo-Json -InputObject $offline -Depth 20 -Compress
 		'server.js'     = [System.IO.File]::ReadAllBytes((Join-Path $resourceDir 'mcpb/server.js'))
 		'icon.png'      = [System.IO.File]::ReadAllBytes((Join-Path $resourceDir 'img/TVerRec-Toast.png'))
@@ -1300,17 +1304,30 @@ function Get-WebMcpState {
 		.PARAMETER Remote
 			許可済みの端末から開いているとき。このPCのフォルダの場所を含むものは、返しません。
 
+		.PARAMETER ContainerHost
+			コンテナで動いているときに、画面を開いているアドレス(127.0.0.1:8765など)。PC側のポート番号は、コンテナの中からは分からないので、画面から届いたものを使います。
+			コンテナの中のコマンドは、PCのAIからは動かせないので、URLと、合言葉を入れたヘッダーを返します。
+
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			config(AIのアプリの設定ファイルに書く内容)、command(同じ内容のコマンド)、url(ほかの端末のAIに設定するURL。使えなければ空文字列)、remotes(ほかの端末のAIごとの、設定する内容)、basic(「基本だけ」のときの、config・command・url・remotes)、toolCount(操作の数。allとbasic)。
+			container(コンテナで動いているかどうか)、config(AIのアプリの設定ファイルに書く内容)、command(同じ内容のコマンド)、url(ほかの端末のAIに設定するURL。使えなければ空文字列)、remotes(ほかの端末のAIごとの、設定する内容)、basic(「基本だけ」のときの、config・command・url・remotes)、toolCount(操作の数。allとbasic)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
-	Param ([Switch]$Remote)
-	$remoteState = if ($Remote) { Get-WebRemoteState -Remote } else { Get-WebRemoteState }
+	Param (
+		[Switch]$Remote,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$ContainerHost = ''
+	)
+	# コンテナでは、「ほかの端末で開く」を使えない
+	$remoteState = if ($ContainerHost) { @{ url = '' } } elseif ($Remote) { Get-WebRemoteState -Remote } else { Get-WebRemoteState }
 	# 「全部」と「基本だけ」の、それぞれの内容
 	$sets = foreach ($isBasic in $false, $true) {
 		$set = [Ordered]@{ config = '' ; command = '' ; url = '' ; remotes = @() }
-		if (!$Remote) {
+		if ($ContainerHost) {
+			$header = 'Bearer {0}' -f $script:webToken
+			$address = 'http://{0}/mcp{1}' -f $ContainerHost, $(if ($isBasic) { '/basic' } else { '' })
+			$set.config = ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = [Ordered]@{ url = $address ; headers = @{ Authorization = $header } } } }) -Depth 5
+			$set.command = 'claude mcp add --transport http --scope user tverrec {0} --header "Authorization: {1}"' -f $address, $header
+		} elseif (!$Remote) {
 			$local = Get-WebMcpLocalCommand -Basic:$isBasic
 			$set.config = ConvertTo-Json -InputObject ([Ordered]@{ mcpServers = @{ tverrec = $local } }) -Depth 5
 			$set.command = @(@($local.command) + $local.args).ForEach({ if ($_ -match '[^\w./:\\-]') { '"{0}"' -f $_ } else { $_ } }) -join ' '
@@ -1322,6 +1339,7 @@ function Get-WebMcpState {
 		$set
 	}
 	$data = $sets[0]
+	$data.container = [Boolean]$ContainerHost
 	$data.basic = $sets[1]
 	$data.toolCount = [Ordered]@{ all = @(Get-WebMcpTool).Count ; basic = @(Get-WebMcpTool -Basic).Count }
 	return $data

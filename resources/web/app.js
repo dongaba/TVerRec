@@ -95,7 +95,7 @@ const ICONS = {
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
 	WebTabMain: 'download', WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', McpLmStudioAdd: 'external', WebVodOpen: 'history', WebNetflixLink: 'external', WebPrimeLink: 'external', WebVodFile: 'folder', WebVodSave: 'check', WebVodUndo: 'undo', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
-	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
+	btnWiki: 'book', WebWizardOpen: 'guide', WebContainerOpen: 'info', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save', WebSettingExpandAll: 'expand-all', WebSettingCollapseAll: 'collapse-all',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
@@ -526,7 +526,7 @@ async function openFolder(target) {
 	try {
 		const data = await api('POST', '/api/open', { target });
 		// このPCの画面で開けなかったときは、フォルダの場所を表示する
-		if (!data.opened) showMessage(`${label(data.error ? 'WebFolderOpenFailed' : 'WebFolderLocation')}\n${data.paths.join('\n')}`);
+		if (!data.opened) showMessage([label(data.error ? 'WebFolderOpenFailed' : 'WebFolderLocation'), ...data.paths, ...(state.isContainer ? ['', label('WebContainerFolder')] : [])].join('\n'));
 	} catch (error) { showMessage(error.message); }
 }
 
@@ -1013,6 +1013,8 @@ function buildField(item) {
 		markExpression();
 	}
 	input.dataset.setting = item.name;
+	// Dockerでは使えない項目。値は変えられないが、保存しても、いまの値のまま残る
+	if (item.locked) for (const control of [input, ...field.querySelectorAll('input')]) control.disabled = true;
 	field.append(input);
 	// 認証情報は、画面を見られても読めないように伏せる。passwordの欄にすると、ブラウザーがパスワードとして保存しようとするので、見た目だけを変える
 	if (item.secret) {
@@ -1230,6 +1232,8 @@ async function openSetting(received, returnTo = '') {
 			input.setAttribute('aria-labelledby', head.id);
 			input.setAttribute('aria-describedby', help.id);
 			const value = el('div', { className: 'item-value' }, field);
+			// Dockerで動いているときの説明
+			if (item.note) value.append(el('p', { className: 'desc setting-note', textContent: item.note }));
 			// ほかの端末で開いたときは、認証情報が印になっている。そのまま保存してよいことと、変えるときのやり方を、入力欄の下に出す
 			if (item.secret && /\*hidden-[0-9a-f]{12}\*/.test(item.value)) value.append(el('p', { className: 'desc secret-note', textContent: label('WebSecretMasked') }));
 			if (item.presets.length) {
@@ -3196,7 +3200,7 @@ function showMcpLocal(data, isBasic) {
 	$('mcpLocalSetup').replaceChildren(...{
 		Claude: () => [text('McpBundleLocal'), mcpBundle(`?for=local${isBasic ? '&tools=basic' : ''}`)],
 		LmStudio: () => [text('McpHintLmStudio'), lmStudioLink(set.config), config()],
-		Other: () => [text('McpLocalText'), config(), text('McpCommandText'), copyRow(set.command, label('McpLocalTitle'), 'McpCopy')],
+		Other: () => [text('McpLocalText'), config(), text(data.container ? 'McpContainerCommand' : 'McpCommandText'), copyRow(set.command, label('McpLocalTitle'), 'McpCopy')],
 	}[$('mcpLocalPick').value]());
 }
 
@@ -3236,6 +3240,9 @@ async function openMcp() {
 	try {
 		const data = await api('GET', '/api/mcp');
 		$('mcpLocal').hidden = !data.config;
+		// コンテナでは、ほかの端末からつなぐ機能がないので、その欄を出さない
+		for (const id of ['mcpRemoteTitle', 'mcpRemoteText', 'mcpRemote']) $(id).hidden = data.container;
+		$('mcpContainerNote').hidden = !data.container;
 		if (data.config) setMcpPick($('mcpLocalPick'), $('mcpLocalTools'), ['Claude', 'LmStudio', 'Other'], data, showMcpLocal);
 		$('mcpRemoteText').textContent = label(data.url ? 'McpRemoteText' : 'McpRemoteOff');
 		$('mcpRemoteSetup').hidden = !data.url;
@@ -3367,6 +3374,17 @@ async function answerProposal(accept) {
 	} catch (error) { $('dlgProposal').close(); showMessage(error.message); } finally { for (const button of buttons) button.disabled = false; }
 }
 
+// ---------------------------------------------------------------- Dockerでの違い
+function openContainer() {
+	const items = [
+		['WebRemoteOpen', 'WebContainerRemote'], ['btnExit', 'WebContainerExit'], ['WebPowerOff', 'WebContainerPowerOff'], ['WebContainerToastTitle', 'WebContainerToast'],
+		['WebContainerUpdateTitle', 'WebContainerUpdate'], ['WebContainerFolderTitle', 'WebContainerFolder'], ['WebContainerLogTitle', 'WebContainerLog']
+	];
+	$('containerItems').replaceChildren(...items.flatMap(([title, text]) => [el('dt', { textContent: label(title) }), el('dd', { textContent: label(text) })]));
+	$('containerItems').querySelector('dd').append(' ', wikiLink('Dockerの画面を別のPCで開く'));
+	$('dlgContainer').showModal();
+}
+
 // ---------------------------------------------------------------- 起動
 async function loadInit() {
 	const init = await api('GET', '/api/init');
@@ -3378,7 +3396,9 @@ async function loadInit() {
 	$('btnExit').hidden = !init.canExit;
 	state.canPowerOff = init.canPowerOff;
 	$('videoRemote').hidden = !init.canRemote;
-	$('btnMcp').hidden = !init.canRemote;
+	$('btnMcp').hidden = !init.canMcp;
+	state.isContainer = init.container;
+	$('btnContainer').hidden = $('wizContainer').hidden = !init.container;
 	// 合言葉で開いた端末からは、端末の許可を変えられない
 	$('connectionRemote').hidden = $('connectionAllow').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
@@ -3401,6 +3421,7 @@ function bindMain() {
 	$('powerOffCheck').addEventListener('change', () => setPowerOff($('powerOffCheck').checked));
 	$('powerOffCancel').addEventListener('click', () => setPowerOff(false));
 	$('btnMcp').addEventListener('click', openMcp);
+	$('btnContainer').addEventListener('click', openContainer);
 	$('btnConnection').addEventListener('click', openConnections);
 	for (const button of $('connectionTabs').children) button.addEventListener('click', () => showConnectionView(button.dataset.view));
 	for (const button of $('activityFilter').children) {

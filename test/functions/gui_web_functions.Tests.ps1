@@ -1054,9 +1054,32 @@ Describe 'コンテナの中で動かすとき' {
 		Set-StrictMode -Version Latest
 		(Invoke-TestWebApi -Method 'POST' -Path '/api/exit' -Body @{}).Status | Should -Be 403
 		$script:webExitRequested | Should -BeFalse
-		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeFalse
+		$init = (Invoke-TestWebApi -Path '/api/init').Data
+		$init.canExit | Should -BeFalse
+		# 「ほかの端末で開く」は使えないが、「AIとつなぐ」は使える
+		$init.canRemote | Should -BeFalse
+		$init.canMcp | Should -BeTrue
+		$init.container | Should -BeTrue
 		$script:webContainer = $false
-		(Invoke-TestWebApi -Path '/api/init').Data.canExit | Should -BeTrue
+		$init = (Invoke-TestWebApi -Path '/api/init').Data
+		$init.canExit | Should -BeTrue
+		$init.container | Should -BeFalse
+	}
+
+	It '設定画面で、コンテナでは使えない項目を変えられなくし、フォルダには説明だけを出すこと。コンテナでなければ、どちらもしないこと' {
+		Set-StrictMode -Version Latest
+		$definition = Get-WebSettingDefinition
+		# 説明を出す項目は、設定画面にある項目で、説明の文章があること。変えられなくする項目には、必ず理由を出すこと
+		foreach ($name in $definition.ContainerNotes.Keys) {
+			$name | Should -BeIn $definition.Attributes
+			$script:msg.($definition.ContainerNotes[$name]) | Should -Not -BeNullOrEmpty
+		}
+		foreach ($name in $definition.ContainerLocked) { $definition.ContainerNotes.ContainsKey($name) | Should -BeTrue -Because $name }
+		$items = (Get-WebSettingSchema).items
+		@($items.Where({ $_.locked }).ForEach({ $_.name }) | Sort-Object) | Should -Be @($definition.ContainerLocked | Sort-Object)
+		$items.Where({ $_.name -eq 'saveBaseDir' })[0].note | Should -Be $script:msg.WebContainerFolder
+		$script:webContainer = $false
+		@((Get-WebSettingSchema).items.Where({ $_.locked -or $_.note })).Count | Should -Be 0
 	}
 
 	It '合言葉を保存し、次の起動でも同じ合言葉を使うこと。壊れていれば、作り直すこと' -Skip:$IsWindows {
@@ -2324,7 +2347,7 @@ Describe '画面のファイルと、メッセージの対応' {
 		$script:pgHtml | Should -Not -Match '\sstyle='
 		$script:pgHtml | Should -Not -Match '\son\w+='
 		$external = @([RegEx]::Matches($script:pgHtml, '(?:src|href)="(https?:[^"]+)"').ForEach({ $_.Groups[1].Value }) | Sort-Object -Unique)
-		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://www.amazon.co.jp/hz/privacy-central/data-requests/preview.html', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、NetflixとAmazonの視聴履歴だけ'
+		$external | Should -Be @('https://github.com/dongaba/TVerRec/discussions', 'https://github.com/dongaba/TVerRec/issues', 'https://github.com/dongaba/TVerRec/wiki', 'https://github.com/dongaba/TVerRec/wiki/Docker%E3%82%B3%E3%83%B3%E3%83%86%E3%83%8A#docker-%E3%81%A7%E3%81%AE%E5%88%B6%E7%B4%84%E3%81%A8%E4%BB%A3%E3%82%8F%E3%82%8A%E3%81%AE%E6%96%B9%E6%B3%95', 'https://www.amazon.co.jp/hz/privacy-central/data-requests/preview.html', 'https://www.netflix.com/viewingactivity') -Because '外部へのリンクは、Wikiと、質問・不具合の報告先(GitHub)と、NetflixとAmazonの視聴履歴だけ'
 		$script:pgScript | Should -Not -Match '\beval\(|innerHTML|document\.write'
 		# TVerのページから移ってくる、受け取り用のページ
 		$connectHtml = Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/web/connect.html') -Raw -Encoding UTF8

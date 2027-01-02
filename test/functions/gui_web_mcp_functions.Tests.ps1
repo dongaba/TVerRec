@@ -523,6 +523,26 @@ Describe 'AI専用の窓口' {
 			$state.toolCount.basic | Should -Be $script:webMcpBasicTools.Count
 		}
 
+		It 'コンテナでは、画面を開いているアドレスと、合言葉の入った設定を返すこと' {
+			Set-StrictMode -Version Latest
+			$data = Get-WebMcpState -ContainerHost '127.0.0.1:9000'
+			$data.container | Should -BeTrue
+			$data.url | Should -BeNullOrEmpty
+			foreach ($item in @($data, '/mcp'), @($data.basic, '/mcp/basic')) {
+				$server = ($item[0].config | ConvertFrom-Json).mcpServers.tverrec
+				$server.url | Should -BeExactly ('http://127.0.0.1:9000{0}' -f $item[1])
+				$server.headers.Authorization | Should -BeExactly ('Bearer {0}' -f $script:webToken)
+				$item[0].command | Should -BeExactly ('claude mcp add --transport http --scope user tverrec {0} --header "Authorization: {1}"' -f $server.url, $server.headers.Authorization)
+			}
+			# Claudeのデスクトップアプリ用のファイルにも、同じURLと合言葉が入る
+			$bytes = New-WebMcpBundle -Url 'http://127.0.0.1:9000/mcp/basic' -Token $script:webToken -Basic
+			$zip = [System.IO.Compression.ZipArchive]::new([System.IO.MemoryStream]::new([Byte[]]$bytes))
+			try { $config = [System.IO.StreamReader]::new($zip.GetEntry('config.json').Open()).ReadToEnd() | ConvertFrom-Json }
+			finally { $zip.Dispose() }
+			$config.url | Should -BeExactly 'http://127.0.0.1:9000/mcp/basic'
+			$config.token | Should -BeExactly $script:webToken
+		}
+
 		It 'ほかの端末から開けるようにしていなければ、ほかの端末のClaude用の配布ファイルは作らず、理由を返すこと' {
 			Mock Get-WebRemoteState { @{ url = '' } }
 			Mock Test-WebRequestAuthorized { $true }

@@ -25,9 +25,11 @@ services:
       - work:/mnt/Work
       - save:/mnt/Save
       - container-data:/app/TVerRec/container-data
+      - log:/app/TVerRec/log
 
 volumes:
   temp:
   work:
   save:
   container-data:
+  log:

@@ -575,18 +575,23 @@ function Invoke-WebRequestHandler {
 		}
 		'GET /api/mcp' {
 			# このPCのフォルダの場所を含むので、設定に書いた名前(合言葉)で開いた端末には返さない
-			if ($script:webContainer -or ($isRemote -and !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
-			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote))
+			if ($isRemote -and ($script:webContainer -or !$Request.Peer)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			return (New-WebJsonResponse -Data (Get-WebMcpState -Remote:$isRemote -ContainerHost $(if ($script:webContainer) { [String]$Request.Host } else { '' })))
 		}
 		'GET /api/mcp/bundle' {
 			# Claudeのデスクトップアプリ用の配布ファイル。このPCで使うものには、フォルダの場所が入るので、ほかの端末には渡さない
 			$isLocal = [String]$Request.Query['for'] -ceq 'local'
-			if ($script:webContainer -or ($isRemote -and (!$Request.Peer -or $isLocal))) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
+			if ($isRemote -and ($script:webContainer -or !$Request.Peer -or $isLocal)) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'remote' }) }
 			$isBasic = [String]$Request.Query['tools'] -ceq 'basic'
-			$state = if ($isLocal) { $null } else { Get-WebMcpState -Remote:$isRemote }
-			$url = if ($isLocal) { '' } elseif ($isBasic) { [String]$state.basic.url } else { [String]$state.url }
-			if (!$isLocal -and !$url) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.McpRemoteOff }) }
-			return (New-WebResponse -ContentType 'application/octet-stream' -Headers @{ 'Content-Disposition' = 'attachment; filename="TVerRec.mcpb"' } -Bytes (New-WebMcpBundle -Url $url -Basic:$isBasic))
+			# コンテナの中のコマンドは、PCのClaudeからは動かせないので、画面を開いているアドレスと、合言葉を入れる
+			if ($script:webContainer) { $bundle = New-WebMcpBundle -Url ('http://{0}/mcp{1}' -f $Request.Host, $(if ($isBasic) { '/basic' } else { '' })) -Token $script:webToken -Basic:$isBasic }
+			else {
+				$state = if ($isLocal) { $null } else { Get-WebMcpState -Remote:$isRemote }
+				$url = if ($isLocal) { '' } elseif ($isBasic) { [String]$state.basic.url } else { [String]$state.url }
+				if (!$isLocal -and !$url) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.McpRemoteOff }) }
+				$bundle = New-WebMcpBundle -Url $url -Basic:$isBasic
+			}
+			return (New-WebResponse -ContentType 'application/octet-stream' -Headers @{ 'Content-Disposition' = 'attachment; filename="TVerRec.mcpb"' } -Bytes $bundle)
 		}
 		'GET /api/proposals' { return (New-WebJsonResponse -Data @{ items = $script:webProposals.ToArray() ; trashDays = (Get-WebTrashDay) }) }
 		'POST /api/proposals' {

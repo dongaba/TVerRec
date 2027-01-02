@@ -69,12 +69,14 @@ services:
       - work:/mnt/Work
       - save:/mnt/Save
       - container-data:/app/TVerRec/container-data
+      - log:/app/TVerRec/log
 
 volumes:
   temp:
   work:
   save:
   container-data:
+  log:
 ```
 
 ### 2. 起動する
@@ -102,6 +104,8 @@ NASやサーバーなど、ブラウザーのない機器で動かしている�
 ssh -L 8765:127.0.0.1:8765 ユーザー名@NASのアドレス
 ```
 
+くわしい手順は、[Dockerの画面を別のPCで開く](https://github.com/dongaba/TVerRec/wiki/Docker%E3%81%AE%E7%94%BB%E9%9D%A2%E3%82%92%E5%88%A5%E3%81%AEPC%E3%81%A7%E9%96%8B%E3%81%8F)を参照してください。
+
 ### 4. ダウンロードする番組を選ぶ
 
 最初は、番組が1つも選ばれていません。このため、ログに「キーワードが1つも設定されていません」と出て、1分ごとにやり直します。
@@ -115,6 +119,8 @@ ssh -L 8765:127.0.0.1:8765 ユーザー名@NASのアドレス
 - 設定は「設定」ボタンで変えられます。`/mnt/`で始まる3つのフォルダは変えずに、`docker-compose.yaml`の`volumes:`で変えてください。
 - 設定や番組の変更は、次の回から使われます。
 - 「終了」ボタンはありません。止めるときは`docker compose stop`を使います。
+- 「AIとつなぐ」で、画面を開いているPCのClaudeなどから、番組を探したり、状況を調べたりできます(4.0.3以降)。
+- Dockerで使えない機能と代わりの方法は、画面の上の「Dockerでの違い」で見られます(4.0.3以降)。
 
 ## 番組をいつものフォルダに保存する
 
@@ -136,6 +142,7 @@ sudo chown 1000:1000 /volume1/video/TVer
 | `/mnt/Work` | 検証と整理を待っている番組 |
 | `/mnt/Save` | 完成した番組 |
 | `/app/TVerRec/container-data` | 設定、キーワード、ダウンロード履歴。フォルダには置き換えず、ボリュームのまま使ってください |
+| `/app/TVerRec/log` | 実行ログのファイルと、ほかの端末やAIの操作の記録 |
 
 ## 環境変数
 
@@ -157,7 +164,7 @@ sudo chown 1000:1000 /volume1/video/TVer
 | 新しい版にする | `docker compose pull`の後に`docker compose up -d` |
 
 - 止めると、ダウンロード中の番組は途中で終わります。次に動かしたときに、もう一度ダウンロードします。
-- 更新しても、番組、設定、ダウンロード履歴は残ります。
+- 更新しても、番組、設定、ダウンロード履歴は残ります。実行ログのファイルも残すには、前に作った`docker-compose.yaml`に、`log`の2行(`- log:/app/TVerRec/log`と、いちばん下の`log:`)を足してください。
 - `docker compose down -v`は、設定と履歴、ボリュームに保存した番組をすべて消すので、使わないでください。
 
 以前から使っている`docker-compose.yaml`は、そのままでもダウンロードを続けます。画面を使うには、上の例の`ports:`の2行を足してください。
