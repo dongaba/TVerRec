@@ -1,5 +1,11 @@
 # Change Log
 
+## [4.0.3](https://github.com/dongaba/TVerRec/releases/tag/v4.0.3)
+
+### 4.0.3 Changed
+
+- キーワードが1つも設定されていないときの文を変更。ループ実行を自動で始めるとき(Dockerなど)は、終わらずに1分ごとにやり直すので、「終了します」を削除。直し方は、画面の「キーワードファイル」ボタンで番組を選ぶ方法を先に案内
+
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 
 ### 4.0.2 Added

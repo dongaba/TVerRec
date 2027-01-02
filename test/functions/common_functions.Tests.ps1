@@ -1494,6 +1494,15 @@ Describe '直し方つきのエラー' {
 			foreach ($lang in $langs.PSObject.Properties) { $lang.Value.$key | Should -Not -BeNullOrEmpty -Because ('{0} {1}' -f $lang.Name, $key) }
 		}
 	}
+	It 'キーワードがないときの直し方に、画面のボタンと同じ名前が書かれていること' {
+		$langs = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../resources/lang/messages.json') -Raw | ConvertFrom-Json
+		foreach ($lang in $langs.PSObject.Properties) {
+			$label = $lang.Value.btnKeywordOpen -replace '^\S+\s+', ''
+			$lang.Value.FixKeywordListEmpty | Should -Match ([Regex]::Escape($label)) -Because $lang.Name
+			# 自動で始めたループ実行は、終わらずにやり直すので、終わるとは書かない
+			$lang.Value.KeywordListEmpty | Should -Not -Match '終了|Stopping' -Because $lang.Name
+		}
+	}
 }
 
 Describe 'Move-TempFileOver' {
