@@ -18,7 +18,7 @@ Describe 'ダウンロードリストの保存先' {
 		Mock Unlock-File {}
 		$script:listFilePath = Join-Path $TestDrive ('{0}.csv' -f [Guid]::NewGuid().ToString('N'))
 		$script:listLockFilePath = Join-Path $TestDrive 'dest_list.lock'
-		$script:namedSaveDir = 'アニメ=/save/anime'
+		$script:namedSaveDir = 'アニメ={0}anime' -f $(if ($IsWindows) { 'C:\' } else { '/' })
 	}
 	AfterAll { $script:namedSaveDir = '' }
 	It '保存先の列がないリストに、番組を残したまま列を足すこと' {

@@ -336,7 +336,7 @@ Describe 'Add-EpisodeFromKeyword' {
 		@{ Case = '番組が先' ; Lines = @('series/a to:細かい', 'b to:広い') ; Expected = 'ep1=細かい,ep2=細かい,ep3=広い' }
 		@{ Case = '登録のない名前' ; Lines = @('series/a to:ない', 'b to:広い') ; Expected = 'ep3=広い' }
 	) {
-		$script:namedSaveDir = '広い=/save/wide;細かい=/save/narrow'
+		$script:namedSaveDir = '広い={0}wide;細かい={0}narrow' -f $(if ($IsWindows) { 'C:\' } else { '/' })
 		$destinations = @{}
 		try { Add-EpisodeFromKeyword -Keyword $Lines -EpisodeID $script:akIDs -KeywordMap $script:akMap -DestinationMap $destinations -MatchFunction 'Invoke-HistoryMatchCheck' -ToastGroup 'Bulk' 3>$null | Out-Null }
 		finally { $script:namedSaveDir = '' }

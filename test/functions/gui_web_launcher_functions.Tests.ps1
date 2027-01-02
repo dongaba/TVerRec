@@ -12,7 +12,7 @@ Describe 'TVerRecを起動するアイコン' {
 	BeforeEach {
 		# シェルやショートカットで特別な意味を持つ文字を、フォルダの名前に入れる
 		$script:launcherRoot = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
-		$script:launcherApp = Join-Path $script:launcherRoot $(if ($IsWindows) { "録画 it's 100% `$x" } else { "録画 it's 100% `$x \n `"q`" ``" })
+		$script:launcherApp = Join-Path $script:launcherRoot $(if ($IsWindows) { "rec it's 100% `$x" } else { "録画 it's 100% `$x \n `"q`" ``" })
 		foreach ($name in 'src', 'win', 'unix', 'resources/img') { [System.IO.Directory]::CreateDirectory((Join-Path $script:launcherApp $name)) | Out-Null }
 		foreach ($name in 'TVerRec-Icon.icns', 'TVerRec-Icon.ico', 'TVerRec-Icon.png') { [System.IO.File]::Copy((Join-Path $script:repoRoot "resources/img/$name"), (Join-Path $script:launcherApp "resources/img/$name")) }
 		foreach ($name in 'win/TVerRec.cmd', 'unix/TVerRec.command', 'unix/TVerRec.sh') { [System.IO.File]::WriteAllText((Join-Path $script:launcherApp $name), "#!/bin/bash`necho started`n") }
@@ -48,6 +48,18 @@ Describe 'TVerRecを起動するアイコン' {
 		$shortcut.TargetPath.EndsWith(('\{0}\win\TVerRec.cmd' -f $appName)) | Should -BeTrue -Because $shortcut.TargetPath
 		$shortcut.WorkingDirectory.EndsWith(('\{0}\win' -f $appName)) | Should -BeTrue -Because $shortcut.WorkingDirectory
 		$shortcut.IconLocation.EndsWith(('\{0}\resources\img\TVerRec-Icon.ico,0' -f $appName)) | Should -BeTrue -Because $shortcut.IconLocation
+	}
+
+	It 'Windowsの言語の設定で使えない文字がフォルダの名前にあれば、開けないショートカットを作らず、理由を返すこと' -Skip:(!$IsWindows) {
+		$appDir = Join-Path $script:launcherRoot '録画'
+		[System.IO.Directory]::CreateDirectory((Join-Path $appDir 'src')) | Out-Null
+		$script:scriptRoot = Join-Path $appDir 'src'
+		# 日本語のWindowsでは作れて、英語のWindowsでは作れない
+		$result = New-WebLauncher
+		if ($result) {
+			$result | Should -BeExactly ($script:msg.WebLauncherFailed -f ($script:msg.WebLauncherBadPath -f $appDir))
+			Test-Path -LiteralPath $script:launcherPath | Should -BeFalse
+		} else { (New-Object -ComObject 'WScript.Shell').CreateShortcut($script:launcherPath).TargetPath.EndsWith('\録画\win\TVerRec.cmd') | Should -BeTrue }
 	}
 
 	It 'macOSでは、TVerRec.commandを開くアプリを作り、起動ファイルがなければ、作り直し方を表示すること' -Skip:([Boolean]$IsWindows) {

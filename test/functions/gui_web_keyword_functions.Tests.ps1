@@ -190,10 +190,11 @@ Describe 'ブラウザー版GUIのキーワード' {
 
 	Context '保存先' {
 		It '登録した保存先と、キーワードごとに選んだ保存先を返すこと' {
-			$script:namedSaveDir = 'アニメ=/save/anime;家族用=/save/家族 用;壊れた行'
+			$root = if ($IsWindows) { 'C:/' } else { '/' }
+			$script:namedSaveDir = 'アニメ={0}save/anime;家族用={0}save/家族 用;壊れた行' -f $root
 			Set-TestKeywordFile "tag/anime to:アニメ`t#アニメ`n#series/sr1 to:家族用`t#番組1`nmypage/favorite to:家族用`n"
 			$data = Get-WebKeyword
-			@($data.saveDirs.ForEach({ '{0}={1}' -f $_.name, $_.path })) | Should -Be @('アニメ=/save/anime', '家族用=/save/家族 用')
+			@($data.saveDirs.ForEach({ '{0}={1}' -f $_.name, $_.path })) | Should -Be @("アニメ=${root}save/anime", "家族用=${root}save/家族 用")
 			@($data.groups.items | ForEach-Object { $_ }).Where({ $_.keyword -eq 'tag/anime' }).to | Should -BeExactly 'アニメ'
 			$data.others[0].to | Should -BeExactly '家族用'
 			$data.favorite.to | Should -BeExactly '家族用'
