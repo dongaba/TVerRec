@@ -29,6 +29,7 @@
 
 - 長い番組名で、最後の全角のかっこ(「（前編）」「（後編）」など)の中だけが違うと、同じファイル名になる問題を修正。v4.0.2の修正では、半角のかっこだけに対応していた ([#380](https://github.com/dongaba/TVerRec/issues/380))
 - 長い番組名を切り詰めた結果、履歴にある別の番組と同じファイル名になるときに、ファイル名の最後にエピソードIDを付けて、上書きを防ぐように変更。ほかの番組のファイル名は変わらない ([#381](https://github.com/dongaba/TVerRec/issues/381))
+- Tailscaleでの自分のPCの名前が変わると、「ほかの端末で開く」に、開けない前のURLが出たままになる問題を修正。名前が変わったことを知らせ、ボタンを押すと、新しい名前で開けるように変更 ([#385](https://github.com/dongaba/TVerRec/issues/385))
 
 ## [4.0.2](https://github.com/dongaba/TVerRec/releases/tag/v4.0.2)
 

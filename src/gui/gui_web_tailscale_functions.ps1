@@ -466,6 +466,7 @@ function Get-WebTailscaleServe {
 		.OUTPUTS
 			[Hashtable]
 			ポート番号(文字列)をキーにして、中継先のURL(TVerRecの中継だけに使っているとき)か、空文字列(ほかの用途に使っているとき)。
+			「名前:ポート番号」をキーにしたものも、同じように返す。TailscaleでのこのPCの名前を変えると、設定は前の名前のまま残り、新しい名前では開けないため、開けるかどうかは、こちらで確かめる。
 			調べられなければ$null。
 	#>
 	[OutputType([Hashtable])]
@@ -476,16 +477,62 @@ function Get-WebTailscaleServe {
 	if ($data['TCP'] -is [System.Collections.IDictionary]) { foreach ($port in $data['TCP'].Keys) { $ports[[String]$port] = '' } }
 	if ($data['Web'] -isnot [System.Collections.IDictionary]) { return $ports }
 	foreach ($name in $data['Web'].Keys) {
-		$port = ([String]$name).Split(':')[-1]
+		$key = ([String]$name).ToLowerInvariant()
 		$handlers = $data['Web'][$name]['Handlers']
-		$ports[$port] = ''
+		$ports[$key] = ''
 		if (($handlers -isnot [System.Collections.IDictionary]) -or ($handlers.Count -ne 1) -or !$handlers.Contains('/')) { continue }
 		# インターネットに公開しているもの(tailscale funnel)は、使わない
 		if (($data['AllowFunnel'] -is [System.Collections.IDictionary]) -and $data['AllowFunnel'][$name]) { continue }
 		$proxy = [String]$handlers['/']['Proxy']
-		if ($proxy -match ('\Ahttp://(127\.0\.0\.1|localhost):{0}(/|\z)' -f $script:webRemotePort)) { $ports[$port] = $proxy }
+		if ($proxy -match ('\Ahttp://(127\.0\.0\.1|localhost):{0}(/|\z)' -f $script:webRemotePort)) { $ports[$key] = $proxy }
+	}
+	# 同じポートを複数の名前で使っているときは、すべてTVerRecの中継なら、TVerRecの中継とする
+	foreach ($group in @($ports.Keys.Where({ $_.Contains(':') }) | Group-Object -Property { $_.Split(':')[-1] })) {
+		$proxies = @($group.Group.ForEach({ $ports[$_] }))
+		$ports[$group.Name] = if ($proxies -contains '') { '' } else { $proxies[0] }
 	}
 	return $ports
+}
+
+#----------------------------------------------------------------------
+# このPCの名前
+#----------------------------------------------------------------------
+function Get-WebTailscaleName {
+	<#
+		.SYNOPSIS
+			Tailscaleの状態から、このPCの名前(mini.example.ts.netの形)を取り出します。
+
+		.PARAMETER Status
+			tailscale status --jsonの内容。調べられなかったときは$null。
+
+		.OUTPUTS
+			[String]
+			小文字にそろえた名前。なければ、空文字列。
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()]$Status)
+	if (($null -eq $Status) -or ($Status['Self'] -isnot [System.Collections.IDictionary])) { return '' }
+	return ([String]$Status['Self']['DNSName']).TrimEnd('.').ToLowerInvariant()
+}
+
+#----------------------------------------------------------------------
+# 中継の設定を調べるときのキー
+#----------------------------------------------------------------------
+function Get-WebRemoteServeKey {
+	<#
+		.SYNOPSIS
+			ほかの端末が使う名前を、Get-WebTailscaleServeの「名前:ポート番号」のキーにします。
+
+		.PARAMETER HostName
+			ほかの端末が使う名前。443のときは、ポート番号を省いてある。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$HostName)
+	if ($HostName -match ':\d+\z') { return $HostName }
+	return ('{0}:443' -f $HostName)
 }
 
 #----------------------------------------------------------------------
@@ -501,9 +548,10 @@ function Get-WebRemoteState {
 
 		.OUTPUTS
 			[Hashtable]
-			status(missing: Tailscaleが入っていない、stopped: Tailscaleが動いていない、off: まだ使えるようにしていない、on: 使える。
+			status(missing: Tailscaleが入っていない、stopped: Tailscaleが動いていない、off: まだ使えるようにしていない、on: 使える、
+			renamed: 使えるようにしたあとで、TailscaleでのこのPCの名前が変わり、今までのURLでは開けない。
 			コンテナでは、starting: 準備している、login: ログインが必要、consent: HTTPSの許可が必要、approval: 管理者の承認が必要、failed: 設定できない、もある)、
-			link(ログインか許可のために開くURL)、url(ほかの端末で開くURL)、urls(設定に書いた名前で開く、合言葉付きのURL)、canChange、pending、devices。
+			link(ログインか許可のために開くURL)、url(ほかの端末で開くURL)、oldUrl(renamedのときの、今までのURL)、urls(設定に書いた名前で開く、合言葉付きのURL)、canChange、pending、devices。
 	#>
 	[OutputType([Hashtable])]
 	Param ([Switch]$Remote)
@@ -530,10 +578,16 @@ function Get-WebRemoteState {
 		if (($null -eq $tailscale) -or ([String]$tailscale['BackendState'] -ne 'Running')) { $state.status = 'stopped' }
 		elseif ($savedHost -and ($null -ne $script:webRemoteRelay)) {
 			$ports = Get-WebTailscaleServe
-			$port = if ($savedHost -match ':(\d+)\z') { $Matches[1] } else { '443' }
-			if (($null -ne $ports) -and ([String]$ports[$port] -ceq (Get-WebRemoteTarget))) {
-				$state.status = 'on'
-				$state.url = 'https://{0}/' -f $savedHost
+			$name = Get-WebTailscaleName -Status $tailscale
+			if (($null -ne $ports) -and ([String]$ports[(Get-WebRemoteServeKey -HostName $savedHost)] -ceq (Get-WebRemoteTarget))) {
+				# 名前が変わっても、Tailscaleの設定は前の名前のまま残る。前の名前では開けないので、使えるとは表示しない
+				if ($name -and (($savedHost -replace ':\d+\z') -cne $name)) {
+					$state.status = 'renamed'
+					$state.oldUrl = 'https://{0}/' -f $savedHost
+				} else {
+					$state.status = 'on'
+					$state.url = 'https://{0}/' -f $savedHost
+				}
 			}
 		}
 	}
@@ -576,7 +630,7 @@ function Enable-WebRemote {
 	[OutputType([Hashtable])]
 	Param ()
 	$tailscale = Get-WebTailscaleData -Arguments 'status', '--json', '--peers=false'
-	$name = if (($null -ne $tailscale) -and ($tailscale['Self'] -is [System.Collections.IDictionary])) { ([String]$tailscale['Self']['DNSName']).TrimEnd('.').ToLowerInvariant() } else { '' }
+	$name = Get-WebTailscaleName -Status $tailscale
 	if (!$name -or ([String]$tailscale['BackendState'] -ne 'Running')) { return @{ error = [String]$script:msg.WebRemoteStopped } }
 	$ports = Get-WebTailscaleServe
 	if ($null -eq $ports) { return @{ error = ($script:msg.WebRemoteFailed -f 'tailscale serve status') } }
@@ -597,7 +651,7 @@ function Enable-WebRemote {
 		$linkPattern = 'https://login\.tailscale\.com/\S+'
 		$served = Invoke-WebTailscale -Arguments 'serve', '--bg', ('--https={0}' -f $port), (Get-WebRemoteTarget) -TimeoutSec 20 -StopPattern $linkPattern
 		$ports = Get-WebTailscaleServe
-		if (($null -ne $ports) -and ([String]$ports[$port] -ceq (Get-WebRemoteTarget))) { return @{} }
+		if (($null -ne $ports) -and ([String]$ports[('{0}:{1}' -f $name, $port)] -ceq (Get-WebRemoteTarget))) { return @{} }
 		if ($served.Text -match $linkPattern) { $result = @{ error = [String]$script:msg.WebRemoteConsent ; link = $Matches[0] } }
 		else { $result = @{ error = ($script:msg.WebRemoteFailed -f $served.Text.Replace($script:webRemoteSaved.Secret, '…')) } }
 	}
@@ -624,12 +678,13 @@ function Disable-WebRemote {
 	[OutputType([Hashtable])]
 	Param ()
 	$port = if ([String]$script:webRemoteSaved.Host -match ':(\d+)\z') { $Matches[1] } else { '443' }
+	$key = Get-WebRemoteServeKey -HostName ([String]$script:webRemoteSaved.Host)
 	$target = Get-WebRemoteTarget
 	$ports = Get-WebTailscaleServe
-	if (($null -ne $ports) -and ([String]$ports[$port] -ceq $target)) {
+	if (($null -ne $ports) -and ([String]$ports[$key] -ceq $target)) {
 		$served = Invoke-WebTailscale -Arguments 'serve', ('--https={0}' -f $port), 'off' -TimeoutSec 10
 		$ports = Get-WebTailscaleServe
-		if (($null -eq $ports) -or ([String]$ports[$port] -ceq $target)) { return @{ error = ($script:msg.WebRemoteFailed -f $served.Text.Replace($script:webRemoteSaved.Secret, '…')) } }
+		if (($null -eq $ports) -or ([String]$ports[$key] -ceq $target)) { return @{ error = ($script:msg.WebRemoteFailed -f $served.Text.Replace($script:webRemoteSaved.Secret, '…')) } }
 	}
 	$script:webRemoteSaved.Host = ''
 	Save-WebRemoteSaved | Out-Null
@@ -863,10 +918,9 @@ function Update-WebTailnet {
 			Stop-WebTailnetProcess -Process $tailnet.Login
 			$tailnet.Login = $null
 			$savedHost = [String]$script:webRemoteSaved.Host
-			$port = if ($savedHost -match ':(\d+)\z') { $Matches[1] } else { '443' }
-			$name = if ($data['Self'] -is [System.Collections.IDictionary]) { ([String]$data['Self']['DNSName']).TrimEnd('.').ToLowerInvariant() } else { '' }
+			$name = Get-WebTailscaleName -Status $data
 			$ports = Get-WebTailscaleServe
-			$isReady = $savedHost -and (($savedHost -replace ':\d+\z') -ceq $name) -and ($null -ne $script:webRemoteRelay) -and ($null -ne $ports) -and ([String]$ports[$port] -ceq (Get-WebRemoteTarget))
+			$isReady = $savedHost -and (($savedHost -replace ':\d+\z') -ceq $name) -and ($null -ne $script:webRemoteRelay) -and ($null -ne $ports) -and ([String]$ports[(Get-WebRemoteServeKey -HostName $savedHost)] -ceq (Get-WebRemoteTarget))
 			$result = if ($isReady) { @{} } else { Enable-WebRemote }
 			if (!$result['error']) { Set-WebTailnetStatus -Status 'on' -Wait 300 }
 			elseif ($result['link']) { Set-WebTailnetStatus -Status 'consent' -Link $result['link'] -Wait 15 }
