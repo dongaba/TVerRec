@@ -46,6 +46,7 @@ function Get-YtdlCommonArgument {
 		[Parameter(Mandatory = $true)][String]$TempDir
 	)
 	$ytdlCommonArgs = @(
+		'--ignore-config'	# * 利用者がyt-dlpだけで使うための設定ファイル(~/.config/yt-dlp/configなど)を読むと、保存先や動きが変わるため、読まない
 		$BaseArgs
 		('--concurrent-fragments {0}' -f $script:parallelDownloadNumPerFile)
 		('--add-header {0}' -f $script:ytdlHttpHeader)
@@ -96,6 +97,42 @@ function Format-YtdlDirPath {
 	Param ([AllowEmptyString()][String]$Path)
 	if ($IsWindows -and ($Path.Length -gt 0) -and ($Path[-1] -eq ':')) { return ('{0}\\' -f $Path) }
 	return $Path
+}
+
+#----------------------------------------------------------------------
+# youtube-dlの--execで実行するPowerShellの命令に書く文字列の整形
+#----------------------------------------------------------------------
+function ConvertTo-YtdlExecLiteral {
+	<#
+		.SYNOPSIS
+			ファイルやフォルダの名前を、youtube-dlの--execで実行するPowerShellの命令に書ける文字列にします。
+
+		.DESCRIPTION
+			命令は、youtube-dl、シェル(Windowsはcmd、macOS・Linuxはsh)、PowerShellの順に解釈されるため、それぞれで特別な意味を持つ文字をそのまま渡せるようにします。
+			- PowerShell: 引用符(「'」と、PowerShellが引用符とみなす曲がった引用符)を二重にする
+			- youtube-dl: 「%(」や「%d」と「{}」は、番組の情報に置き換えられるため、文字列を分けて「+」でつなぐ
+			- cmd: 「%名前%」は、環境変数に置き換えられるため、同じく「%」の後で分ける
+			- sh: 「$」「`」「\」の前に「\」を付ける
+
+		.PARAMETER Text
+			ファイルやフォルダの名前を指定します。
+
+		.OUTPUTS
+			[String]
+			引用符で囲んだ文字列。分けてつないだときは、かっこで囲みます。
+
+		.EXAMPLE
+			ConvertTo-YtdlExecLiteral -Text '視聴率20%(関東).mp4'
+
+			('視聴率20%'+'(関東).mp4')
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
+	$literal = "'{0}'" -f [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Text)
+	$splitLiteral = $literal.Replace('%', "%'+'").Replace('{}', "{'+'}")
+	if ($splitLiteral -cne $literal) { $literal = '({0})' -f $splitLiteral }
+	if (!$IsWindows) { $literal = $literal -creplace '([\\$`])', '\$1' }
+	return $literal
 }
 
 #----------------------------------------------------------------------
@@ -342,18 +379,18 @@ function Invoke-Ytdl {
 	$fileDir = Resolve-ExistingPath -Path $VideoInfo.fileDir
 	# 既存の同名ファイルも、分解形式(NFD)で保存されていれば実在する名前で削除する(削除できないと、リネームが「すでに存在します」で失敗する)
 	$filePath = Resolve-ExistingPath -Path $VideoInfo.filePath
-	$saveDir = ('home:{0}' -f $fileDir)
+	$saveDir = ('home:{0}' -f (Format-YtdlDirPath -Path $fileDir))
 
 	$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs $script:ytdlBaseArgs -SaveDir $saveDir -TempDir $tmpDir)
 	if ($script:videoContainerFormat -eq 'mp4') { $ytdlArgs += Get-YtdlMp4Argument -Title $VideoInfo.fileTitle }
 	# * 同じ種類の指定は、後ろのものが優先されるため、Get-YtdlMp4Argumentより後に付ける
 	$ytdlArgs += Get-YtdlSubtitleFileArgument -SaveDir $fileDir -FileName $VideoInfo.fileName
 
-	$pwshRemoveIfExists = 'Remove-Item -LiteralPath ''{0}'' -Force -ErrorAction SilentlyContinue' -f $filePath.Replace("'", "''")
-	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir.Replace("'", "''"), $VideoInfo.episodeID, $script:videoContainerFormat)
+	$pwshRemoveIfExists = 'Remove-Item -LiteralPath {0} -Force -ErrorAction SilentlyContinue' -f (ConvertTo-YtdlExecLiteral -Text $filePath)
+	$ytdlTempOutFile = ('{0}/{1}.{2}' -f $fileDir, $VideoInfo.episodeID, $script:videoContainerFormat)
 	# リネーム失敗を握りつぶさず、エラー内容をyoutube-dlの標準エラー出力(ログ)に残す。$記号はシェルに展開されるため使わない
-	$pwshRenameFile = 'Rename-Item -LiteralPath ''{0}'' -NewName ''{1}'' -Force -ErrorAction Continue' -f $ytdlTempOutFile, $VideoInfo.fileName.Replace("'", "''")
-	$ytdlExecArg = 'pwsh -Command \"{0} ; {1}\"' -f $pwshRemoveIfExists, $pwshRenameFile
+	$pwshRenameFile = 'Rename-Item -LiteralPath {0} -NewName {1} -Force -ErrorAction Continue' -f (ConvertTo-YtdlExecLiteral -Text $ytdlTempOutFile), (ConvertTo-YtdlExecLiteral -Text $VideoInfo.fileName)
+	$ytdlExecArg = 'pwsh -NoProfile -Command \"{0} ; {1}\"' -f $pwshRemoveIfExists, $pwshRenameFile
 	$ytdlArgs += ('--exec "after_video:{0}"' -f $ytdlExecArg)
 	$ytdlArgs += $script:ytdlOption, $VideoInfo.episodePageURL, ('--output "{0}.{1}"' -f $VideoInfo.episodeID, $script:videoContainerFormat)
 
@@ -633,7 +670,7 @@ function Wait-DownloadCompletion () {
 
 		.DESCRIPTION
 			youtube-dlプロセスが終了するまで待機します。
-			1分ごとにプロセス数を確認し、すべてのプロセスが終了するまで待機します。
+			10秒ごとにプロセス数を確認し、すべてのプロセスが終了するまで待機します。
 			確認のたびと、すべてのプロセスが終了したあとに、タイムアウト監視ジョブが出した警告を表示します。
 
 		.OUTPUTS
@@ -643,7 +680,7 @@ function Wait-DownloadCompletion () {
 		.NOTES
 			この関数は以下の処理を行います：
 			1. 現在のyoutube-dlプロセス数を取得
-			2. プロセス数が0になるまで1分ごとに確認
+			2. プロセス数が0になるまで10秒ごとに確認
 			3. プロセス数をコンソールに表示
 			4. タイムアウト監視ジョブが出した警告を表示(確認のたびと、すべてのプロセスが終了したあと)
 	#>
@@ -658,7 +695,7 @@ function Wait-DownloadCompletion () {
 	while ($ytdlCount -ne 0) {
 		# Write-Information ($script:msg.NumDownloadProc -f (Get-Date), ($ytdlCount + $ffmpegCount))
 		Write-Information ($script:msg.NumDownloadProc -f (Get-Date), $ytdlCount)
-		Start-Sleep -Seconds 60
+		Start-Sleep -Seconds 10
 		# タイムアウトで強制終了したものがあれば、その警告を表示
 		Receive-YtdlMonitorJob
 		$ytdlCount = [Int](Get-YtdlProcessCount)
@@ -681,7 +718,7 @@ function Wait-YtdlProcess {
 
 		.DESCRIPTION
 			youtube-dlプロセスの数を監視し、指定された並列ダウンロード数以下になるまで
-			待機します。定期的にプロセス数を表示しながら、10秒間隔でチェックします。
+			待機します。定期的にプロセス数を表示しながら、5秒間隔でチェックします。
 			チェックのたびに、タイムアウト監視ジョブが出した警告を表示します。
 
 		.PARAMETER ParallelDownloadFileNum
@@ -695,7 +732,7 @@ function Wait-YtdlProcess {
 			1. youtube-dlプロセスの数を取得
 			2. 指定された数以下になるまで待機
 			3. プロセス数を表示
-			4. 10秒間隔でチェックを繰り返す
+			4. 5秒間隔でチェックを繰り返す
 			5. チェックのたびに、タイムアウト監視ジョブが出した警告を表示
 	#>
 	[OutputType([Void])]
@@ -712,7 +749,7 @@ function Wait-YtdlProcess {
 		Write-Output ($script:msg.WaitingNumDownloadProc -f $ParallelDownloadFileNum)
 		# Write-Information ($script:msg.NumDownloadProc -f (Get-Date), ($ytdlCount + $ffmpegCount))
 		Write-Information ($script:msg.NumDownloadProc -f (Get-Date), $ytdlCount)
-		Start-Sleep -Seconds 10
+		Start-Sleep -Seconds 5
 	}
 	Remove-Variable -Name parallelDownloadFileNum, ytdlCount -ErrorAction SilentlyContinue
 }

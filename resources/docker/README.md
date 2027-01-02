@@ -10,7 +10,7 @@
 
 ![メイン画面](https://raw.githubusercontent.com/dongaba/TVerRec/master/resources/img/GUI-Main.png)
 
-**English**: This is the official Docker image of TVerRec, which automatically downloads and saves programs from TVer, a Japanese TV streaming site. It works only from within Japan. To see the screen and messages in English, change `LANG` below to `en_US.UTF-8`. See the [English README](https://github.com/dongaba/TVerRec/blob/master/README.en.md) for what it does.
+**English**: This is the official Docker image of TVerRec, which automatically downloads and saves programs from TVer, a Japanese TV streaming site. It works only from within Japan. To see the screen and messages in English, change `LANG` below to `en_US.UTF-8`. See the [English README](https://github.com/dongaba/TVerRec/blob/master/README.md#english) for what it does.
 
 ## できること
 

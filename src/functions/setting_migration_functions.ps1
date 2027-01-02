@@ -72,10 +72,12 @@ function ConvertTo-LoopIntervalSetting {
 function ConvertTo-CurrentUserSetting {
 	<#
 		.SYNOPSIS
-			user_setting.ps1の内容のうち、v4.0.0で廃止した、専用のウィンドウのGUIだけで使っていた行を、削除して返します。
+			user_setting.ps1の内容のうち、なくなったフォルダを読む行と、廃止した専用のウィンドウのGUIだけで使っていた行を、削除して返します。
 
 		.DESCRIPTION
-			system_setting.ps1をコピーして作ったuser_setting.ps1には、なくなったフォルダ(resources/b64、resources/xaml)を読む行が残り、起動できなくなるためです。
+			system_setting.ps1をコピーして作ったuser_setting.ps1には、なくなったフォルダを読む行が残り、起動できなくなるためです。
+			- v4.0.0でなくしたresources/b64、resources/xaml
+			- v2.9.8でresourcesやdbに移したlib、img、list(今も使う設定なので、移す前の場所が書かれた行だけを削除します)
 
 		.PARAMETER Text
 			user_setting.ps1の内容。
@@ -89,7 +91,7 @@ function ConvertTo-CurrentUserSetting {
 	#>
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Text)
-	return $Text -replace '(?m)^[ \t]*\$script:(?:b64Dir|xamlDir|iconBase64|logoBase64)[ \t]*=.*\n?', ''
+	return $Text -replace '(?m)^[ \t]*\$script:(?:(?:b64Dir|xamlDir|iconBase64|logoBase64|wpfDir)[ \t]*=|(?:libDir|imgDir|listDir)[ \t]*=[ \t]*Convert-Path \(Join-Path \$scriptRoot ''\.\./(?:lib|img|list)''\)).*\n?', ''
 }
 
 #----------------------------------------------------------------------

@@ -94,13 +94,13 @@ const ICONS = {
 	btnWorkOpen: 'folder-work', btnDownloadOpen: 'folder-download', btnSaveOpen: 'folder-save',
 	btnKeywordOpen: 'search', btnIgnoreOpen: 'exclude', btnListOpen: 'table', btnHistoryOpen: 'history', btnUserSettingOpen: 'settings-file',
 	WebStatsOpen: 'chart', WebStatsOk: 'ok', WebStatsNg: 'error', WebStatsMissing: 'warning', WebStatsPending: 'pending', WebStatsNoRecord: 'warning',
-	WebTabMain: 'download', WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
+	WebTabMain: 'download', WebVideoOpen: 'play', WebVideoWatched: 'check', WebVideoNotPlayable: 'warning', WebVideoRefresh: 'loop', WebVideoRebuild: 'list-update', WebVideoRebuildStart: 'list-update', McpBundleGet: 'download', WebVodOpen: 'history', WebNetflixLink: 'external', WebPrimeLink: 'external', WebVodFile: 'folder', WebVodSave: 'check', WebVodUndo: 'undo', WebRemoteOpen: 'devices', WebConnAllow: 'check', WebRemoteCopy: 'copy', WebRemoteAllow: 'check', WebRemoteAllowAi: 'ai', McpOpen: 'ai', McpCopy: 'copy',
 	btnWiki: 'book', WebWizardOpen: 'guide', btnSetting: 'settings', btnExit: 'power',
 	btnCancel: 'close', btnSave: 'save', WebSettingExpandAll: 'expand-all', WebSettingCollapseAll: 'collapse-all',
 	WebLogPause: 'pause', WebLogFollow: 'latest', WebLogCopy: 'copy', WebLogCopied: 'check', btnClearLog: 'trash', WebSupportOpen: 'guide',
 	WebFolderParent: 'up', WebKeywordAdded: 'check',
 	WebTrialDone: 'ok', WebTrialNotFound: 'warning', WebTrialFailed: 'error',
-	WebNavMenu: 'nav', WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebProcSide: 'side', WebProcStack: 'stack',
+	WebNavMenu: 'nav', WebMenuFold: 'menu', WebMenuUnfold: 'menu', WebMoreJobs: 'more', WebProcSide: 'side', WebProcStack: 'stack',
 	WebThemeAuto: 'display', WebThemeLight: 'sun', WebThemeDark: 'moon',
 };
 const SVG = 'http://www.w3.org/2000/svg';
@@ -288,7 +288,9 @@ const MENU_KEY = 'tverrec.menu';
 const LAYOUT_KEY = 'tverrec.layout';
 const STATUS_KEY = 'tverrec.status';
 const LINK_KEY = 'tverrec.links';
-const layoutChoice = { isCompact: false, isStack: false, isFolded: false, isLinkOpen: false };
+const MORE_KEY = 'tverrec.more';
+const layoutChoice = { isCompact: false, isStack: false, isFolded: false, isLinkOpen: false, more: '' };
+// moreは、基本の操作のほかの処理を、たたんでいるか('folded')、広げているか('open')。前から使っている人は空で、すべての処理をそのまま見せる
 // 縦に並べる狭い画面(iPadの縦向きなど)では、たたんだメニューを、アイコンの帯にする(app.css)。左右に並べるのは、実行ログの幅も十分に残るときだけにする
 const menuQuery = window.matchMedia('(min-width: 901px)');
 const phoneQuery = window.matchMedia('(max-width: 600px)');
@@ -312,6 +314,9 @@ function applyLayout() {
 	fold.title = label(isCompact ? 'WebMenuUnfold' : 'WebMenuFold');
 	// スマートフォンの幅では、見出しの形にする(app.css)
 	fold.replaceChildren(...(phoneQuery.matches ? [label('WebMenuTitle')] : [buildIcon('menu', fold.title)]));
+	$('viewMain').classList.toggle('is-guided', layoutChoice.more !== '');
+	$('viewMain').classList.toggle('is-basic', layoutChoice.more === 'folded');
+	$('moreFold').setAttribute('aria-expanded', String(layoutChoice.more === 'open'));
 	$('linkGroup').classList.toggle('is-open', layoutChoice.isLinkOpen);
 	$('linkFold').setAttribute('aria-expanded', String(layoutChoice.isLinkOpen));
 	$('statusRow').classList.toggle('is-folded', layoutChoice.isFolded);
@@ -324,6 +329,13 @@ function applyLayout() {
 function saveLayout(key, value) {
 	try { localStorage.setItem(key, value); } catch (error) { /* 保存できないブラウザーでは、覚えないだけ */ }
 	applyLayout();
+}
+
+// 新しく入れた人には、はじめは基本の操作(ループ実行、個別・一括ダウンロード、キーワード)だけを見せる。一度決めたら、そのブラウザーでは変えない
+function startBasic() {
+	if (layoutChoice.more) return;
+	layoutChoice.more = 'folded';
+	saveLayout(MORE_KEY, layoutChoice.more);
 }
 
 // たたんだメニューのボタンの名前と説明を、ボタンの右に表示する
@@ -346,7 +358,10 @@ function bindLayout() {
 		layoutChoice.isStack = localStorage.getItem(LAYOUT_KEY) === 'stack';
 		layoutChoice.isLinkOpen = localStorage.getItem(LINK_KEY) === 'open';
 		layoutChoice.isFolded = localStorage.getItem(STATUS_KEY) === 'folded';
+		const more = localStorage.getItem(MORE_KEY);
+		layoutChoice.more = ['folded', 'open'].includes(more) ? more : '';
 	} catch (error) { /* はじめの並べ方にする */ }
+	$('moreFold').addEventListener('click', () => { layoutChoice.more = layoutChoice.more === 'open' ? 'folded' : 'open'; saveLayout(MORE_KEY, layoutChoice.more); });
 	$('linkFold').addEventListener('click', () => { layoutChoice.isLinkOpen = !layoutChoice.isLinkOpen; saveLayout(LINK_KEY, layoutChoice.isLinkOpen ? 'open' : ''); });
 	$('statusFold').addEventListener('click', () => { layoutChoice.isFolded = !layoutChoice.isFolded; saveLayout(STATUS_KEY, layoutChoice.isFolded ? 'folded' : ''); });
 	$('menuFold').addEventListener('click', () => { layoutChoice.isCompact = !layoutChoice.isCompact; saveLayout(MENU_KEY, layoutChoice.isCompact ? 'compact' : ''); });
@@ -2484,10 +2499,10 @@ function watchVideo(screen) {
 	document.addEventListener('visibilitychange', () => { if (document.hidden) saveWatch(); else if (!$('viewVideo').hidden) { loadWatch(); loadWatchList(); watchVideoDetails(); } });
 }
 
-// ---------------------------------------------------------------- Netflixの視聴履歴の取り込み
-// NetflixとTVerに共通の番号はないので、番組名、シーズン、話数、副題で照合する。
+// ---------------------------------------------------------------- ほかの配信サービス(NetflixとPrime Video)の視聴履歴の取り込み
+// 配信サービスとTVerに共通の番号はないので、番組名、シーズン、話数、副題で照合する。
 // 視聴履歴は、このブラウザーの中だけで読む。TVerRecには、選んだ番組の番号だけを送る
-const netflix = { saved: [] };
+const vod = { saved: [] };
 
 // 比べるための文字。記号、空白、全角と半角、大文字と小文字の違いをなくす
 const matchText = (text) => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
@@ -2528,13 +2543,46 @@ function readEpisode(text) {
 // 番組名だけにする(シーズンと、放送枠などの言葉を除く)
 const seriesKey = (text) => matchText(plainText(text).replace(SLOT_PATTERN, '').replace(SEASON_PATTERN, ' ').replace(/\s本編\s*$/, ''));
 
-// Netflixの視聴履歴を読む。見出しが「Title,Date」でなければnull。同じ回を何度か見ていれば、最初(いちばん新しい日付)の行を使う
-function readNetflixHistory(text) {
-	const [head = [], ...rows] = parseCsv(text.replace(/^\uFEFF/, '')).map((record) => record.fields);
-	if (head.length !== 2 || head[0].trim() !== 'Title' || head[1].trim() !== 'Date') return null;
+// Netflixの視聴履歴を読む。同じ回を何度か見ていれば、最初(いちばん新しい日付)の行を使う
+function readNetflixHistory(rows) {
 	const found = new Map();
-	for (const [title = '', date = ''] of rows) if (title.trim() && !found.has(title)) found.set(title, { title, date });
+	for (const [title = '', date = ''] of rows) if (title.trim() && !found.has(title)) found.set(title, { service: 'Netflix', title, date, ways: splitNetflixTitle(title) });
 	return [...found.values()];
+}
+
+// Prime Videoの視聴履歴を読む。再生するたびに1行あるので、同じ題名の行をまとめ、見た時間を足す
+// 場所や回線など、ほかの列は使わない
+function readPrimeHistory(head, rows) {
+	// 値が、引用符つきの文字("""…""")で書かれていることがある
+	const clean = (value = '') => value.trim().replace(/^"(.*)"$/s, '$1').trim();
+	const [titleAt, startAt, secondsAt, typeAt, deletedAt] = ['Title', PRIME_START, 'Seconds Viewed', 'Material Type Description', 'Is Deleted'].map((name) => head.indexOf(name));
+	const found = new Map();
+	for (const row of rows) {
+		const title = clean(row[titleAt]);
+		const type = clean(row[typeAt]);
+		// 予告編や宣伝(Trailer、Promo)と、本人が履歴から消したものは除く
+		if (!title || (type && type !== 'Full' && type !== 'Feature') || clean(row[deletedAt]) === 'Yes') continue;
+		if (!found.has(title)) found.set(title, { service: 'Prime Video', title, at: 0, seconds: 0, ways: splitPrimeTitle(title) });
+		const seen = found.get(title);
+		// 日時はUTC。「2026-12-01T10:00:00Z」と「2026-12-01 10:00:00」の、どちらの形もある
+		seen.at = Math.max(seen.at, Date.parse(`${clean(row[startAt]).replace(' ', 'T').replace(/Z$/, '')}Z`) || 0);
+		seen.seconds += Number(clean(row[secondsAt])) || 0;
+	}
+	// ほとんど見ていないものは、見たことにしない。短いものは、途中でやめたかもしれないので、確かめてもらう
+	return [...found.values()].filter((seen) => secondsAt < 0 || seen.seconds >= 60).map((seen) => {
+		const day = new Date(seen.at);
+		return { ...seen, date: seen.at ? `${day.getFullYear()}/${day.getMonth() + 1}/${day.getDate()}` : '', minutes: Math.round(seen.seconds / 60), isShort: seen.seconds < 600 };
+	});
+}
+
+// 視聴履歴のファイルを、見出しの列でどのサービスか見分けて読む。どれでもなければnull
+const PRIME_START = 'Playback Start Datetime (UTC)';
+function readVodHistory(text) {
+	const [first = [], ...rows] = parseCsv(text.replace(/^\uFEFF/, '')).map((record) => record.fields);
+	const head = first.map((name) => name.trim());
+	if (head.length === 2 && head[0] === 'Title' && head[1] === 'Date') return readNetflixHistory(rows);
+	if (head.includes('Title') && head.includes(PRIME_START)) return readPrimeHistory(head, rows);
+	return null;
 }
 
 // 「番組名: シーズン1: 第1話」を分ける。番組名や副題にも「: 」が入るので、考えられる分け方をすべて返す
@@ -2549,6 +2597,20 @@ function splitNetflixTitle(title) {
 		ways.push({ series: seriesKey(parts.slice(0, i).join(' ')), season: 0, ...episode });
 		// シーズンの場所に、続編の題名が入ることがある(「結婚できない男: まだ結婚できない男: 第10話」)
 		if (i > 1) ways.push({ series: seriesKey(parts[i - 1]), season: 0, ...episode });
+	}
+	return ways;
+}
+
+// Prime Videoの題名に付く、番組名ではない言葉(【TBSオンデマンド】、(字幕版)、[Ultra HD] など)
+const PRIME_TAG_PATTERN = /【[^】]*(?:オンデマンド|FOD|Paravi)[^】]*】|[([](?:字幕版?|吹替版?|4K UHD|UHD|Ultra HD|HD|SD)[)\]]/gi;
+
+// Prime Videoの「第1話-番組名 - シーズン1」を分ける。映画は題名だけ。番組名や副題にも「-」が入るので、考えられる分け方をすべて返す
+function splitPrimeTitle(title) {
+	const source = plainText(title).replace(PRIME_TAG_PATTERN, ' ').trim();
+	const ways = [{ series: seriesKey(source), season: 0, isMovie: true }];
+	for (const { index } of source.matchAll(/[-–]/g)) {
+		const rest = source.slice(index + 1);
+		ways.push({ series: seriesKey(rest), season: readSeason(rest), ...readEpisode(source.slice(0, index)) });
 	}
 	return ways;
 }
@@ -2582,7 +2644,7 @@ function compareEpisode(seen, saved) {
 }
 
 // 視聴履歴と、保存した番組を照合する。まだ見た記録のない番組だけを、確からしい順に返す
-function matchNetflix(history, items) {
+function matchVod(history, items) {
 	const bySeries = new Map();
 	for (const item of items) {
 		if (watchOf(item)) continue;
@@ -2592,78 +2654,78 @@ function matchNetflix(history, items) {
 	const found = new Map();
 	const add = (item, seen, level) => { const before = found.get(item.id); if (level && (!before || before.level < level)) found.set(item.id, { item, seen, level }); };
 	for (const seen of history) {
-		for (const way of splitNetflixTitle(seen.title)) {
+		for (const way of seen.ways) {
 			const list = way.series ? bySeries.get(way.series) || [] : [];
 			// 映画など。同じ名前の番組が何本もあるときは、どれを見たか分からない
-			if (way.isMovie) { if (list.length === 1) add(list[0].item, seen, 1); } else for (const saved of list) add(saved.item, seen, compareEpisode(way, saved));
+			if (way.isMovie) { if (list.length === 1) add(list[0].item, seen, 1); } else for (const saved of list) add(saved.item, seen, Math.min(compareEpisode(way, saved), seen.isShort ? 1 : 2));
 		}
 	}
 	return [...found.values()].sort((a, b) => b.level - a.level || a.item.name.localeCompare(b.item.name, 'ja', { numeric: true }));
 }
 
-const netflixChosen = () => [...$('netflixBody').querySelectorAll('input[data-id]:checked')].map((input) => input.dataset.id);
+const vodChosen = () => [...$('vodBody').querySelectorAll('input[data-id]:checked')].map((input) => input.dataset.id);
 
-function countNetflix() {
-	const count = netflixChosen().length;
-	$('netflixSave').disabled = !count;
-	setLabel($('netflixSave'), 'WebNetflixSave', formatNumber(count));
+function countVod() {
+	const count = vodChosen().length;
+	$('vodSave').disabled = !count;
+	setLabel($('vodSave'), 'WebVodSave', formatNumber(count));
 }
 
-function buildNetflixGroup(level, matches) {
-	const inputs = matches.map(({ item }) => { const input = el('input', { type: 'checkbox', checked: level === 2, onchange: countNetflix }); input.dataset.id = item.id; return input; });
-	const all = el('input', { type: 'checkbox', checked: level === 2, onchange: () => { for (const input of inputs) input.checked = all.checked; countNetflix(); } });
+function buildVodGroup(level, matches) {
+	const inputs = matches.map(({ item }) => { const input = el('input', { type: 'checkbox', checked: level === 2, onchange: countVod }); input.dataset.id = item.id; return input; });
+	const all = el('input', { type: 'checkbox', checked: level === 2, onchange: () => { for (const input of inputs) input.checked = all.checked; countVod(); } });
 	return el('section', {}, [
-		el('label', { className: 'pick-head' }, [all, label(level === 2 ? 'WebNetflixSure' : 'WebNetflixMaybe', formatNumber(matches.length))]),
+		el('label', { className: 'pick-head' }, [all, label(level === 2 ? 'WebVodSure' : 'WebVodMaybe', formatNumber(matches.length))]),
 		...matches.map(({ item, seen }, index) => el('label', { className: 'pick-item' }, [
 			inputs[index],
 			el('span', { className: 'proposal-name', textContent: item.name }),
-			el('span', { className: 'pick-note', textContent: label('WebNetflixSeen', seen.title, seen.date) }),
+			el('span', { className: 'pick-note', textContent: label(seen.minutes ? 'WebVodSeenTime' : 'WebVodSeen', seen.service, seen.title, seen.date, seen.minutes) }),
 		])),
 	]);
 }
 
-function showNetflixMatches(history, matches) {
-	$('netflixNote').textContent = label(matches.length ? 'WebNetflixFound' : 'WebNetflixNone', formatNumber(history.length), formatNumber(matches.length));
-	$('netflixBody').replaceChildren(...[2, 1].map((level) => [level, matches.filter((match) => match.level === level)]).filter(([, list]) => list.length).map(([level, list]) => buildNetflixGroup(level, list)));
-	$('netflixSave').hidden = !matches.length;
-	countNetflix();
+function showVodMatches(history, matches) {
+	$('vodNote').textContent = label(matches.length ? 'WebVodFound' : 'WebVodNone', formatNumber(history.length), formatNumber(matches.length));
+	$('vodBody').replaceChildren(...[2, 1].map((level) => [level, matches.filter((match) => match.level === level)]).filter(([, list]) => list.length).map(([level, list]) => buildVodGroup(level, list)));
+	$('vodSave').hidden = !matches.length;
+	countVod();
 }
 
-async function readNetflixFile() {
-	const [file] = $('netflixFile').files;
+async function readVodFile() {
+	const [file] = $('vodFile').files;
 	if (!file) return;
-	$('netflixUndo').hidden = $('netflixSave').hidden = true;
-	$('netflixBody').replaceChildren();
-	const history = readNetflixHistory(await file.text());
+	$('vodUndo').hidden = $('vodSave').hidden = true;
+	$('vodBody').replaceChildren();
+	const history = readVodHistory(await file.text());
 	// 同じファイルを、もう一度選べるようにする
-	$('netflixFile').value = '';
-	if (!history) { $('netflixNote').textContent = label('WebNetflixInvalid'); return; }
-	showNetflixMatches(history, matchNetflix(history, video.items));
+	$('vodFile').value = '';
+	if (!history) { $('vodNote').textContent = label('WebVodInvalid'); return; }
+	showVodMatches(history, matchVod(history, video.items));
 }
 
-function openNetflix() {
+function openVod() {
 	if (!video.loaded) { showMessage(label('WebVideoScanning')); return; }
-	$('netflixNote').textContent = '';
-	$('netflixBody').replaceChildren();
-	$('netflixSave').hidden = $('netflixUndo').hidden = true;
-	$('dlgNetflix').showModal();
+	$('vodNote').textContent = '';
+	$('vodBody').replaceChildren();
+	$('vodSave').hidden = $('vodUndo').hidden = true;
+	$('dlgVod').showModal();
 }
 
 // 選んだ番組をまとめて視聴済みにする(watched)か、いま付けた印を消す(none)
-async function saveNetflix(status) {
+async function saveVod(status) {
 	const isUndo = status === 'none';
-	const ids = isUndo ? netflix.saved : netflixChosen();
-	const buttons = [$('netflixSave'), $('netflixUndo')];
+	const ids = isUndo ? vod.saved : vodChosen();
+	const buttons = [$('vodSave'), $('vodUndo')];
 	for (const button of buttons) button.disabled = true;
 	try {
 		const { count } = await api('POST', '/api/videos/watch/import', { ids, status });
-		netflix.saved = isUndo ? [] : ids;
-		$('netflixBody').replaceChildren();
-		$('netflixSave').hidden = true;
-		$('netflixUndo').hidden = isUndo;
-		$('netflixNote').textContent = label(isUndo ? 'WebNetflixUndone' : 'WebNetflixDone', formatNumber(count));
+		vod.saved = isUndo ? [] : ids;
+		$('vodBody').replaceChildren();
+		$('vodSave').hidden = true;
+		$('vodUndo').hidden = isUndo;
+		$('vodNote').textContent = label(isUndo ? 'WebVodUndone' : 'WebVodDone', formatNumber(count));
 		await loadWatch();
-	} catch (error) { $('netflixNote').textContent = error.message; }
+	} catch (error) { $('vodNote').textContent = error.message; }
 	for (const button of buttons) button.disabled = false;
 }
 
@@ -2998,13 +3060,13 @@ async function openRemote() {
 // ---------------------------------------------------------------- つないでいる端末とAI
 const connection = { timer: 0, key: '' };
 
-// 上の帯のボタン。許可を待っている端末があるときは、色を付けて目立たせる。つないだ端末がまだなければ、出さない
-function showConnectionCount({ active, known, pending }) {
-	const key = JSON.stringify([active, known, pending]);
+// 上の帯のボタン。許可を待っている端末があるときは、色を付けて目立たせる。つないだ端末も、操作の記録もなければ、出さない
+function showConnectionCount({ active, known, pending, logged }) {
+	const key = JSON.stringify([active, known, pending, logged]);
 	if (connection.key === key) return;
 	connection.key = key;
 	const button = $('btnConnection');
-	button.hidden = !known && !pending;
+	button.hidden = !known && !pending && !logged;
 	button.classList.toggle('btn-primary', pending > 0);
 	button.classList.toggle('is-active', active > 0 && !pending);
 	button.replaceChildren(buildIcon('devices'), ` ${pending ? label('WebConnPendingCount', pending) : label('WebConnCount', active)}`);
@@ -3049,12 +3111,68 @@ function showConnections({ connections, pending }) {
 async function openConnections() {
 	try {
 		showConnections(await api('GET', '/api/connections'));
+		showConnectionView('now');
 		if (!$('dlgConnection').open) $('dlgConnection').showModal();
 		clearInterval(connection.timer);
 		connection.timer = setInterval(async () => {
 			if (!$('dlgConnection').open) { clearInterval(connection.timer); return; }
 			try { showConnections(await api('GET', '/api/connections')); } catch (error) { /* 次の回に調べ直す */ }
 		}, 3000);
+	} catch (error) { showMessage(error.message); }
+}
+
+// ---------------------------------------------------------------- ほかの端末とAIの操作の記録
+const activity = { filter: 'all', next: '', day: '', turn: 0 };
+
+function showConnectionView(view) {
+	for (const button of $('connectionTabs').children) button.setAttribute('aria-pressed', String(button.dataset.view === view));
+	$('connectionNow').hidden = view !== 'now';
+	$('activity').hidden = view !== 'log';
+	if (view === 'log') loadActivity();
+}
+
+function describeActivity(item) {
+	const action = item.tool || label(`WebActivity_${item.action}`);
+	return item.target ? label('WebActivityLine', action, item.target) : action;
+}
+
+function activityRow(item) {
+	const time = (value) => new Date(value).toLocaleTimeString(document.documentElement.lang, { hour: 'numeric', minute: '2-digit' });
+	const kind = item.kind === 'ai' ? item.app || 'AI' : item.os;
+	const from = time(item.since);
+	const to = time(item.at);
+	return el('li', { className: item.change ? 'is-change' : '' }, [
+		el('time', { textContent: from === to ? to : `${from}–${to}` }),
+		buildIcon(item.kind === 'ai' ? 'ai' : item.action === 'watch' ? 'play' : 'devices', label(item.kind === 'ai' ? 'WebConnKindAi' : 'WebConnKindScreen')),
+		el('div', {}, [
+			el('p', {}, [
+				describeActivity(item),
+				item.count > 1 && el('small', { textContent: label('WebActivityTimes', item.count) }),
+				item.result !== 'ok' && el('b', { className: `activity-${item.result}`, textContent: label(item.result === 'blocked' ? 'WebActivityBlocked' : 'WebActivityFailed') }),
+			].filter(Boolean)),
+			el('small', { textContent: [item.name || label(item.local ? 'WebConnThisPC' : 'WebConnToken'), kind].filter(Boolean).join(' · ') }),
+		]),
+	]);
+}
+
+// 日付ごとに見出しを付ける。続きを読んだときは、同じ日の一覧に足す
+async function loadActivity(isMore = false) {
+	const turn = ++activity.turn;
+	try {
+		const data = await api('GET', `/api/activity?filter=${activity.filter}${isMore ? `&before=${activity.next}` : ''}`);
+		// 待っている間に、別の絞り込みを選んだら、あとの結果だけを出す
+		if (turn !== activity.turn) return;
+		const list = $('activityList');
+		if (!isMore) { list.replaceChildren(); activity.day = ''; }
+		for (const item of data.items) {
+			const day = new Date(item.at).toLocaleDateString(document.documentElement.lang, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+			if (day !== activity.day) { list.append(el('h4', { textContent: day }), el('ul', { className: 'activity-list' })); activity.day = day; }
+			list.lastElementChild.append(activityRow(item));
+		}
+		if (!list.children.length) list.append(el('p', { textContent: label('WebActivityNone') }));
+		activity.next = data.next;
+		$('activityMore').hidden = !data.next;
+		$('activityNote').textContent = label('WebActivityNote', data.days);
 	} catch (error) { showMessage(error.message); }
 }
 
@@ -3123,9 +3241,16 @@ function showNotices(notices) {
 			el('strong', { className: 'news-title' }, [el('span', { className: 'news-level', textContent: label(`NoticeLevel_${notice.level}`) }), notice.title]),
 			...(notice.body ? [el('p', { className: 'news-body', textContent: notice.body })] : []),
 			...(/^https:\/\//.test(notice.url) ? [el('a', { className: 'news-link', href: notice.url, target: '_blank', rel: 'noopener noreferrer', textContent: label('WebNoticeDetail') })] : []),
+			...(notice.actions && notice.actions.length ? [el('div', { className: 'news-actions' }, notice.actions.map((action) => el('button', { type: 'button', className: 'btn btn-small', textContent: action.label, onclick: () => runYtdlAction(action.name) })))] : []),
 		]),
 		el('button', { type: 'button', className: 'btn btn-small', textContent: label('WebNoticeClose'), onclick: () => closeNotice(notice.id) }),
 	])));
+}
+
+// ダウンロードの失敗が続いたときの案内のボタン(yt-dlpの更新、開発版への切り替え)
+async function runYtdlAction(name) {
+	try { showMessage((await api('POST', '/api/ytdl', { name })).message); } catch (error) { showMessage(error.message); }
+	try { await refresh(); } catch (error) { /* 定期確認に任せる */ }
 }
 
 async function closeNotice(id) {
@@ -3220,7 +3345,7 @@ async function loadInit() {
 	$('connectionRemote').hidden = $('connectionAllow').hidden = !init.canRemote;
 	// 「番組を見る」だけを許可した端末では、ほかの画面へのボタンを出さない
 	document.querySelector('.top-nav').hidden = init.videoOnly;
-	$('videoRebuild').hidden = $('videoChapterClear').hidden = $('videoHighlightClear').hidden = $('videoWatchListClear').hidden = $('videoNetflix').hidden = $('videoMove').hidden = init.videoOnly;
+	$('videoRebuild').hidden = $('videoChapterClear').hidden = $('videoHighlightClear').hidden = $('videoWatchListClear').hidden = $('videoVod').hidden = $('videoMove').hidden = init.videoOnly;
 	applyLabels();
 	return init;
 }
@@ -3239,6 +3364,15 @@ function bindMain() {
 	$('powerOffCancel').addEventListener('click', () => setPowerOff(false));
 	$('btnMcp').addEventListener('click', openMcp);
 	$('btnConnection').addEventListener('click', openConnections);
+	for (const button of $('connectionTabs').children) button.addEventListener('click', () => showConnectionView(button.dataset.view));
+	for (const button of $('activityFilter').children) {
+		button.addEventListener('click', () => {
+			activity.filter = button.dataset.filter;
+			for (const other of $('activityFilter').children) other.setAttribute('aria-pressed', String(other === button));
+			loadActivity();
+		});
+	}
+	$('activityMore').addEventListener('click', () => loadActivity(true));
 	for (const id of ['connectionRemote', 'connectionAllow']) $(id).addEventListener('click', () => { $('dlgConnection').close(); openRemote(); });
 	$('btnProposal').addEventListener('click', openProposal);
 	$('proposalYes').addEventListener('click', () => answerProposal(true));
@@ -3309,11 +3443,11 @@ function bindVideo() {
 	});
 	$('moveExpand').addEventListener('click', () => foldMoveGroups(true));
 	$('moveCollapse').addEventListener('click', () => foldMoveGroups(false));
-	$('videoNetflix').addEventListener('click', openNetflix);
-	$('netflixChoose').addEventListener('click', () => $('netflixFile').click());
-	$('netflixFile').addEventListener('change', readNetflixFile);
-	$('netflixSave').addEventListener('click', () => saveNetflix('watched'));
-	$('netflixUndo').addEventListener('click', () => saveNetflix('none'));
+	$('videoVod').addEventListener('click', openVod);
+	$('vodChoose').addEventListener('click', () => $('vodFile').click());
+	$('vodFile').addEventListener('change', readVodFile);
+	$('vodSave').addEventListener('click', () => saveVod('watched'));
+	$('vodUndo').addEventListener('click', () => saveVod('none'));
 	$('remoteOn').addEventListener('click', () => changeRemote(true));
 	$('remoteOff').addEventListener('click', () => changeRemote(false));
 	$('videoFilter').addEventListener('input', () => {
@@ -3408,6 +3542,7 @@ async function start() {
 	bindSetting();
 	bindInput();
 	if (init.videoOnly) { openVideo(); return; }
+	if (init.needSetting) startBasic();
 	poll();
 	const received = takeConnectValues();
 	const addUrl = takeAddUrl();

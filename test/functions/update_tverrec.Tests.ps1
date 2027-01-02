@@ -110,6 +110,7 @@ Describe '廃止したファイルの削除' {
 		@{ file = 'src/gui/gui_wpf_functions.ps1' }
 		@{ file = 'resources/b64' }
 		@{ file = 'resources/xaml' }
+		@{ file = 'README.en.md' }
 	) {
 		Test-Path -LiteralPath (Join-Path $script:repoRoot $file) | Should -BeFalse
 		$text = Get-Content -LiteralPath (Join-Path $script:repoRoot 'src/functions/update_tverrec.ps1') -Raw
@@ -414,6 +415,17 @@ Describe 'update_tverrec.ps1をスクリプトとして実行したとき' {
 		Set-UtText (Join-Path $script:utRoot 'conf/user_setting.ps1') ((@('$script:timeoutSec = 7') + $lines) -join "`n")
 		Invoke-UtUpdater | Out-Null
 		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be (@('$script:timeoutSec = 7') + $(if ($hasWeb) { @() } else { $lines }))
+	}
+	It '前の版(v<_>)のsystem_setting.ps1を丸ごとコピーした設定から、起動時と同じ行を削除すること' -ForEach @(
+		(Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'settings') -File -Filter '*.txt').BaseName.Where({ $_ -match '^\d' })
+	) {
+		. (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'src/functions/setting_migration_functions.ps1')
+		$text = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $PSScriptRoot) ('settings/{0}.txt' -f $_))).Replace("`r`n", "`n")
+		Initialize-UtInstall
+		Set-UtText (Join-Path $script:utRoot 'src/gui/gui_web.ps1') 'new'
+		Set-UtText (Join-Path $script:utRoot 'conf/user_setting.ps1') $text
+		Invoke-UtUpdater | Out-Null
+		[IO.File]::ReadAllLines((Join-Path $script:utRoot 'conf/user_setting.ps1')) | Should -Be @((ConvertTo-CurrentUserSetting -Text $text).Replace('addBrodcastDate', 'addBroadcastDate').TrimEnd() -split "`n")
 	}
 	It 'ループ処理の間隔を、秒から分に書き換え、2回目の更新では変えないこと' {
 		$zip = Join-Path $TestDrive ('ut-interval-{0}.zip' -f [Guid]::NewGuid().ToString('N'))

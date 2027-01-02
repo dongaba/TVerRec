@@ -6,6 +6,7 @@
 
 # 機能を足したときに、合わせて直すのを忘れやすいところを確認する。
 #   - テストの一覧(test/test_all.ps1)
+#   - 公開した版の設定ファイル(test/settings)
 #   - Dockerのイメージで、コンテナの外に残すファイル(resources/docker/Dockerfile)
 #   - 日本語と英語のメッセージ(resources/lang/messages.json)
 #   - 古いPowerShell 7(7.0〜7.2)では使えない書き方
@@ -21,6 +22,18 @@ Describe 'テストの一覧' {
 		$files = @((Get-ChildItem -LiteralPath (Join-Path $script:rootDir 'test/functions') -File -Filter '*.Tests.ps1').Name)
 		@($files.Where({ $_ -cnotin $listed })) | Should -BeNullOrEmpty
 		@($listed.Where({ $_ -cnotin $files })) | Should -BeNullOrEmpty
+	}
+}
+
+Describe '公開した版の設定ファイル' {
+	It 'v4.0.1以降に公開したすべての版のsystem_setting.ps1が、test/settingsにあること' {
+		# 廃止した設定の行が、利用者の設定ファイルに残っていても起動できるかを、setting_migration_functions.Tests.ps1で確かめるために使う
+		$current = [Version](Get-Content -LiteralPath (Join-Path $script:rootDir 'VERSION') -TotalCount 1)
+		$released = @([Regex]::Matches((Get-Content -LiteralPath (Join-Path $script:rootDir 'CHANGELOG.MD') -Raw), '(?m)^## \[(\d+\.\d+\.\d+)\]').ForEach({ [Version]$_.Groups[1].Value }).Where({ ($_ -ge [Version]'4.0.1') -and ($_ -lt $current) }))
+		$released | Should -Not -BeNullOrEmpty
+		foreach ($version in $released) {
+			Join-Path $script:rootDir ('test/settings/{0}.txt' -f $version) | Should -Exist -Because ('v{0}のconf/system_setting.ps1を、コメントと空行を除いて保存する必要があるため(git show v{0}:conf/system_setting.ps1)' -f $version)
+		}
 	}
 }
 
@@ -95,6 +108,17 @@ Describe 'メッセージ' {
 	It '日本語と英語に、同じ名前のメッセージがあること' {
 		@($script:jaKeys.Where({ $_ -cnotin $script:enKeys })) | Should -BeNullOrEmpty
 		@($script:enKeys.Where({ $_ -cnotin $script:jaKeys })) | Should -BeNullOrEmpty
+	}
+
+	It 'スクリプトで使っているメッセージ($script:msg.名前)が、すべてmessages.jsonにあること' {
+		# * 名前を間違えると、その表示をするときに初めてエラーになり、処理が止まる
+		$used = @(foreach ($file in $script:sourceFiles) {
+				# 説明(コメント)の中の例は除き、実際に使っているところだけを調べる
+				$ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [Ref]$null, [Ref]$null)
+				@($ast.FindAll({ ($args[0] -is [System.Management.Automation.Language.MemberExpressionAst]) -and ($args[0].Expression.Extent.Text -eq '$script:msg') -and ($args[0].Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) }, $true)).ForEach({ $_.Member.Value })
+			}) | Sort-Object -Unique
+		$used.Count | Should -BeGreaterThan 100
+		@($used.Where({ ($_ -cne 'PSObject') -and ($_ -cnotin $script:jaKeys) })) | Should -BeNullOrEmpty
 	}
 
 	It '日本語と英語で、埋め込む値の番号({0}など)が同じであること' {

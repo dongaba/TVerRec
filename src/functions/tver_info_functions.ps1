@@ -97,6 +97,8 @@ function Get-VideoInfo {
 		$videoSeason = Format-TitleText (Get-JsonProperty $season @('title'))
 		$videoSeasonID = [String](Get-JsonProperty $season @('id'))
 		$episodeName = Format-TitleText (Get-JsonProperty $episode @('title'))
+		# * 番組名もエピソード名もないと、ファイル名を決められないため、旧APIで取り直す
+		if (!$videoSeries -and !$episodeName) { throw 'series title and episode title are missing' }
 		$mediaName = Format-NarrowText $mediaName
 		$providerName = Format-NarrowText (Get-JsonProperty $episode @('production_provider', 'display_name'))
 		$broadcastDate = Format-BroadcastDateLabel (Get-JsonProperty $episode @('broadcast_date_label'))

@@ -369,6 +369,17 @@ Describe 'update_youtube-dl.ps1をスクリプトとして実行したとき' {
 		& (Join-Path $spaced 'src/functions/update_youtube-dl.ps1') | Out-Null
 		Should -Invoke Write-Warning -Times 1 -Exactly -ParameterFilter { $Message -like '*sandbox-unknown*' }
 	}
+	It 'ブラウザー版のGUIから始めたときは、更新できなければ、例外にすること(画面で、失敗と分かるように)' {
+		$err = try { & $script:sbScript 'web' $null | Out-Null ; '' } catch { $_.Exception.Message }
+		@($script:msgAll.'ja-JP'.WebYtdlFailed, $script:msgAll.'en-US'.WebYtdlFailed) | Should -Contain $err
+	}
+	It 'ブラウザー版のGUIから始めたときに、更新できていれば、例外にしないこと' -Skip:$IsWindows {
+		Set-Content -LiteralPath (Join-Path $script:sbRoot 'conf/user_setting.ps1') -Value ("`$script:binDir = '{0}'`n`$script:timeoutSec = 5`n`$script:preferredYoutubedl = 'yt-dlp'`n" -f $script:sbBin)
+		Mock Invoke-RestMethod { @([PSCustomObject]@{ Tag_Name = '2025.02.03' }) }
+		Mock Invoke-WebRequest { New-FakeYtdl -Path $OutFile -Version '2025.02.03' }
+		{ & $script:sbScript 'web' $null | Out-Null } | Should -Not -Throw
+		Should -Invoke Invoke-WebRequest -Times 1 -Exactly
+	}
 	It 'system_setting.ps1がなければ、例外にすること' {
 		Remove-Item -LiteralPath (Join-Path $script:sbRoot 'conf/system_setting.ps1') -Force
 		# * スクリプトは実行環境の言語でメッセージを出すため、日本語・英語のどちらでもよい

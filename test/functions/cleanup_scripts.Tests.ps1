@@ -102,6 +102,38 @@ Describe 'move_video.ps1' {
 		Test-Path -LiteralPath (Join-Path $script:sandbox 'save $HOME x/normal/b.mp4') | Should -BeTrue
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/saved/same')).Name | Should -Be @('c.mp4')
 	}
+	It '角かっこや「#」で始まる名前のフォルダの番組も移動すること' {
+		foreach ($name in '頭文字[イニシャル]D', '#居酒屋新幹線') {
+			New-TestVideo ('down/{0}/a.mp4' -f $name)
+			New-Item -ItemType Directory -Path (Join-Path $script:sandbox ('save/{0}' -f $name)) -Force | Out-Null
+		}
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^ERROR ' }) | Should -BeNullOrEmpty
+		foreach ($name in '頭文字[イニシャル]D', '#居酒屋新幹線') { Test-Path -LiteralPath (Join-Path $script:sandbox ('save/{0}/a.mp4' -f $name)) | Should -BeTrue -Because $name }
+	}
+	It '移動先がダウンロード先と同じでも、番組を消したり、名前を変えたりしないこと(<_>)' -ForEach @('Overwrite', 'Rename', 'Skip') {
+		foreach ($path in '番組/a.mp4', '番組 [x]/b.mp4') { New-TestVideo ('down/{0}' -f $path) }
+		Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:moveConflictAction = ''{0}''' -f $_), ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'down')) | Out-Null
+		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down') -Recurse -File).Name | Sort-Object | Should -Be @('a.mp4', 'b.mp4')
+		foreach ($path in '番組/a.mp4', '番組 [x]/b.mp4') { Test-Path -LiteralPath (Join-Path $script:sandbox ('down/{0}' -f $path)) | Should -BeTrue -Because $path }
+	}
+	It 'フォルダ名が、見た目の似た別の文字(ⅡとII)で違っていても、止まらずに、ほかの番組を移動すること' {
+		New-TestVideo 'down/番組Ⅱ/a.mp4'
+		New-TestVideo 'down/別の番組/z.mp4'
+		foreach ($dir in 'save/番組II', 'save/別の番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^ERROR ' }) | Should -BeNullOrEmpty
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'save/別の番組/z.mp4') | Should -BeTrue
+		@(Get-ChildItem -LiteralPath $script:sandbox -Recurse -File -Filter 'a.mp4').Count | Should -Be 1
+	}
+	It '番組移動先の「;」が余っていても、空の移動先を探さずに、番組を移動すること' {
+		# * 空の移動先を探すと、Windowsでは、実行中のフォルダの中が移動先になる
+		New-TestVideo 'down/番組/a.mp4'
+		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'save/番組') -Force | Out-Null
+		$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = '';{0}; ;''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^ERROR |find:' }) | Should -BeNullOrEmpty
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'save/番組/a.mp4') | Should -BeTrue
+	}
 	It '移動先に同じ名前のフォルダが複数あるとき、番組のジャンルで移し分け、ジャンルが分からない番組は残すこと(設定: <setting>)' -ForEach @(@{ setting = 'アニメ=■Anime;ドラマ=★Drama' }, @{ setting = 'アニメ=■Anime' }, @{ setting = '' }) {
 		foreach ($name in 'アニメ版.mp4', 'アニメ版.srt', 'アニメ版.ja.srt', 'ドラマ版.mp4', '不明.mp4') { New-TestVideo ('down/同名の番組/{0}' -f $name) }
 		foreach ($dir in 'save/★Drama/2023/同名の番組', 'save/■Anime/同名の番組') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
@@ -201,6 +233,19 @@ Describe 'delete_trash.ps1' {
 		Invoke-ScriptInSandbox -Name 'delete_trash' -Setting '$script:cleanupDownloadBaseDir = $true' | Out-Null
 		(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'down/番組')).Name | Sort-Object | Should -Be @('a.ja.srt', 'a.mp4')
 	}
+	It 'ダウンロード先、作業フォルダ、移動先の名前に角かっこがあり、移動先の「;」が余っていても、途中のファイルと空のフォルダを削除すること' {
+		$setting = @('$script:cleanupDownloadBaseDir = $true', '$script:cleanupSaveBaseDir = $true')
+		foreach ($item in @(@('downloadBaseDir', '[TV] 録画', ''), @('downloadWorkDir', '[TV] 作業', ''), @('saveBaseDir', '[TV] 保存', ';'))) {
+			New-TestVideo ('{0}/番組/a.mp4' -f $item[1])
+			New-TestVideo ('{0}/番組/epabcdefgh.mp4.part' -f $item[1])
+			$setting += '$script:{0} = ''{1}{2}''' -f $item[0], (Join-Path $script:sandbox $item[1]), $item[2]
+		}
+		[IO.Directory]::CreateDirectory((Join-Path $script:sandbox '[TV] 録画/empty')) | Out-Null
+		$output = Invoke-ScriptInSandbox -Name 'delete_trash' -Setting $setting
+		$output.Where({ $_ -cmatch '^ERROR ' }) | Should -BeNullOrEmpty
+		foreach ($dir in '[TV] 録画', '[TV] 作業', '[TV] 保存') { (Get-ChildItem -LiteralPath (Join-Path $script:sandbox ('{0}/番組' -f $dir))).Name | Should -Be @('a.mp4') -Because $dir }
+		Test-Path -LiteralPath (Join-Path $script:sandbox '[TV] 録画/empty') | Should -BeFalse
+	}
 	It '残す日数を過ぎた実行ログだけを削除すること。0日なら削除しないこと(残す日数: <days>)' -ForEach @(@{ days = 7 ; expected = @('exec_pc_20260108.log', 'other.log') }, @{ days = 0 ; expected = @('exec_pc_20260101.log', 'exec_pc_20260108.log', 'other.log') }) {
 		# ログのフォルダは、スクリプトの準備で作られるため、起動後に読み込まれるdev_functions.ps1の中で、古いファイルを置く
 		$devFunction = @(
@@ -259,6 +304,13 @@ Describe 'download_single.ps1' {
 		@($output.Where({ $_ -cmatch '^(DOWNLOAD|OTHER|TOAST) ' }) -replace '^TOAST .*', 'TOAST') | Should -Be @('DOWNLOAD epone', 'DOWNLOAD eptwo', 'OTHER https://example.com/a', 'TOAST')
 		($output -join "`n") | Should -Match 'memo'
 		($output -join "`n") | Should -Not -Match '入力を待ちました'
+	}
+	It '複数のURLは、1本ごとに、同時にダウンロードする数まで空きを待ってから、入力の順に始めること' {
+		$output = Invoke-ScriptInSandbox -Name 'download_single' -Setting '$script:parallelDownloadFileNum = 2' -DevFunction ($script:singleFunction + 'function Wait-YtdlProcess { Param ($ParallelDownloadFileNum) ; Write-Output (''WAIT {0}'' -f $ParallelDownloadFileNum) }') -Argument 'https://tver.jp/episodes/epone', 'https://example.com/a', 'https://tver.jp/episodes/eptwo'
+		$lines = @($output.Where({ $_ -cmatch '^(WAIT|DOWNLOAD|OTHER|ERROR) ' }))
+		$starts = @($lines.Where({ $_ -cnotmatch '^WAIT ' }))
+		$starts | Should -Be @('DOWNLOAD epone', 'OTHER https://example.com/a', 'DOWNLOAD eptwo')
+		foreach ($start in $starts) { $lines[$lines.IndexOf($start) - 1] | Should -Be 'WAIT 2' -Because $start }
 	}
 	It 'ダウンロードを始めなければ、通知しないこと' {
 		$output = Invoke-ScriptInSandbox -Name 'download_single' -DevFunction $script:singleFunction -Argument 'memo'
@@ -361,6 +413,11 @@ Describe 'validate_video.ps1' {
 		$output.Where({ $_ -cmatch '^(CHECK|TIMING|SRT|ERROR) ' }).Count | Should -Be 0
 		@(Import-Csv -LiteralPath (Join-Path $script:appDir 'db/history.csv') -Encoding UTF8).Count | Should -Be 2
 	}
+	It '履歴が見出しだけでも、エラーにならずに終わり、見出しを残すこと' {
+		$output = Invoke-ScriptInSandbox -Name 'validate_video' -DevFunction $script:validateFunction -DbFile @{ 'history.csv' = $script:validateHistory[0] }
+		$output.Where({ $_ -cmatch '^(CHECK|ERROR) ' }) | Should -BeNullOrEmpty
+		@(Get-Content -LiteralPath (Join-Path $script:appDir 'db/history.csv') -Encoding UTF8) | Should -Be @($script:validateHistory[0])
+	}
 	It '調べる道具(ffmpeg)が使えないときは、警告して、残りの番組を調べずに終わること' {
 		$history = $script:validateHistory + ('"https://tver.jp/episodes/epthree","https://tver.jp/series/srone","","番組","","3話","局","1/3","{0}","番組","c.mp4","番組/c.mp4","0",""' -f (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))
 		New-TestVideo 'down/番組/c.mp4'
@@ -395,6 +452,10 @@ Describe 'download_list.ps1' {
 		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,', '#eptwo,https://tver.jp/episodes/eptwo,,,,,,,,,,,,,,', 'epthree,https://tver.jp/episodes/epthree,,,,,,,,,,,,,,') }
 		$output.Where({ $_ -cmatch '^(DOWNLOAD|ERROR) ' }) | Should -Be @('DOWNLOAD [epone,epthree]')
 		$output.Where({ $_ -cmatch 'ダウンロードする番組がありません|no programs to download' }) | Should -BeNullOrEmpty
+	}
+	It 'リストの番組が1件だけでも、その番組をダウンロードすること' {
+		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,') }
+		$output.Where({ $_ -cmatch '^(DOWNLOAD|ERROR) ' }) | Should -Be @('DOWNLOAD [epone]')
 	}
 	It 'リストにダウンロードする番組がなければ(<name>)、警告を表示し、何もダウンロードせずに終わること' -ForEach @(@{ name = '見出しだけ' ; rows = @() }, @{ name = 'すべて「#」付き' ; rows = @('#epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,') }) {
 		$output = Invoke-ScriptInSandbox -Name 'download_list' -Setting '$script:preferredLanguage = ''ja-JP''' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader) + $rows }
@@ -471,6 +532,14 @@ Describe 'loop.ps1' {
 		for ($i = 1 ; $i -lt $Texts.Count ; $i++) {
 			$waitLines[$i] | Should -Match ('^█*▁* 残り{0}\((\d+/\d+ )?\d+:\d\dごろに開始\)$' -f $Texts[$i])
 		}
+	}
+	It '番組を調べない設定でも、最後の移動まで実行すること' {
+		New-TestVideo 'down/番組/a.mp4'
+		New-Item -ItemType Directory -Path (Join-Path $script:sandbox 'save/番組') -Force | Out-Null
+		$global:tvTestStop = $true
+		$output = Invoke-ScriptInSandbox -Name 'loop' -Keyword 'ドラマ' -DevFunction $script:loopFunction -Setting '$script:disableValidation = $true', ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save'))
+		$output.Where({ $_ -cmatch '^ERROR ' }) | Should -BeNullOrEmpty
+		Test-Path -LiteralPath (Join-Path $script:sandbox 'save/番組/a.mp4') | Should -BeTrue
 	}
 	It '終わったら止める指示があれば、1周で終わり、待たないこと' {
 		$global:tvTestStop = $true

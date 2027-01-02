@@ -102,11 +102,25 @@ Describe 'win/common.cmd(Windowsの起動ファイルの共通処理)' {
 		}
 	}
 
+	It 'winの起動ファイルは、すべて、改行がCRLFだけであること(LFが混ざると、コマンドプロンプトが正しく読めない)' {
+		$script:winText.Count | Should -BeGreaterThan 10
+		@($script:winText.Keys).Where({ $script:winText[$_] -match "(?<!`r)`n" }) | Should -BeNullOrEmpty
+	}
+
 	It '改行がすべてCRLFで、実行される範囲のコメントに、日本語を書かないこと' {
 		$text = $script:winText['common.cmd']
 		[Regex]::Matches($text, "(?<!`r)`n").Count | Should -Be 0
 		$executed = $text.Substring(0, $text.LastIndexOf("`texit`r`n"))
 		@(($executed -split "`r`n") -match '^\s*rem .*[^\x00-\x7F]') | Should -BeNullOrEmpty
+	}
+
+	It '利用者のPowerShellのプロファイルを読み込まないこと(-NoProfileを付けて、PowerShellを起動する)' {
+		$files = @(Get-ChildItem -Path (Join-Path $script:repoRoot 'win'), (Join-Path $script:repoRoot 'unix') -Recurse -File -Include '*.cmd', '*.sh', '*.command')
+		$lines = @($files | Select-String -Pattern "(?:^|[\s('])pwsh\s+(?:-|[`"'])").Where({ $_.Line -notmatch '^\s*(rem|#)' })
+		$lines.Count | Should -BeGreaterThan 10
+		@($lines.Where({ $_.Line -notmatch 'pwsh -NoProfile ' }).ForEach({ '{0}: {1}' -f $_.Filename, $_.Line })) | Should -BeNullOrEmpty
+		# yt-dlpが、ダウンロードのあとに呼び出すもの
+		[System.IO.File]::ReadAllText((Join-Path $script:repoRoot 'src/functions/tverrec_ytdl_functions.ps1')) | Should -Match "'pwsh -NoProfile -Command "
 	}
 
 	It 'スクリプトの実行と、呼び出し元に戻る処理が、同じ行にあること(実行中に更新されても、置き換わったファイルの続きを読まない)' {

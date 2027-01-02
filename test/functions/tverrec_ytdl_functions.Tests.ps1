@@ -88,6 +88,25 @@ Describe 'サムネイル埋め込み設定(embedThumbnail)' {
 		$script:capturedYtdlArgs | Should -Match '--embed-chapters'
 		$script:capturedYtdlArgs | Should -Match '--embed-subs'
 	}
+	It 'Discussionsで案内したyoutube-dlオプション「<_>」を、TVerRecの初期値より後ろに、そのまま渡すこと' -ForEach @(
+		'--no-embed-thumbnail'	# #13
+		'-f "best[height<=480] / bestvideo[height<=480]+bestaudio"'	# #93
+		'-f "bv[height<=720]+ba/b[height<=720]"'	# #292
+	) {
+		# * yt-dlpは後ろの指定を優先する。初期値の--formatや--embed-thumbnailより前に渡すと、案内した指定が効かない
+		$savedOption = $script:ytdlOption
+		try {
+			$script:embedThumbnail = $true
+			$script:ytdlOption = $_
+			Invoke-Ytdl -videoInfo $script:videoInfo 6>$null 3>$null
+			$line = $script:capturedYtdlArgs -join ' '
+			$index = $line.IndexOf($_, [StringComparison]::Ordinal)
+			foreach ($default in '--format ', '--embed-thumbnail') {
+				$line.IndexOf($default, [StringComparison]::Ordinal) | Should -BeGreaterOrEqual 0 -Because $default
+				$index | Should -BeGreaterThan ($line.LastIndexOf($default, [StringComparison]::Ordinal)) -Because $default
+			}
+		} finally { $script:ytdlOption = $savedOption }
+	}
 }
 
 Describe 'yt-dlpのプラグインのディレクトリの指定' {
@@ -118,12 +137,13 @@ Describe 'yt-dlpのプラグインのディレクトリの指定' {
 		else { $script:ffmpegPath = $script:pluginSavedFfmpegPath }
 	}
 
-	It 'Get-YtdlCommonArgument: <Kind>では、既定の探索先と、bin直下のyt-dlp-pluginsの2つを--plugin-dirsで渡すこと' -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
+	It 'Get-YtdlCommonArgument: <Kind>では、bin直下のyt-dlp-pluginsだけを--plugin-dirsで渡し、個人用の設定ファイルを読ませないこと' -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
 		$script:preferredYoutubedl = $Kind
 		$ytdlArgs = @(Get-YtdlCommonArgument -BaseArgs '' -SaveDir 'home:/save' -TempDir 'temp:/work')
-		$ytdlArgs | Should -Contain '--plugin-dirs default'
+		$ytdlArgs | Should -Contain '--ignore-config'
+		[Array]::IndexOf($ytdlArgs, '--no-plugin-dirs') | Should -Be ([Array]::IndexOf($ytdlArgs, ('--plugin-dirs "{0}"' -f $script:pluginDir)) - 1)
 		$ytdlArgs | Should -Contain ('--plugin-dirs "{0}"' -f $script:pluginDir)
-		@($ytdlArgs | Where-Object { $_ -like '--plugin-dirs*' }).Count | Should -Be 2
+		@($ytdlArgs | Where-Object { $_ -like '--plugin-dirs*' }).Count | Should -Be 1
 	}
 	It 'Get-YtdlCommonArgument: ytdl-patchedでは、--plugin-dirsを渡さないこと' {
 		$script:preferredYoutubedl = 'ytdl-patched'
@@ -131,13 +151,15 @@ Describe 'yt-dlpのプラグインのディレクトリの指定' {
 		@($ytdlArgs | Where-Object { $_ -like '*--plugin-dirs*' }).Count | Should -Be 0
 		@($ytdlArgs | Where-Object { $null -eq $_ }).Count | Should -Be 0
 	}
-	It 'Get-VideoSubtitleStatus: <Kind>では、字幕の有無を調べるときも、2つの--plugin-dirsを渡すこと' -Skip:$IsWindows -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
+	It 'Get-VideoSubtitleStatus: <Kind>では、字幕の有無を調べるときも、bin直下のyt-dlp-pluginsだけを渡し、個人用の設定ファイルを読ませないこと' -Skip:$IsWindows -ForEach @(@{ Kind = 'yt-dlp' }, @{ Kind = 'yt-dlp-nightly' }) {
 		$script:preferredYoutubedl = $Kind
 		$passed = Get-SubtitleCheckArgument
 		$index = [Array]::IndexOf($passed, $script:pluginDir)
 		$index | Should -BeGreaterThan 0
 		$passed[$index - 1] | Should -Be '--plugin-dirs'
-		(($passed -join "`n") -match "--plugin-dirs`ndefault") | Should -BeTrue
+		@($passed | Where-Object { $_ -eq '--plugin-dirs' }).Count | Should -Be 1
+		$passed | Should -Contain '--ignore-config'
+		$passed[$index - 2] | Should -Be '--no-plugin-dirs'
 	}
 	It 'Get-VideoSubtitleStatus: ytdl-patchedでは、--plugin-dirsを渡さず、空の引数も渡さないこと' -Skip:$IsWindows {
 		$script:preferredYoutubedl = 'ytdl-patched'
@@ -254,12 +276,12 @@ Describe 'Wait-YtdlProcess' {
 		Wait-YtdlProcess 5 6>$null | Out-Null
 		($script:wypCalls -join ',') | Should -Be 'receive,count,receive,count,receive,count'
 	}
-	It '同時実行数が上限に達している間は、10秒間隔で空きを確認する' {
+	It '同時実行数が上限に達している間は、5秒間隔で空きを確認する' {
 		$script:ytdlCountQueue = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(5, 5, 0))
 		Mock Get-YtdlProcessCount { $script:ytdlCountQueue.Dequeue() }
 		Mock Start-Sleep {}
 		Wait-YtdlProcess 5 6>$null | Out-Null
-		Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 10 }
+		Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 5 }
 	}
 	It '上限未満なら待たない' {
 		Mock Get-YtdlProcessCount { 4 }
@@ -296,11 +318,11 @@ Describe 'Wait-DownloadCompletion' {
 		Should -Invoke Start-Sleep -Times 0 -Exactly
 		Should -Invoke Write-Information -Times 0 -Exactly
 	}
-	It 'プロセスが0になるまで、60秒ごとに確認し、プロセス数を表示すること' {
+	It 'プロセスが0になるまで、10秒ごとに確認し、プロセス数を表示すること' {
 		$script:wdcQueue = [System.Collections.Generic.Queue[Int32]]::new([Int32[]]@(3, 2, 0))
 		Mock Get-YtdlProcessCount { $script:wdcQueue.Dequeue() }
 		Wait-DownloadCompletion
-		Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 60 }
+		Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 10 }
 		Should -Invoke Write-Information -Times 2 -Exactly
 		Should -Invoke Get-YtdlProcessCount -Times 3 -Exactly
 	}
@@ -396,6 +418,71 @@ Describe 'Invoke-Ytdl / Invoke-NonTverYtdl のyt-dlp起動方法' {
 				$script:spParams['ArgumentList'] | Should -Match '--limit-rate 12500000( |$)'
 			}
 		}
+	}
+	It 'Invoke-Ytdl: 記号を含む名前でも、ダウンロード後に、エピソードIDの名前から番組名に変える命令を、正しく組み立てること(<FileName>)' -ForEach @(
+		@{ FileName = "It's Dad's & co [新] 100%.mp4" }
+		@{ FileName = 'あ{}い #1 (字).mp4' }
+	) {
+		$dir = (Join-Path $TestDrive "King & Prince's [1]").Replace('\', '/')
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = $dir ; filePath = ('{0}/{1}' -f $dir, $FileName) ; fileName = $FileName ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		$match = [Regex]::Match($script:spParams['ArgumentList'], '--exec "after_video:pwsh -NoProfile -Command \\"(?<command>.+?)\\""')
+		$match.Success | Should -BeTrue
+		$parseErrors = $null
+		$ast = [System.Management.Automation.Language.Parser]::ParseInput($match.Groups['command'].Value, [Ref]$null, [Ref]$parseErrors)
+		@($parseErrors).Count | Should -Be 0
+		$commands = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true))
+		$commands.ForEach({ $_.GetCommandName() }) | Should -Be @('Remove-Item', 'Rename-Item')
+		# 同じ名前の古いファイルを消してから、エピソードIDの名前のファイルの名前を変える。角かっこを文字として扱うよう、-LiteralPathを使う
+		$commands.ForEach({ $_.CommandElements[1].ParameterName }) | Should -Be @('LiteralPath', 'LiteralPath')
+		# * 「%」などを含む名前は、「+」でつないだ式になるため、実行した結果で確かめる
+		$getValue = { Param ($Element) & ([ScriptBlock]::Create($Element.Extent.Text)) }
+		& $getValue $commands[0].CommandElements[2] | Should -BeExactly ('{0}/{1}' -f $dir, $FileName)
+		& $getValue $commands[1].CommandElements[2] | Should -BeExactly ('{0}/epabcd1234.mp4' -f $dir)
+		& $getValue $commands[1].CommandElements[4] | Should -BeExactly $FileName
+		$script:spParams['ArgumentList'] | Should -Match '--output "epabcd1234\.mp4"'
+	}
+	It '<Name>: 「youtube-dlオプション」の引用符と角かっこを変えずに、URLより前に渡すこと' -ForEach @(@{ Name = 'Invoke-Ytdl' ; Url = 'https://tver.jp/episodes/epabcd1234' }, @{ Name = 'Invoke-NonTverYtdl' ; Url = 'https://example.com/video' }) {
+		$saved = $script:ytdlOption
+		$script:ytdlOption = '-f "bv[height<=480]+ba/b[height<=480]"'
+		try { Invoke-YtdlVariant -Name $Name 6>$null } finally { $script:ytdlOption = $saved }
+		$script:spParams['ArgumentList'] | Should -BeLike ('* {0} {1} *' -f [WildcardPattern]::Escape('-f "bv[height<=480]+ba/b[height<=480]"'), $Url)
+	}
+	It 'Invoke-NonTverYtdl: TVer以外の番組のファイル名の設定を、そのまま渡すこと' {
+		$saved = $script:ytdlNonTVerFileName
+		$script:ytdlNonTVerFileName = '%(title)s [%(id)s].%(ext)s'
+		try { Invoke-YtdlVariant -Name 'Invoke-NonTverYtdl' 6>$null } finally { $script:ytdlNonTVerFileName = $saved }
+		$script:spParams['ArgumentList'] | Should -BeLike ('*--output "{0}"' -f [WildcardPattern]::Escape('%(title)s [%(id)s].%(ext)s'))
+	}
+	It 'Invoke-Ytdl: 番組名に「%(」があっても、yt-dlpの置き換えの指定として渡さないこと(<_>)' -ForEach @('視聴率20%(関東) SP', '20%(title)s') {
+		# * yt-dlpが、危険な置き換えとしてエラーにし、ダウンロードできない
+		$dir = (Join-Path $TestDrive 'download').Replace('\', '/')
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = $dir ; filePath = ('{0}/{1}.mp4' -f $dir, $_) ; fileName = ('{0}.mp4' -f $_) ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		[Regex]::Match($script:spParams['ArgumentList'], '--exec "after_video:.+?\\""').Value | Should -Not -Match '%\('
+	}
+	It 'Invoke-Ytdl: 保存先のフォルダ名に、PowerShellが引用符とみなす文字(<Code>)があっても、名前を変える命令が壊れないこと' -ForEach @(@{ Code = 0x2018 }, @{ Code = 0x2019 }, @{ Code = 0x201A }, @{ Code = 0x201B }) {
+		$dir = '/d{0}x' -f [char]$Code
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = $dir ; filePath = ('{0}/a.mp4' -f $dir) ; fileName = 'a.mp4' ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		$command = [Regex]::Match($script:spParams['ArgumentList'], '-Command \\"(?<command>.+?)\\""').Groups['command'].Value
+		$command | Should -Not -BeNullOrEmpty
+		$ast = [System.Management.Automation.Language.Parser]::ParseInput($command, [Ref]$null, [Ref]$null)
+		$commands = @($ast.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true))
+		$commands.ForEach({ $_.GetCommandName() }) | Should -Be @('Remove-Item', 'Rename-Item')
+		$commands[1].CommandElements[2].Value | Should -BeExactly ('{0}/epabcd1234.mp4' -f $dir)
+	}
+	It 'ConvertTo-YtdlExecLiteral: 「<_>」を、yt-dlpやcmdに置き換えられない形にし、PowerShellが読むと元の名前に戻ること' -ForEach @('視聴率20%(関東)', '%d%s', '{}', '%TEMP%', '100%', "It's {} %(id)s", '普通の名前') {
+		$literal = ConvertTo-YtdlExecLiteral -Text $_
+		$literal | Should -Not -Match "%[^']"
+		$literal | Should -Not -Match '\{\}'
+		& ([ScriptBlock]::Create($literal)) | Should -BeExactly $_
+	}
+	It 'Invoke-Ytdl: 保存先のフォルダ名に「$」があっても、シェルで展開されない形で渡すこと' -Skip:$IsWindows {
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = '/d$HOMEx' ; filePath = '/d$HOMEx/a.mp4' ; fileName = 'a.mp4' ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		[Regex]::Match($script:spParams['ArgumentList'], '--exec "after_video:.+?\\""').Value | Should -Not -Match '(?<!\\)\$HOMEx'
+	}
+	It 'Invoke-Ytdl: 保存先がドライブの直下のときも、作業フォルダと同じ変換を通して渡すこと' {
+		Mock Format-YtdlDirPath { 'CONVERTED({0})' -f $Path }
+		Invoke-Ytdl -videoInfo ([PSCustomObject]@{ fileDir = 'D:' ; filePath = 'D:/a.mp4' ; fileName = 'a.mp4' ; fileTitle = 'T' ; episodeID = 'epabcd1234' ; episodePageURL = 'https://tver.jp/episodes/epabcd1234' }) 6>$null
+		$script:spParams['ArgumentList'] | Should -Match 'home:CONVERTED\(D:\)'
 	}
 	It 'Invoke-Ytdl: mp4以外では、マージ形式や埋め込みのオプションを渡さないこと' {
 		$script:videoContainerFormat = 'ts'

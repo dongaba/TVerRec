@@ -33,7 +33,7 @@ function Start-WebJob {
 			個別ダウンロードのURL入力を受け渡すための入れ物を渡します。
 
 		.PARAMETER Name
-			処理ボタンの名前(btnLoopなど)。
+			処理ボタンの名前(btnLoopなど)か、ytdlUpdate(yt-dlpの更新)。
 
 		.PARAMETER Url
 			個別ダウンロードで、入力を待たずにダウンロードする番組のURL。指定すると、その番組だけをダウンロードして終わります。
@@ -46,6 +46,8 @@ function Start-WebJob {
 	[OutputType([String])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Name, [Parameter(Mandatory = $false)][String[]]$Url = @())
 	$definition = Get-WebJobDefinition
+	# 処理ボタンのない、yt-dlpの更新(ダウンロードの失敗が続いたときの案内から始める)
+	$definition['ytdlUpdate'] = @{ Script = 'functions/update_youtube-dl.ps1' ; Message = 'WebYtdlUpdating' }
 	if (!$definition.Contains($Name)) { return 'unknown' }
 	if ($script:webRunning) { return 'busy' }
 	$script:webRunning = $Name
@@ -125,6 +127,11 @@ function Update-WebJobState {
 		$retryMessage = [String]$script:msg.WebGuiLoopRetry -f $waitSec
 		Add-WebLog -Text $retryMessage -Type 'Warning'
 		if ($script:webContainer) { Write-Warning $retryMessage }
+	}
+	# yt-dlpを更新できたら、ダウンロードの失敗が続いたときの案内を消す
+	if (($script:webRunning -eq 'ytdlUpdate') -and ($jobState -eq 'Completed') -and !$script:webForceStopRequested) {
+		Save-DownloadFailureCount -Count 0
+		$script:webNotice.At = [DateTime]::MinValue
 	}
 	Remove-Job -Job $job -Force
 	$script:webJob = $null

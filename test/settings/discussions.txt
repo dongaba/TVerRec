@@ -1,0 +1,29 @@
+# Discussionsで、user_setting.ps1に書くように案内・紹介した設定。1つのファイルにまとめたもの(末尾は投稿の番号)
+$VerbosePreference = 'Continue'	# #185
+$DebugPreference = 'Continue'	# #185
+$script:ffmpegDecodeOption = '-hwaccel qsv -c:v h264_qsv'	# #1
+$script:disableValidation = $true	# #1
+$script:preferredYoutubedl = 'yt-dlp-nightly'	# #13、#263
+$script:disableUpdateYoutubedl = $true	# #13、#263
+$script:disableUpdateFfmpeg = $true	# #12、#263
+$script:windowShowStyle = 'Normal'	# #12
+$script:useFfmpegDownload = $true	# #209、#215(廃止した設定)
+$script:proxyUrl = 'http://123.45.67.89:12345'	# #209、#215
+$script:ytdlBaseArgs = ' --verbose --format "(bv*+ba/b)" --force-overwrites --geo-verification-proxy "http://123.45.67.89:12345"'	# #215、#216
+$script:ytdlRandomIp = $true	# #215、#320
+$script:emptyDownloadBaseDir = $false	# #209
+$script:fileNameLengthMax = 200	# #226
+$script:sortVideoByMedia = $false	# #263
+$script:sortVideoBySeries = $false	# #263
+$script:updateChannel = 'beta'	# #13
+$script:ytdlOption = '-f "best[height<=480] / bestvideo[height<=480]+bestaudio"'	# #93
+$script:ytdlNonTVerFileName = '%(webpage_url_domain)s - %(upload_date)s - %(title)s.%(ext)s'	# #12
+$script:guiMaxExecLogLines = 1000	# #93
+$script:guiRefreshIntervalMs = 100	# #320(廃止した設定)
+$script:embedThumbnail = $false	# #13
+$script:deleteUnrenamedFile = $false	# #320
+$script:moveConflictAction = 'Skip'	# #320
+$script:redownloadWhenSubtitleAdded = $true	# #320
+$script:disableCheckPowerShellUpdate = $true	# #292
+$script:downloadWhenEpisodeIdChanged = $false	# #349
+$script:histRetentionPeriod = 365	# #349

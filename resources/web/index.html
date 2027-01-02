@@ -49,6 +49,8 @@
 	<symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16"/><path d="M7 16.5V11"/><path d="M12 16.5V5"/><path d="M17 16.5V8.5"/></symbol>
 	<symbol id="i-pending" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M12 7.5V12l3.2 2"/></symbol>
 	<symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.5 5.5H9v13H7.5z"/><path d="M15 5.5h1.5v13H15z"/></symbol>
+	<symbol id="i-external" viewBox="0 0 24 24"><path d="M13.5 4.5h6v6"/><path d="M19.5 4.5L11 13"/><path d="M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10"/></symbol>
+	<symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.5 4.5L4 9l4.5 4.5"/><path d="M4 9h10.5a5 5 0 0 1 0 10H9"/></symbol>
 	<symbol id="i-latest" viewBox="0 0 24 24"><path d="M12 3.5V15"/><path d="M7 10.2l5 5 5-5"/><path d="M5 20h14"/></symbol>
 	<symbol id="i-play" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M10 8.5v7l5.5-3.5z"/></symbol>
 	<symbol id="i-devices" viewBox="0 0 24 24"><path d="M13 18H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M16 11h4a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z"/><path d="M8 21h5"/></symbol>
@@ -57,6 +59,7 @@
 	<symbol id="i-side" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M13.5 4.5v15"/></symbol>
 	<symbol id="i-stack" viewBox="0 0 24 24"><path d="M5 4.5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5z"/><path d="M3.5 10.5h17"/></symbol>
 	<symbol id="i-display" viewBox="0 0 24 24"><path d="M4.5 4.5h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M12 16.5V20"/><path d="M8 20h8"/></symbol>
+	<symbol id="i-more" viewBox="0 0 24 24"><path d="M5.5 12h.01"/><path d="M12 12h.01"/><path d="M18.5 12h.01"/></symbol>
 	<symbol id="i-sun" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="M12 2.8v2"/><path d="M12 19.2v2"/><path d="M2.8 12h2"/><path d="M19.2 12h2"/><path d="M5.5 5.5l1.4 1.4"/><path d="M17.1 17.1l1.4 1.4"/><path d="M5.5 18.5l1.4-1.4"/><path d="M17.1 6.9l1.4-1.4"/></symbol>
 	<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.2A8.3 8.3 0 0 1 9.8 4a8.3 8.3 0 1 0 10.2 10.2z"/></symbol>
 	<symbol id="i-ai" viewBox="0 0 24 24"><path d="M7 8h10a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z"/><path d="M12 8V4.2"/><path d="M12 3.6h.01"/><path d="M2.6 12.3v3"/><path d="M21.4 12.3v3"/><path d="M9.3 12.2v.6"/><path d="M14.7 12.2v.6"/><path d="M9.8 16.2h4.4"/></symbol>
@@ -97,14 +100,15 @@
 		<section class="group">
 			<h2 class="group-title" data-label="WebGroupDownload"></h2>
 			<div class="tools">
-				<button type="button" class="btn job job-loop" data-job="btnLoop"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobLoop"></span></span></button>
-				<button type="button" class="btn job" data-job="btnSingle"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobSingle"></span></span></button>
-				<button type="button" class="btn job" data-job="btnBulk"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobBulk"></span></span></button>
+				<button type="button" class="btn job job-loop" data-job="btnLoop" data-basic><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobLoop"></span></span></button>
+				<button type="button" class="btn job" data-job="btnSingle" data-basic><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobSingle"></span></span></button>
+				<button type="button" class="btn job" data-job="btnBulk" data-basic><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobBulk"></span></span></button>
+				<button type="button" class="btn" id="moreFold" data-label="WebMoreJobs" aria-controls="controls"></button>
 				<button type="button" class="btn job" data-job="btnListGen"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobListGen"></span></span></button>
 				<button type="button" class="btn job" data-job="btnList"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobList"></span></span></button>
 			</div>
 		</section>
-		<section class="group">
+		<section class="group group-tidy">
 			<h2 class="group-title" data-label="WebGroupTidy"></h2>
 			<div class="tools">
 				<button type="button" class="btn job" data-job="btnDelete"><span class="chip" aria-hidden="true"></span><span class="job-text"><span class="job-name"></span><span class="job-desc" data-label="WebJobDelete"></span></span></button>
@@ -120,7 +124,7 @@
 				<button type="button" class="btn" data-open="btnWorkOpen" data-label="btnWorkOpen"></button>
 				<button type="button" class="btn" data-open="btnDownloadOpen" data-label="btnDownloadOpen"></button>
 				<button type="button" class="btn" data-open="btnSaveOpen" data-label="btnSaveOpen"></button>
-				<button type="button" class="btn" id="btnKeywordOpen" data-label="btnKeywordOpen"></button>
+				<button type="button" class="btn" id="btnKeywordOpen" data-label="btnKeywordOpen" data-basic></button>
 				<button type="button" class="btn" data-file="btnIgnoreOpen" data-label="btnIgnoreOpen"></button>
 				<button type="button" class="btn" data-table="btnListOpen" data-label="btnListOpen"></button>
 				<button type="button" class="btn" data-table="btnHistoryOpen" data-label="btnHistoryOpen"></button>
@@ -213,7 +217,7 @@
 		<h2 data-label="WebVideoTitle"></h2>
 		<span class="spacer"></span>
 		<button type="button" class="btn" id="videoMove" data-label="WebMoveOpen"></button>
-		<button type="button" class="btn" id="videoNetflix" data-label="WebNetflixOpen"></button>
+		<button type="button" class="btn" id="videoVod" data-label="WebVodOpen"></button>
 		<button type="button" class="btn" id="videoRemote" data-label="WebRemoteOpen"></button>
 	</div>
 	<section class="panel video-player" id="videoPlayer">
@@ -476,13 +480,30 @@
 
 <dialog id="dlgConnection" class="dialog dialog-wide">
 	<form method="dialog">
-		<h3 data-label="WebConnTitle"></h3>
+		<h3 data-label="WebConnTitle" id="connectionTitle"></h3>
+		<div class="theme-switch connection-tabs" id="connectionTabs" role="group" aria-labelledby="connectionTitle">
+			<button type="button" data-view="now" data-label="WebConnNow" aria-pressed="true"></button>
+			<button type="button" data-view="log" data-label="WebActivityTab" aria-pressed="false"></button>
+		</div>
 		<div class="notice connection-pending" id="connectionPending" role="status" hidden>
 			<p id="connectionPendingText"></p>
 			<button type="button" class="btn btn-primary" id="connectionAllow" data-label="WebConnAllow"></button>
 		</div>
-		<div id="connectionList"></div>
-		<p class="file-note" data-label="WebConnNote"></p>
+		<div id="connectionNow">
+			<div id="connectionList"></div>
+			<p class="file-note" data-label="WebConnNote"></p>
+		</div>
+		<div id="activity" hidden>
+			<div class="theme-switch" id="activityFilter" role="group" data-aria-label="WebActivityFilter">
+				<button type="button" data-filter="all" data-label="WebActivityFilterAll" aria-pressed="true"></button>
+				<button type="button" data-filter="change" data-label="WebActivityFilterChange" aria-pressed="false"></button>
+				<button type="button" data-filter="ai" data-label="WebActivityFilterAi" aria-pressed="false"></button>
+				<button type="button" data-filter="screen" data-label="WebActivityFilterScreen" aria-pressed="false"></button>
+			</div>
+			<div id="activityList"></div>
+			<button type="button" class="btn" id="activityMore" data-label="WebActivityMoreOld" hidden></button>
+			<p class="file-note" id="activityNote"></p>
+		</div>
 		<div class="dialog-buttons">
 			<button type="button" class="btn" id="connectionRemote" data-label="WebRemoteOpen"></button>
 			<button type="submit" class="btn btn-primary" data-label="WebWizardClose" autofocus></button>
@@ -543,21 +564,24 @@
 	</form>
 </dialog>
 
-<dialog id="dlgNetflix" class="dialog dialog-wide">
+<dialog id="dlgVod" class="dialog dialog-wide">
 	<form method="dialog">
-		<h3 data-label="WebNetflixOpen"></h3>
+		<h3 data-label="WebVodOpen"></h3>
+		<p data-label="WebVodText"></p>
 		<p data-label="WebNetflixText"></p>
+		<p data-label="WebPrimeText"></p>
 		<div class="pick-tools">
 			<a class="btn" href="https://www.netflix.com/viewingactivity" target="_blank" rel="noopener noreferrer" data-label="WebNetflixLink"></a>
-			<button type="button" class="btn" id="netflixChoose" data-label="WebNetflixFile"></button>
-			<input type="file" id="netflixFile" accept=".csv,text/csv" hidden>
+			<a class="btn" href="https://www.amazon.co.jp/hz/privacy-central/data-requests/preview.html" target="_blank" rel="noopener noreferrer" data-label="WebPrimeLink"></a>
+			<button type="button" class="btn" id="vodChoose" data-label="WebVodFile"></button>
+			<input type="file" id="vodFile" accept=".csv,text/csv" hidden>
 		</div>
-		<p id="netflixNote" role="status"></p>
-		<div id="netflixBody" class="proposal-list"></div>
+		<p id="vodNote" role="status"></p>
+		<div id="vodBody" class="proposal-list"></div>
 		<div class="dialog-buttons">
 			<button type="submit" class="btn" data-label="WebWizardClose"></button>
-			<button type="button" class="btn" id="netflixUndo" data-label="WebNetflixUndo" hidden></button>
-			<button type="button" class="btn btn-primary" id="netflixSave" hidden></button>
+			<button type="button" class="btn" id="vodUndo" data-label="WebVodUndo" hidden></button>
+			<button type="button" class="btn btn-primary" id="vodSave" hidden></button>
 		</div>
 	</form>
 </dialog>

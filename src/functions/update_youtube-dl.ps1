@@ -93,7 +93,7 @@ function Update-Ytdl {
 			   macOS・Linuxでは、Pythonを内蔵したyt-dlpを使う。Pythonのスクリプトのyt-dlpが入っていれば、バージョンが同じでも入れ替える
 			3. 異なる場合は、OSの一時ディレクトリにダウンロードし、起動できることを確認してから、配置先のyt-dlpと入れ替える(Windows以外は実行権限を付与)
 			4. 配置後のバージョンを確認して表示
-			いずれかの手順に失敗した場合は、警告を表示して処理を中断します。
+			いずれかの手順に失敗した場合は、警告を表示して処理を中断します。最後まで進んだときだけ、$script:ytdlUpdateSucceededを$trueにします。
 	#>
 	[CmdletBinding(SupportsShouldProcess = $true)]
 	[OutputType([Void])]
@@ -195,6 +195,7 @@ function Update-Ytdl {
 
 	}
 
+	$script:ytdlUpdateSucceeded = $true
 	Remove-Variable -Name lookupTable, releases, ytdlPath, currentVersion, latestVersion, file, fileAfterRename, fileBeforeRename, tag, downloadURL, ytdlFileLocation, ytdlTempFile, ytdlBinDir, ytdlWorkDir, newVersion, standaloneName, replaceScript -ErrorAction SilentlyContinue
 }
 
@@ -204,5 +205,8 @@ function Update-Ytdl {
 # ドット読み込み(テストなど)のときは、関数の定義だけを行い、更新処理は実行しない
 if ($MyInvocation.InvocationName -ne '.') {
 	. (Join-Path $PSScriptRoot 'tool_update_setup.ps1')
+	$script:ytdlUpdateSucceeded = $false
 	Update-Ytdl
+	# ブラウザー版のGUIから始めたときは、画面で失敗と分かるように、エラーで終了する
+	if (($args -contains 'web') -and !$script:ytdlUpdateSucceeded) { throw $script:msg.WebYtdlFailed }
 }

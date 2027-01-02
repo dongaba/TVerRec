@@ -150,10 +150,10 @@ Update-ProgressToast @toastUpdateParams
 Write-Output ($script:msg.DeleteFilesFailedToDownload)
 Remove-UnMovedTempFile
 $workDirParams = @{
-	Path    = $script:downloadWorkDir
-	Include = $trashFileNames
-	File    = $true
-	Recurse = $true
+	LiteralPath = $script:downloadWorkDir
+	Include     = $trashFileNames
+	File        = $true
+	Recurse     = $true
 }
 Get-ChildItem @workDirParams -ErrorAction SilentlyContinue | Remove-LeftoverFile -BaseDir $script:downloadWorkDir
 
@@ -165,7 +165,7 @@ Update-ProgressToast @toastUpdateParams
 Remove-UnRenamedTempFile
 if ($script:cleanupDownloadBaseDir) {
 	$downloadDirParams = @{
-		Path        = $script:downloadBaseDir
+		LiteralPath = $script:downloadBaseDir
 		Include     = $trashFileNames
 		File        = $true
 		Recurse     = $true
@@ -183,10 +183,10 @@ if ($script:cleanupSaveBaseDir -and $script:saveBaseDir) {
 	# * 移動先が1つのときは$script:saveBaseDirArrayが配列ではなく文字列になるため、@()で包んで列挙する
 	foreach ($saveDir in @($script:saveBaseDirArray)) {
 		$saveDirParams = @{
-			Path    = $saveDir
-			Include = $trashFileNames
-			File    = $true
-			Recurse = $true
+			LiteralPath = $saveDir
+			Include     = $trashFileNames
+			File        = $true
+			Recurse     = $true
 		}
 		Get-ChildItem @saveDirParams | Where-Object { !(Test-SubtitleFileHasVideo -Path $_.FullName) } | Remove-LeftoverFile -BaseDir $saveDir
 	}

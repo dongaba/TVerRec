@@ -610,6 +610,136 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			$script:webConnections.ContainsKey('screen:100.64.2.1') | Should -BeTrue
 		}
 	}
+
+	Context '操作の記録' {
+		BeforeEach {
+			(Enable-WebRemote).Count | Should -Be 0
+			$script:logDir = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
+			New-Item -ItemType Directory -Path $script:logDir | Out-Null
+			$script:myMemberSID = 'SECRET-SID-123'
+			function script:Get-TestActivity { Param ([String]$Query = '') return @((Invoke-TestHttp -Port $script:tsGui.Port -Path ('/api/activity{0}' -f $Query) -Headers $script:tsLocal).Data.items) }
+			function script:Set-TestDevice { Param ([String]$Right) $script:webRemotePending['nPad'] = @{ Device = @{ id = 'nPad' ; name = 'ipad' ; os = 'iOS' ; ai = $false } ; Seen = [DateTime]::UtcNow } ; Set-WebRemoteDevice -Id 'nPad' -Right $Right | Should -BeTrue }
+			function script:Get-TestActivityText { return (@(Get-ChildItem -LiteralPath $script:logDir -Filter '*.jsonl').ForEach({ [System.IO.File]::ReadAllText($_.FullName) }) -join '') }
+			function script:Invoke-TestAi { Param ([String]$Name, [String]$Arguments = '{}') Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body ('{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"{0}","arguments":{1}}}}}' -f $Name, $Arguments) | Out-Null }
+		}
+		AfterEach { $script:logDir = '' ; $script:myMemberSID = '' }
+
+		It '許可していない端末がつなごうとしたことを、同じ端末は続けて記録しないこと' {
+			foreach ($i in 1..3) { Invoke-TestPeer | Out-Null }
+			$items = Get-TestActivity
+			$items | Should -HaveCount 1
+			$items[0].result | Should -Be 'blocked'
+			$items[0].name | Should -Be 'ipad'
+			$items[0].count | Should -Be 1
+		}
+
+		It '許可した端末の、画面を開いたこと、見た番組、変更した操作を、結果と一緒に新しい順で返すこと' {
+			Mock Get-WebVideoPath { if ($Id -eq '0123456789abcdef') { '/save/番組/番組 第1話.mp4' } else { '' } }
+			Mock Start-WebJob { 'busy' }
+			Set-TestDevice -Right 'all'
+			foreach ($at in 1..3) { Invoke-TestPeer -Path '/api/videos/now' -Method 'POST' -Body ('{{"id":"0123456789abcdef","at":{0}}}' -f $at) | Out-Null }
+			Invoke-TestPeer -Path '/api/state' | Out-Null
+			Invoke-TestPeer -Path '/api/run' -Method 'POST' -Body '{"name":"btnBulk"}' | Out-Null
+			$items = Get-TestActivity
+			$items.action | Should -Be @('run', 'watch', 'open')
+			$items[0].target | Should -Be '一括ダウンロード'
+			$items[0].result | Should -Be 'failed'
+			$items[0].change | Should -BeTrue
+			$items[1].target | Should -Be '番組 第1話'
+			(Get-TestActivity -Query '?filter=change').action | Should -Be 'run'
+			(Get-TestActivity -Query '?filter=ai') | Should -BeNullOrEmpty
+			(Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/state' -Headers $script:tsLocal).Data.connections.logged | Should -BeTrue
+		}
+
+		It 'このPCのブラウザーの操作は、記録しないこと' {
+			Mock Start-WebJob { 'started' }
+			Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/run' -Method 'POST' -Headers $script:tsLocal -Body '{"name":"btnBulk"}' | Out-Null
+			Get-TestActivityText | Should -Be ''
+		}
+
+		It '設定は、変えた項目の名前だけを残し、値や認証情報は残さないこと' {
+			Set-TestDevice -Right 'all'
+			Mock Get-WebSettingSchema { @{ items = @(@{ name = 'rateLimit' ; value = '0' }, @{ name = 'myMemberSID' ; value = 'SECRET-SID-123' }, @{ name = 'ytdlOption' ; value = 'same' }) } }
+			Mock Save-WebUserSetting { '' }
+			Mock Update-WebSetting { }
+			Invoke-TestPeer -Path '/api/settings' -Method 'POST' -Body '{"values":{"rateLimit":"VALUE-987","myMemberSID":"NEW-SECRET-9","ytdlOption":"same"}}' | Out-Null
+			$item = @(Get-TestActivity).Where({ $_.action -eq 'setting' })[0]
+			$item.target | Should -Be ('{0}, {1}' -f $script:msg.rateLimitHeader, $script:msg.myMemberSIDHeader)
+			Get-TestActivityText | Should -Not -Match 'SECRET|VALUE-987'
+		}
+
+		It '入力されたURLは、「?」より後ろと、利用者の名前やパスワードを残さないこと' {
+			(Get-WebActivityNote -Route 'POST /api/input' -Body @{ text = "https://tver.jp/episodes/ep1?x=SECRET1`nhttps://me:SECRET2@example.com/a SECRET3" }).Target | Should -Be 'https://tver.jp/episodes/ep1'
+			(Get-WebActivityNote -Route 'POST /api/input' -Body @{ text = '' }).Action | Should -Be 'inputEnd'
+		}
+
+		It 'AIの操作を、名乗った名前と対象を付けて記録し、続けた同じ操作は1件にまとめること' {
+			Set-TestDevice -Right 'ai'
+			Invoke-TestPeer -Path '/mcp' -Method 'POST' -Body '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"Claude","version":"1"}}}' | Out-Null
+			Mock Invoke-WebMcpTool { New-WebMcpToolResult -Data $(if ($Name -eq 'save_video') { [Ordered]@{ result = 'accepted' ; title = '番組A 第1話' } } else { 'だめ' }) -IsError:($Name -ne 'save_video') }
+			foreach ($i in 1..3) { Invoke-TestAi -Name 'search_subtitles' -Arguments '{"query":"犯人 SECRET-SID-123"}' }
+			Invoke-TestAi -Name 'save_video' -Arguments '{"episode":"ep123"}'
+			Invoke-TestAi -Name 'propose_settings' -Arguments '{"changes":[{"name":"rateLimit","value":"VALUE-987"},{"name":"no_such","value":"x"}],"reason":"REASON-1"}'
+			$items = Get-TestActivity
+			$items | Should -HaveCount 3
+			$items[0].target | Should -Be $script:msg.rateLimitHeader
+			$items[1].tool | Should -Be $script:msg.McpSaveTitle
+			$items[1].target | Should -Be '番組A 第1話'
+			$items[1].change | Should -BeTrue
+			$items[1].app | Should -Be 'Claude'
+			$items[2].count | Should -Be 3
+			$items[2].target | Should -Be '犯人 ***'
+			$items[2].result | Should -Be 'failed'
+			$items[2].change | Should -BeFalse
+			Get-TestActivityText | Should -Not -Match 'SECRET|VALUE-987|REASON-1|no_such'
+		}
+
+		It '「番組を見る」だけの端末と、AIには、記録を見せないこと' {
+			Set-TestDevice -Right 'video'
+			(Invoke-TestPeer -Path '/api/activity').Status | Should -Be 403
+			@(Get-WebMcpTool).ForEach({ $_.name }) -match 'activity|record|log' | Should -BeNullOrEmpty
+		}
+
+		It '100件ずつ、日付をまたいで、抜けも重なりもなく続きを読めること。壊れた行は飛ばすこと' {
+			$machine = [Environment]::MachineName -replace '[^\p{L}\p{N}._-]', '_'
+			foreach ($day in 1, 2) {
+				$lines = foreach ($i in 1..80) { '{{"at":"2027-01-0{0} 01:00:{1:00}","kind":"ai","name":"","os":"","local":true,"app":"A","action":"tool:search_tver","target":"{0}-{2}","result":"ok","change":false}}' -f $day, ($i % 60), $i }
+				[System.IO.File]::WriteAllText((Join-Path $script:logDir ('remote_{0}_2027010{1}.jsonl' -f $machine, $day)), (($lines + '{"at":"2027') -join "`n"))
+			}
+			[System.IO.File]::WriteAllText((Join-Path $script:logDir 'remote_otherpc_20270103.jsonl'), $lines[0])
+			$first = Get-WebActivityData
+			$first.items | Should -HaveCount 100
+			$second = Get-WebActivityData -Before $first.next
+			$second.next | Should -Be ''
+			$targets = @($first.items.target) + @($second.items.target)
+			$targets | Should -HaveCount 160
+			@($targets | Sort-Object -Unique) | Should -HaveCount 160
+			$targets[0] | Should -Be '2-80'
+			$targets[-1] | Should -Be '1-1'
+			$first.items[0].at | Should -Be ([DateTimeOffset]::new(2027, 1, 2, 1, 0, 20, [TimeSpan]::Zero).ToUnixTimeMilliseconds())
+		}
+
+		It '90日を過ぎた記録だけを消し、大きくなりすぎたら、その日は書き足さないこと' {
+			$machine = [Environment]::MachineName -replace '[^\p{L}\p{N}._-]', '_'
+			$name = { Param ($Days) 'remote_{0}_{1}.jsonl' -f $machine, [DateTime]::Now.AddDays(-$Days).ToString('yyyyMMdd') }
+			foreach ($days in 91, 89) { [System.IO.File]::WriteAllText((Join-Path $script:logDir (& $name $days)), "x`n") }
+			Add-WebActivity -Kind ai -Action 'tool:get_status'
+			@((Get-ChildItem -LiteralPath $script:logDir).Name | Sort-Object) | Should -Be @(@((& $name 89), (& $name 0)) | Sort-Object)
+			$path = Join-Path $script:logDir (& $name 0)
+			$size = (Get-Item -LiteralPath $path).Length
+			$script:webActivityMaxByte = $size
+			try { Add-WebActivity -Kind ai -Action 'tool:get_status' } finally { $script:webActivityMaxByte = 5MB }
+			(Get-Item -LiteralPath $path).Length | Should -Be $size
+		}
+
+		It '記録できなくても、操作は続けて、知らせるのは1回だけにすること' {
+			$script:logDir = Join-Path $TestDrive 'no_such_folder'
+			Add-WebActivity -Kind ai -Action 'tool:get_status' -WarningVariable warnings -WarningAction SilentlyContinue
+			$warnings | Should -HaveCount 1
+			Add-WebActivity -Kind ai -Action 'tool:get_status' -WarningVariable warnings -WarningAction SilentlyContinue
+			$warnings | Should -BeNullOrEmpty
+		}
+	}
 }
 
 Describe '秘密のパスの取り除き方' -Skip:$IsWindows {

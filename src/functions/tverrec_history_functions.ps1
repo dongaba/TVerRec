@@ -397,7 +397,7 @@ function Get-VideoSubtitleStatus {
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if ($IsSubtitle -is [Boolean]) { return $(if ($IsSubtitle) { '1' } else { '0' }) }
-	$ytdlArgs = @('--skip-download', '--no-warnings', '--socket-timeout', '30', '--print', '%(subtitles)j')
+	$ytdlArgs = @('--ignore-config', '--skip-download', '--no-warnings', '--socket-timeout', '30', '--print', '%(subtitles)j')
 	# * yt-dlpはOS・アーキテクチャごとの配置先に置くため、bin直下の共通のプラグインを明示して読み込ませる(yt-dlp・yt-dlp-nightlyのときだけ)
 	$ytdlArgs += @(Get-YtdlPluginArgument)
 	if ($script:proxyUrl) { $ytdlArgs += @('--geo-verification-proxy', $script:proxyUrl) }
@@ -432,12 +432,38 @@ function Test-VideoFileHasSubtitle {
 	#>
 	[OutputType([Object])]
 	Param ([Parameter(Mandatory = $true)][String]$VideoPath)
+	return Test-VideoFileHasStream -VideoPath $VideoPath -StreamType 's'
+}
+
+#----------------------------------------------------------------------
+# 番組ファイルに指定した種類のストリームが含まれているかの確認
+#----------------------------------------------------------------------
+function Test-VideoFileHasStream {
+	<#
+		.SYNOPSIS
+			番組ファイルに、音声や字幕のストリームが含まれているかをffprobeで確認します。
+
+		.PARAMETER VideoPath
+			番組ファイルのパスを指定します。
+
+		.PARAMETER StreamType
+			調べるストリームの種類を指定します。(a:音声、s:字幕)
+
+		.OUTPUTS
+			[Nullable[Boolean]]
+			指定した種類のストリームがあれば$true、なければ$false、確認できなければ$nullを返します。
+	#>
+	[OutputType([Object])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$VideoPath,
+		[Parameter(Mandatory = $true)][ValidateSet('a', 's')][String]$StreamType
+	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	if (!(Test-Path -LiteralPath $VideoPath -PathType Leaf)) { return $null }
 	if (!(Test-Path -LiteralPath $script:ffprobePath -PathType Leaf)) { return $null }
-	$probeOutPath = Join-Path ([IO.Path]::GetTempPath()) ('tverrec_subprobe_{0}.txt' -f [Guid]::NewGuid().ToString('N'))
+	$probeOutPath = Join-Path ([IO.Path]::GetTempPath()) ('tverrec_streamprobe_{0}.txt' -f [Guid]::NewGuid().ToString('N'))
 	try {
-		$probeArgs = ('-v error -select_streams s -show_entries stream=index -of csv=p=0 "{0}"' -f $VideoPath)
+		$probeArgs = ('-v error -select_streams {0} -show_entries stream=index -of csv=p=0 "{1}"' -f $StreamType, $VideoPath)
 		$probe = Start-Process -FilePath $script:ffprobePath -ArgumentList $probeArgs -RedirectStandardOutput $probeOutPath -NoNewWindow -Wait -PassThru
 		if (($probe.ExitCode -ne 0) -or !(Test-Path -LiteralPath $probeOutPath)) { return $null }
 		return [Boolean](@(Get-Content -LiteralPath $probeOutPath -Encoding UTF8 | Where-Object { $_.Trim() -ne '' }).Count -gt 0)
@@ -803,6 +829,78 @@ function Save-HistoryFile {
 }
 
 #----------------------------------------------------------------------
+# ダウンロード履歴の日時の形をそろえる
+#----------------------------------------------------------------------
+function ConvertTo-HistoryDateText {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴の日時を、TVerRecが書く形(yyyy-MM-dd HH:mm:ss)にそろえて返します。
+
+		.DESCRIPTION
+			履歴のCSVをExcelなどで保存し直すと、日時が「2026/12/5 9:03」のような形に変わるためです。
+			年から始まる形のほか、このPCの地域の設定で使う形(「12/5/2026 9:03」など)も読み取ります。
+
+		.PARAMETER Text
+			履歴に書かれている日時を指定します。
+
+		.OUTPUTS
+			[String]
+			そろえた日時。日時として読み取れない場合は、空の文字列。
+
+		.EXAMPLE
+			ConvertTo-HistoryDateText -Text '2026/12/5 9:03'
+			「2026-12-05 09:03:00」を返す
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][String]$Text)
+	$format = 'yyyy-MM-dd HH:mm:ss'
+	$invariant = [Globalization.CultureInfo]::InvariantCulture
+	$style = [Globalization.DateTimeStyles]::None
+	$date = [DateTime]::MinValue
+	# * ほとんどの行は元の形のままなので、先に調べる
+	if ([DateTime]::TryParseExact($Text, $format, $invariant, $style, [Ref]$date)) { return $Text }
+	$yearFirst = [String[]]@('yyyy/M/d H:m:s', 'yyyy/M/d H:m', 'yyyy/M/d', 'yyyy-M-d H:m:s', 'yyyy-M-d H:m', 'yyyy-M-d')
+	if ([DateTime]::TryParseExact($Text, $yearFirst, $invariant, $style, [Ref]$date)) { return $date.ToString($format, $invariant) }
+	# * 4桁の年がないもの(時刻だけなど)は、今日の日付で補われて、壊れた行を正しい行として扱ってしまうため、読み取らない
+	if (($Text -match '\d{4}') -and [DateTime]::TryParse($Text, [Globalization.CultureInfo]::CurrentCulture, $style, [Ref]$date)) { return $date.ToString($format, $invariant) }
+	return ''
+}
+
+#----------------------------------------------------------------------
+# ダウンロード履歴の行を、文字コードを確かめて読み込み
+#----------------------------------------------------------------------
+function Read-HistoryLine {
+	<#
+		.SYNOPSIS
+			ダウンロード履歴ファイルを、行ごとに読み込みます。
+
+		.DESCRIPTION
+			履歴はUTF-8ですが、日本語版のExcelで「CSV(コンマ区切り)」として保存すると、シフトJISに変わります。
+			その後にTVerRecが追記すると、1つのファイルに両方の文字コードが混ざるため、UTF-8として読めない行だけを、シフトJISとして読みます。
+
+		.OUTPUTS
+			[String[]]
+			履歴ファイルの行。
+	#>
+	[OutputType([String[]])]
+	Param ()
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$bytes = [IO.File]::ReadAllBytes($script:histFilePath)
+	$strictUtf8 = [Text.UTF8Encoding]::new($false, $true)
+	$pattern = '\r\n|\n|\r'
+	try { $lines = $strictUtf8.GetString($bytes).TrimStart([Char]0xFEFF) -split $pattern }
+	catch {
+		$latin1 = [Text.Encoding]::GetEncoding(28591)	# * [Text.Encoding]::Latin1は、PowerShell 7.0にない
+		$shiftJis = [Text.Encoding]::GetEncoding(932)
+		$lines = foreach ($line in ($latin1.GetString($bytes) -split $pattern)) {
+			$lineBytes = $latin1.GetBytes($line)
+			try { $strictUtf8.GetString($lineBytes).TrimStart([Char]0xFEFF) } catch { $shiftJis.GetString($lineBytes) }
+		}
+	}
+	return @($lines).Where({ $_ -ne '' })
+}
+
+#----------------------------------------------------------------------
 # ダウンロード履歴の不整合を解消
 #----------------------------------------------------------------------
 function Optimize-HistoryFile {
@@ -813,6 +911,9 @@ function Optimize-HistoryFile {
 		.DESCRIPTION
 			ダウンロード履歴ファイルの不整合を解消します。
 			NULL文字を含む行を削除し、videoValidatedとdownloadDateの形式を検証します。
+			Excelなどで保存し直して、文字コードやdownloadDateの形が変わった行は、削除せずに元の形に戻します。
+			番組のURLがあるのにdownloadDateを読み取れない行は、もう一度ダウンロードしないように、現在の日時にして残します。
+			行を削除するときは、件数を警告し、削除する前の履歴を「history.csv.日時.bak」に残します(「history.csv.bak」は、整合性検証のたびに上書きされるため)。
 
 		.OUTPUTS
 			[Void]
@@ -830,7 +931,7 @@ function Optimize-HistoryFile {
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	try {
 		Wait-FileLock $script:histLockFilePath
-		$originalLists = @(Get-Content -LiteralPath $script:histFilePath -Encoding UTF8 -ErrorAction Stop)
+		$originalLists = @(Read-HistoryLine)
 		# NULL文字(0x00)を含む行をフィルタリング
 		$cleanedHist = $originalLists.Where({ $_ -notmatch "`0" })
 		# 一時ファイル経由で置換(途中で失敗・強制停止されても元の履歴は壊れない)
@@ -841,12 +942,21 @@ function Optimize-HistoryFile {
 	try {
 		Wait-FileLock $script:histLockFilePath
 		$originalLists = Import-Csv -LiteralPath $script:histFilePath -Encoding UTF8
+		# downloadDateの形をそろえる(日付に変換できないものは、番組のURLがあれば現在の日時、なければ空になる)
+		$now = Get-TimeStamp
+		foreach ($hist in $originalLists) {
+			if ($null -eq $hist.downloadDate) { continue }
+			$hist.downloadDate = ConvertTo-HistoryDateText -Text $hist.downloadDate
+			if (!$hist.downloadDate -and ($hist.videoPage -match '^https?://\S+$')) { $hist.downloadDate = $now }
+		}
 		# videoValidatedがNullでなく、整数に変換可能。downloadDateが日付に変換できるものを残す
-		$cleanedHist = $originalLists.Where({
-				($null -ne $_.videoValidated) `
-					-and ([Int]::TryParse($_.videoValidated, [Ref]0)) `
-					-and ([DateTime]::TryParseExact($_.downloadDate, 'yyyy-MM-dd HH:mm:ss', $null, [System.Globalization.DateTimeStyles]::None, [Ref]([DateTime]::MinValue)))
-			})
+		$cleanedHist = $originalLists.Where({ ($null -ne $_.videoValidated) -and [Int]::TryParse($_.videoValidated, [Ref]0) -and $_.downloadDate })
+		$removedCount = @($originalLists).Count - $cleanedHist.Count
+		if ($removedCount -gt 0) {
+			$backupPath = '{0}.{1}.bak' -f $script:histFilePath, (Get-Date -Format 'yyyyMMdd_HHmmss')
+			Copy-Item -LiteralPath $script:histFilePath -Destination $backupPath -Force -ErrorAction Stop
+			Write-Warning ($script:msg.HistoryBrokenRecordRemoved -f $removedCount, $backupPath)
+		}
 		# 一時ファイル経由で置換(途中で失敗・強制停止されても元の履歴は壊れない)
 		try { Save-HistoryFile -Records $cleanedHist }
 		finally { Start-Sleep -Seconds 1 }

@@ -138,7 +138,7 @@ Reset-StalledValidation
 
 #======================================================================
 # 未検証のファイルが0になるまでループ
-if (Test-Path $script:histFilePath -PathType Leaf) {
+if (Test-Path -LiteralPath $script:histFilePath -PathType Leaf) {
 	# videoPageごとに最新のdownloadDateを持つレコードを取得
 	$latestHists = Get-LatestHistory
 	# videoValidatedが「0:未チェック」のものをカウント
@@ -208,19 +208,19 @@ while ($videoNotValidatedNum -ne 0) {
 			}
 			Update-ProgressToast @toastUpdateParams
 
-			if (!(Test-Path $script:downloadBaseDir -PathType Container)) { throw ($script:msg.DownloadDirNotAccessible) }
+			if (!(Test-Path -LiteralPath $script:downloadBaseDir -PathType Container)) { throw ($script:msg.DownloadDirNotAccessible) }
 			# 番組の整合性チェック
 			Write-Output ('{0}/{1} - {2}' -f $validateNum, $validateTotal, $videoHist.videoPath)
 			# 埋め込み字幕の「0秒字幕」を修復(整合性チェック前に実施)
 			if ($script:embedSubtitle -and ($videoHist.videoPath -like '*.mp4')) {
-				if (Repair-SubtitleTiming -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath))) { Write-Output ($script:msg.SubtitleTimingRepaired) }
+				if (Repair-SubtitleTiming -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path -LiteralPath $script:downloadBaseDir) $videoHist.videoPath))) { Write-Output ($script:msg.SubtitleTimingRepaired) }
 			}
 			# 番組の隣に保存した字幕ファイルの「0秒字幕」も修復
-			if ($script:saveSubtitleFile) { Repair-SubtitleFile -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath)) | Out-Null }
+			if ($script:saveSubtitleFile) { Repair-SubtitleFile -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path -LiteralPath $script:downloadBaseDir) $videoHist.videoPath)) | Out-Null }
 			# 字幕ありと記録されているが実際には字幕が含まれていない場合(ダウンロードの失敗など)は、字幕なしに訂正して次回以降の再確認の対象にする
 			# * 字幕の追加で再ダウンロード済み(2)の番組は、訂正しない(訂正すると、字幕が入らない番組を、毎回再ダウンロードし続けてしまう)
 			if ((Test-SubtitleTrackingEnabled) -and $videoHist.PSObject.Properties['subtitle'] -and ($videoHist.subtitle -eq '1') -and ($videoHist.videoPath -like '*.mp4')) {
-				if ((Test-VideoFileHasSubtitle -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path $script:downloadBaseDir) $videoHist.videoPath))) -eq $false) { Set-HistorySubtitleStatus -VideoHist $videoHist -Status '0' }
+				if ((Test-VideoFileHasSubtitle -VideoPath (Resolve-ExistingPath -Path (Join-Path (Convert-Path -LiteralPath $script:downloadBaseDir) $videoHist.videoPath))) -eq $false) { Set-HistorySubtitleStatus -VideoHist $videoHist -Status '0' }
 			}
 			$attemptedVideoPages.Add([String]$videoHist.videoPage) | Out-Null
 			try { Invoke-IntegrityCheck -VideoHist $videoHist -DecodeOption $decodeOption }
@@ -249,7 +249,7 @@ while ($videoNotValidatedNum -ne 0) {
 	$toastShowParams.WorkDetail = ''
 	Show-ProgressToast @toastShowParams
 
-	if (Test-Path $script:histFilePath -PathType Leaf) {
+	if (Test-Path -LiteralPath $script:histFilePath -PathType Leaf) {
 		# videoPageごとに最新のdownloadDateを持つレコードを取得
 		$latestHists = Get-LatestHistory
 		# videoValidatedが「2:チェック中」のものをフィルタリングして、「0:未チェック」のレコード追加

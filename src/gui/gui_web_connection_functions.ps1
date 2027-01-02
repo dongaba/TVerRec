@@ -15,6 +15,7 @@
 		- AI: 頼まれたときにしか要求を送らないので、5分間は、つないでいるものとして扱う
 
 		控えは、メモリの中だけに持ちます(ファイルには残さず、TVerRecを終わらせると消えます)。
+		何をしたかの記録は、gui_web_activity_functions.ps1がファイルに残します。
 		このPCのブラウザーで開いた画面は、控えません。
 
 	.NOTES
@@ -104,6 +105,8 @@ function Add-WebConnection {
 	if (!$id) { return }
 	$now = [DateTime]::UtcNow
 	$entry = $script:webConnections[$id]
+	# 画面を裏に回して戻しただけのときは、開いたことを、もう一度は記録しない
+	$isOpened = ($Kind -ceq 'screen') -and (($null -eq $entry) -or (($now - $entry.Seen).TotalMinutes -ge $script:webActivityOpenMin))
 	if ($null -eq $entry) {
 		if ($script:webConnections.Count -ge $script:webConnectionMax) {
 			$oldest = @($script:webConnections.Keys) | Sort-Object -Property { $script:webConnections[$_].Seen } | Select-Object -First 1
@@ -119,8 +122,10 @@ function Add-WebConnection {
 		$entry.Name = $device.name
 		$entry.Os = $device.os
 	}
+	if ($isOpened) { Add-WebActivity -Kind screen -Address $Address -Action 'open' }
 	if ($Video) {
 		# 番組を送る要求には、位置が付いていない。同じ番組なら、画面が知らせてきた位置を残す
+		$isNewVideo = ($Video -cne $entry.Video) -or (($now - $entry.VideoAt).TotalMinutes -ge $script:webActivityOpenMin)
 		if ($Video -cne $entry.Video) {
 			$path = Get-WebVideoPath -Id $Video
 			if (!$path) { return }
@@ -134,6 +139,7 @@ function Add-WebConnection {
 			$entry.Paused = [Boolean]$Paused
 		}
 		$entry.VideoAt = $now
+		if ($isNewVideo) { Add-WebActivity -Kind screen -Address $Address -Action 'watch' -Target $entry.Title }
 	}
 	# 相手が自由に名乗れるので、画面に出せる文字だけを、短くして控える
 	$appName = ($App -replace '\p{C}').Trim()
@@ -154,7 +160,7 @@ function Get-WebConnectionCount {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			active(いまつないでいる数)、known(控えてある数)、pending(許可を待っている数)。
+			active(いまつないでいる数)、known(控えてある数)、pending(許可を待っている数)、logged(操作の記録があるか)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param ()
@@ -167,6 +173,7 @@ function Get-WebConnectionCount {
 		active  = $entries.Where({ ($now - $_.Seen).TotalSeconds -le $script:webConnectionSec[$_.Kind] }).Count
 		known   = $entries.Count
 		pending = if ($script:webRemotePending.Count -gt 0) { @((Get-WebRemoteDeviceList).pending).Count } else { 0 }
+		logged  = Test-WebActivity
 	}
 }
 

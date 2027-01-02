@@ -302,8 +302,9 @@ function Format-VideoInfoText {
 	if ($videoSeason -eq '本編') { $videoSeason = '' }
 	# シリーズ名がシーズン名を含む場合はシーズン名をクリア
 	if ($videoSeries -cmatch [RegEx]::Escape($videoSeason)) { $videoSeason = '' }
-	# エピソード番号を極力修正
-	if (($videoEpisodeNum -match '^\d+$') -and (([Int]$videoEpisodeNum -eq 1) -or ([Int]$videoEpisodeNum % 10 -eq 0)) -and ($EpisodeName -imatch '((?:#|第|Episode|ep|Take|Vol|Part|Chapter|Flight|Karte|Case|Stage|Mystery|Ope|Story|Sign|Trap|Letter|Act)+\.?\s?)(\d+)(.*)')) { $videoEpisodeNum = $matches[2] }
+	# エピソード番号を極力修正(TVerの話数が1か10の倍数のとき)
+	# * 話数に日付などの大きな数が入っていることがあるため、数値に変換しないで調べる
+	if (($videoEpisodeNum -match '^(?:0*1|[0-9]*0)$') -and ($EpisodeName -imatch '((?:#|第|Episode|ep|Take|Vol|Part|Chapter|Flight|Karte|Case|Stage|Mystery|Ope|Story|Sign|Trap|Letter|Act)+\.?\s?)(\d+)(.*)')) { $videoEpisodeNum = $matches[2] }
 	# エピソード番号が1桁の際は頭0埋めして2桁に
 	$videoEpisodeNum = $videoEpisodeNum.PadLeft(2, '0')
 	# 放送日を整形

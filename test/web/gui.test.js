@@ -110,6 +110,59 @@ test('お知らせの文は、文字として表示し、タグとして解釈�
 	await context.close();
 });
 
+test('ダウンロードの失敗が続いたときの案内に、ボタンを出し、押すと、その操作をすること', async () => {
+	const page = await openPage();
+	const sent = [];
+	await page.route('**/api/ytdl', (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true, message: '切り替えました' } }); });
+	await page.route('**/api/state*', async (route) => {
+		const response = await route.fetch();
+		const notices = [{ id: 'download-failure', level: 'warning', title: '5本続けて失敗', body: '本文', url: '', actions: [{ name: 'update', label: '更新する' }, { name: 'nightly', label: '開発版に切り替える' }] }];
+		await route.fulfill({ response, json: { ...await response.json(), notices: sent.length ? [] : notices } });
+	});
+	await page.evaluate(() => refresh());
+	await page.waitForSelector('.news-actions');
+	assert.deepEqual(await page.locator('.news-actions button').allTextContents(), ['更新する', '開発版に切り替える']);
+	await page.click('.news-actions button >> nth=1');
+	await page.waitForFunction(() => document.body.textContent.includes('切り替えました') && !document.querySelector('.news-actions'));
+	assert.deepEqual(sent, [{ name: 'nightly' }]);
+	await page.context().close();
+});
+
+test('新しく入れた人には、基本の操作だけを見せ、広げると覚えておくこと', async () => {
+	const page = await openPage();
+	const jobs = () => page.locator('[data-job]:visible').evaluateAll((nodes) => nodes.map((node) => node.dataset.job));
+	// 前から使っている人の画面は、これまでと同じ
+	assert.equal((await jobs()).length, 9);
+	assert.equal(await page.isVisible('#moreFold'), false);
+	assert.equal(await page.isVisible('#linkFold'), false);
+	assert.equal(await page.locator('.links .btn:visible').count(), 8);
+	// 保存するフォルダを決めていない状態で開く
+	const isNew = async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...await response.json(), needSetting: true } }); };
+	await page.route('**/api/init', isNew);
+	await page.reload();
+	await page.waitForSelector('#viewWizard:not([hidden])');
+	await page.unroute('**/api/init', isNew);
+	await page.reload();
+	await page.waitForSelector('#moreFold');
+	assert.deepEqual(await jobs(), ['btnLoop', 'btnSingle', 'btnBulk']);
+	assert.deepEqual(await page.locator('.links .btn:visible').evaluateAll((nodes) => nodes.map((node) => node.id)), ['btnKeywordOpen']);
+	assert.equal(await page.getAttribute('#moreFold', 'aria-expanded'), 'false');
+	// ほかの端末などから始めた、たたんだ中の処理は、実行している間だけ見せる
+	await page.evaluate(() => showRunning('btnMove'));
+	assert.deepEqual(await jobs(), ['btnLoop', 'btnSingle', 'btnBulk', 'btnMove']);
+	await page.evaluate(() => showRunning(''));
+	await page.click('#linkFold');
+	assert.equal(await page.locator('.links .btn:visible').count(), 8);
+	await page.click('#moreFold');
+	assert.equal((await jobs()).length, 9);
+	await page.reload();
+	await page.waitForSelector('#moreFold[aria-expanded=true]');
+	assert.equal((await jobs()).length, 9);
+	await page.click('#moreFold');
+	assert.deepEqual(await jobs(), ['btnLoop', 'btnSingle', 'btnBulk']);
+	await page.context().close();
+});
+
 test('「AIからの提案」のボタンは、メニューの中でも、色のついたボタンとして見えること', async () => {
 	const page = await openPage();
 	await page.route('**/api/state*', async (route) => {
@@ -333,7 +386,7 @@ test('表示している分類の説明を、まとめて開いたり、たた�
 	assert.deepEqual(await count(), { all, open: all, others: 0 });
 	// 選択肢の説明は箇条書きにし、くわしい説明のある項目には、Wikiへのリンクを付ける
 	assert.equal(await page.locator('#help-windowShowStyle li').count(), 4);
-	assert.match(await page.locator('#help-ffmpegDecodeOption a').getAttribute('href'), /^https:\/\/github\.com\/dongaba\/TVerRec\/wiki\/%[0-9A-F%]+#ffmpeg/);
+	assert.match(await page.locator('#help-ffmpegDecodeOption a').getAttribute('href'), /^https:\/\/github\.com\/dongaba\/TVerRec\/wiki\/youtube-dl%[0-9A-F%]+ffmpeg%[0-9A-F%]+#ffmpeg/);
 	// 1つだけたたんだあとでも、まとめてたためる
 	await page.click('#label-windowShowStyle');
 	assert.equal((await count()).open, all - 1);
@@ -605,10 +658,10 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 	await page.click('#btnVideo');
 	await page.click('#videoRefresh');
 	await page.waitForFunction(() => /^8本/.test(document.getElementById('videoCount').textContent) || document.querySelectorAll('.video-item').length >= 7);
-	await page.click('#videoNetflix');
-	const choose = (text) => page.setInputFiles('#netflixFile', { name: 'NetflixViewingHistory.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
+	await page.click('#videoVod');
+	const choose = (text) => page.setInputFiles('#vodFile', { name: 'NetflixViewingHistory.csv', mimeType: 'text/csv', buffer: Buffer.from(text) });
 	await choose('"Profile Name","Start Time","Title"\n"a","b","c"\n');
-	await page.waitForFunction(() => document.getElementById('netflixNote').textContent.includes('読めませんでした'));
+	await page.waitForFunction(() => document.getElementById('vodNote').textContent.includes('読めませんでした'));
 	await choose(['\uFEFFTitle,Date',
 		'"架空の刑事: シーズン1: 第1話「はじまりの朝」","2026/12/1"',
 		'"架空の刑事: シーズン1: エピソード２","2026/12/2"',
@@ -618,20 +671,64 @@ test('Netflixの視聴履歴から、保存した番組に、視聴済みの印�
 		'"遠い町の灯台: シーズン1: 第1話「出発の日」","2026/12/7"',
 		'"見ていない ""引用"" の番組, その2: シーズン1: 第1話","2026/12/6"',
 		''].join('\r\n'));
-	await page.waitForSelector('#netflixSave:not([hidden])');
-	const names = (level) => page.locator(`#netflixBody section:nth-child(${level}) .proposal-name`).allTextContents();
+	await page.waitForSelector('#vodSave:not([hidden])');
+	const names = (level) => page.locator(`#vodBody section:nth-child(${level}) .proposal-name`).allTextContents();
 	assert.deepEqual(await names(1), [videos['TVアニメ「まぼろし☆学園」 第2期'][0], videos['まだ帰れない男'][0], videos['架空の刑事 シーズン1'][0], videos['架空の刑事 シーズン1'][1], videos['遠い町の灯台 (sraaaa1111)'][0]]);
 	assert.deepEqual(await names(2), [videos['架空の刑事 シーズン1'][2]]);
 	// 確かでないものは、選ぶまで印を付けない
-	assert.match(await page.textContent('#netflixSave'), /5本/);
-	await page.click('#netflixSave');
-	await page.waitForSelector('#netflixUndo:not([hidden])');
+	assert.match(await page.textContent('#vodSave'), /5本/);
+	await page.click('#vodSave');
+	await page.waitForSelector('#vodUndo:not([hidden])');
 	const saved = () => fs.readFileSync(path.join(root, 'db', 'watch_history.csv'), 'utf8');
 	assert.equal(saved().match(/"watched"/g).length, 5);
 	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 5);
-	await page.click('#netflixUndo');
+	await page.click('#vodUndo');
 	await page.waitForFunction(() => document.querySelectorAll('#videoList .video-mark').length === 0);
 	assert.equal(saved().match(/"none"/g).length, 5);
+	await page.context().close();
+});
+
+test('Prime Videoの視聴履歴から、保存した番組に、視聴済みの印を付けられること', async () => {
+	// 列の名前と値の書き方は、公開されている視聴履歴の例に合わせた。日本語の題名の形は、実物で未確認。番組は、架空のもの
+	const videos = {
+		'海辺の探偵 シーズン1': ['海辺の探偵 シーズン1 2026年04月05日放送 Ep01 第1話 白い-波', '海辺の探偵 シーズン1 2026年04月12日放送 Ep02 第2話 消えた船', '海辺の探偵 シーズン1 2026年04月19日放送 Ep03 第3話 予告だけの回', '海辺の探偵 シーズン1 2026年04月26日放送 Ep04 第4話 消した回', '海辺の探偵 シーズン1 2026年05月03日放送 Ep05 第5話 一瞬だけの回'],
+		'海辺の探偵 シーズン2': ['海辺の探偵 シーズン2 2026年10月04日放送 Ep02 第2話 別の船'],
+		'雪国の映画': ['雪国の映画 2026年05月01日放送 雪国の映画'],
+	};
+	for (const [folder, names] of Object.entries(videos)) {
+		fs.mkdirSync(path.join(root, 'save', folder), { recursive: true });
+		for (const name of names) fs.writeFileSync(path.join(root, 'save', folder, `${name}.mp4`), 'x');
+	}
+	const page = await openPage();
+	await page.click('#btnVideo');
+	await page.click('#videoRefresh');
+	await page.waitForFunction(() => document.querySelector('#videoList').textContent.includes('海辺の探偵') && document.querySelector('#videoList').textContent.includes('雪国の映画'));
+	await page.click('#videoVod');
+	// 実物で確かめるまで、ベータ版と明記する
+	assert.match(await page.textContent('#dlgVod'), /Prime Video\(ベータ版\)/);
+	assert.equal(await page.locator('#videoVod .icon, #dlgVod .pick-tools .icon').count(), 4);
+	const row = (type, start, seconds, title, deleted = 'No') => `"""東京""","""${deleted}""","""${type}""",${start},${seconds},"""${title}"""`;
+	await page.setInputFiles('#vodFile', { name: 'PrimeVideo.ViewingHistory.csv', mimeType: 'text/csv', buffer: Buffer.from(['\uFEFFCity,Is Deleted,Material Type Description,Playback Start Datetime (UTC),Seconds Viewed,Title',
+		row('Full', '2026-11-30T03:00:00Z', 400, '第1話 白い-波-海辺の探偵【TBSオンデマンド】 - シーズン1'),
+		row('Full', '2026-12-01 03:00:00', 2000.5, '第1話 白い-波-海辺の探偵【TBSオンデマンド】 - シーズン1'),
+		row('Full', '2026-12-02T03:00:00Z', 300, '第2話 消えた船-海辺の探偵 - シーズン1'),
+		row('Trailer', '2026-12-03T03:00:00Z', 2700, '第3話 予告だけの回-海辺の探偵 - シーズン1'),
+		row('Full', '2026-12-04T03:00:00Z', 2700, '第4話 消した回-海辺の探偵 - シーズン1', 'Yes'),
+		row('Full', '2026-12-05T03:00:00Z', 20, '第5話 一瞬だけの回-海辺の探偵 - シーズン1'),
+		row('Feature', '2026-12-06T03:00:00Z', 6000, '雪国の映画(字幕版)'),
+		''].join('\r\n')) });
+	await page.waitForSelector('#vodSave:not([hidden])');
+	const names = (level) => page.locator(`#vodBody section:nth-child(${level}) .proposal-name`).allTextContents();
+	assert.deepEqual(await names(1), [videos['海辺の探偵 シーズン1'][0]]);
+	// 10分も見ていない番組と、映画は、確かめてもらう
+	assert.deepEqual(await names(2), [videos['海辺の探偵 シーズン1'][1], videos['雪国の映画'][0]]);
+	// 何度かに分けて見た時間は足し、日付はいちばん新しいものにする
+	assert.match(await page.locator('#vodBody .pick-note').first().textContent(), /^Prime Video: .* · 2026\/12\/1 · 40分$/);
+	assert.match(await page.textContent('#vodNote'), /3件のうち/);
+	await page.click('#vodSave');
+	await page.waitForSelector('#vodUndo:not([hidden])');
+	await page.click('#vodUndo');
+	await page.waitForSelector('#vodUndo[hidden]', { state: 'attached' });
 	await page.context().close();
 });
 
@@ -801,6 +898,30 @@ test('AIがつなぐと、上の帯に数を出し、一覧に、名乗った名
 	await page.click('#connectionRemote');
 	await page.waitForSelector('#dlgRemote[open]');
 	assert.equal(await page.isVisible('#dlgConnection'), false);
+	await page.context().close();
+});
+
+test('「操作の記録」で、AIがしたことを表示し、絞り込めること', async () => {
+	const page = await openPage();
+	const { origin, searchParams } = new URL(gui.url);
+	const send = (name, args) => fetch(`${origin}/mcp`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${searchParams.get('token')}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+	await send('list_keywords', {});
+	await send('search_saved_videos', { query: '<i>x</i>' });
+	await send('search_saved_videos', { query: '<i>x</i>' });
+	await send('stop_download', {});
+	await page.click('#btnConnection');
+	await page.click('#connectionTabs [data-view=log]');
+	// 検索した言葉は、文字として表示する。続けた同じ操作は、1件にまとめる
+	const row = page.locator('#activityList li', { hasText: '<i>x</i>' });
+	await row.first().waitFor();
+	assert.equal(await row.count(), 1);
+	assert.match(await row.textContent(), /2回/);
+	assert.equal(await page.isVisible('#connectionList'), false);
+	await page.click('#activityFilter [data-filter=change]');
+	await row.waitFor({ state: 'detached' });
+	assert.match(await page.textContent('#activityList'), /ダウンロードを止める.*できませんでした/);
+	await page.click('#activityFilter [data-filter=screen]');
+	await page.waitForSelector('#activityList > p');
 	await page.context().close();
 });
 
