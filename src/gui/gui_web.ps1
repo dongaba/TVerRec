@@ -159,10 +159,11 @@ Write-Output ('')
 if ($null -ne $webGui) {
 	Write-Output ('TVerRec GUI: {0}' -f $webGui.Url)
 	if ($Container) {
-		Write-Output ($script:msg.WebGuiOpenContainer)
 		# ほかの端末から開けるようにしてあれば、イメージに入れてあるTailscaleを動かす(URLは、つながってから表示する)
 		Start-WebRemote -Port $RemotePort -TargetPort $webGui.Port | Out-Null
-		if (Test-WebTailnetWanted) { Start-WebTailnet }
+		$useTailnet = Test-WebTailnetWanted
+		Write-Output $(if ($useTailnet) { $script:msg.WebGuiOpenContainerTailnet } else { $script:msg.WebGuiOpenContainer })
+		if ($useTailnet) { Start-WebTailnet }
 	}
 	else {
 		Write-Output ($script:msg.WebGuiHowToExit)
