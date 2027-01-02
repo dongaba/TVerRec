@@ -380,7 +380,7 @@ function Get-WebInitData {
 
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
-			version、lang、labels、jobs、os、canOpen、canExit、canRemote、canMcp、container、videoOnly、isRemote、hostName、logLimit、needSetting。
+			version、lang、labels、jobs、os、canOpen、canLauncher、canExit、canRemote、canMcp、container、videoOnly、isRemote、hostName、logLimit、needSetting。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
 	Param (
@@ -399,6 +399,8 @@ function Get-WebInitData {
 		jobs        = @((Get-WebJobDefinition).Keys)
 		os          = if ($IsWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
 		canOpen     = !$Remote -and (Test-WebDesktopAvailable)
+		# 起動用のアイコンは、TVerRecが動いているPCに作るので、ほかの端末とコンテナでは出さない
+		canLauncher = !$script:webContainer -and !$Remote -and (Test-WebDesktopAvailable)
 		# コンテナは、docker stop で止める(画面から終了しても、再起動の設定ですぐに起動し直すため、終了ボタンを出さない)
 		# ほかの端末からは、終了すると起動し直せないので、出さない
 		canExit     = !$script:webContainer -and !$Remote

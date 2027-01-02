@@ -395,6 +395,35 @@ test('表示している分類の説明を、まとめて開いたり、たた�
 	await page.context().close();
 });
 
+test('設定画面のボタンで、起動用のアイコンを作れること', async () => {
+	const page = await openPage();
+	// 本物のデスクトップなどに作らないように、返事だけを差し替える
+	let exists = false;
+	let fails = true;
+	await page.route('**/api/launcher', (route) => {
+		if (route.request().method() === 'POST') {
+			if (fails) { fails = false; return route.fulfill({ status: 500, json: { error: 'アイコンを作れませんでした: 理由' } }); }
+			exists = true;
+		}
+		return route.fulfill({ json: { path: '/home/me/TVerRec', exists } });
+	});
+	const open = async (os) => { await page.evaluate((name) => { state.launcherOs = name; }, os); await page.click('#btnSetting'); await page.waitForSelector('#settingItems .item'); };
+	// ほかの端末やコンテナでは、項目を出さない
+	await open('');
+	assert.equal(await page.locator('#launcherCreate').count(), 0);
+	await page.click('#btnCancel');
+	await open('macos');
+	assert.equal(await page.textContent('#launcherCreate'), 'アイコンを作る');
+	await page.click('#label-launcher');
+	assert.match(await page.textContent('#help-launcher'), /ホームフォルダの「アプリケーション」/);
+	await page.click('#launcherCreate');
+	await page.waitForFunction(() => /理由/.test(document.getElementById('launcherStatus').textContent));
+	await page.click('#launcherCreate');
+	await page.waitForFunction(() => /作りました: \/home\/me\/TVerRec/.test(document.getElementById('launcherStatus').textContent));
+	assert.equal(await page.textContent('#launcherCreate'), 'アイコンを作り直す');
+	await page.context().close();
+});
+
 test('本編ではない番組の種類を、チェックで選んで保存でき、判定する言葉も見えること', async () => {
 	const page = await openPage();
 	await page.click('#btnSetting');

@@ -25,6 +25,8 @@
 | 元のSVG | 書き出し先 | 大きさ(px) |
 | --- | --- | --- |
 | `TVerRec-Icon.svg` | `resources/img/TVerRec-Icon.png` | 128x128 |
+| 〃 | `resources/img/TVerRec-Icon.ico`(Windowsの起動用アイコン) | 16、24、32、48、64、128、256 |
+| 〃 | `resources/img/TVerRec-Icon.icns`(Macの起動用アイコン) | 16〜1024 |
 | 〃 | `resources/img/TVerRec-Toast.png` | 512x512 |
 | 〃 | `resources/img/TVerRec-Toast-Large.png` | 1793x1793 |
 | 〃 | `resources/crx/TVerRecAssistant/icon/TVerRec-Icon-*.png` | 16、32、48、64、128 |

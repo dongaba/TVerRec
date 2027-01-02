@@ -676,6 +676,16 @@ function Invoke-WebRequestHandler {
 			}
 			return (New-WebJsonResponse -Data @{ ok = $true })
 		}
+		'GET /api/launcher' {
+			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }
+			return (New-WebJsonResponse -Data (Get-WebLauncherData))
+		}
+		'POST /api/launcher' {
+			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }
+			$reason = New-WebLauncher
+			if ($reason) { return (New-WebJsonResponse -Status 500 -Data @{ error = $reason }) }
+			return (New-WebJsonResponse -Data (Get-WebLauncherData))
+		}
 		'POST /api/exit' {
 			if ($script:webContainer -or $isRemote) { return (New-WebJsonResponse -Status 403 -Data @{ error = 'not allowed' }) }
 			if ($script:webRunning) { return (New-WebJsonResponse -Status 409 -Data @{ error = [String]$script:msg.WebBusyExit }) }
