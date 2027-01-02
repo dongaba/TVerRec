@@ -14,6 +14,7 @@ BeforeAll {
 	. (Join-Path $script:repoRoot 'src/functions/common_system_functions.ps1')
 	# 見た記録を書くときに使う、ロックと追記の関数
 	. (Join-Path $script:repoRoot 'src/functions/common_file_functions.ps1')
+	. (Join-Path $script:repoRoot 'src/functions/tverrec_destination_functions.ps1')
 	. (Join-Path $script:repoRoot 'src/functions/common_power_functions.ps1')
 	$script:preventSleep = $false
 	foreach ($name in 'gui_web_instance_functions', 'gui_web_functions', 'gui_web_process_functions', 'gui_web_video_functions', 'gui_web_remote_functions', 'gui_web_tailscale_functions', 'gui_web_assist_functions', 'gui_web_library_functions', 'gui_web_player_functions') { . (Join-Path $script:repoRoot ('src/gui/{0}.ps1' -f $name)) }

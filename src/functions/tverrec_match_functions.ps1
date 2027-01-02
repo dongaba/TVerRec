@@ -405,19 +405,20 @@ $script:tverGenreAlias = @{ 'ニュース' = '報道' ; 'バラエティー' = '
 function Split-KeywordGenre {
 	<#
 		.SYNOPSIS
-			キーワードの行を、キーワードと、ジャンルの条件に分けます。
+			キーワードの行を、キーワードと、ジャンルの条件、保存先に分けます。
 
 		.DESCRIPTION
 			キーワードの後に空白を入れて「genre:ドラマ」と書くと、そのジャンルの番組だけ、「-genre:報道」と書くと、そのジャンルを除いた番組だけが対象になります。
 			ジャンルは「,」「、」「／」で区切って、いくつも書けます。コメント(「#」の後)に書いたものは、条件とみなしません。
 			TVerにないジャンルの名前があるときは、使える名前を警告として表示します。
+			「to:アニメ」と書くと、その番組を、設定で「アニメ」という名前を付けた保存先($script:namedSaveDir)に移します。
 
 		.PARAMETER Keyword
 			キーワードの行を指定します。
 
 		.OUTPUTS
 			[PSCustomObject]
-			Keyword(ジャンルの条件を除いた行)、Include(対象にするジャンル)、Exclude(除くジャンル)。
+			Keyword(ジャンルの条件と保存先を除いた行)、Include(対象にするジャンル)、Exclude(除くジャンル)、Destination(保存先の名前。なければ空文字)。
 
 		.EXAMPLE
 			Split-KeywordGenre -Keyword '刑事 genre:ドラマ'
@@ -439,7 +440,10 @@ function Split-KeywordGenre {
 			if ($match.Groups[1].Value) { $exclude.Add($genre) } else { $include.Add($genre) }
 		}
 	}
-	return [PSCustomObject]@{ Keyword = [Regex]::Replace($body, $pattern, '', 'IgnoreCase') + $comment ; Include = $include.ToArray() ; Exclude = $exclude.ToArray() }
+	$body = [Regex]::Replace($body, $pattern, '', 'IgnoreCase')
+	$destinationPattern = '(?<=\S)\s+to[:：]([^\s#]*)'
+	$destination = [Regex]::Match($body, $destinationPattern, 'IgnoreCase').Groups[1].Value.Normalize([Text.NormalizationForm]::FormC)
+	return [PSCustomObject]@{ Keyword = [Regex]::Replace($body, $destinationPattern, '', 'IgnoreCase') + $comment ; Include = $include.ToArray() ; Exclude = $exclude.ToArray() ; Destination = $destination }
 }
 
 function Select-EpisodeByGenre {
@@ -540,6 +544,10 @@ function Add-EpisodeFromKeyword {
 		.PARAMETER KeywordMap
 			エピソードIDと、見つけたキーワードの対応を追加する入れ物を指定します。複数のキーワードで見つかった番組は、最初のキーワードを残します。
 
+		.PARAMETER DestinationMap
+			エピソードIDと、保存先の名前の対応を追加する入れ物を指定します。保存先を選んでいない番組は追加しません。
+			複数のキーワードで見つかった番組は、細かい指定(番組、タレント、それ以外の順)のキーワードの保存先を使います。同じ細かさなら、先に書かれたものです。
+
 		.PARAMETER MatchFunction
 			処理済みの番組を除く関数の名前を指定します(Invoke-HistoryMatchCheckなど)。
 
@@ -560,6 +568,7 @@ function Add-EpisodeFromKeyword {
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][AllowEmptyString()][String[]]$Keyword,
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][System.Collections.Generic.HashSet[String]]$EpisodeID,
 		[Parameter(Mandatory = $true)][AllowEmptyCollection()][Hashtable]$KeywordMap,
+		[Hashtable]$DestinationMap = @{},
 		[Parameter(Mandatory = $true)][String]$MatchFunction,
 		[Parameter(Mandatory = $true)][String]$ToastGroup
 	)
@@ -569,6 +578,8 @@ function Add-EpisodeFromKeyword {
 	$keywordNum = 0
 	$foundKeywords = [System.Collections.Generic.List[String]]::new()
 	$missingKeywords = [System.Collections.Generic.List[String]]::new()
+	$specificities = @{}
+	$saveDirNames = @(@(Get-NamedSaveDir).ForEach({ $_.Name }))
 	Set-WorkProgress -Text $script:msg.WebProgressSearch
 	foreach ($keywordLine in $Keyword) {
 		# 番組を集めている間も、先に保存するよう頼まれた番組を待たせない
@@ -610,7 +621,14 @@ function Add-EpisodeFromKeyword {
 			if ($genreResult.Excluded) { Write-Output ($script:msg.KeywordGenreExcluded -f $genreResult.Excluded) }
 			if ($genreResult.Unknown) { Write-Warning ($script:msg.KeywordGenreUnavailable -f $genreResult.Unknown) }
 		}
-		foreach ($newEpisodeID in $newEpisodeIDs) { if ($EpisodeID.Add($newEpisodeID)) { $KeywordMap[$newEpisodeID] = $searchKeyword } }
+		if ($genreRule.Destination -and ($genreRule.Destination -notin $saveDirNames)) { Write-Warning ($script:msg.NamedSaveDirUnknown -f $genreRule.Destination) ; $genreRule.Destination = '' }
+		$specificity = Get-KeywordSpecificity -Keyword $searchKeyword
+		foreach ($newEpisodeID in $newEpisodeIDs) {
+			if ($EpisodeID.Add($newEpisodeID)) { $KeywordMap[$newEpisodeID] = $searchKeyword }
+			if ($specificities.ContainsKey($newEpisodeID) -and ($specificities[$newEpisodeID] -le $specificity)) { continue }
+			$specificities[$newEpisodeID] = $specificity
+			if ($genreRule.Destination) { $DestinationMap[$newEpisodeID] = $genreRule.Destination } else { $DestinationMap.Remove($newEpisodeID) }
+		}
 
 		Write-Output (Get-VideoCountMessage -EpisodeIDs $newEpisodeIDs -ProcessedCount $processedCount)
 	}

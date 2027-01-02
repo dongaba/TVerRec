@@ -72,7 +72,7 @@ Show-ProgressToast @toastShowParams
 
 # 番組を探すフォルダ
 $targetDirs = if ($script:argumentDirs.Count -ne 0) { $script:argumentDirs }
-else { @($script:downloadBaseDir) + @(if ($script:saveBaseDir) { $script:saveBaseDir.Split(';').Trim() }) }
+else { @($script:downloadBaseDir) + @(Get-SaveDirPath) }
 
 # * 移動先がダウンロード先の中にあると、同じ番組が2回見つかるため、重複を除く
 $videoPaths = [Collections.Generic.SortedSet[String]]::new([StringComparer]::Ordinal)

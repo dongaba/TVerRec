@@ -9,7 +9,7 @@ BeforeAll {
 	$script:msg = (Get-Content -LiteralPath (Join-Path $script:repoRoot 'resources/lang/messages.json') -Raw | ConvertFrom-Json).'ja-JP'
 	$script:appVersion = '0.0.0'
 	$script:confDir = $TestDrive
-	foreach ($name in 'common_system', 'common_file', 'common_time', 'tver_format', 'tverrec_history', 'tverrec_ignore', 'tverrec_stats', 'tverrec_cleanup') { . (Join-Path $script:repoRoot ('src/functions/{0}_functions.ps1' -f $name)) }
+	foreach ($name in 'common_system', 'common_file', 'common_time', 'tver_format', 'tverrec_history', 'tverrec_ignore', 'tverrec_stats', 'tverrec_cleanup', 'tverrec_destination') { . (Join-Path $script:repoRoot ('src/functions/{0}_functions.ps1' -f $name)) }
 	. (Join-Path $script:repoRoot 'src/gui/gui_web_functions.ps1')
 	foreach ($name in 'instance', 'server', 'job', 'video', 'remote', 'tailscale', 'keyword', 'stats', 'mcp', 'assist', 'library', 'player') {
 		$path = Join-Path $script:repoRoot ('src/gui/gui_web_{0}_functions.ps1' -f $name)

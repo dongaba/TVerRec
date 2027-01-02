@@ -172,6 +172,7 @@ function Format-ListRecord {
 			- keyword: キーワード
 			- ignoreWord: 無視する単語
 			- descriptionText: 説明文（オプション）
+			- destination: 保存先の名前
 
 		.EXAMPLE
 			$listRecord = Format-ListRecord -VideoInfo $VideoInfo
@@ -204,7 +205,75 @@ function Format-ListRecord {
 	}
 	if ($script:extractDescTextToList) { $downloadListItem | Add-Member -NotePropertyName descriptionText -NotePropertyValue $VideoInfo.descriptionText }
 	else { $downloadListItem | Add-Member -NotePropertyName descriptionText -NotePropertyValue '' }
+	$downloadListItem | Add-Member -NotePropertyName destination -NotePropertyValue $(if ($VideoInfo.PSObject.Properties['destination']) { [String]$VideoInfo.destination } else { '' })
 	return $downloadListItem
+}
+
+#----------------------------------------------------------------------
+# ダウンロードリストに、保存先の列を追加
+#----------------------------------------------------------------------
+function Add-ListDestinationColumn {
+	<#
+		.SYNOPSIS
+			ダウンロードリストに、保存先の名前の列(destination)がなければ追加します。
+
+		.DESCRIPTION
+			4.0.2までに作ったリストには、この列がありません。列がないまま番組を追加すると、保存先が書き込まれないため、先に追加します。
+			リストのファイルは、呼び出す側でロックしてください。
+
+		.OUTPUTS
+			[Void]
+			この関数は値を返しません。
+	#>
+	[OutputType([Void])]
+	Param ()
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	if (!(Test-Path -LiteralPath $script:listFilePath -PathType Leaf)) { return }
+	$header = [String](Get-Content -LiteralPath $script:listFilePath -Encoding UTF8 -TotalCount 1)
+	if (!$header -or ($header.Replace('"', '').Split(',').Trim() -contains 'destination')) { return }
+	$records = @(Import-Csv -LiteralPath $script:listFilePath -Encoding UTF8 -ErrorAction Stop)
+	$tempPath = '{0}.{1}.tmp' -f $script:listFilePath, [Guid]::NewGuid().ToString('N')
+	try {
+		if ($records.Count -gt 0) { $records | Select-Object -Property *, @{ Name = 'destination' ; Expression = { '' } } | Export-Csv -LiteralPath $tempPath -Encoding UTF8 -ErrorAction Stop }
+		else { [IO.File]::WriteAllText($tempPath, ('{0},destination{1}' -f $header, [Environment]::NewLine), [Text.UTF8Encoding]::new($false)) }
+		Move-TempFileOver -TempPath $tempPath -Path $script:listFilePath -BackupPath ('{0}.bak' -f $script:listFilePath)
+	} finally { if (Test-Path -LiteralPath $tempPath) { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue } }
+}
+
+#----------------------------------------------------------------------
+# ダウンロードリストの番組の保存先を取得
+#----------------------------------------------------------------------
+function Get-ListDestination {
+	<#
+		.SYNOPSIS
+			ダウンロードリストに書かれた、番組ごとの保存先の名前を返します。
+
+		.DESCRIPTION
+			登録されていない名前は、警告を表示して除きます(その番組は、いつもの場所に保存します)。
+
+		.OUTPUTS
+			[Hashtable]
+			キーがエピソードID、値が保存先の名前。保存先を選んでいない番組は含みません。
+	#>
+	[CmdletBinding()]
+	[OutputType([Hashtable])]
+	Param ()
+	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
+	$destinations = @{}
+	if (!(Test-Path -LiteralPath $script:listFilePath -PathType Leaf)) { return $destinations }
+	$saveDirNames = @(@(Get-NamedSaveDir).ForEach({ $_.Name }))
+	$unknownNames = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::OrdinalIgnoreCase)
+	try {
+		Wait-FileLock $script:listLockFilePath
+		foreach ($record in @(Import-Csv -LiteralPath $script:listFilePath -Encoding UTF8)) {
+			$name = if ($record.PSObject.Properties['destination']) { ([String]$record.destination).Trim().Normalize([Text.NormalizationForm]::FormC) } else { '' }
+			if (!$name -or !$record.episodeID -or $record.episodeID.StartsWith('#')) { continue }
+			if ($name -in $saveDirNames) { $destinations[$record.episodeID] = $name }
+			elseif ($unknownNames.Add($name)) { Write-Warning ($script:msg.NamedSaveDirUnknown -f $name) }
+		}
+	} catch { throw ($script:msg.LoadFailed -f $script:msg.ListFile) }
+	finally { Unlock-File $script:listLockFilePath | Out-Null }
+	return $destinations
 }
 
 #----------------------------------------------------------------------
@@ -224,6 +293,9 @@ function Update-VideoList {
 		.PARAMETER Keyword
 			検索キーワードを指定します。
 
+		.PARAMETER Destination
+			保存先の名前($script:namedSaveDirで付けた名前)を指定します。省略すると、いつもの場所に保存します。
+
 		.OUTPUTS
 			System.Void
 
@@ -240,7 +312,8 @@ function Update-VideoList {
 	[OutputType([Void])]
 	Param (
 		[Parameter(Mandatory = $true)][String]$Keyword,
-		[Parameter(Mandatory = $true)][String]$EpisodeID
+		[Parameter(Mandatory = $true)][String]$EpisodeID,
+		[Parameter(Mandatory = $false)][AllowEmptyString()][String]$Destination = ''
 	)
 	Write-Debug ('{0}' -f $MyInvocation.MyCommand.Name)
 	$ignoreWord = ''
@@ -251,6 +324,7 @@ function Update-VideoList {
 	$videoInfo = Get-VideoInfo $EpisodeID
 	if ($null -eq $videoInfo) { Write-Warning ($script:msg.EpisodeInfoRetrievalFailed) ; return }
 	$videoInfo | Add-Member -MemberType NoteProperty -Name 'keyword' -Value $Keyword
+	$videoInfo | Add-Member -MemberType NoteProperty -Name 'destination' -Value $Destination
 	# ダウンロード対象外に入っている番組の場合はリスト出力しない
 	$ignoreTitles = @(Get-IgnoreListCached)	# リスト作成中はキャッシュを使い、番組ごとにファイルを読み直さない
 	foreach ($ignoreTitle in $ignoreTitles) {
@@ -285,6 +359,7 @@ function Update-VideoList {
 	# ダウンロードリストCSV書き出し
 	try {
 		Wait-FileLock $script:listLockFilePath
+		if ($Destination) { Add-ListDestinationColumn }
 		if ($PSCmdlet.ShouldProcess($script:listFilePath, 'Add to download list')) { $newVideo | Export-Csv -LiteralPath $script:listFilePath -Encoding UTF8 -Append }
 		Write-Debug ($script:msg.ListWritten)
 	} catch {

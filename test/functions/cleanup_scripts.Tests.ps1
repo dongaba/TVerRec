@@ -157,6 +157,47 @@ Describe 'move_video.ps1' {
 		foreach ($path in 'save/Drama/番組 (sraaaa1111)/a.mp4', 'save/Anime/番組 (srbbbb2222)/a.mp4', 'down/番組 (srcccc3333)/a.mp4') { Test-Path -LiteralPath (Join-Path $script:sandbox $path) | Should -BeTrue }
 		@(Get-ChildItem -LiteralPath (Join-Path $script:sandbox 'save/番組')).Count | Should -Be 0
 	}
+	Context 'キーワードごとの保存先' {
+		BeforeAll {
+			$script:destHeader = '"videoPath","destination","recordDate"'
+			$script:destHistory = {
+				Param ([Hashtable]$Validated)
+				@('"videoPage","videoSeriesPage","genre","series","season","title","media","broadcastDate","downloadDate","videoDir","videoName","videoPath","videoValidated","subtitle"') +
+				@($Validated.Keys.ForEach({ '"https://tver.jp/episodes/{0}","","","","","","","","2026-12-31 00:00:00","","","{0}","{1}",""' -f $_, $Validated[$_] }))
+			}
+			$script:destRow = { Param ($Path, $Name, $Date = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')) '"{0}","{1}","{2}"' -f $Path, $Name, $Date }
+		}
+		It 'いつもの移動先がなくても、選んだ保存先に番組のフォルダを作って、字幕と一緒に移し、記録を消すこと' {
+			foreach ($path in 'down/局/番組 $x/a.mp4', 'down/局/番組 $x/a.ja.srt', 'down/ほか/b.mp4', 'down/消した/c.mp4') { New-TestVideo $path }
+			$output = Invoke-ScriptInSandbox -Name 'move_video' -Setting '$script:preferredLanguage = ''ja-JP''', '$script:saveBaseDir = ''''', ('$script:namedSaveDir = ''アニメ={0}''' -f (Join-Path $script:sandbox 'save')) -DbFile @{
+				'history.csv' = & $script:destHistory @{ '局/番組 $x/a.mp4' = '1' }
+				'save_destination.csv' = @($script:destHeader, (& $script:destRow '局/番組 $x/a.mp4' 'アニメ'), (& $script:destRow '消した/c.mp4' '消した名前'), (& $script:destRow '失敗/d.mp4' 'アニメ' '2020-01-01 00:00:00'), (& $script:destRow '途中/e.mp4' 'アニメ'))
+			}
+			$output.Where({ $_ -cmatch '^ERROR |スキップします' }) | Should -BeNullOrEmpty
+			foreach ($path in 'save/局/番組 $x/a.mp4', 'save/局/番組 $x/a.ja.srt', 'down/ほか/b.mp4', 'down/消した/c.mp4') { Test-Path -LiteralPath (Join-Path $script:sandbox $path) | Should -BeTrue -Because $path }
+			@($output -match '「消した名前」が登録されていない').Count | Should -Be 1
+			(Import-Csv -LiteralPath (Join-Path $script:appDir 'db/save_destination.csv')).videoPath | Sort-Object | Should -Be @('消した/c.mp4', '途中/e.mp4' | Sort-Object)
+			Test-Path -LiteralPath (Join-Path $script:sandbox 'down/局/番組 $x') | Should -BeFalse
+		}
+		It '<Case>の番組は、いつもの移動先にも移さずに残すこと' -ForEach @(@{ Case = '検証前' ; Validated = '0' ; Folder = 'anime' }, @{ Case = '保存先に接続できない' ; Validated = '1' ; Folder = 'none' }, @{ Case = '作業フォルダと重なる保存先' ; Validated = '1' ; Folder = 'work' }) {
+			New-TestVideo 'down/番組/a.mp4'
+			New-TestVideo 'down/番組/b.mp4'
+			foreach ($dir in 'save/番組', 'anime') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) | Out-Null }
+			Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save')), ('$script:namedSaveDir = ''アニメ={0}''' -f (Join-Path $script:sandbox $Folder)) -DbFile @{
+				'history.csv' = & $script:destHistory @{ '番組/a.mp4' = $Validated }
+				'save_destination.csv' = @($script:destHeader, (& $script:destRow '番組/a.mp4' 'アニメ'))
+			} | Out-Null
+			Test-Path -LiteralPath (Join-Path $script:sandbox 'down/番組/a.mp4') | Should -BeTrue
+			Test-Path -LiteralPath (Join-Path $script:sandbox 'save/番組/b.mp4') | Should -BeTrue
+			@(Import-Csv -LiteralPath (Join-Path $script:appDir 'db/save_destination.csv')).Count | Should -Be 1
+		}
+		It '保存先がダウンロード先の中にあるとき、移した番組を、次の実行でいつもの移動先に移さず、空の保存先も消さないこと' {
+			New-TestVideo 'down/アニメ/番組/a.mp4'
+			foreach ($dir in 'save/番組', 'down/空') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) | Out-Null }
+			Invoke-ScriptInSandbox -Name 'move_video' -Setting ('$script:saveBaseDir = ''{0}''' -f (Join-Path $script:sandbox 'save')), ('$script:namedSaveDir = ''アニメ={0};空={1}''' -f (Join-Path $script:sandbox 'down/アニメ'), (Join-Path $script:sandbox 'down/空')) | Out-Null
+			foreach ($path in 'down/アニメ/番組/a.mp4', 'down/空') { Test-Path -LiteralPath (Join-Path $script:sandbox $path) | Should -BeTrue -Because $path }
+		}
+	}
 	It '退避した番組を移動せず、移動先の退避用のフォルダへも移動しないこと' {
 		New-TestVideo 'down/番組/a.mp4'
 		New-TestVideo 'down/.tverrec_trash/20990101_000000/別の番組/b.mp4'
@@ -373,7 +414,7 @@ Describe 'download_bulk.ps1' {
 			'function Get-VideoLinksFromKeyword { Param ($Keyword) ; if ($Keyword -eq ''刑事'') { ''epdrama01'', ''epnews001'' } }'
 			'function Request-VideoInfoBatch { Param ($EpisodeIDs) ; $script:videoInfoPrefetch = @{} ; foreach ($id in $EpisodeIDs) { $genre = if ($id -eq ''epdrama01'') { [PSCustomObject]@{ id = ''drama'' ; name = ''ドラマ'' } } else { [PSCustomObject]@{ id = ''news_documentary'' ; name = ''報道／ドキュメンタリー'' } } ; $script:videoInfoPrefetch[$id] = [PSCustomObject]@{ series = [PSCustomObject]@{ id = (''sr'' + $id) } ; episode = [PSCustomObject]@{ genres = @($genre) } } } }'
 			'function Get-EpisodeIDSortedByEndAt { Param ($EpisodeIDs, $EndAtMap, [Switch]$FetchUnknown) ; $EpisodeIDs }'
-			'function Invoke-EpisodeDownload { Param ($EpisodeID, $KeywordMap, $StartTime, $ToastGroup, [Switch]$MainEpisodeOnly, [String[]]$NonMainKind, [Switch]$SkipRebroadcast) ; Write-Output (''DOWNLOAD {0} {1} {2} [{3}]'' -f ($EpisodeID -join '',''), $MainEpisodeOnly, $SkipRebroadcast, ($NonMainKind -join '','')) }'
+			'function Invoke-EpisodeDownload { Param ($EpisodeID, $KeywordMap, $DestinationMap, $StartTime, $ToastGroup, [Switch]$MainEpisodeOnly, [String[]]$NonMainKind, [Switch]$SkipRebroadcast) ; Write-Output (''DOWNLOAD {0} {1} {2} [{3}]'' -f ($EpisodeID -join '',''), $MainEpisodeOnly, $SkipRebroadcast, ($NonMainKind -join '','')) }'
 		)
 		$output.Where({ $_ -cmatch '^DOWNLOAD ' }) | Should -Be ('DOWNLOAD epdrama01 {0} {1} [{2}]' -f ($kinds -ne ''), ($value -ne '$false'), $kinds)
 	}
@@ -440,13 +481,17 @@ Describe 'download_list.ps1' {
 		$script:listFunction = @(
 			'function Get-Token {}'
 			'function Get-EpisodeIDSortedByEndAt { Param ($EpisodeIDs, $EndAtMap, [Switch]$FetchUnknown) ; $EpisodeIDs }'
-			'function Invoke-EpisodeDownload { Param ($EpisodeID, $Keyword, $StartTime, $ToastTitle, $ToastGroup) ; Write-Output (''DOWNLOAD [{0}]'' -f ($EpisodeID -join '','')) }'
+			'function Invoke-EpisodeDownload { Param ($EpisodeID, $Keyword, $DestinationMap, $StartTime, $ToastTitle, $ToastGroup) ; Write-Output (''DOWNLOAD [{0}]'' -f ($EpisodeID -join '','')) ; foreach ($id in $DestinationMap.Keys) { Write-Output (''TO {0} {1}'' -f $id, $DestinationMap[$id]) } }'
 		)
 		$script:listHeader = 'episodeID,episodePageURL,episodeNo,episodeName,seriesID,seriesPageURL,seriesName,seasonID,seasonName,media,provider,broadcastDate,endTime,keyword,ignoreWord,descriptionText'
 	}
 	BeforeEach {
 		$script:sandbox = Join-Path $TestDrive ([Guid]::NewGuid().ToString('N'))
 		foreach ($dir in 'app', 'down', 'work') { New-Item -ItemType Directory -Path (Join-Path $script:sandbox $dir) -Force | Out-Null }
+	}
+	It 'リストに書かれた保存先を、ダウンロードに渡すこと' {
+		$output = Invoke-ScriptInSandbox -Name 'download_list' -Setting ('$script:namedSaveDir = ''アニメ={0}''' -f (Join-Path $script:sandbox 'anime')) -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @('episodeID,destination', 'epone,アニメ', 'eptwo,') }
+		$output.Where({ $_ -cmatch '^TO ' }) | Should -Be @('TO epone アニメ')
 	}
 	It 'リストの番組のうち、「#」を付けていない番組だけをダウンロードすること' {
 		$output = Invoke-ScriptInSandbox -Name 'download_list' -DevFunction $script:listFunction -DbFile @{ 'list.csv' = @($script:listHeader, 'epone,https://tver.jp/episodes/epone,,,,,,,,,,,,,,', '#eptwo,https://tver.jp/episodes/eptwo,,,,,,,,,,,,,,', 'epthree,https://tver.jp/episodes/epthree,,,,,,,,,,,,,,') }
@@ -475,7 +520,7 @@ Describe 'generate_list.ps1' {
 			'function Get-Token {}'
 			'function Add-EpisodeFromKeyword { Param ($Keyword, $EpisodeID, $KeywordMap, $MatchFunction, $ToastGroup) ; foreach ($id in ''epone'', ''eptwo'', ''epthree'') { [Void]$EpisodeID.Add($id) ; $KeywordMap[$id] = $Keyword[0] } ; Write-Output (''MATCH {0}'' -f $MatchFunction) }'
 			'function Request-VideoInfoBatch { Param ($EpisodeIDs) ; Write-Output (''BATCH {0}'' -f ($EpisodeIDs -join '','')) }'
-			'function Update-VideoList { Param ($Keyword, $EpisodeID) ; Write-Output (''LIST {0} {1}'' -f $EpisodeID, $Keyword) }'
+			'function Update-VideoList { Param ($Keyword, $EpisodeID, $Destination) ; Write-Output (''LIST {0} {1}'' -f $EpisodeID, $Keyword) }'
 		)
 	}
 	BeforeEach {

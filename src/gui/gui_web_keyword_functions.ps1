@@ -24,20 +24,25 @@ $script:webKeywordSearchMax = 30
 function ConvertFrom-WebKeywordLine {
 	<#
 		.SYNOPSIS
-			キーワードファイルの1行から、キーワード、名前(行末のコメント)、有効かどうかを取り出します。
+			キーワードファイルの1行から、キーワード、名前(行末のコメント)、保存先の名前、有効かどうかを取り出します。
 
 		.DESCRIPTION
 			TVerのURLで書かれた行は「series/xxxx」の形にそろえるので、書き方が違っても同じ番組だと分かります。
 			「#」で始まる行は、「種類/ID」かTVerのURLが書かれているときだけ、無効にしたキーワードとして扱います(説明文と区別するため)。
 
 		.OUTPUTS
-			[Hashtable] Keyword、Name、Enabled。キーワードの行でなければ$null。
+			[Hashtable] Keyword、Name、Destination(「to:」で選んだ保存先の名前。なければ空文字)、Enabled。キーワードの行でなければ$null。
 	#>
 	[OutputType([Hashtable])]
 	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Line)
 	# 有効かどうかの判定は、Read-KeywordListと同じ(先頭が「#」の行と空行は無効)
 	$enabled = $Line -notmatch '^\s*(#.*)?$'
 	$text = if ($enabled) { $Line.Trim() } else { ($Line -replace '^\s*#+\s*', '').Trim() }
+	# 保存先(Split-KeywordGenreを参照)は、名前とは別に返す
+	$destinationPattern = '(?<=\S)\s+to[:：]([^\s#]*)'
+	$body, $comment = $text -split '(?=#)', 2
+	$destination = [Regex]::Match($body, $destinationPattern, 'IgnoreCase').Groups[1].Value.Normalize([Text.NormalizationForm]::FormC)
+	$text = [Regex]::Replace($body, $destinationPattern, '', 'IgnoreCase') + $comment
 	if ($text -notmatch '^([^\s#]+)((?:\s+[-－]?genre[:：][^\s#]*)*)\s*(?:#+\s*(.*))?') { return $null }
 	$keyword = $Matches[1]
 	# ジャンルの条件(Split-KeywordGenreを参照)は、キーワードが同じ番組を区別しないように、名前の前に付けて画面に出す
@@ -46,7 +51,7 @@ function ConvertFrom-WebKeywordLine {
 	$isId = $keyword -match '^([a-z]+)/(\w+)(?:[/?].*)?$'
 	if ($isId) { $keyword = '{0}/{1}' -f $Matches[1], $Matches[2] }
 	if (!$enabled -and (!$isId -or ($keyword.Split('/')[0] -cnotin $script:webKeywordIdTypes))) { return $null }
-	return @{ Keyword = $keyword ; Name = $name ; Enabled = $enabled }
+	return @{ Keyword = $keyword ; Name = $name ; Destination = $destination ; Enabled = $enabled }
 }
 
 #----------------------------------------------------------------------
@@ -94,8 +99,9 @@ function Get-WebKeyword {
 		.OUTPUTS
 			[System.Collections.Specialized.OrderedDictionary]
 			stamp(保存するときに渡す目印)、favorite(TVerのお気に入り)、connected(お気に入りを読むための認証情報があるか)、
-			groups(選択肢。on は有効かどうか)、
+			groups(選択肢。on は有効かどうか、to は保存先の名前)、
 			others(選択肢にない、番組やフリーワードなど。無効にした番組も含む)、
+			saveDirs(キーワードごとに選べる保存先。name、path)、
 			missing(有効なもののうち、最後に検索したときに番組が見つからなかったもの。since は、いつから見つからないか)。
 	#>
 	[OutputType([System.Collections.Specialized.OrderedDictionary])]
@@ -109,7 +115,7 @@ function Get-WebKeyword {
 			if ($null -eq $entry) { continue }
 			# 同じキーワードが何行もあるときは、1行でも有効なら有効
 			if (!$entries.Contains($entry.Keyword)) { $entries[$entry.Keyword] = $entry }
-			elseif ($entry.Enabled) { $entries[$entry.Keyword].Enabled = $true }
+			elseif ($entry.Enabled -and !$entries[$entry.Keyword].Enabled) { $entries[$entry.Keyword].Enabled = $true ; $entries[$entry.Keyword].Destination = $entry.Destination }
 		}
 	}
 	$known = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::Ordinal)
@@ -119,6 +125,7 @@ function Get-WebKeyword {
 		foreach ($item in $group.items) {
 			$known.Add($item.keyword) | Out-Null
 			$item.on = $entries.Contains($item.keyword) -and $entries[$item.keyword].Enabled
+			$item.to = if ($entries.Contains($item.keyword)) { $entries[$item.keyword].Destination } else { '' }
 		}
 	}
 	# 無効のものは、画面で無効にした番組・タレントを戻せるように出す。見本に書かれている例は、利用者が登録したものではないので出さない
@@ -130,14 +137,23 @@ function Get-WebKeyword {
 		}
 	}
 	$others = @($entries.Values.Where({ !$known.Contains($_.Keyword) -and ($_.Enabled -or (($_.Keyword -cmatch '^(?:series|talents)/') -and !$examples.Contains($_.Keyword))) }).ForEach({
-				[Ordered]@{ keyword = $_.Keyword ; name = $_.Name ; on = $_.Enabled }
+				[Ordered]@{ keyword = $_.Keyword ; name = $_.Name ; on = $_.Enabled ; to = $_.Destination }
 			}))
 	$favorite = [Ordered]@{
 		keyword = $script:webKeywordFavorite
 		name    = [String]$script:msg.WebKeywordFavorite
 		on      = $entries.Contains($script:webKeywordFavorite) -and $entries[$script:webKeywordFavorite].Enabled
+		to      = if ($entries.Contains($script:webKeywordFavorite)) { $entries[$script:webKeywordFavorite].Destination } else { '' }
 	}
-	return [Ordered]@{ stamp = $file.stamp ; favorite = $favorite ; connected = (Test-WebMyPageSetting) ; groups = $groups ; others = $others ; missing = @(Get-WebMissingKeyword -Entry $entries) }
+	return [Ordered]@{
+		stamp     = $file.stamp
+		favorite  = $favorite
+		connected = (Test-WebMyPageSetting)
+		groups    = $groups
+		others    = $others
+		missing   = @(Get-WebMissingKeyword -Entry $entries)
+		saveDirs  = @(@(Get-NamedSaveDir).ForEach({ [Ordered]@{ name = $_.Name ; path = $_.Path } }))
+	}
 }
 
 #----------------------------------------------------------------------
@@ -253,6 +269,159 @@ function Test-WebMyPageSetting {
 }
 
 #----------------------------------------------------------------------
+# キーワードの行の保存先の書き換え
+#----------------------------------------------------------------------
+function Set-KeywordLineDestination {
+	<#
+		.SYNOPSIS
+			キーワードの行の、保存先(to:名前)を書き換えた行を返します。ジャンルの条件とコメントは、そのまま残します。
+
+		.PARAMETER Line
+			キーワードの行。
+
+		.PARAMETER Destination
+			保存先の名前。空文字なら、保存先を消します。
+
+		.OUTPUTS
+			[String]
+	#>
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification = '書き換えた文字列を返すだけのため')]
+	[OutputType([String])]
+	Param (
+		[Parameter(Mandatory = $true)][String]$Line,
+		[Parameter(Mandatory = $true)][AllowEmptyString()][String]$Destination
+	)
+	# 無効にした行の先頭の「#」は、コメントの始まりとみなさない
+	if ($Line -notmatch '^(\s*#*\s*)([^#]*?)(\s*)((?:#.*)?)$') { return $Line }
+	$mark, $body, $space, $comment = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
+	$body = [Regex]::Replace($body, '(?<=\S)\s+to[:：][^\s#]*', '', 'IgnoreCase')
+	if ($Destination) { $body = '{0} to:{1}' -f $body, $Destination }
+	return ($mark + $body + $space + $comment)
+}
+
+#----------------------------------------------------------------------
+# 保存先の登録
+#----------------------------------------------------------------------
+function Test-WebNamedSaveDirEditable {
+	<#
+		.SYNOPSIS
+			キーワードごとの保存先($script:namedSaveDir)を、画面から変えられるかどうかを返します。
+
+		.DESCRIPTION
+			設定ファイルに式で書かれているとき(OSごとに分けているときなど)と、後ろの行にも書かれているときは、画面からは変えません。
+
+		.PARAMETER Schema
+			Get-WebSettingSchemaの値。
+
+		.OUTPUTS
+			[Boolean]
+	#>
+	[OutputType([Boolean])]
+	Param ([Parameter(Mandatory = $false)][AllowNull()][System.Collections.IDictionary]$Schema = (Get-WebSettingSchema))
+	if ($Schema.overrides.Where({ $_.name -eq 'namedSaveDir' })) { return $false }
+	$text = [String]$Schema.items.Where({ $_.name -eq 'namedSaveDir' }, 'First')[0].value
+	$current = [String](Get-Variable -Name namedSaveDir -Scope Script -ValueOnly -ErrorAction Ignore)
+	return (($text -ceq $current) -or ($text -ceq (ConvertTo-WebNamedSaveDirText -Setting $current)))
+}
+
+function ConvertTo-WebNamedSaveDirText {
+	<#
+		.SYNOPSIS
+			保存先の設定の値を、設定画面の項目に入れる文字列にします。
+
+		.DESCRIPTION
+			「$」などを含むパスは、そのまま渡すと式として保存されるため、引用符で囲みます。
+
+		.PARAMETER Setting
+			保存先の設定の値。
+
+		.OUTPUTS
+			[String]
+	#>
+	[OutputType([String])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyString()][String]$Setting)
+	if (!$Setting -or !(Test-UserSettingExpression -Attribute '$script:namedSaveDir' -Text $Setting)) { return $Setting }
+	return "'{0}'" -f [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Setting)
+}
+
+function ConvertTo-WebNamedSaveDirSetting {
+	<#
+		.SYNOPSIS
+			画面で入力した保存先の一覧を確かめて、設定の値にします。
+
+		.DESCRIPTION
+			登録済みのフォルダは、外付けディスクなどを接続していないだけのこともあるので、見つからなくても受け付けます。
+
+		.PARAMETER SaveDir
+			保存先の一覧。name(名前)と path(フォルダ)。
+
+		.OUTPUTS
+			[Hashtable] error(保存できない理由。なければ空文字)、setting(設定の値)。
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $true)][AllowEmptyCollection()][Object[]]$SaveDir)
+	$knownPaths = @(@(Get-NamedSaveDir).ForEach({ $_.Path }))
+	$names = [System.Collections.Generic.HashSet[String]]::new([StringComparer]::OrdinalIgnoreCase)
+	# * foreachの結果を変数に受けると、途中のreturnの値が捨てられるため、リストに足していく
+	$entries = [System.Collections.Generic.List[String]]::new()
+	foreach ($item in $SaveDir) {
+		if ($item -isnot [System.Collections.IDictionary]) { return @{ error = [String]$script:msg.WebKeywordInvalid ; setting = '' } }
+		$name = ([String]$item['name']).Trim().Normalize([Text.NormalizationForm]::FormC)
+		$path = ([String]$item['path']).Trim()
+		if (!$name -or ($name -match '[\s#;=＝]')) { return @{ error = $script:msg.WebSaveDirNameInvalid -f $name ; setting = '' } }
+		if (!$names.Add($name)) { return @{ error = $script:msg.WebSaveDirNameDuplicated -f $name ; setting = '' } }
+		if (($path -match '[;\r\n]') -or ![IO.Path]::IsPathFullyQualified($path)) { return @{ error = $script:msg.WebSaveDirPathInvalid -f $name ; setting = '' } }
+		$path = [IO.Path]::TrimEndingDirectorySeparator($path)
+		if (!(Test-NamedSaveDirUsable -Path $path)) { return @{ error = $script:msg.WebSaveDirOverlap -f $name ; setting = '' } }
+		if (($path -cnotin $knownPaths) -and !(Test-Path -LiteralPath $path -PathType Container)) { return @{ error = $script:msg.WebSaveDirNotFound -f $name, $path ; setting = '' } }
+		$entries.Add(('{0}={1}' -f $name, $path))
+	}
+	return @{ error = '' ; setting = ($entries -join ';') }
+}
+
+function Save-WebKeyword {
+	<#
+		.SYNOPSIS
+			画面で変えたキーワードと、キーワードごとの保存先を保存します。
+
+		.DESCRIPTION
+			保存先の内容を先に確かめ、正しくなければ、どちらも保存しません。
+
+		.PARAMETER Body
+			画面から受け取った内容。changes と stamp(Set-WebKeywordを参照)、saveDirs(保存先の一覧。変えていなければ省略)。
+
+		.OUTPUTS
+			[Hashtable] status(HTTPの状態の番号)、error(保存できなかった理由。保存したら空文字)。
+	#>
+	[OutputType([Hashtable])]
+	Param ([Parameter(Mandatory = $true)][System.Collections.IDictionary]$Body)
+	$values = $null
+	if ($Body.Contains('saveDirs')) {
+		$schema = Get-WebSettingSchema
+		if (!(Test-WebNamedSaveDirEditable -Schema $schema)) { return @{ status = 409 ; error = [String]$script:msg.WebSaveDirLocked } }
+		$result = ConvertTo-WebNamedSaveDirSetting -SaveDir @($Body['saveDirs'])
+		if ($result.error) { return @{ status = 400 ; error = [String]$result.error } }
+		$values = @{}
+		foreach ($item in $schema.items) { $values[$item.name] = $item.value }
+		$values['namedSaveDir'] = ConvertTo-WebNamedSaveDirText -Setting $result.setting
+	}
+	$changes = @($Body['changes'])
+	if (!$values -or ($changes.Count -gt 0)) {
+		switch (Set-WebKeyword -Changes $changes -Stamp ([String]$Body['stamp'])) {
+			'invalid' { return @{ status = 400 ; error = [String]$script:msg.WebKeywordInvalid } }
+			'changed' { return @{ status = 409 ; error = [String]$script:msg.WebFileChanged } }
+		}
+	}
+	if ($values) {
+		$reason = Save-WebUserSetting -Values $values -Schedule $schema.schedule
+		if ($reason) { return @{ status = 400 ; error = $script:msg.WebSettingNotSaved -f $reason } }
+		try { Update-WebSetting }
+		catch { return @{ status = 500 ; error = $script:msg.WebSettingLoadFailed -f $_.Exception.Message } }
+	}
+	return @{ status = 200 ; error = '' }
+}
+
+#----------------------------------------------------------------------
 # キーワードの変更
 #----------------------------------------------------------------------
 function Set-WebKeyword {
@@ -264,9 +433,10 @@ function Set-WebKeyword {
 			有効にするときは、無効になっている行があればその行の先頭の「#」を消し、なければ最後に行を足します。
 			無効にするときは、行を消さずに、先頭に「#」を付けます。ほかの行は変えません。
 			ファイルがまだ無いときは、見本の内容をもとに作ります。
+			保存先を変えたときは、行の「to:名前」だけを書き換えます。
 
 		.PARAMETER Changes
-			変えたキーワードの一覧。keyword、on(有効にするか)、name(新しく足す行のコメント。省略可)。
+			変えたキーワードの一覧。keyword、on(有効にするか)、name(新しく足す行のコメント。省略可)、to(保存先の名前。空文字なら、いつもの場所。省略すると変えない)。
 
 		.PARAMETER Stamp
 			画面で開いたときに受け取った目印。
@@ -297,11 +467,17 @@ function Set-WebKeyword {
 			if (($null -eq $entry) -or ($entry.Keyword -cne $keyword)) { continue }
 			if ($entry.Enabled) { $active.Add($i) } else { $inactive.Add($i) }
 		}
+		# 選んでいないキーワードの行も、次に選んだときに、消した名前や前の名前が残らないように書き換える
+		$setDestination = $change.Contains('to')
+		$destination = ([String]$change['to']).Normalize([Text.NormalizationForm]::FormC)
+		if ($destination -match '[\s#;=＝]') { return 'invalid' }
+		if ($setDestination) { foreach ($i in @($active) + @($inactive)) { $lines[$i] = Set-KeywordLineDestination -Line $lines[$i] -Destination $destination } }
 		if (!$enable) { foreach ($i in $active) { $lines[$i] = '#{0}' -f $lines[$i].TrimStart() } ; continue }
 		if ($active.Count -gt 0) { continue }
 		if ($inactive.Count -gt 0) { $lines[$inactive[0]] = $lines[$inactive[0]] -replace '^\s*#+\s*', '' ; continue }
 		$name = (([String]$change['name']) -replace '\s+', ' ').Trim()
 		$newLine = if ($name) { "{0}`t#{1}" -f $keyword, $name } else { $keyword }
+		$newLine = Set-KeywordLineDestination -Line $newLine -Destination $destination
 		# 最後の改行の手前に足す
 		if ($lines[$lines.Count - 1] -eq '') { $lines.Insert($lines.Count - 1, $newLine) } else { $lines.Add($newLine) }
 	}
