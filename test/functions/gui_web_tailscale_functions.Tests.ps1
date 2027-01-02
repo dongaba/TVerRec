@@ -41,8 +41,10 @@ case "$1 $2" in
 		if [ -f consent ]; then echo 'To enable, visit:'; echo; echo '  https://login.tailscale.com/f/serve?node=abc'; exec sleep 30; fi
 		if [ -f denied ]; then echo "Access denied: $4" >&2; exit 0; fi
 		port="${3#--https=}"
-		printf '{"TCP":{"%s":{"HTTPS":true}},"Web":{"mini.example.ts.net:%s":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$port" "$port" "$4" > serve.json ;;
-	'serve --https='*) echo '{}' > serve.json ;;
+		name=$(sed -n 's/.*"DNSName":"\([^"]*\)\."}.*/\1/p' status.json | tr 'A-Z' 'a-z')
+		# 名前を変えても、前の名前の設定は残る(old.json)
+		printf '{"TCP":{"%s":{"HTTPS":true}},"Web":{%s"%s:%s":{"Handlers":{"/":{"Proxy":"%s"}}}}}' "$port" "$(cat old.json 2>/dev/null)" "$name" "$port" "$4" > serve.json ;;
+	'serve --https='*) if [ -f old.json ]; then printf '{"Web":{%s}}' "$(sed 's/,$//' old.json)" > serve.json; else echo '{}' > serve.json; fi ;;
 	'whois --json') if [ -f "whois-$3.json" ]; then cat "whois-$3.json"; else echo 'peer not found' >&2; exit 1; fi ;;
 esac
 '@)
@@ -52,6 +54,11 @@ esac
 		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'whois-100.64.0.3.json'), '{"Node":{"StableID":"nOther","Name":"other.example.ts.net.","Hostinfo":{"OS":"linux"}},"UserProfile":{"LoginName":"tagged-devices"}}')
 	}
 	function script:Set-TestServe { Param ([String]$Json) ; [System.IO.File]::WriteAllText((Join-Path $script:tsDir 'serve.json'), $Json) }
+	# TailscaleでのこのPCの名前を変える。serveの設定は、前の名前のまま残る
+	function script:Rename-TestTailscale {
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"Running","Self":{"DNSName":"New.example.ts.net."}}')
+		[System.IO.File]::WriteAllText((Join-Path $script:tsDir 'old.json'), ('"mini.example.ts.net:443":{{"Handlers":{{"/":{{"Proxy":"{0}"}}}}}},' -f (Get-WebRemoteTarget)))
+	}
 	function script:Get-TestCall { return @([System.IO.File]::ReadAllLines((Join-Path $script:tsDir 'calls.txt'))) }
 
 	# 要求を送り、GUIの側で処理して、応答を返す
@@ -146,6 +153,33 @@ Describe 'Tailscaleを使った、ほかの端末からの利用' -Skip:$IsWindo
 			else { [System.IO.File]::WriteAllText((Join-Path $script:tsDir 'status.json'), '{"BackendState":"Stopped"}') }
 			(Get-WebRemoteState).status | Should -Be $Expected
 			(Enable-WebRemote).error | Should -Be $script:msg.WebRemoteStopped
+		}
+
+		It 'TailscaleでのこのPCの名前が変わったら、開けないURLを出さずに知らせ、もう一度設定すると新しい名前で使えること' {
+			(Enable-WebRemote).Count | Should -Be 0
+			$script:webRemoteSaved.Devices = @(@{ id = 'nPad' ; name = 'ipad' ; os = 'iOS' ; added = '2027-01-02' ; video = $true ; ai = $false ; all = $true })
+			Rename-TestTailscale
+			$state = Get-WebRemoteState
+			$state.status | Should -Be 'renamed'
+			$state.url | Should -Be ''
+			$state.oldUrl | Should -Be 'https://mini.example.ts.net/'
+			$state = (Invoke-TestHttp -Port $script:tsGui.Port -Path '/api/remote' -Method 'POST' -Body '{"enable":true}' -Headers $script:tsLocal).Data
+			$state.status | Should -Be 'on'
+			$state.url | Should -Be 'https://new.example.ts.net/'
+			$state.devices.id | Should -Be 'nPad'
+			$script:webRemoteHosts | Should -Be 'new.example.ts.net'
+			(Get-TestCall) -match 'serve --bg --https=443 ' | Should -HaveCount 2
+			# 前の名前の設定が残っていても、やめられること
+			(Disable-WebRemote).Count | Should -Be 0
+			(Get-WebRemoteState).status | Should -Be 'off'
+		}
+
+		It '名前が変わったあと、新しい名前で設定できなければ、前の名前の設定が残っていても失敗とすること' {
+			(Enable-WebRemote).Count | Should -Be 0
+			Rename-TestTailscale
+			New-Item -ItemType File -Path (Join-Path $script:tsDir 'denied') | Out-Null
+			(Enable-WebRemote).error | Should -Match 'Access denied'
+			(Get-WebRemoteState).status | Should -Be 'renamed'
 		}
 
 		It 'やめると、中継を止め、許可した端末の一覧は残すこと' {
@@ -909,6 +943,15 @@ Describe 'コンテナの中のTailscale' -Skip:$IsWindows {
 		(Invoke-TestPeer -Path '/api/remote' -Method 'POST' -Body '{"enable":false}').Status | Should -Be 403
 		# 許可していない端末は、開けないまま
 		(Invoke-TestPeer -Address '100.64.0.3').Status | Should -Be 401
+	}
+
+	It '名前が変わったら、押し直さなくても、新しい名前で設定し直すこと' {
+		Start-WebTailnet
+		Step-TestTailnet | Should -Be 'starting'
+		Step-TestTailnet | Should -Be 'on'
+		Rename-TestTailscale
+		Step-TestTailnet | Should -Be 'on'
+		(Get-WebRemoteState).url | Should -Be 'https://new.example.ts.net/'
 	}
 
 	It '作り直すたびに変わる名前は、使わないこと' {

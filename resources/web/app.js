@@ -3142,8 +3142,8 @@ function showRemote(data) {
 	$('remoteTitle').textContent = label('WebRemoteOpen');
 	$('remoteText').textContent = label({
 		on: 'WebRemoteText', off: state.isContainer ? 'WebTailnetOff' : 'WebRemoteOff', stopped: 'WebRemoteStopped', missing: 'WebRemoteMissing',
-		starting: 'WebTailnetStarting', login: 'WebTailnetLogin', consent: 'WebTailnetConsent', approval: 'WebTailnetApproval', failed: 'WebTailnetFailed',
-	}[data.status]);
+		renamed: 'WebRemoteRenamed', starting: 'WebTailnetStarting', login: 'WebTailnetLogin', consent: 'WebTailnetConsent', approval: 'WebTailnetApproval', failed: 'WebTailnetFailed',
+	}[data.status], data.oldUrl);
 	const isMissing = data.status === 'missing';
 	$('remoteLink').hidden = !isMissing && !data.link;
 	$('remoteLink').href = isMissing ? 'https://tailscale.com/download' : data.link || '';
@@ -3153,11 +3153,12 @@ function showRemote(data) {
 	if (data.urls.length) rows.push(el('p', { textContent: label('WebRemoteTokenText') }), ...data.urls.map(remoteUrlRow));
 	$('remoteUrls').replaceChildren(...rows);
 	if (isOn) showRemoteDevices(data); else $('remoteDevices').replaceChildren();
-	$('remoteOn').hidden = data.status !== 'off';
+	const canTurnOn = ['off', 'renamed'].includes(data.status);
+	$('remoteOn').hidden = !canTurnOn;
 	// コンテナでは、ログインなどを待っている間も、やめられる
 	$('remoteOff').hidden = (!isOn && !isRemoteWaiting(data)) || !data.canChange;
 	// 目立たせるボタンは、1つだけにする
-	$('remoteClose').classList.toggle('btn-primary', data.status !== 'off');
+	$('remoteClose').classList.toggle('btn-primary', !canTurnOn);
 }
 
 // Tailscaleの設定を変える。設定が終わるまで、ボタンを押せないようにする

@@ -1119,6 +1119,24 @@ test('Dockerの「ほかの端末で開く」は、ログインが終わるま�
 	await closeContext(page.context());
 });
 
+test('TailscaleでのこのPCの名前が変わったら、前のURLを示して知らせ、ボタンを押すと新しいURLを出すこと', async () => {
+	const page = await openPage();
+	const base = { canChange: true, pending: [], devices: [], urls: [], url: '' };
+	await page.route('**/api/remote', (route) => route.fulfill({
+		json: route.request().method() === 'POST' ? { ...base, status: 'on', url: 'https://new.example.ts.net/' } : { ...base, status: 'renamed', oldUrl: 'https://old.example.ts.net/' },
+	}));
+	await page.evaluate(() => openRemote());
+	await page.waitForSelector('#dlgRemote[open]');
+	assert.match(await page.textContent('#remoteText'), /名前が変わったため、今までのURL\(https:\/\/old\.example\.ts\.net\/\)では開けません/);
+	assert.equal(await page.isVisible('#remoteOff'), false);
+	assert.equal(await page.isVisible('#remoteUrls input'), false);
+	await page.click('#remoteOn');
+	await page.waitForSelector('#remoteUrls input');
+	assert.equal(await page.inputValue('#remoteUrls input'), 'https://new.example.ts.net/');
+	assert.equal(await page.isVisible('#remoteOn'), false);
+	await closeContext(page.context());
+});
+
 test('AIがつなぐと、上の帯に数を出し、一覧に、名乗った名前と最後の操作を表示すること', async () => {
 	const page = await openPage();
 	const { origin, searchParams } = new URL(gui.url);
