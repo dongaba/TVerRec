@@ -1056,6 +1056,8 @@ Describe 'コンテナの中で動かすとき' {
 		Set-StrictMode -Version Latest
 		(Invoke-TestWebApi -Method 'POST' -Path '/api/exit' -Body @{}).Status | Should -Be 403
 		$script:webExitRequested | Should -BeFalse
+		# Tailscaleが入っているPCでも、同じ結果にする
+		Mock Get-WebTailscalePath { '' }
 		$init = (Invoke-TestWebApi -Path '/api/init').Data
 		$init.canExit | Should -BeFalse
 		# 「ほかの端末で開く」は、イメージにTailscaleが入っているときだけ使える(4.0.2までのイメージには入っていない)
